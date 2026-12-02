@@ -26,9 +26,10 @@
 #
 # Что делает:
 # 1. Временные сеть/подсеть/роутер/группа безопасности/ssh-ключ с именем
-#    cg-image-build-<тег>-<время> (устройство — как measure-instance-start.sh), сервер из
-#    --base-image с загрузочным сетевым диском (volume, delete_on_termination=false — том
-#    переживает удаление сервера, из него и делается образ).
+#    cg-image-build-<тег>-<время> (устройство — как measure-instance-start.sh); загрузочный том
+#    из --base-image создаётся заранее в Cinder с тем же именем (его id в файле состояния ещё до
+#    сервера — уборка не потеряет том), затем сервер с этого тома (delete_on_termination=false —
+#    том переживает удаление сервера, из него и делается образ).
 # 2. По ssh (root или ubuntu + sudo): проверка версии драйвера NVIDIA (должна совпасть с DRIVER
 #    ниже — иначе cg-session для другого драйвера не заработает), docker login реестра,
 #    docker pull cg-app:<тег> и cg-session:595.91.07-<тег> (переменная DRIVER ниже), docker logout.
@@ -59,6 +60,10 @@
 #    уборки игнорируются (второй Ctrl-C не прерывает её на половине). В stdout — одна строка, id
 #    образа (кроме --keep — там образа в этом запуске не будет); весь остальной вывод — в stderr.
 #
+# Регион — SELECTEL_REGION (как у оркестратора, по умолчанию ru-6): API https://<регион>.cloud.
+# api.selcloud.ru, зона <регион>a (ZONE переопределяет), тип тома universal2.<зона>. Флейвор
+# FLAVOR по умолчанию — GPU-флейвор пула ru-6; в другом регионе его, возможно, придётся задать.
+#
 # Сервер существует и стоит денег 10–30 минут (время сборки шаблона Steam). Образ после сборки —
 # как обычный образ Selectel, тоже занимает место (тариф за хранение) — старые стоит удалять
 # вручную в панели, когда вышел новый релиз. Долгие удалённые шаги (ожидание cloud-init,
@@ -66,14 +71,15 @@
 # скрипт (и запускает уборку), а не держит платный GPU-сервер вечно.
 set -euo pipefail
 
-API="${SEL_API:-https://ru-6.cloud.api.selcloud.ru}"
+REGION="${SELECTEL_REGION:-ru-6}"
+API="${SEL_API:-https://${REGION}.cloud.api.selcloud.ru}"
 IDENTITY="${SEL_IDENTITY:-https://cloud.api.selcloud.ru/identity/v3}"
 STATE_DIR="${HOME}/.cache/cg-selectel"
 EXTERNAL_NET_NAME="external-network"
 SSH_PORT="${SSH_PORT:-443}" # как в measure-instance-start.sh: 22 из части сетей закрыт исходящим фильтром
 REGISTRY="${CG_REGISTRY:-registry.imtechnologies.ru/gamecrate/imt-cloud-gaming}"
 FLAVOR="${FLAVOR:-GL10.8-32768-0-1GPU}"
-ZONE="${ZONE:-ru-6a}"
+ZONE="${ZONE:-${REGION}a}"
 DISK_GB="${BUILD_DISK_GB:-60}" # хватает на базовый образ + cg-app + cg-session + шаблон Steam
 DRIVER="595.91.07" # версия драйвера базового образа Selectel (задача 11 спеки)
 UPLOAD_TIMEOUT=1800 # том -> образ (os-volume_upload_image); столько же ждём "uploading" при уборке
@@ -278,7 +284,10 @@ state_get() { [ -f "$STATE" ] && awk -F= -v k="$1" '$1==k{v=$2} END{print v}' "$
 # --cleanup — единственный путь удаления временных объектов, кроме --keep. Образ Selectel сюда
 # не входит, если он уже active и это было напечатано (remember image_done) — трогает только
 # недособранный (обрыв до active). Порядок — как в measure-instance-start.sh: сначала IP и сервер
-# (том уже знаем из remember vol, а не выясняем из всё ещё живого сервера), потом сеть. Каждое
+# (том обычно уже знаем из remember vol), потом сеть. Тома в состоянии нет (файл состояния
+# старого запуска, обрыв между заказом тома и записью) — спрашиваем у сервера, пока он есть
+# (os-extended-volumes:volumes_attached), а если и сервера нет — ищем том по точному имени
+# запуска (имя = файл состояния без .state). Каждое
 # удаление подтверждается (404) — не подтверждённое остаётся в состоянии и в выводе лога: тогда
 # файл состояния не переименовывается в .done, а функция возвращает 1 (вызывающий код превращает
 # это в ненулевой exit, --cleanup тот же файл можно запустить повторно). Сигналы INT/TERM
@@ -289,6 +298,9 @@ cleanup() {
   log "удаление временного ($STATE)"
   local fip server vol image image_done router subnet net sg key left=""
   fip="$(state_get fip)"; server="$(state_get server)"; vol="$(state_get vol)"
+  local name
+  name="$(state_get name)"
+  [ -n "$name" ] || name="$(basename "${STATE%.state}")"
   image="$(state_get image)"; image_done="$(state_get image_done)"
   router="$(state_get router)"; subnet="$(state_get subnet)"; net="$(state_get net)"
   sg="$(state_get sg)"; key="$(state_get key)"
@@ -297,19 +309,32 @@ cleanup() {
     api DELETE "network/v2.0/floatingips/$fip" >/dev/null 2>&1 || true
     wait_gone "network/v2.0/floatingips/$fip" 60 || left="$left fip:$fip"
   fi
+  if [ -z "$vol" ] && [ -n "$server" ]; then
+    # Том не записан — узнаём у сервера до его удаления (delete_on_termination=false: сам том
+    # переживёт сервер, и без id так и остался бы висеть).
+    vol="$(api GET "compute/v2.1/servers/$server" 2>/dev/null |
+      jq -r '.server["os-extended-volumes:volumes_attached"][0].id // ""' 2>/dev/null || true)"
+  fi
+  if [ -z "$vol" ] && [ -n "$name" ]; then
+    # Ни в состоянии, ни у сервера — ищем по точному имени запуска (с меткой времени, чужой том
+    # с таким именем не совпадёт; jq сверяет имя ещё раз — не полагаемся на фильтр API).
+    vol="$(api GET "volume/v3/volumes?name=$name" 2>/dev/null |
+      jq -r --arg n "$name" '[.volumes[] | select(.name == $n)][0].id // ""' 2>/dev/null || true)"
+  fi
   if [ -n "$server" ]; then
     api DELETE "compute/v2.1/servers/$server" >/dev/null 2>&1 || true
     wait_gone "compute/v2.1/servers/$server" 240 || left="$left server:$server"
   fi
   if [ -n "$vol" ]; then
-    # Если том ещё "uploading" (сборка образа прервана посреди процесса) — DELETE отказывает;
-    # ждём, пока Cinder закончит копировать его в Glance (тот же бюджет, что у ожидания active
-    # образа в основном сценарии), и только потом удаляем — ломать то, что ещё копируется, нельзя.
+    # Если том ещё "uploading" (сборка образа прервана посреди процесса) или ещё создаётся из
+    # базового образа ("creating"/"downloading") — DELETE отказывает; ждём, пока Cinder закончит
+    # (тот же бюджет, что у ожидания active образа в основном сценарии), и только потом удаляем —
+    # ломать то, что ещё копируется, нельзя.
     local t0v vstatus
     t0v="$(now)"
     while :; do
       vstatus="$(api GET "volume/v3/volumes/$vol" 2>/dev/null | jq -r .volume.status 2>/dev/null || true)"
-      [ "$vstatus" != uploading ] && break
+      case "$vstatus" in uploading | creating | downloading) ;; *) break ;; esac
       elapsed_over "$UPLOAD_TIMEOUT" "$t0v" && break
       sleep 5
     done
@@ -372,6 +397,7 @@ NAME="cg-image-build-${tag}-${ts}"
 STATE="$STATE_DIR/$NAME.state"
 : >"$STATE"
 chmod 600 "$STATE"
+remember name "$NAME"
 on_exit_cleanup() { cleanup || exit 1; }
 [ "$keep" = 1 ] || trap on_exit_cleanup EXIT
 trap 'exit 130' INT TERM
@@ -421,19 +447,38 @@ bootcmd:
 EOF
 )"
 
+# Загрузочный том — заранее в Cinder, с именем запуска: id записан в состояние до сервера, так что
+# уборка удалит его при любом обрыве (Nova сама том не именует, а с delete_on_termination:false
+# том, созданный ею из образа, после удаления сервера остался бы висеть неучтённым).
+vol_body="$(jq -n --arg n "$NAME" --arg img "$base_image" --arg z "$ZONE" \
+  --argjson disk "$DISK_GB" --arg vt "universal2.$ZONE" \
+  '{volume:{name:$n,size:$disk,imageRef:$img,volume_type:$vt,availability_zone:$z}}')"
+vol="$(api POST volume/v3/volumes "$vol_body" | jq -r .volume.id)"
+[ -n "$vol" ] && [ "$vol" != null ] || die "Selectel не вернул id загрузочного тома"
+remember vol "$vol"
+log "загрузочный том $vol создаётся из $base_image"
+
+T0="$(now)"
+while :; do
+  vstatus="$(api_retry GET "volume/v3/volumes/$vol" | jq -r .volume.status)"
+  [ "$vstatus" = available ] && break
+  [ "$vstatus" = error ] && die "загрузочный том $vol в состоянии error"
+  elapsed_over 1200 "$T0" && die "загрузочный том $vol не стал available за 20 мин (статус $vstatus)"
+  sleep 5
+done
+
 # delete_on_termination:false — том переживает удаление сервера (как createServer в
 # apps/orchestrator/src/cloud/Selectel.ts): он и станет образом, сервер нам больше не нужен.
-server_body="$(jq -n --arg n "$NAME" --arg f "$flavor_id" --arg img "$base_image" --arg z "$ZONE" \
-  --arg net "$net" --arg sg "$NAME" --arg ud "$user_data" --argjson disk "$DISK_GB" \
-  --arg vt "universal2.$ZONE" \
+server_body="$(jq -n --arg n "$NAME" --arg f "$flavor_id" --arg vol "$vol" --arg z "$ZONE" \
+  --arg net "$net" --arg sg "$NAME" --arg ud "$user_data" \
   '{server:{name:$n,flavorRef:$f,availability_zone:$z,key_name:$n,user_data:$ud,
     networks:[{uuid:$net}],security_groups:[{name:$sg}],
-    block_device_mapping_v2:[{boot_index:0,uuid:$img,source_type:"image",destination_type:"volume",
-      volume_size:$disk,volume_type:$vt,delete_on_termination:false}]}}')"
+    block_device_mapping_v2:[{boot_index:0,uuid:$vol,source_type:"volume",destination_type:"volume",
+      delete_on_termination:false}]}}')"
 
 server="$(api POST compute/v2.1/servers "$server_body" | jq -r .server.id)"
 remember server "$server"
-log "сервер $server создаётся из $base_image"
+log "сервер $server создаётся с тома $vol"
 
 T0="$(now)"
 while :; do
@@ -445,11 +490,6 @@ while :; do
   sleep 3
 done
 log "сервер ACTIVE"
-
-vol="$(api_retry GET "compute/v2.1/servers/$server" |
-  jq -r '.server["os-extended-volumes:volumes_attached"][0].id // ""')"
-[ -n "$vol" ] || die "у сервера нет загрузочного тома"
-remember vol "$vol"
 
 port="$(api GET "network/v2.0/ports?device_id=$server" | jq -r '.ports[0].id')"
 fip_json="$(api POST network/v2.0/floatingips \
