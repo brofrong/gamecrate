@@ -166,6 +166,18 @@ PASSWD="$(head -c 18 /dev/urandom | base64)" docker run -d --name "${name}" --la
   -e CG_MODE=install -e PASSWD \
   "${image}" >/dev/null
 
+# Что растёт и что делает клиент, когда он не входит в цикл (в stderr, перед выходом).
+diagnose() {
+  echo "--- крупнейшее в ${steam} (КБ):" >&2
+  docker exec "${name}" sh -c "du -xk --max-depth=2 '${steam}' 2>/dev/null | sort -n | tail -12" >&2 || true
+  echo "--- файлы, изменённые за минуту (байт):" >&2
+  docker exec "${name}" sh -c "find '${steam}' -type f -mmin -1 -printf '%s %p\n' 2>/dev/null | sort -n | tail -10" >&2 || true
+  echo "--- процессы:" >&2
+  docker exec "${name}" ps -eo pid,etimes,pcpu,rss,comm --sort=-pcpu 2>/dev/null | head -15 >&2 || true
+  echo "--- журналы Steam:" >&2
+  docker exec "${name}" sh -c "tail -n 15 '${steam}/logs/stderr.txt' '${steam}/logs/bootstrap_log.txt' '${steam}/logs/webhelper.txt' 2>/dev/null" >&2 || true
+}
+
 # Ждать, пока клиент Steam войдёт в цикл: есть logs/connection_log.txt и каталог (без logs/,
 # htmlcache/, dumps/) за quiet_sec секунд вырос меньше чем на quiet_growth_kb.
 wait_idle() {
@@ -196,6 +208,7 @@ wait_idle() {
     if [ $((now - start)) -ge "${cycle_timeout_sec}" ]; then
       echo "ОШИБКА: клиент Steam не вошёл в цикл за ${cycle_timeout_sec} с; docker logs:" >&2
       docker logs --tail 50 "${name}" >&2 || true
+      diagnose
       exit 1
     fi
   done
