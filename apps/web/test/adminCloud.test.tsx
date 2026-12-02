@@ -122,6 +122,7 @@ const view = (patch: Partial<AdminCloudView> = {}): AdminCloudView => ({
     floatingIpQuota: 12,
     infra: null,
     createFailures: 1,
+    errorKind: "capacity",
   },
   servers: [
     server({ id: "s1", name: "sel-aaa111", state: "ready", publicIp: "1.2.3.4" }),
@@ -168,6 +169,33 @@ describe("CloudPanel", () => {
     expect(
       screen.getByText("≈ 150 ₽ сегодня · 3200 ₽ за месяц (оценка)"),
     ).toBeTruthy();
+  });
+
+  it("failed server shows why it failed", async () => {
+    renderPanel(
+      view({
+        servers: [
+          server({
+            id: "s3",
+            name: "sel-ccc333",
+            state: "failed",
+            readyAt: null,
+            error: "сервер не стал ACTIVE за 3 мин",
+          }),
+          server({ id: "s4", name: "sel-ddd444", error: "старая ошибка" }),
+        ],
+      }),
+    );
+
+    const failed = (await screen.findByText("sel-ccc333")).closest("tr");
+    if (failed === null) throw new Error("row not found");
+    expect(within(failed).getByText("ошибка")).toBeTruthy();
+    expect(
+      within(failed).getByText("сервер не стал ACTIVE за 3 мин"),
+    ).toBeTruthy();
+
+    // У живого сервера ошибка не показывается.
+    expect(screen.queryByText("старая ошибка")).toBeNull();
   });
 
   it("saving settings sends admin.cloud.update", async () => {

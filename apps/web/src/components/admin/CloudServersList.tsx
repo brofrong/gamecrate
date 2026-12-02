@@ -123,6 +123,13 @@ export function CloudServersList({
                 >
                   {cloudServerStateLabel(server.state)}
                 </Badge>
+                {/* Почему сервер не поднялся — только у упавших (у живых `error`
+                    может остаться от прошлого и только путал бы). */}
+                {server.state === "failed" && server.error !== null && (
+                  <p className="mt-1 max-w-xs text-xs break-words text-destructive">
+                    {server.error}
+                  </p>
+                )}
               </td>
               <td className={cn(td, "whitespace-nowrap")}>{age(server, now)}</td>
               <td className={cn(td, "text-muted-foreground")}>

@@ -114,6 +114,7 @@ describe("admin.cloud", () => {
             floatingIpQuota: 5,
             infra: null,
             createFailures: 0,
+            errorKind: null,
           },
         });
         const rpc = yield* client;
@@ -125,6 +126,34 @@ describe("admin.cloud", () => {
       }),
     );
     expect(result).toBe("maxAboveQuota");
+  });
+
+  it("update with unlimited ip quota (-1) is accepted", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* db.insert(settings).values({
+          key: cloudStatusKey,
+          value: {
+            checkedAt: new Date().toISOString(),
+            error: null,
+            pausedUntil: null,
+            tokenExpiresAt: null,
+            floatingIpQuota: -1, // OpenStack: -1 — квоты нет
+            infra: null,
+            createFailures: 0,
+            errorKind: null,
+          },
+        });
+        const rpc = yield* client;
+        return yield* rpc["admin.cloud.update"]({
+          ...defaultCloudSettings,
+          minServers: 0,
+          maxServers: 5,
+        });
+      }),
+    );
+    expect(result).toMatchObject({ maxServers: 5 });
   });
 
   it("addServer inserts requested row and refuses at max", async () => {

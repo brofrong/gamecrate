@@ -234,8 +234,10 @@ export const updateCloudSettings = (
     }
 
     const status = yield* loadCloudStatus;
+    // OpenStack отдаёт -1, когда квоты нет, — тогда максимум не ограничен.
     if (
       status.floatingIpQuota !== null &&
+      status.floatingIpQuota >= 0 &&
       value.maxServers > status.floatingIpQuota - 1
     ) {
       return "maxAboveQuota" as const;
