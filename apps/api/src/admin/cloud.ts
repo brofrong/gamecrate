@@ -124,9 +124,18 @@ const cloudSpend = (
 /**
  * Данные блока «Облако Selectel» (`admin.cloud.get`): настройки, статус
  * (`null` — проверок Selectel ещё не было, нет записи `cloudStatus` в
- * `settings`), список серверов («живые» + удалённые за 7 дней, новые
- * сверху) и оценка расхода. `busy`/`deleteRequested` — по самой строке и
- * `workerBusy` (@cg/db).
+ * `settings`), список серверов и оценка расхода. `busy`/`deleteRequested` —
+ * по самой строке и `workerBusy` (@cg/db).
+ *
+ * Список серверов — «живые» (`LIVE_CLOUD_STATES`) + `deleting`/`failed` без
+ * ограничения по возрасту, + `deleted` за последние 7 дней (новые сверху).
+ * `deleting`/`failed` не входят в `LIVE_CLOUD_STATES` (в счёт
+ * мин/макс/занятых воркеров они не идут), но это не повод прятать их из
+ * админки: `CloudScaler` держит такую строку (без `deletedAt`) до тех пор,
+ * пока воркер занят (`workerBusy`) — это может быть вся игровая сессия, а
+ * `failed` может застрять и дольше при повторяющихся ошибках Selectel.
+ * Админ, нажавший «удалить» на занятом сервере, или увидевший ошибку, не
+ * должен на это время терять сервер и его `error` из вида.
  */
 export const adminCloudGet = (
   now: Date,
@@ -147,7 +156,11 @@ export const adminCloudGet = (
       .from(cloudServers)
       .where(
         or(
-          inArray(cloudServers.state, [...LIVE_CLOUD_STATES]),
+          inArray(cloudServers.state, [
+            ...LIVE_CLOUD_STATES,
+            "deleting",
+            "failed",
+          ]),
           and(
             eq(cloudServers.state, "deleted"),
             gte(cloudServers.deletedAt, sevenDaysAgo),
