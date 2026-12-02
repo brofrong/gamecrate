@@ -13,9 +13,11 @@ import {
   games,
   installJobs,
   loadCloudSettings,
+  loadCloudStatus,
   regions,
   retireWorker,
   saveCloudSettings,
+  saveCloudStatus,
   sessions,
   settings,
   sha256Hex,
@@ -292,4 +294,30 @@ describe("cloud settings", () => {
       }),
     ).toThrow();
   });
+});
+
+describe("cloud status", () => {
+  it("record of the previous version without createFailures decodes it as 0", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        expect((yield* loadCloudStatus).createFailures).toBe(0);
+        yield* db.insert(settings).values({
+          key: "cloudStatus",
+          value: {
+            checkedAt: "2026-12-01T10:00:00.000Z",
+            error: "квота",
+            pausedUntil: "2026-12-01T10:01:00.000Z",
+            tokenExpiresAt: null,
+            floatingIpQuota: 12,
+            infra: null,
+          },
+        });
+        const loaded = yield* loadCloudStatus;
+        expect(loaded.error).toBe("квота");
+        expect(loaded.createFailures).toBe(0);
+        yield* saveCloudStatus({ ...loaded, createFailures: 3 });
+        expect((yield* loadCloudStatus).createFailures).toBe(3);
+      }),
+    ));
 });

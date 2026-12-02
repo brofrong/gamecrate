@@ -4,7 +4,7 @@
 // `SessionSettings`/`sessionSettingsKey` в `settings.ts` — читает и api
 // (админка), и оркестратор, отсюда общие схемы в `@cg/rpc`, а функции
 // чтения/записи — в `@cg/db` (`loadCloudSettings` и т. д.), а не в apps/api.
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 /** Ключ настроек облака в таблице `settings`. */
 export const cloudSettingsKey = "cloud";
@@ -138,6 +138,10 @@ export type CloudInfra = typeof CloudInfra.Type;
  * - `floatingIpQuota` — квота плавающих IP проекта; `null` — не узнавали.
  * - `infra` — id однократной инфраструктуры (`CloudInfra`); `null` — ещё не
  *   создана.
+ * - `createFailures` — сколько созданий подряд провалилось (шаг нарастающей
+ *   задержки `pausedUntil`: после n-й ошибки пауза min(30 с × 2^(n−1),
+ *   10 мин)); сбрасывается в 0, когда какой-нибудь сервер становится `ready`.
+ *   Нет в записи прежней версии — 0.
  */
 export const CloudProviderStatus = Schema.Struct({
   checkedAt: Schema.String,
@@ -146,6 +150,9 @@ export const CloudProviderStatus = Schema.Struct({
   tokenExpiresAt: Schema.NullOr(Schema.String),
   floatingIpQuota: Schema.NullOr(Schema.Int),
   infra: Schema.NullOr(CloudInfra),
+  createFailures: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(0)),
+  ),
 });
 export type CloudProviderStatus = typeof CloudProviderStatus.Type;
 

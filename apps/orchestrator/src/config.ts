@@ -86,8 +86,8 @@ const registryOrNone: Config.Config<Option.Option<RegistryCredentials>> =
     }),
   );
 
-/** Описание переменных окружения оркестратора. */
-export const orchestratorConfig = Config.all({
+/** Описание переменных окружения оркестратора (без производных значений). */
+const orchestratorEnv = Config.all({
   port: Config.Port("ORCHESTRATOR_PORT").pipe(Config.withDefault(3001)),
   databaseUrl: Config.Redacted("DATABASE_URL"),
   /**
@@ -133,7 +133,27 @@ export const orchestratorConfig = Config.all({
    * тот формат — ConfigError при старте; значение в ошибку не попадает.
    */
   seedKey: base64Key32("SEED_KEY"),
+  /** Сырое `CLOUD_INSTALL_TAG`; итоговое значение — `cloudInstallTag` ниже. */
+  cloudInstallTagEnv: Config.option(Config.String("CLOUD_INSTALL_TAG")),
 });
+
+/**
+ * Конфигурация оркестратора. `cloudInstallTag` — метка установки облака
+ * Selectel (`cg-managed=<метка>` в метаданных серверов и дисков и в тегах IP
+ * и сети, спека «Метка установки»): `CLOUD_INSTALL_TAG`, по умолчанию — хост
+ * публичного адреса главного (`gamecrate.srv5.wbrofrong.ru`). Прод и стенд в
+ * одном проекте Selectel должны иметь разные метки — тогда сверка одного не
+ * трогает серверы другого.
+ */
+export const orchestratorConfig = orchestratorEnv.pipe(
+  Config.map(({ cloudInstallTagEnv, ...values }) => ({
+    ...values,
+    cloudInstallTag: Option.getOrElse(
+      Option.filter(cloudInstallTagEnv, (tag) => tag.trim() !== ""),
+      () => new URL(values.publicUrl).host,
+    ),
+  })),
+);
 
 export type OrchestratorConfigValues = Config.Success<
   typeof orchestratorConfig
