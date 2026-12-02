@@ -13,15 +13,17 @@ import * as CloudScaler from "../src/cloud/CloudScaler";
 import { CLOUD_ZONE } from "../src/cloud/cloudRows";
 import { reconcile } from "../src/cloud/reconcile";
 import type { CreateServerRequest } from "../src/cloud/Selectel";
-import { Selectel } from "../src/cloud/Selectel";
+import { Selectel, SelectelError } from "../src/cloud/Selectel";
 import type { OrchestratorConfig } from "../src/config";
 import {
   at,
   type Env,
   fakeInfra,
   type FakeSelectel,
+  insertSession,
   makeFakeSelectel,
   run,
+  seedUsers,
   seedWorker,
   TestOrchestratorConfig,
 } from "./support";
@@ -55,7 +57,7 @@ const orderReq = (metadata: Record<string, string>): CreateServerRequest => ({
 });
 
 describe("reconcile", () => {
-  it("orphan server with our tag and no row is deleted with its volume", () =>
+  it("orphan server with our tag and no row is deleted, its disk swept next pass", () =>
     runReconcile((sel) =>
       Effect.gen(function* () {
         const selectel = yield* Selectel;
@@ -64,9 +66,46 @@ describe("reconcile", () => {
         );
         const volumeId = sel.state.servers.get(server.id)!.volumeIds[0]!;
 
+        // Проход 1: сервер удалён (у фейка это сразу отвязывает диск, Nova в
+        // проде сделала бы то же асинхронно), диск помечен нашей меткой —
+        // правило 4 этого прохода его не видит (список дисков читался до
+        // того, как диск получил метку).
         yield* reconcile(T0, TAG);
-
         expect(sel.state.servers.has(server.id)).toBe(false);
+        expect(sel.state.volumes.has(volumeId)).toBe(true);
+        expect(sel.state.volumes.get(volumeId)!.metadata["cg-managed"]).toBe(TAG);
+
+        // Проход 2: теперь помеченный свободный диск виден и удаляется.
+        yield* reconcile(at(T0, 60), TAG);
+        expect(sel.state.volumes.has(volumeId)).toBe(false);
+      }),
+    ));
+
+  it("boot disk of an orphan survives one pass while Nova deletes the server (finding 1)", () =>
+    runReconcile((sel) =>
+      Effect.gen(function* () {
+        const selectel = yield* Selectel;
+        sel.state.deleteDelayed = true;
+        const server = yield* selectel.createServer(
+          orderReq({ "cg-managed": TAG, "cg-server": crypto.randomUUID() }),
+        );
+        const volumeId = sel.state.servers.get(server.id)!.volumeIds[0]!;
+
+        // Проход 1: диск помечен (на будущее), удаление сервера запрошено, но
+        // Nova ещё не исполнила его — сервер и диск («in-use») целы.
+        yield* reconcile(T0, TAG);
+        expect(sel.state.servers.has(server.id)).toBe(true);
+        expect(sel.state.volumes.get(volumeId)!.metadata["cg-managed"]).toBe(TAG);
+        expect(sel.state.volumes.get(volumeId)!.status).toBe("in-use");
+
+        // Nova наконец удалила сервер и отвязала диск (у фейка нет таймера,
+        // который довёл бы `deleteDelayed` до конца, — имитируем напрямую).
+        sel.state.servers.delete(server.id);
+        sel.state.volumes.get(volumeId)!.status = "available";
+
+        // Проход 2: сервера в Selectel уже нет, правило 4 забирает
+        // освободившийся помеченный диск.
+        yield* reconcile(at(T0, 60), TAG);
         expect(sel.state.volumes.has(volumeId)).toBe(false);
       }),
     ));
@@ -215,13 +254,16 @@ describe("reconcile", () => {
       }),
     ));
 
-  it("orphan server of a failed row, and a duplicate of a live row's server, are both deleted", () =>
+  it("orphan server of a failed row that never recorded it, and a duplicate of a live row's server, are both deleted", () =>
     runReconcile((sel) =>
       Effect.gen(function* () {
         const db = yield* Db;
         const selectel = yield* Selectel;
 
-        // Строка `failed` — её сервер больше никому не нужен.
+        // Строка `failed`, у которой `osServerId` так и остался `null`
+        // (упала до записи) — её сервер в Selectel всё же есть и больше
+        // никому не нужен (round 1, finding 2: «строка failed с osServerId
+        // null — сервер всё равно удаляется»).
         const failedRowId = crypto.randomUUID();
         const failedServer = yield* selectel.createServer(
           orderReq({ "cg-managed": TAG, "cg-server": failedRowId }),
@@ -232,7 +274,7 @@ describe("reconcile", () => {
           state: "failed",
           imageId: "img-1",
           flavorId: "3101",
-          osServerId: failedServer.id,
+          osServerId: null,
           error: "test",
           createdAt: at(T0, -10),
         });
@@ -283,6 +325,61 @@ describe("reconcile", () => {
         yield* reconcile(T0, TAG);
 
         expect(sel.state.fips.has(fip.id)).toBe(true);
+      }),
+    ));
+
+  it("a deleting row's own server is left to teardown even while its worker is busy (finding 2)", () =>
+    runReconcile((sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const selectel = yield* Selectel;
+        yield* seedUsers("u-busy");
+        yield* seedWorker("sel-busy", { token: "tok-sel-busy" });
+        const rowId = crypto.randomUUID();
+        const server = yield* selectel.createServer(
+          orderReq({ "cg-managed": TAG, "cg-server": rowId }),
+        );
+        yield* db.insert(cloudServers).values({
+          id: rowId,
+          name: "sel-busy",
+          workerId: "sel-busy",
+          state: "deleting",
+          imageId: "img-1",
+          flavorId: "3101",
+          osServerId: server.id,
+          createdAt: at(T0, -600),
+          deletingAt: at(T0, -5),
+        });
+        // Сессия держит слот воркера — `teardown` не удалит сервер, пока она
+        // не освободится. Сверка не должна обходить эту проверку.
+        yield* insertSession({
+          id: "sess-busy",
+          userId: "u-busy",
+          state: "playing",
+          workerId: "sel-busy",
+          slot: 0,
+        });
+
+        yield* reconcile(T0, TAG);
+
+        expect(sel.state.servers.has(server.id)).toBe(true);
+        expect(sel.callsOf("deleteServer")).toHaveLength(0);
+      }),
+    ));
+
+  it("Selectel not configured is skipped silently, not logged as an error (finding 3)", () =>
+    runReconcile((sel) =>
+      Effect.gen(function* () {
+        sel.fail(
+          "listServers",
+          new SelectelError({ kind: "notConfigured", message: "нет учётных данных", status: null }),
+        );
+
+        // Не падает и не кидает — фоновый цикл иначе писал бы это в лог
+        // каждую минуту для любой установки без Selectel.
+        yield* reconcile(T0, TAG);
+
+        expect(sel.callsOf("listServers")).toHaveLength(1);
       }),
     ));
 });

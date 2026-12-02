@@ -5,12 +5,21 @@
 // только объекты с нашей меткой (`cg-managed = tag`); чужие объекты и
 // объекты вовсе без метки не задевает ни при каких условиях.
 //
-// Правила (сверены с постановщиком задачи):
-// 1. Сервер с нашей меткой — потерянный (удалить вместе с его дисками),
-//    если строки `cg-server` нет в базе, строка не «живая»
-//    (`LIVE_CLOUD_STATES`, например `failed`/`deleted`), либо у строки свой
-//    `osServerId`, отличный от этого сервера (дубликат из-за неоднозначного
-//    повтора `createServer` — настоящий сервер строки остаётся цел).
+// Правила (сверены с постановщиком задачи; исправления после review Round 1
+// отмечены отдельно):
+// 1. Сервер с нашей меткой «принадлежит» строке, если строка есть, она не
+//    `deleted`, и её `osServerId` совпадает с этим сервером — либо строка
+//    `creating` и `osServerId` ещё `null` (сервер только заказан, строку
+//    доведёт правило 2). Иначе сервер потерянный: диски сначала помечаются
+//    нашей меткой (их может быть нельзя удалить прямо сейчас — Nova
+//    отвязывает диск от сервера только после того, как сам сервер исчезнет,
+//    `teardown` в `cloudRows.ts` ждёт того же; правило 4 забирает такой диск
+//    следующим проходом, когда он освободится), затем запрашивается
+//    удаление сервера. Так настоящий сервер строки (его `osServerId`
+//    совпадает) не трогается, а свой сервер строки `failed`/`deleting` —
+//    тоже не трогается здесь, его удаляет `teardown` с проверкой занятости
+//    воркера (round 1, finding 2): здесь нечего удалять у таких строк, если
+//    только `osServerId` не разъехался.
 // 2. Строка `creating` без `osServerId` старше 2 мин (от `createdAt` —
 //    момента заказа сервера, Ruling D): среди сверенных серверов есть
 //    сервер с её `cg-server` — записать `osServerId`; нет — `failed`.
@@ -26,6 +35,15 @@
 //    принадлежащий ни одной живой строке (её `floatingIpId`) — потерянные,
 //    удалить. Диск/IP, который живая строка только заказала (ещё не успела
 //    записать дальше), своей меткой числится за ней и не трогается.
+//
+// Round 1, finding 3: саму сверку запускать безусловно можно — её работа
+// именно в том, чтобы находить объекты Selectel без строки в базе. А вот
+// фоновый цикл (`CloudScaler.reconcileIfNeeded`) вызывает её не каждый раз:
+// если облако выключено и ни одной «небезразличной» строки нет (то же
+// условие, что у обычного тика) — Selectel не трогаем вовсе, иначе установка
+// без него или с выключенным облаком ходила бы туда каждую минуту зря.
+// Ошибка `notConfigured` (нет учётных данных) из самой сверки — не в лог, а
+// просто пропустить проход (ниже, в `Effect.catch`).
 import { cloudServers, Db, LIVE_CLOUD_STATES } from "@cg/db";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -66,7 +84,10 @@ export const reconcile = (
     // Сверке нужны полные списки: частичный список из-за сбоя одного вызова
     // дал бы ложные «потерянные» объекты — лучше пропустить весь проход и
     // повторить его в следующий раз (ошибка ниже уходит наружу через `yield*`
-    // и ловится общим `Effect.catch` в самом конце).
+    // и ловится общим `Effect.catch` в самом конце). Сам проход вызывающая
+    // сторона (`CloudScaler.reconcileIfNeeded`, round 1 finding 3) и так не
+    // запускает, если облаку ничего сверять не нужно — здесь эта проверка не
+    // дублируется, иначе сверка не поймала бы потерянный объект без строки.
     const servers = (yield* selectel.listServers()).filter(
       (server) => server.metadata["cg-managed"] === tag,
     );
@@ -79,18 +100,31 @@ export const reconcile = (
     const rowById = new Map<string, CloudRow>(rows.map((row) => [row.id, row]));
     const liveRows = rows.filter((row) => LIVE_CLOUD_STATES.includes(row.state));
 
-    // 1. Потерянные серверы (правило 1).
+    // 1. Потерянные серверы (правило 1, с исправлением finding 2).
     for (const server of servers) {
       const rowId = server.metadata["cg-server"];
       const row = rowId === undefined ? undefined : rowById.get(rowId);
-      const orphan =
-        row === undefined ||
-        !LIVE_CLOUD_STATES.includes(row.state) ||
-        (row.osServerId !== null && row.osServerId !== server.id);
-      if (!orphan) continue;
-      yield* bestEffort("deleteServer", server.id, selectel.deleteServer(server.id));
+      const belongs =
+        row !== undefined &&
+        row.state !== "deleted" &&
+        (row.osServerId === server.id ||
+          (row.osServerId === null && row.state === "creating"));
+      if (belongs) continue;
+      // Finding 1: сначала метка, потом удаление сервера. Диск Nova
+      // отвязывает только после того, как сам сервер исчезнет (как и
+      // `teardown`), так что `deleteVolume` прямо сейчас почти наверняка
+      // упадёт «диск подключён» — лучшим усилием подождать правило 4, когда
+      // диск станет `available` в следующем проходе.
       for (const volumeId of server.volumeIds)
-        yield* bestEffort("deleteVolume", volumeId, selectel.deleteVolume(volumeId));
+        yield* bestEffort(
+          "tagVolume",
+          volumeId,
+          selectel.tagVolume(volumeId, {
+            "cg-managed": tag,
+            "cg-server": rowId ?? server.id,
+          }),
+        );
+      yield* bestEffort("deleteServer", server.id, selectel.deleteServer(server.id));
     }
 
     // 2. Строка `creating` без `osServerId` старше 2 мин — усыновить или завалить (правило 2).
@@ -137,10 +171,15 @@ export const reconcile = (
     }
   }).pipe(
     Effect.catch((error: SelectelError) =>
-      Effect.logWarning("Cloud reconcile skipped: Selectel error", {
-        kind: error.kind,
-        error: error.message,
-      }),
+      // Finding 3: без учётных данных (`notConfigured`) установка без
+      // Selectel писала бы это предупреждение каждую минуту — пропускаем
+      // проход молча, прочие ошибки Selectel в лог как раньше.
+      error.kind === "notConfigured"
+        ? Effect.void
+        : Effect.logWarning("Cloud reconcile skipped: Selectel error", {
+            kind: error.kind,
+            error: error.message,
+          }),
     ),
     Effect.catchDefect((defect) =>
       Effect.logError("Cloud reconcile crashed", String(defect)),

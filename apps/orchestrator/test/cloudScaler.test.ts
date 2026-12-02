@@ -978,4 +978,41 @@ describe("CloudScaler.tick", () => {
         expect(yield* rows()).toHaveLength(0);
       }),
     ));
+
+  // Round 1, finding 3: фоновый цикл вызывает сверку раз в RECONCILE_EVERY
+  // тиков через `reconcileIfNeeded` — она не должна ходить в Selectel, когда
+  // облаку (как тику) нечего сверять, иначе установка без Selectel или с
+  // выключенным облаком писала бы предупреждение каждую минуту.
+  it("reconcileIfNeeded skips Selectel when cloud is disabled and nothing is pending", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        // Настроек нет совсем (как на свежей установке) — `defaultCloudSettings.enabled === false`,
+        // и ни одной строки `cloud_servers`.
+        yield* CloudScaler.reconcileIfNeeded(T0, TAG);
+
+        expect(sel.state.calls).toHaveLength(0);
+      }),
+    ));
+
+  it("reconcileIfNeeded still runs while a row is pending even if cloud is disabled", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        // Облако выключили, но строка `deleting` ещё доводится до конца —
+        // сверка должна её видеть, а не молчать до следующего включения.
+        yield* db.insert(cloudServers).values({
+          name: "sel-pending",
+          state: "deleting",
+          imageId: "img-1",
+          flavorId: "3101",
+          osServerId: "srv-does-not-exist",
+          createdAt: at(T0, -60),
+          deletingAt: at(T0, -5),
+        });
+
+        yield* CloudScaler.reconcileIfNeeded(T0, TAG);
+
+        expect(sel.callsOf("listServers")).toHaveLength(1);
+      }),
+    ));
 });

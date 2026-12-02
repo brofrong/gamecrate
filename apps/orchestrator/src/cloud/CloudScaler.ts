@@ -485,6 +485,25 @@ export const tick = (
     yield* saveCloudStatus(status);
   });
 
+/**
+ * Сверка (Task 5) — только если есть, что сверять: то же условие, что у
+ * обычного тика выше (round 1 finding 3). Облако выключено и ни одной
+ * «небезразличной» строки нет — сама `reconcile` не вызывается вовсе,
+ * иначе установка без Selectel (или с выключенным облаком) ходила бы туда
+ * каждую минуту понапрасну. `reconcile` сама по себе условия не проверяет —
+ * её работа именно в том, чтобы находить объекты Selectel без строки в базе.
+ */
+export const reconcileIfNeeded = (
+  now: Date,
+  tag: string,
+): Effect.Effect<void, never, Db | Selectel> =>
+  Effect.gen(function* () {
+    const settings = yield* loadCloudSettings;
+    const pending = yield* rowsIn([...LIVE_CLOUD_STATES, "deleting", "failed"]);
+    if (!settings.enabled && pending.length === 0) return;
+    yield* reconcile(now, tag);
+  });
+
 /** Фоновый цикл автомасштабирования (каждые 5 с); сбои прохода логируются. */
 export const layer: Layer.Layer<
   never,
@@ -502,7 +521,7 @@ export const layer: Layer.Layer<
       if (ticksSinceReconcile < RECONCILE_EVERY) return;
       ticksSinceReconcile = 0;
       const config = yield* OrchestratorConfig;
-      yield* reconcile(now, config.cloudInstallTag);
+      yield* reconcileIfNeeded(now, config.cloudInstallTag);
     });
     yield* step.pipe(
       Effect.catchCause((cause) =>
