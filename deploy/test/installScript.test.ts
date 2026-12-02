@@ -138,6 +138,7 @@ beforeEach(() => {
   sandbox.url = `http://127.0.0.1:${server.port}`;
 
   // docker: журнал вызовов; NVIDIA runtime есть; пароль `login` — в отдельный файл (stdin).
+  // `docker run` (проба GBM-ссылки toolkit) успешна, только если в песочнице есть файл toolkit-gbm.
   // Сети cg-sessions нет, пока в песочнице нет файла network (тогда его строка — IPAM сети);
   // cg-agent запущен и в логе подключение, пока нет файла no-connect; за ним ещё 500 строк —
   // `docker logs | grep -q` под pipefail на таком логе ловил SIGPIPE (ложное «не подключился»).
@@ -149,6 +150,7 @@ case "$1" in
 info) echo '{"nvidia":{"path":"nvidia-container-runtime"},"runc":{"path":"runc"}}' ;;
 compose) case "$*" in *version*) echo "Docker Compose version v2.30.0" ;; esac ;;
 login) cat > "${dir}/login-stdin" ;;
+run) [ -e "${dir}/toolkit-gbm" ] || exit 1 ;;
 network) if [ "$2" = inspect ]; then [ -e "${dir}/network" ] || exit 1; cat "${dir}/network"; fi ;;
 inspect) case "$*" in *StartedAt*) echo "${STARTED_AT}" ;; *) echo true ;; esac ;;
 logs) [ -e "${dir}/no-connect" ] || echo "level=INFO msg=\"Connected to orchestrator\""; i=0; while [ $i -lt 500 ]; do i=$((i + 1)); echo "level=INFO msg=\"Command received\" n=$i"; done ;;
@@ -262,6 +264,18 @@ describe("install.sh", () => {
     );
     expect(existsSync(join(sandbox.root, "opt"))).toBe(false);
     expect(existsSync(join(sandbox.root, "srv"))).toBe(false);
+  });
+
+  it("leaves GBM_ALLOCATOR_PATH empty when the NVIDIA toolkit provides the GBM link", async () => {
+    writeFileSync(join(sandbox.dir, "toolkit-gbm"), "");
+    const r = await install(["--public-ip", "203.0.113.7", CODE]);
+    expect(r.exitCode).toBe(0);
+    expect(r.log).toContain(
+      `docker run --rm --runtime nvidia --gpus all --network none --entrypoint test ${SESSION_IMAGE} -e /usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so`,
+    );
+    const env = readFileSync(envFile(), "utf8").split("\n");
+    expect(env).toContain("GBM_ALLOCATOR_PATH=");
+    expect(r.stdout).toContain("подкладывает nvidia-container-toolkit");
   });
 
   it("enrolls, writes .env with mode 600 and starts the agent", async () => {

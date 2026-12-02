@@ -77,6 +77,8 @@ IDENTITY="${SEL_IDENTITY:-https://cloud.api.selcloud.ru/identity/v3}"
 STATE_DIR="${HOME}/.cache/cg-selectel"
 EXTERNAL_NET_NAME="external-network"
 SSH_PORT="${SSH_PORT:-443}" # как в measure-instance-start.sh: 22 из части сетей закрыт исходящим фильтром
+SSH_WAIT="${SSH_WAIT:-900}" # с, всего на ssh (со сменами IP)
+FIP_ROTATE="${FIP_ROTATE:-150}" # с без ssh на одном плавающем IP до его замены (см. new_fip)
 REGISTRY="${CG_REGISTRY:-registry.imtechnologies.ru/gamecrate/imt-cloud-gaming}"
 FLAVOR="${FLAVOR:-GL10.8-32768-0-1GPU}"
 ZONE="${ZONE:-${REGION}a}"
@@ -279,6 +281,7 @@ wait_gone() {
 STATE=""
 remember() { printf '%s=%s\n' "$1" "$2" >>"$STATE"; }
 state_get() { [ -f "$STATE" ] && awk -F= -v k="$1" '$1==k{v=$2} END{print v}' "$STATE"; }
+state_all() { [ -f "$STATE" ] && awk -F= -v k="$1" '$1==k{print $2}' "$STATE" | sort -u; }
 
 # Срабатывает и при ошибке (set -e, trap EXIT), и по успешному завершению, и напрямую из
 # --cleanup — единственный путь удаления временных объектов, кроме --keep. Образ Selectel сюда
@@ -305,10 +308,11 @@ cleanup() {
   router="$(state_get router)"; subnet="$(state_get subnet)"; net="$(state_get net)"
   sg="$(state_get sg)"; key="$(state_get key)"
 
-  if [ -n "$fip" ]; then
+  # IP может быть несколько (смена «глухого» адреса при ожидании ssh) — удаляем все записанные.
+  for fip in $(state_all fip); do
     api DELETE "network/v2.0/floatingips/$fip" >/dev/null 2>&1 || true
     wait_gone "network/v2.0/floatingips/$fip" 60 || left="$left fip:$fip"
-  fi
+  done
   if [ -z "$vol" ] && [ -n "$server" ]; then
     # Том не записан — узнаём у сервера до его удаления (delete_on_termination=false: сам том
     # переживёт сервер, и без id так и остался бы висеть).
@@ -393,7 +397,8 @@ if [ -n "$cleanup_file" ]; then
 fi
 
 ts="$(date +%Y%m%d-%H%M%S)"
-NAME="cg-image-build-${tag}-${ts}"
+# Имя ключа Nova допускает только [A-Za-z0-9 _-]; точки тега (v0.1.8-rc.2) заменяем.
+NAME="cg-image-build-${tag//[^A-Za-z0-9_-]/-}-${ts}"
 STATE="$STATE_DIR/$NAME.state"
 : >"$STATE"
 chmod 600 "$STATE"
@@ -438,12 +443,24 @@ flavor_id="$(jq -r .id <<<"$flavor_json")"
 
 # user_data: sshd дополнительно слушает $SSH_PORT (часть сетей блокирует исходящий 22) — тот же
 # приём, что в measure-instance-start.sh.
+# runcmd запускает netdiag.sh — сетевой отчёт в последовательную консоль (доходят ли входящие SYN до
+# гостя); при «ssh не отвечает» его хвост попадает в лог сборки. serial-getty маскируется, чтобы
+# agetty не перехватывал ttyS0 (как в measure-instance-start.sh).
+netdiag_b64="$(base64 <"$(dirname "$0")/netdiag.sh" | tr -d '\n')"
 user_data="$(cat <<EOF | base64 | tr -d '\n'
 #cloud-config
+write_files:
+  - path: /root/cg-netdiag.sh
+    permissions: '0755'
+    encoding: b64
+    content: $netdiag_b64
 bootcmd:
+  - systemctl mask --runtime --now serial-getty@ttyS0.service
   - printf 'Port 22\\nPort $SSH_PORT\\n' > /etc/ssh/sshd_config.d/00-cg-port.conf
   - systemctl daemon-reload
   - if systemctl is-enabled -q ssh.socket; then systemctl restart --no-block ssh.socket; else systemctl restart --no-block ssh.service; fi
+runcmd:
+  - systemd-run --unit cg-netdiag /root/cg-netdiag.sh $SSH_PORT 900 ${NETDIAG_WATCH_IP:-}
 EOF
 )"
 
@@ -492,12 +509,26 @@ done
 log "сервер ACTIVE"
 
 port="$(api GET "network/v2.0/ports?device_id=$server" | jq -r '.ports[0].id')"
-fip_json="$(api POST network/v2.0/floatingips \
-  "{\"floatingip\":{\"floating_network_id\":\"$ext_net\",\"port_id\":\"$port\"}}")"
-fip="$(jq -r .floatingip.id <<<"$fip_json")"
-ip="$(jq -r .floatingip.floating_ip_address <<<"$fip_json")"
-remember fip "$fip"
-log "публичный IP: $ip"
+# Плавающий IP: сначала создаётся без порта и записывается в состояние, потом привязывается.
+# У Selectel часть новых адресов не получает входящий TCP (ICMP проходит, SYN до гостя не доходят
+# ни через 15 минут; другой адрес на том же сервере открывается за секунды — замеры 2026-12-02),
+# поэтому ожидание ssh ниже меняет «глухой» адрес на новый. Новый берётся до освобождения старого,
+# иначе Neutron может выдать тот же самый.
+fip=""
+new_fip() {
+  local old="$fip" fip_json
+  fip_json="$(api POST network/v2.0/floatingips "{\"floatingip\":{\"floating_network_id\":\"$ext_net\"}}")"
+  fip="$(jq -r .floatingip.id <<<"$fip_json")"
+  ip="$(jq -r .floatingip.floating_ip_address <<<"$fip_json")"
+  remember fip "$fip"
+  if [ -n "$old" ]; then
+    api DELETE "network/v2.0/floatingips/$old" >/dev/null || true
+    wait_gone "network/v2.0/floatingips/$old" 60 || true
+  fi
+  api PUT "network/v2.0/floatingips/$fip" "{\"floatingip\":{\"port_id\":\"$port\"}}" >/dev/null
+  log "публичный IP: $ip"
+}
+new_fip
 
 # --- ssh: вход в реестр, образы релиза, каталоги, шаблон клиента Steam, зачистка ------------------
 # ServerAliveInterval/CountMax — если сетевой путь до гостя тихо умер (не упавшая команда, а
@@ -507,6 +538,7 @@ SSH_OPTS=(-i "$KEY" -p "$SSH_PORT" -o StrictHostKeyChecking=no -o UserKnownHosts
   -o LogLevel=ERROR -o ConnectTimeout=6 -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10)
 user=""
 T0="$(now)"
+T_IP="$T0"
 while :; do
   for u in root ubuntu; do
     if ssh "${SSH_OPTS[@]}" "$u@$ip" true 2>/dev/null; then
@@ -515,7 +547,18 @@ while :; do
     fi
   done
   [ -n "$user" ] && break
-  elapsed_over 300 "$T0" && die "ssh не отвечает за 5 мин ($ip:$SSH_PORT)"
+  if ! elapsed_over "$SSH_WAIT" "$T0" && elapsed_over "$FIP_ROTATE" "$T_IP"; then
+    log "ssh молчит ${FIP_ROTATE} с на $ip — меняю плавающий IP"
+    new_fip
+    T_IP="$(now)"
+  fi
+  if elapsed_over "$SSH_WAIT" "$T0"; then
+    log "последняя ошибка ssh: $(ssh "${SSH_OPTS[@]}" -o LogLevel=INFO "ubuntu@$ip" true 2>&1 | tail -2 | tr '\n' ' ')"
+    log "сетевой отчёт сервера (консоль, CGNET):"
+    api POST "compute/v2.1/servers/$server/action" '{"os-getConsoleOutput":{"length":400}}' |
+      jq -r .output | tr -d '\r' | grep 'CGNET' | tail -25 >&2 || true
+    die "ssh не отвечает за $SSH_WAIT с ($ip:$SSH_PORT)"
+  fi
   sleep 5
 done
 R='sudo'; [ "$user" = root ] && R=''
@@ -579,6 +622,12 @@ done
   echo "ОШИБКА: libnvidia-allocator.so.${driver} не найден (ни в nvidia/current/, ни рядом) — deploy/worker/install.sh:191 отклонит такой воркер, собирать образ дальше бессмысленно" >&2
   exit 1
 }
+# Как install.sh после docker pull: ссылку GBM подкладывает сам toolkit — без своих монтирований.
+if docker run --rm --runtime nvidia --gpus all --network none --entrypoint test "$session_image" \
+  -e /usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so </dev/null >/dev/null 2>&1; then
+  echo "==> GBM-бэкенд NVIDIA подкладывает nvidia-container-toolkit — без своих монтирований"
+  gbm=""
+fi
 dirs=(/srv/cloud-gaming /srv/cloud-gaming/library /srv/cloud-gaming/library/steamapps
   /srv/cloud-gaming/install-scratch /srv/cloud-gaming/games /srv/cloud-gaming-scratch
   /srv/cloud-gaming-steam)
@@ -614,6 +663,8 @@ cloud-init clean --logs --seed --machine-id 2>/dev/null || cloud-init clean --lo
 : > /etc/machine-id 2>/dev/null || true
 [ -L /var/lib/dbus/machine-id ] || { : > /var/lib/dbus/machine-id 2>/dev/null || true; }
 rm -f /etc/ssh/sshd_config.d/00-cg-port.conf
+systemctl stop cg-netdiag >/dev/null 2>&1 || true
+rm -f /root/cg-netdiag.sh /root/cg-netdiag.log
 rm -f /etc/ssh/ssh_host_*
 rm -f /root/.ssh/authorized_keys
 rm -f /home/*/.ssh/authorized_keys

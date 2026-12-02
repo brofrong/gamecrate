@@ -227,3 +227,17 @@ describe("orchestratorHttpBase", () => {
     expect(orchestratorHttpBase("ws://h:3001/agent")).toBe("http://h:3001");
   });
 });
+
+describe("agentConfig GBM allocator", () => {
+  // compose.worker.yaml передаёт `${GBM_ALLOCATOR_PATH:-}`: пустая строка, когда GBM-бэкенд
+  // подкладывает сам nvidia-container-toolkit (Ubuntu, драйвер 595) — без bind-монтирований.
+  it("empty GBM_ALLOCATOR_PATH means no GBM binds", async () => {
+    const config = await ok({ ...base, GBM_ALLOCATOR_PATH: "" });
+    expect(config.gbmAllocatorPath).toEqual(Option.none());
+  });
+
+  it("reads GBM_ALLOCATOR_PATH", async () => {
+    const config = await ok({ ...base, GBM_ALLOCATOR_PATH: "/usr/lib/x.so" });
+    expect(config.gbmAllocatorPath).toEqual(Option.some("/usr/lib/x.so"));
+  });
+});
