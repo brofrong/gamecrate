@@ -716,6 +716,68 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
+  it("reserved slot is not free, and the session holding it is not demand", () =>
+    runCloud((hub) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setup({ maxServers: 3 });
+        yield* seedUsers("u1", "u2");
+        const [cls] = yield* db
+          .select({ id: workerClasses.id })
+          .from(workerClasses);
+        yield* db.insert(workers).values({
+          id: "own-1",
+          publicIp: "203.0.113.9",
+          slots: 2,
+          classId: cls!.id,
+          versions: versionsWithSteamClient,
+        });
+        hub.infos.set("own-1", {
+          workerId: "own-1",
+          publicIp: "203.0.113.9",
+          slots: 2,
+          udpPortBase: 59000,
+          roles: ["worker"],
+        });
+        expect(yield* CloudScaler.freeSlots()).toBe(2);
+
+        // s1 качает игру на own-1 под резервом слота 0 — слот не свободен.
+        yield* db.insert(sessions).values({
+          id: "s1",
+          userId: "u1",
+          appId: 570,
+          state: "installing",
+          reservedWorkerId: "own-1",
+          reservedSlot: 0,
+          createdAt: at(T0, -10),
+          stateSince: at(T0, -10),
+        });
+        expect(yield* CloudScaler.freeSlots()).toBe(1);
+
+        // s2 игру уже скачал и снова в очереди со своим резервом: место у
+        // него есть — это не спрос на новый сервер.
+        yield* db.insert(sessions).values({
+          id: "s2",
+          userId: "u2",
+          appId: 570,
+          state: "queued",
+          reservedWorkerId: "own-1",
+          reservedSlot: 1,
+          createdAt: at(T0, -10),
+          stateSince: at(T0, -10),
+        });
+        expect(yield* CloudScaler.freeSlots()).toBe(0);
+        expect(yield* CloudScaler.waitingDemand(T0)).toBe(0);
+
+        // Сессия кончилась — резерв гаснет сам.
+        yield* db
+          .update(sessions)
+          .set({ state: "ended" })
+          .where(inArray(sessions.id, ["s1", "s2"]));
+        expect(yield* CloudScaler.freeSlots()).toBe(2);
+      }),
+    ));
+
   it("not configured Selectel reports an error and does not throw", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {

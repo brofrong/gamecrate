@@ -2,6 +2,7 @@
 // библиотекой игр у каждого сервера (спека 2026-11-09 §5).
 import { describe, expect, it } from "bun:test";
 import {
+  cloudServers,
   Db,
   gameRequirements,
   games,
@@ -12,15 +13,19 @@ import {
   tariffs,
   user,
   userStreamSettings,
+  workerBusy,
 } from "@cg/db";
 import type { WorkerHardware } from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import { Effect, Redacted } from "effect";
+import * as InstallRepo from "../src/InstallRepo";
 import * as Scheduler from "../src/Scheduler";
+import { SessionRunner } from "../src/SessionRunner";
 import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
 import {
   at,
   connectWorker,
+  type FakeHub,
   insertSession,
   installOn,
   like,
@@ -68,6 +73,51 @@ const installJobRows = () =>
 
 /** Steam-игра, которой по умолчанию нет ни в одной библиотеке. */
 const PORTAL = 400;
+
+/**
+ * Воркер `workerId` — облачный сервер (строка `cloud_servers` в `ready`,
+ * `cloudWorkerIds`).
+ */
+const cloudServer = (workerId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db.insert(cloudServers).values({
+      name: `sel-${workerId}`,
+      state: "ready",
+      imageId: "img-1",
+      flavorId: "3101",
+      workerId,
+    });
+  });
+
+/**
+ * Portal стоит только на w1, и его единственный слот занят (`s-busy`); w2 —
+ * свободный сервер с ролью `gamestore` без Portal (Dota 2 там есть). `s1` —
+ * сессия Portal в очереди.
+ */
+const busyPortalSetup = (fake: FakeHub, t0: Date) =>
+  Effect.gen(function* () {
+    yield* seedUsers("u-busy", "u1");
+    yield* seedGame(PORTAL, "Portal");
+    yield* connectWorker(fake, "w1", 1, {
+      roles: ["worker", "gamestore"],
+      library: [570, PORTAL],
+    });
+    yield* connectWorker(fake, "w2", 1, { roles: ["worker", "gamestore"] });
+    yield* insertSession({
+      id: "s-busy",
+      userId: "u-busy",
+      state: "playing",
+      workerId: "w1",
+      slot: 0,
+    });
+    yield* insertSession({
+      id: "s1",
+      userId: "u1",
+      appId: PORTAL,
+      createdAt: at(t0, -5),
+    });
+  });
 
 /** Требования к железу игры (минимумы на слот, спека §1.2). */
 const setRequirements = (
@@ -401,23 +451,150 @@ describe("scheduler: game library of each server (спека 2026-11-09 §5)", (
       }),
     ));
 
-  it("waits when the game is installed only on a busy worker", () =>
+  it("installs a second copy on a free worker with a reserved slot when the game is only on a busy one", () =>
     run((fake) =>
       Effect.gen(function* () {
         const t0 = new Date();
-        yield* seedUsers("u-busy", "u1");
-        yield* seedGame(PORTAL, "Portal");
-        yield* connectWorker(fake, "w1", 1, {
-          roles: ["worker", "gamestore"],
-          library: [570, PORTAL],
+        yield* busyPortalSetup(fake, t0);
+
+        yield* Scheduler.tick(t0);
+
+        // Portal стоит на занятом w1 — качаем копию на свободный w2 и держим
+        // за сессией его слот 0.
+        const [job, ...rest] = yield* installJobRows();
+        expect(rest).toEqual([]);
+        like(job, { appId: PORTAL, userId: "u1", workerId: "w2" });
+        like(yield* sessionRow("s1"), {
+          state: "installing",
+          installJobId: job?.id ?? "",
+          workerId: null,
+          slot: null,
+          reservedWorkerId: "w2",
+          reservedSlot: 0,
         });
-        yield* connectWorker(fake, "w2", 1, { roles: ["worker", "gamestore"] });
-        yield* insertSession({
-          id: "s-busy",
-          userId: "u-busy",
-          state: "playing",
-          workerId: "w1",
+        expect(fake.sent).toEqual([]);
+      }),
+    ));
+
+  it("reserved slot is not given to another queued session", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* busyPortalSetup(fake, t0);
+        yield* seedUsers("u2");
+        // Dota 2 стоит и на w2 — но его единственный слот за s1.
+        yield* insertSession({ id: "s2", userId: "u2", createdAt: at(t0, -1) });
+
+        yield* Scheduler.tick(t0);
+
+        like(yield* sessionRow("s1"), {
+          state: "installing",
+          reservedWorkerId: "w2",
+        });
+        like(yield* sessionRow("s2"), {
+          state: "queued",
+          workerId: null,
+          installJobId: null,
+        });
+        expect(fake.sent).toEqual([]);
+      }),
+    ));
+
+  it("after install the session starts on its reserved slot", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        const db = yield* Db;
+        yield* busyPortalSetup(fake, t0);
+        yield* Scheduler.tick(t0);
+        const [job] = yield* installJobRows();
+
+        // Сервер с игрой освободился раньше конца установки — место не меняем.
+        yield* db
+          .update(sessions)
+          .set({ state: "ended", slotReleasedAt: at(t0, 5) })
+          .where(eq(sessions.id, "s-busy"));
+        yield* Scheduler.tick(at(t0, 6));
+        like(yield* sessionRow("s1"), { state: "installing" });
+
+        yield* InstallRepo.finish(
+          "w2",
+          job!.id,
+          { sizeBytes: 1, buildId: "1" },
+          at(t0, 10),
+        );
+        like(yield* sessionRow("s1"), { state: "queued" });
+        yield* Scheduler.tick(at(t0, 12));
+
+        like(yield* sessionRow("s1"), {
+          state: "starting",
+          workerId: "w2",
           slot: 0,
+          reservedWorkerId: null,
+          reservedSlot: null,
+        });
+      }),
+    ));
+
+  it("cancelled session frees its reservation", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        const db = yield* Db;
+        const runner = yield* SessionRunner;
+        yield* busyPortalSetup(fake, t0);
+        yield* Scheduler.tick(t0);
+        const [job] = yield* installJobRows();
+
+        yield* db
+          .update(sessions)
+          .set({ stopRequestedAt: at(t0, 5) })
+          .where(eq(sessions.id, "s1"));
+        yield* runner.tick(at(t0, 5));
+        like(yield* sessionRow("s1"), { state: "ended" });
+
+        // Задача ещё идёт — сервер занят ею; кончилась — свободен.
+        expect(yield* workerBusy("w2")).toBe(true);
+        yield* InstallRepo.finish(
+          "w2",
+          job!.id,
+          { sizeBytes: 1, buildId: "1" },
+          at(t0, 10),
+        );
+        expect(yield* workerBusy("w2")).toBe(false);
+
+        // Резерв ушедшей сессии больше не держит слот.
+        yield* seedUsers("u2");
+        yield* insertSession({
+          id: "s2",
+          userId: "u2",
+          appId: PORTAL,
+          createdAt: at(t0, 11),
+        });
+        yield* Scheduler.tick(at(t0, 12));
+        like(yield* sessionRow("s2"), {
+          state: "starting",
+          workerId: "w2",
+          slot: 0,
+        });
+      }),
+    ));
+
+  it("prefers own worker with the game over a cloud one", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* seedGame(PORTAL, "Portal");
+        // По id облачный шёл бы первым — но свой сервер выбирается раньше.
+        yield* connectWorker(fake, "a-cloud", 1, {
+          roles: ["worker", "gamestore"],
+          library: [PORTAL],
+        });
+        yield* cloudServer("a-cloud");
+        yield* connectWorker(fake, "z-own", 1, {
+          roles: ["worker", "gamestore"],
+          library: [PORTAL],
         });
         yield* insertSession({
           id: "s1",
@@ -428,14 +605,40 @@ describe("scheduler: game library of each server (спека 2026-11-09 §5)", (
 
         yield* Scheduler.tick(t0);
 
-        // Portal уже стоит на w1 — вторую копию на свободный w2 не ставим, ждём.
-        like(yield* sessionRow("s1"), {
-          state: "queued",
-          workerId: null,
-          installJobId: null,
+        like(yield* sessionRow("s1"), { state: "starting", workerId: "z-own" });
+      }),
+    ));
+
+  it("prefers a free cloud worker for a new copy", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* seedGame(PORTAL, "Portal");
+        // По id свой шёл бы первым — но новую копию ставим на облачный.
+        yield* connectWorker(fake, "a-own", 1, {
+          roles: ["worker", "gamestore"],
         });
-        expect(yield* installJobRows()).toEqual([]);
-        expect(fake.sent).toEqual([]);
+        yield* connectWorker(fake, "z-cloud", 1, {
+          roles: ["worker", "gamestore"],
+        });
+        yield* cloudServer("z-cloud");
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          appId: PORTAL,
+          createdAt: at(t0, -5),
+        });
+
+        yield* Scheduler.tick(t0);
+
+        const [job] = yield* installJobRows();
+        like(job, { appId: PORTAL, workerId: "z-cloud" });
+        like(yield* sessionRow("s1"), {
+          state: "installing",
+          reservedWorkerId: "z-cloud",
+          reservedSlot: 0,
+        });
       }),
     ));
 
@@ -468,18 +671,36 @@ describe("scheduler: game library of each server (спека 2026-11-09 §5)", (
       Effect.gen(function* () {
         const t0 = new Date();
         const db = yield* Db;
-        yield* seedUsers("u-first", "u1");
+        yield* seedUsers("u-busy", "u-first", "u1");
         yield* seedGame(PORTAL, "Portal");
         yield* connectWorker(fake, "w1", 1, { roles: ["worker", "gamestore"] });
         yield* connectWorker(fake, "w2", 1, { roles: ["worker", "gamestore"] });
-        // Portal уже ставится на w2 (для другой сессии); w1 свободен, но
-        // второй задачи не заводим — присоединяемся к идущей.
+        // Portal уже ставится на w2 для s-first (его слот — резерв s-first),
+        // w1 занят игрой: свободного места без игры нет — присоединяемся к
+        // идущей задаче без резерва.
+        yield* insertSession({
+          id: "s-busy",
+          userId: "u-busy",
+          state: "playing",
+          workerId: "w1",
+          slot: 0,
+        });
         yield* db.insert(installJobs).values({
           id: "job-w2",
           appId: PORTAL,
           userId: "u-first",
           workerId: "w2",
           state: "running",
+        });
+        yield* db.insert(sessions).values({
+          id: "s-first",
+          userId: "u-first",
+          appId: PORTAL,
+          state: "installing",
+          installJobId: "job-w2",
+          reservedWorkerId: "w2",
+          reservedSlot: 0,
+          createdAt: at(t0, -9),
         });
         yield* insertSession({
           id: "s1",
@@ -494,6 +715,8 @@ describe("scheduler: game library of each server (спека 2026-11-09 §5)", (
         like(yield* sessionRow("s1"), {
           state: "installing",
           installJobId: "job-w2",
+          reservedWorkerId: null,
+          reservedSlot: null,
         });
       }),
     ));

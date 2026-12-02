@@ -11,6 +11,7 @@
 // занятости и удаление — в следующем), и непосредственно перед удалением в
 // Selectel занятость проверяется ещё раз.
 import {
+  activeReservation,
   cloudServers,
   Db,
   hasSteamClient,
@@ -67,8 +68,10 @@ export const RECONCILE_EVERY = 12;
  * Сессии в очереди, которым облако должно найти место: ждут в очереди
  * (`waitingInQueue`), игру можно запустить (`placeableGame`), пользователь
  * не заблокирован, не свои игры (они раскатываются на свои серверы, а не
- * ставятся на облачные), и стоят в очереди дольше двух проходов
- * планировщика — значит, он уже пробовал и места не нашёл.
+ * ставятся на облачные), без действующего резерва места
+ * (`activeReservation` — место у сессии уже есть, игра для неё скачана или
+ * качается) и стоят в очереди дольше двух проходов планировщика — значит,
+ * он уже пробовал и места не нашёл.
  */
 export const waitingDemand = (
   now: Date,
@@ -78,8 +81,6 @@ export const waitingDemand = (
     const triedBefore = new Date(
       now.getTime() - 2 * Duration.toMillis(SCHEDULER_INTERVAL),
     );
-    // Task 7: здесь же не считать сессии с активным резервом места
-    // (`activeReservation`) — им место уже найдено, идёт установка.
     const [row] = yield* db
       .select({ n: count() })
       .from(sessions)
@@ -88,6 +89,7 @@ export const waitingDemand = (
           waitingInQueue,
           placeableGame,
           not(userBlocked),
+          not(activeReservation),
           lt(sessions.appId, OWN_APP_ID_MIN),
           lt(sessions.stateSince, triedBefore),
         ),
@@ -98,8 +100,10 @@ export const waitingDemand = (
 /**
  * Свободные места для Steam-сессий: подключённые серверы с ролью `worker`,
  * не на обслуживании, с классом и собранным шаблоном клиента Steam —
- * `slots − занятые`. Облачные серверы, которые ещё создаются или
- * загружаются, не в счёт — `planScale` уже считает их местами сам.
+ * `slots − занятые − зарезервированные` (`activeReservation`: место за
+ * сессией, для которой там качается игра). Облачные серверы, которые ещё
+ * создаются или загружаются, не в счёт — `planScale` уже считает их местами
+ * сам.
  */
 export const freeSlots = (): Effect.Effect<number, never, Db | AgentHub> =>
   Effect.gen(function* () {
@@ -129,13 +133,21 @@ export const freeSlots = (): Effect.Effect<number, never, Db | AgentHub> =>
         ),
       );
     const pendingIds = new Set(pending.map((r) => r.workerId));
-    // Task 7: вычесть и места, зарезервированные под установку игры.
     const taken = yield* db
       .select({ workerId: sessions.workerId, n: count() })
       .from(sessions)
       .where(and(inArray(sessions.workerId, connected), holdsSlot))
       .groupBy(sessions.workerId);
-    const takenOf = new Map(taken.map((r) => [r.workerId, r.n]));
+    const reserved = yield* db
+      .select({ workerId: sessions.reservedWorkerId, n: count() })
+      .from(sessions)
+      .where(
+        and(inArray(sessions.reservedWorkerId, connected), activeReservation),
+      )
+      .groupBy(sessions.reservedWorkerId);
+    const takenOf = new Map<string | null, number>();
+    for (const r of [...taken, ...reserved])
+      takenOf.set(r.workerId, (takenOf.get(r.workerId) ?? 0) + r.n);
     let free = 0;
     for (const worker of candidates) {
       if (!hasSteamClient(worker.versions) || pendingIds.has(worker.id))

@@ -12,7 +12,7 @@ import {
   defaultCloudSettings,
   withCloudSettingsDefaults,
 } from "@cg/rpc";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
 import { DateTime, Effect, Schema } from "effect";
 import { Db } from "./Db";
 import {
@@ -128,11 +128,25 @@ export const cloudWorkerIds = (): Effect.Effect<
   }).pipe(Effect.orDie);
 
 /**
- * Воркер занят (Ruling A — до резерва места под установку, Task 7): держит
- * слот сессии (как `holdsSlot` в `apps/orchestrator/src/SessionRepo.ts` —
- * слот взят и ещё не выпущен) или ведёт задачу установки в `queued`/
- * `running`. Используется перед удалением облачного сервера — занятый не
- * удаляется.
+ * Резерв места сессии действует (спека 2026-12-02 «Скачивание на свободный
+ * сервер»): `reserved_worker_id` задан и сессия ещё в очереди или в
+ * установке. То же условие — у частичного уникального индекса
+ * `sessions_reserved_worker_slot_idx`. Кончилась сессия — резерв гаснет сам,
+ * колонки чистить не нужно. Здесь, а не в планировщике: его же учитывают
+ * `workerBusy` и цикл автомасштабирования.
+ */
+export const activeReservation: SQL = and(
+  isNotNull(sessions.reservedWorkerId),
+  inArray(sessions.state, ["queued", "installing"]),
+)!;
+
+/**
+ * Воркер занят: держит слот сессии (как `holdsSlot` в
+ * `apps/orchestrator/src/SessionRepo.ts` — слот взят и ещё не выпущен),
+ * на нём действует резерв места (`activeReservation` — там качается игра
+ * для сессии, которая запустится на нём) или он ведёт задачу установки в
+ * `queued`/`running`. Используется перед удалением облачного сервера —
+ * занятый не удаляется.
  */
 export const workerBusy = (
   workerId: string,
@@ -151,6 +165,12 @@ export const workerBusy = (
       )
       .limit(1);
     if (slotRow !== undefined) return true;
+    const [reservedRow] = yield* db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.reservedWorkerId, workerId), activeReservation))
+      .limit(1);
+    if (reservedRow !== undefined) return true;
     const [jobRow] = yield* db
       .select({ id: installJobs.id })
       .from(installJobs)

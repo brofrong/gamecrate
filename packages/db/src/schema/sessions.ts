@@ -235,6 +235,14 @@ export const sessions = pgTable(
     // Активная задача установки игры в `installing` (Task 5); id не очищается
     // после установки — последняя задача сессии остаётся для истории.
     installJobId: text("install_job_id").references(() => installJobs.id),
+    // Резерв места под установку (спека 2026-12-02 «Скачивание на свободный
+    // сервер»): слот `reservedSlot` сервера `reservedWorkerId`, где для сессии
+    // качается игра; после установки сессия запускается на нём, другим
+    // сессиям планировщик его не отдаёт. Действует, пока сессия `queued`/
+    // `installing` (`activeReservation` в `cloud.ts`); концом сессии гаснет
+    // сам — колонки не чистятся, размещение на резерве их обнуляет.
+    reservedWorkerId: text("reserved_worker_id").references(() => workers.id),
+    reservedSlot: integer("reserved_slot"),
     // Этап запуска до появления игрового окна (экран загрузки, Task 2); null —
     // агент о нём ещё не отчитался или сессия уже дальше stage'ей.
     stage: text("stage", { enum: sessionStages }),
@@ -277,6 +285,13 @@ export const sessions = pgTable(
     uniqueIndex("sessions_held_worker_slot_idx")
       .on(t.workerId, t.slot)
       .where(sql`${t.slotReleasedAt} is null`),
+    // Один активный резерв на слот сервера; условие — то же, что
+    // `activeReservation` (`cloud.ts`).
+    uniqueIndex("sessions_reserved_worker_slot_idx")
+      .on(t.reservedWorkerId, t.reservedSlot)
+      .where(
+        sql`${t.reservedWorkerId} is not null and ${t.state} in ('queued', 'installing')`,
+      ),
     // Порядок очереди: сначала приоритет тарифа (выше — раньше), затем
     // время постановки (планировщик очереди, Task 6+).
     index("sessions_queue_idx").on(

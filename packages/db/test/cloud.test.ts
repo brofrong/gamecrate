@@ -232,6 +232,41 @@ describe("workerBusy", () => {
         expect(yield* workerBusy("w-released")).toBe(false);
       }),
     ));
+
+  it("is true for an active reservation, false once the session ended", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertUser(db, "u1");
+        yield* insertUser(db, "u2");
+        yield* insertGame(db);
+        yield* db.insert(workers).values([
+          { id: "w-reserved", publicIp: "203.0.113.1", slots: 1 },
+          { id: "w-stale", publicIp: "203.0.113.2", slots: 1 },
+        ]);
+        // Резерв места под установку: держит сервер, пока сессия в очереди
+        // или в установке, и гаснет сам, когда она кончилась.
+        yield* db.insert(sessions).values({
+          id: crypto.randomUUID(),
+          userId: "u1",
+          appId: 570,
+          state: "installing",
+          reservedWorkerId: "w-reserved",
+          reservedSlot: 0,
+        });
+        yield* db.insert(sessions).values({
+          id: crypto.randomUUID(),
+          userId: "u2",
+          appId: 570,
+          state: "ended",
+          reservedWorkerId: "w-stale",
+          reservedSlot: 0,
+        });
+
+        expect(yield* workerBusy("w-reserved")).toBe(true);
+        expect(yield* workerBusy("w-stale")).toBe(false);
+      }),
+    ));
 });
 
 describe("cloud settings", () => {

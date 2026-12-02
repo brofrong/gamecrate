@@ -1,9 +1,12 @@
 // Планировщик: раз в 2 с раздаёт сессии из очереди по свободным слотам
 // подключённых воркеров и отправляет агенту StartSession. Библиотека игр своя
 // у каждого сервера (спека 2026-11-09 §5): сессия Steam-игры размещается
-// только там, где игра стоит; нет её ни на одном подходящем сервере — сессия
-// ждёт установку (`installing`) на выбранный сервер.
+// только там, где игра стоит; там нет свободного места — сессия резервирует
+// место на свободном сервере без игры и ждёт установку (`installing`) туда
+// (спека 2026-12-02 «Скачивание на свободный сервер»).
 import {
+  activeReservation,
+  cloudWorkerIds,
   currentTariff,
   Db,
   eligibleWorkers,
@@ -30,7 +33,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { Cause, DateTime, Effect, Layer, Schedule } from "effect";
-import { AgentHub } from "./AgentHub";
+import { AgentHub, type WorkerInfo } from "./AgentHub";
 import * as InstallRepo from "./InstallRepo";
 import * as SessionRepo from "./SessionRepo";
 import { holdsSlot } from "./SessionRepo";
@@ -169,8 +172,9 @@ export const queueOrder = [
 
 /**
  * До `limit` первых по `queueOrder` сессий очереди (`waitingInQueue`) под
- * условием `where`; `userBlocked` — заблокирован ли пользователь каждой из
- * них. `FOR UPDATE SKIP LOCKED` — параллельный
+ * условием `where` с резервом места (`reservedWorkerId`/`reservedSlot`);
+ * `userBlocked` — заблокирован ли пользователь каждой из них.
+ * `FOR UPDATE SKIP LOCKED` — параллельный
  * `placeOne` их не увидит и возьмёт следующие; блокировка держится до конца
  * транзакции, так что непомещённые сессии освобождаются сразу после коммита.
  */
@@ -184,6 +188,8 @@ const lockQueueHead = (where: SQL, limit = 1) =>
         appId: sessions.appId,
         stateSince: sessions.stateSince,
         agentSeenAt: sessions.agentSeenAt,
+        reservedWorkerId: sessions.reservedWorkerId,
+        reservedSlot: sessions.reservedSlot,
         userBlocked,
       })
       .from(sessions)
@@ -212,18 +218,18 @@ const blockedFailure = (now: Date, sessionId: string) =>
   });
 
 /**
- * Сессия игры, которой нет в библиотеке ни одного подходящего ей сервера
- * (`eligible` — годные ей подключённые воркеры, спека 2026-11-09 §5):
- * задача установки — активная этой игры на одном из `eligible`
- * (`lockActiveJob`) или новая `queued` на `targets[0]` с `userId` сессии;
- * `installJobId` и `InstallStarted` (→ `installing`). Слот за сессией не
- * держится: после установки она снова `queued` и ждёт слот на сервере, где
- * игра теперь стоит. `targets` — серверы, куда можно ставить (с ролью
- * `gamestore`, без строки библиотеки этой игры, сначала со свободным слотом,
- * см. `placeOne`); пусто и активной задачи нет — `undefined`, сессия ждёт в
- * очереди без записи в БД. Задача блокируется до проверки библиотеки: если её
- * как раз завершают, видим уже установленную игру (`Retry`), а не
- * завершённую задачу.
+ * Сессия игры, которой нет в библиотеке ни одного из серверов `eligible`
+ * (годные ей подключённые воркеры, спека 2026-11-09 §5, или один выбранный
+ * для новой копии сервер, см. `placeOne`): задача установки — активная этой
+ * игры на одном из `eligible` (`lockActiveJob`) или новая `queued` на
+ * `targets[0]` с `userId` сессии; `installJobId` и `InstallStarted` (→
+ * `installing`). Слот за сессией здесь не держится — резерв места под
+ * установку (если нужен) пишет `placeOne`; после установки сессия снова
+ * `queued`. `targets` — серверы, куда можно ставить (с ролью `gamestore`,
+ * без строки библиотеки этой игры, см. `placeOne`); пусто и активной задачи
+ * нет — `undefined`, сессия ждёт в очереди без записи в БД. Задача
+ * блокируется до проверки библиотеки: если её как раз завершают, видим уже
+ * установленную игру (`Retry`), а не завершённую задачу.
  *
  * `installCancellingApps` в `placeOne` и блокировка задачи тут — два
  * разных запроса в одной транзакции: между ними админская отмена (отдельная
@@ -275,41 +281,59 @@ export const startInstall = (
  * `queued`-сессий Steam-игр и открытых игрокам своих игр (`placeableGame`,
  * спека 2026-11-03 «Свои игры»; `FOR UPDATE SKIP LOCKED`)
  * просматриваются по очереди — очередь без затора (спека §2.5): сессия,
- * которой сейчас некуда, не держит следующие. Для каждой:
+ * которой сейчас некуда, не держит следующие. Занятые слоты — держащие слот
+ * сессии (`holdsSlot`) и действующие резервы мест других сессий
+ * (`activeReservation`, спека 2026-12-02 «Скачивание на свободный сервер»).
+ * Для каждой сессии:
  *
  * 1. Пользователь заблокирован админом — сессия валится с
  *    `accessDeniedReason` (`blockedFailure`), итог `Retry`.
  * 2. `eligible = eligibleWorkers(userId, appId, { workerIds: candidates })`
  *    (подключённые воркеры с ролью `worker`; классы и железо, спека
  *    §2.1–§2.3; для Steam-игры — собранный клиент Steam, для своей игры —
- *    раскатанный пакет, `hasPackage`). Пусто — следующая сессия.
+ *    раскатанный пакет, `hasPackage`). Пусто — следующая сессия (резерв
+ *    места, если был, снимается: его сервер ей больше не годится).
  * 3. Своя игра: строка `own_games` под `FOR SHARE`, пропавшая или
  *    непубликованная — следующая сессия; иначе её размещают на первом из
  *    `eligible` со свободным слотом. Своя игра никогда не уходит в установку.
  * 4. Steam-игра — библиотека сервера (спека 2026-11-09 §5): `installed` —
- *    серверы из `eligible`, где игра стоит и не удаляется
- *    (`InstallRepo.installedOn`, строки под `FOR SHARE` — api помечает
- *    удаление под `FOR UPDATE` и проверяет сессии этого сервера: либо мы
- *    видим пометку, либо api видит нашу сессию). Не пусто — первый из них
- *    со свободным слотом, иначе сессия ждёт: игра где-то уже стоит, вторую
- *    копию на другой сервер не ставим, даже если там свободно.
- * 5. Игры нет ни на одном подходящем сервере (на серверах вне `eligible` —
- *    не на связи, на обслуживании, слабых — она не в счёт): установку игры
- *    отменяет админ (`installCancellingApps`) — сессия ждёт; иначе
- *    `startInstall` — присоединиться к активной задаче на одном из
- *    `eligible` или завести новую на первом из `eligible` с ролью
- *    `gamestore`, без строки этой игры (удаляемой) и со свободным слотом,
- *    иначе на первом такой же без свободного слота. Таких серверов нет —
- *    сессия ждёт.
+ *    серверы, где игра стоит и не удаляется (`InstallRepo.installedOn`,
+ *    строки под `FOR SHARE` — api помечает удаление под `FOR UPDATE` и
+ *    проверяет сессии этого сервера: либо мы видим пометку, либо api видит
+ *    нашу сессию).
+ *    a. У сессии резерв (`reservedWorkerId`/`reservedSlot`), его сервер в
+ *       `eligible` и игра там стоит — размещение на зарезервированном слоте
+ *       (слот вдруг держит другая сессия — ждём). Игры там нет, но идёт
+ *       задача установки этой игры на нём — присоединиться к ней
+ *       (`startInstall`; отменяемая — ждём). Иначе резерв снимается, и
+ *       сессия идёт по шагам b–d.
+ *    b. Свободный слот на сервере из `eligible`, где игра стоит: сначала свои
+ *       серверы, затем облачные (`cloudWorkerIds`) — размещение.
+ *    c. Установку игры не отменяет админ (`installCancellingApps`) и есть
+ *       сервер из `eligible` с ролью `gamestore`, без строки этой игры
+ *       (удаляемой тоже) и со свободным слотом (облачные первыми): сессия
+ *       резервирует его наименьший свободный слот, и на этом сервере
+ *       начинается установка (`startInstall` только с ним — копия на каждый
+ *       сервер, где игра нужна; к задачам на других серверах не
+ *       присоединяемся). После установки сессия снова `queued` и по шагу a
+ *       запускается на своём слоте, даже если раньше освободился сервер, где
+ *       игра уже стояла (место не меняем: проще и предсказуемо).
+ *    d. Иначе: игра стоит на каком-то сервере из `eligible` (все заняты) или
+ *       её установку отменяют — сессия ждёт (облаку она — спрос на сервер).
+ *       Игры нет ни на одном (на серверах вне `eligible` — не на связи, на
+ *       обслуживании, слабых — она не в счёт) — `startInstall` без резерва:
+ *       присоединиться к активной задаче на одном из `eligible` или завести
+ *       новую на первом занятом `gamestore`-сервере без строки этой игры.
+ *       Таких серверов нет — сессия ждёт.
  *
  * Слот — наименьший свободный. Просмотренные, но не размещённые сессии
  * остаются заблокированными только до конца транзакции — следующий проход их
  * не пропустит. Размещение — `workerId`, `slot`, `state = 'starting'`,
- * `stateSince = agentSeenAt = now` и коммит; профиль и пометка сброса входа
- * Steam читаются в той же транзакции: сбой чтения откатывает размещение, а не
- * оставляет его без команды. Своя игра не входит в Steam — пометка сброса
- * входа для неё не читается (`steamLoginResetAt: null` без запроса),
- * `Placement.ownGame` несёт её пакет (`slug`/`version`).
+ * `stateSince = agentSeenAt = now`, резерв обнуляется, и коммит; профиль и
+ * пометка сброса входа Steam читаются в той же транзакции: сбой чтения
+ * откатывает размещение, а не оставляет его без команды. Своя игра не входит
+ * в Steam — пометка сброса входа для неё не читается (`steamLoginResetAt:
+ * null` без запроса), `Placement.ownGame` несёт её пакет (`slug`/`version`).
  */
 const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -320,8 +344,9 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
         const queued = yield* lockQueueHead(placeableGame, PLACE_SCAN);
         if (queued.length === 0) return undefined;
         const cancelling = yield* installCancellingApps();
+        const cloud = yield* cloudWorkerIds();
 
-        const taken =
+        const held =
           candidates.length === 0
             ? []
             : yield* db
@@ -330,33 +355,116 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
                 .where(
                   and(inArray(sessions.workerId, [...candidates]), holdsSlot),
                 );
-        const busyOf = (workerId: string) =>
+        const reservations =
+          candidates.length === 0
+            ? []
+            : yield* db
+                .select({
+                  sessionId: sessions.id,
+                  workerId: sessions.reservedWorkerId,
+                  slot: sessions.reservedSlot,
+                })
+                .from(sessions)
+                .where(
+                  and(
+                    inArray(sessions.reservedWorkerId, [...candidates]),
+                    activeReservation,
+                  ),
+                );
+        /** Слоты воркера, которые держат сессии (`holdsSlot`). */
+        const heldOf = (workerId: string) =>
           new Set(
-            taken.flatMap((t) =>
+            held.flatMap((t) =>
               t.workerId === workerId && t.slot !== null ? [t.slot] : [],
             ),
           );
-        /** Наименьший свободный слот подключённого воркера или `undefined`. */
-        const freeSlotOf = (workerId: string) => {
+        /** Слоты, занятые для сессии `sessionId`: держат или резервируют другие. */
+        const busyOf = (workerId: string, sessionId: string) => {
+          const busy = heldOf(workerId);
+          for (const r of reservations)
+            if (
+              r.workerId === workerId &&
+              r.sessionId !== sessionId &&
+              r.slot !== null
+            )
+              busy.add(r.slot);
+          return busy;
+        };
+        /** Наименьший свободный для сессии слот воркера или `undefined`. */
+        const freeSlotOf = (workerId: string, sessionId: string) => {
           const info = hub.info(workerId);
           if (info === undefined) return undefined;
-          const slot = lowestFreeSlot(info.slots, busyOf(workerId));
+          const slot = lowestFreeSlot(info.slots, busyOf(workerId, sessionId));
           return slot === undefined ? undefined : { info, slot };
         };
+        /** Свои серверы, затем облачные (порядок внутри групп — как в `ids`). */
+        const ownFirst = (ids: ReadonlyArray<string>) => [
+          ...ids.filter((id) => !cloud.has(id)),
+          ...ids.filter((id) => cloud.has(id)),
+        ];
+        /** Снять резерв места сессии. */
+        const dropReservation = (sessionId: string) =>
+          db
+            .update(sessions)
+            .set({ reservedWorkerId: null, reservedSlot: null })
+            .where(eq(sessions.id, sessionId));
 
         for (const session of queued) {
           if (session.userBlocked)
             return yield* blockedFailure(now, session.id);
+
+          /** Размещение на `workerId`/`slot` (резерв сессии обнуляется). */
+          const place = (
+            workerId: string,
+            slot: number,
+            info: WorkerInfo,
+            ownGame?: OwnGamePackage,
+          ) =>
+            Effect.gen(function* () {
+              yield* db
+                .update(sessions)
+                .set({
+                  state: "starting",
+                  stateSince: now,
+                  workerId,
+                  slot,
+                  agentSeenAt: now,
+                  reservedWorkerId: null,
+                  reservedSlot: null,
+                })
+                .where(eq(sessions.id, session.id));
+              const profile = yield* SessionRepo.profileOf(session.userId);
+              // Своя игра не входит в Steam — ни читать, ни сбрасывать её вход
+              // не нужно (ниже, в `tick`, это и держит `steamLogin: null`).
+              const steamLoginResetAt =
+                ownGame === undefined
+                  ? yield* SessionRepo.steamLoginResetAt(session.userId)
+                  : null;
+              return {
+                _tag: "Placed",
+                session,
+                workerId,
+                slot,
+                udpPort: info.udpPortBase + slot,
+                profile,
+                steamLoginResetAt,
+                ...(ownGame !== undefined && { ownGame }),
+              } satisfies Placement;
+            });
 
           const eligible = (yield* eligibleWorkers(
             session.userId,
             session.appId,
             { workerIds: candidates },
           )).map((w) => w.id);
-          if (eligible.length === 0) continue;
+          if (eligible.length === 0) {
+            // Резерв на сервер, который сессии больше не годится, не держит
+            // его (в том числе от удаления облачного сервера).
+            if (session.reservedWorkerId !== null)
+              yield* dropReservation(session.id);
+            continue;
+          }
 
-          let ownGame: OwnGamePackage | undefined;
-          let placeOn: ReadonlyArray<string>;
           if (isOwnAppId(session.appId)) {
             const [row] = yield* db
               .select({
@@ -368,70 +476,104 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
               .where(eq(ownGames.appId, session.appId))
               .for("share");
             if (row === undefined || !row.published) continue;
-            ownGame = { slug: row.slug, version: row.version };
-            placeOn = eligible;
-          } else {
-            const installed = new Set(
-              yield* InstallRepo.installedOn(session.appId),
-            );
-            placeOn = eligible.filter((id) => installed.has(id));
-            if (placeOn.length === 0) {
-              if (cancelling.has(session.appId)) continue;
-              const inLibrary = new Set(
-                yield* InstallRepo.libraryWorkersOf(session.appId),
-              );
-              const gamestores = eligible.filter(
-                (id) =>
-                  !inLibrary.has(id) &&
-                  (hub.info(id)?.roles.includes("gamestore") ?? false),
-              );
-              const targets = [
-                ...gamestores.filter((id) => freeSlotOf(id) !== undefined),
-                ...gamestores.filter((id) => freeSlotOf(id) === undefined),
-              ];
-              const outcome = yield* startInstall(
-                now,
-                session,
-                eligible,
-                targets,
-              );
-              if (outcome === undefined) continue;
-              return outcome as Outcome;
+            const ownGame = { slug: row.slug, version: row.version };
+            for (const workerId of eligible) {
+              const free = freeSlotOf(workerId, session.id);
+              if (free !== undefined)
+                return yield* place(workerId, free.slot, free.info, ownGame);
             }
+            continue;
           }
 
-          for (const workerId of placeOn) {
-            const free = freeSlotOf(workerId);
-            if (free === undefined) continue;
-            const { info, slot } = free;
-            yield* db
-              .update(sessions)
-              .set({
-                state: "starting",
-                stateSince: now,
-                workerId,
-                slot,
-                agentSeenAt: now,
-              })
-              .where(eq(sessions.id, session.id));
-            const profile = yield* SessionRepo.profileOf(session.userId);
-            // Своя игра не входит в Steam — ни читать, ни сбрасывать её вход
-            // не нужно (ниже, в `tick`, это и держит `steamLogin: null`).
-            const steamLoginResetAt =
-              ownGame === undefined
-                ? yield* SessionRepo.steamLoginResetAt(session.userId)
-                : null;
-            return {
-              _tag: "Placed",
-              session,
-              workerId,
-              slot,
-              udpPort: info.udpPortBase + slot,
-              profile,
-              steamLoginResetAt,
-              ...(ownGame !== undefined && { ownGame }),
-            } satisfies Placement;
+          const installed = new Set(
+            yield* InstallRepo.installedOn(session.appId),
+          );
+
+          // a. Резерв места.
+          const reservedOn = session.reservedWorkerId;
+          const reservedSlot = session.reservedSlot;
+          if (reservedOn !== null) {
+            const info = eligible.includes(reservedOn)
+              ? hub.info(reservedOn)
+              : undefined;
+            if (
+              info !== undefined &&
+              reservedSlot !== null &&
+              reservedSlot < info.slots
+            ) {
+              if (installed.has(reservedOn)) {
+                if (heldOf(reservedOn).has(reservedSlot)) continue;
+                return yield* place(reservedOn, reservedSlot, info);
+              }
+              const job = yield* InstallRepo.lockActiveJob(session.appId, [
+                reservedOn,
+              ]);
+              if (job !== undefined) {
+                if (job.cancelRequestedAt !== null) continue;
+                const outcome = yield* startInstall(
+                  now,
+                  session,
+                  [reservedOn],
+                  [reservedOn],
+                );
+                if (outcome === undefined) continue;
+                return outcome as Outcome;
+              }
+            }
+            yield* dropReservation(session.id);
           }
+
+          // b. Свободный слот там, где игра стоит: свои серверы первыми.
+          const withGame = eligible.filter((id) => installed.has(id));
+          for (const workerId of ownFirst(withGame)) {
+            const free = freeSlotOf(workerId, session.id);
+            if (free !== undefined)
+              return yield* place(workerId, free.slot, free.info);
+          }
+
+          // c. Новая копия на свободный сервер с резервом места.
+          if (cancelling.has(session.appId)) continue;
+          const inLibrary = new Set(
+            yield* InstallRepo.libraryWorkersOf(session.appId),
+          );
+          const gamestores = eligible.filter(
+            (id) =>
+              !inLibrary.has(id) &&
+              (hub.info(id)?.roles.includes("gamestore") ?? false),
+          );
+          const cloudFirst = [
+            ...gamestores.filter((id) => cloud.has(id)),
+            ...gamestores.filter((id) => !cloud.has(id)),
+          ];
+          for (const target of cloudFirst) {
+            const free = freeSlotOf(target, session.id);
+            if (free === undefined) continue;
+            const outcome = yield* startInstall(
+              now,
+              session,
+              [target],
+              [target],
+            );
+            if (outcome === undefined) continue;
+            if (outcome._tag === "Installing")
+              yield* db
+                .update(sessions)
+                .set({ reservedWorkerId: target, reservedSlot: free.slot })
+                .where(eq(sessions.id, session.id));
+            return outcome as Outcome;
+          }
+
+          // d. Свободного места нет: игра где-то стоит — ждём; нигде нет —
+          // установка на занятый сервер без резерва.
+          if (withGame.length > 0) continue;
+          const outcome = yield* startInstall(
+            now,
+            session,
+            eligible,
+            gamestores,
+          );
+          if (outcome === undefined) continue;
+          return outcome as Outcome;
         }
         return undefined;
       }),
