@@ -37,24 +37,33 @@
 #    (deploy/worker/build-steam-client.sh, копируется по scp).
 # 4. Зачистка следов: сеть cg-sessions (build-steam-client.sh создаёт её с подсетью по умолчанию
 #    Docker — на реальном сервере install.sh откажется её переиспользовать с другой подсетью,
-#    поэтому удаляем здесь), docker-учётные данные, cloud-init (включая machine-id), файл sshd для
-#    порта $SSH_PORT, ключи ssh хоста, authorized_keys, история shell, временный .env.
+#    поэтому удаляем здесь и проверяем, что сеть действительно исчезла, — иначе падаем сами, не
+#    передавая сломанный образ дальше в install.sh), docker-учётные данные, cloud-init (включая
+#    machine-id), файл sshd для порта $SSH_PORT, ключи ssh хоста, authorized_keys, история shell,
+#    временный .env. --keep останавливается сразу после этого шага (не доходя до выключения/
+#    удаления сервера и сборки образа) — сервер, том, сеть, IP и ssh-ключ остаются как есть, образ
+#    в этом запуске не собирается; путь к файлу состояния для последующего --cleanup печатается в
+#    stderr.
 # 5. Выключение гостя через API Selectel (os-stop — ssh к этому моменту уже недоступен, ключи
 #    зачищены, поэтому не ssh), ожидание SHUTOFF; удаление сервера (том с
 #    delete_on_termination=false переживает это); из тома — образ (os-volume_upload_image),
-#    ожидание active.
+#    ожидание active. Пропускается при --keep (см. п. 4).
 # 6. Удаление временного (сеть, диск, ssh-ключ и его локальный файл, IP) — ловушка EXIT,
-#    срабатывает и при ошибке, и по успешному завершению; --keep — оставить для осмотра. Образ —
-#    не временный, им ловушка не трогает, кроме случая обрыва до active (см. ниже). Каждое
-#    удаление подтверждается (ответ 404) — если что-то не подтвердилось, файл состояния не
-#    переименовывается в .done, список оставшегося уходит в лог, выход ненулевой; повторить:
-#    --cleanup <файл состояния>. Сигналы INT/TERM во время самой уборки игнорируются (второй
-#    Ctrl-C не прерывает её на половине). В stdout — одна строка, id образа; весь остальной вывод
-#    — в stderr.
+#    срабатывает при ошибке (--keep её не ставит — при ошибке ничего не удаляется, как и раньше) и
+#    по успешному завершению без --keep. Образ — не временный, им ловушка не трогает, кроме случая
+#    обрыва до active (см. ниже). Каждое удаление подтверждается (ответ 404), с повторной отправкой
+#    DELETE каждые 30 с, пока объект не подтвердится удалённым или не выйдет время, — переживает
+#    единичный 5xx и состояния вида «ещё in-use/detaching» на самом DELETE. Если что-то всё равно
+#    не подтвердилось, файл состояния не переименовывается в .done, список оставшегося уходит в
+#    лог, выход ненулевой; повторить: --cleanup <файл состояния>. Сигналы INT/TERM во время самой
+#    уборки игнорируются (второй Ctrl-C не прерывает её на половине). В stdout — одна строка, id
+#    образа (кроме --keep — там образа в этом запуске не будет); весь остальной вывод — в stderr.
 #
 # Сервер существует и стоит денег 10–30 минут (время сборки шаблона Steam). Образ после сборки —
 # как обычный образ Selectel, тоже занимает место (тариф за хранение) — старые стоит удалять
-# вручную в панели, когда вышел новый релиз.
+# вручную в панели, когда вышел новый релиз. Долгие удалённые шаги (ожидание cloud-init,
+# docker pull, сборка шаблона Steam) ограничены таймаутом на стороне гостя — зависший шаг роняет
+# скрипт (и запускает уборку), а не держит платный GPU-сервер вечно.
 set -euo pipefail
 
 API="${SEL_API:-https://ru-6.cloud.api.selcloud.ru}"
@@ -87,7 +96,11 @@ Ubuntu 26.04 LTS 64-bit GPU Driver 595 Docker). В stdout печатает од�
 
   <тег релиза>         версия cg-app/cg-session в реестре, например v0.1.8 или v0.1.8-rc.2
   --base-image <id>    другой базовый образ Selectel (другая версия драйвера/ОС)
-  --keep               не удалять временный сервер/сеть/ssh-ключ по завершении (и при ошибке)
+  --keep               не удалять временное при ошибке (как обычно), а при успехе — остановиться
+                       сразу после настройки гостя, не доходя до выключения/удаления сервера и
+                       сборки образа: сервер/том/сеть/IP/ssh-ключ остаются для осмотра, образ в
+                       этом запуске не собирается; адрес сервера и путь к файлу состояния (для
+                       --cleanup потом) скрипт печатает в stderr
   --cleanup <файл>     повторить удаление временного по файлу состояния (~/.cache/cg-selectel/
                        *.state) — для прерванного запуска, где уборка не удалила всё; не собирает
                        образ, не трогает registry/base-image, в сеть Selectel идут только запросы
@@ -234,16 +247,24 @@ http_code() {
     "$API/$1" 2>/dev/null || echo 000
 }
 
-# wait_gone PATH MAX_SEC — true, когда GET PATH вернул 404 (объекта нет). Ждёт до MAX_SEC, не
-# считая прочие коды (401/5xx/сетевой сбой) за «уже нет» — просто повторяет опрос. Ложь, если
-# время вышло, а 404 так и не увидели (объект считается всё ещё существующим).
+# wait_gone PATH MAX_SEC [DELETE_PATH] — true, когда GET PATH вернул 404 (объекта нет). Ждёт до
+# MAX_SEC, не считая прочие коды (401/5xx/сетевой сбой) за «уже нет» — просто повторяет опрос; раз
+# в 30 с дополнительно повторяет DELETE на DELETE_PATH (по умолчанию тот же PATH) — единичный 5xx
+# на самом DELETE, а не на GET, или состояние вида «ещё in-use/detaching» не должны навечно
+# оставлять ресурс висеть, раз мы и так опрашиваем его в цикле. Ложь, если время вышло, а 404 так
+# и не увидели (объект считается всё ещё существующим).
 wait_gone() {
-  local path="$1" max="$2" t0 code
+  local path="$1" max="$2" delpath="${3:-$1}" t0 last_retry code
   t0="$(now)"
+  last_retry="$t0"
   while :; do
     code="$(http_code "$path")"
     [ "$code" = 404 ] && return 0
     elapsed_over "$max" "$t0" && return 1
+    if elapsed_over 30 "$last_retry"; then
+      api DELETE "$delpath" >/dev/null 2>&1 || true
+      last_retry="$(now)"
+    fi
     sleep "$RETRY_SLEEP"
   done
 }
@@ -439,8 +460,11 @@ remember fip "$fip"
 log "публичный IP: $ip"
 
 # --- ssh: вход в реестр, образы релиза, каталоги, шаблон клиента Steam, зачистка ------------------
+# ServerAliveInterval/CountMax — если сетевой путь до гостя тихо умер (не упавшая команда, а
+# именно обрыв соединения), ssh сам отвалится максимум через 5 минут, а не будет ждать гостя
+# бесконечно; долгие удалённые команды дополнительно ограничены timeout на стороне гостя (ниже).
 SSH_OPTS=(-i "$KEY" -p "$SSH_PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
-  -o LogLevel=ERROR -o ConnectTimeout=6 -o BatchMode=yes)
+  -o LogLevel=ERROR -o ConnectTimeout=6 -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10)
 user=""
 T0="$(now)"
 while :; do
@@ -460,12 +484,16 @@ R='sudo'; [ "$user" = root ] && R=''
 r() { ssh "${SSH_OPTS[@]}" "$user@$ip" "$@"; }
 log "ssh готов: $user@$ip:$SSH_PORT"
 
-log "ожидание cloud-init"
-r "$R cloud-init status --wait" >/dev/null 2>&1 || true
+log "ожидание cloud-init (таймаут 15 мин)"
+r "$R timeout 900 cloud-init status --wait" >/dev/null 2>&1 ||
+  die "cloud-init status --wait не завершился за 15 мин (или ssh недоступен) — гость, похоже, завис"
 
 log "проверка версии драйвера NVIDIA"
+# "|| true" внутри подстановки обязателен: со set -o pipefail неудача nvidia-smi (например, нет
+# такой команды) делает весь конвейер неуспешным, и без "|| true" это само уронит скрипт через
+# set -e на этой же строке — die() ниже с внятным сообщением просто не успеет напечататься.
 actual_driver="$(r "$R nvidia-smi --query-gpu=driver_version --format=csv,noheader" 2>/dev/null |
-  head -1 | tr -d '[:space:]')"
+  head -1 | tr -d '[:space:]' || true)"
 [ "$actual_driver" = "$DRIVER" ] ||
   die "базовый образ даёт драйвер NVIDIA «${actual_driver:-нет nvidia-smi}», а в скрипте DRIVER=${DRIVER} (несовместимо с cg-session:${DRIVER}-<тег>) — смените --base-image или переменную DRIVER"
 
@@ -474,13 +502,13 @@ SESSION_IMAGE="$REGISTRY/cg-session:$DRIVER-$tag"
 log "docker login ${REGISTRY%%/*}"
 # shellcheck disable=SC2029 # команда собирается на этой машине нарочно ($R, $REGISTRY_USER —
 # локальные значения); сам пароль идёт только через stdin, не в этой строке.
-printf '%s' "$REGISTRY_PASS" | r "$R docker login ${REGISTRY%%/*} -u '$REGISTRY_USER' --password-stdin >/dev/null" ||
-  die "docker login ${REGISTRY%%/*} не прошёл"
-log "docker pull $APP_IMAGE"
-r "$R docker pull -q '$APP_IMAGE' >/dev/null" || die "не удалось скачать $APP_IMAGE"
-log "docker pull $SESSION_IMAGE"
-r "$R docker pull -q '$SESSION_IMAGE' >/dev/null" || die "не удалось скачать $SESSION_IMAGE"
-r "$R docker logout ${REGISTRY%%/*} >/dev/null 2>&1 || true"
+printf '%s' "$REGISTRY_PASS" | r "$R timeout 120 docker login ${REGISTRY%%/*} -u '$REGISTRY_USER' --password-stdin >/dev/null" ||
+  die "docker login ${REGISTRY%%/*} не прошёл (или не успел за 2 мин)"
+log "docker pull $APP_IMAGE (таймаут 30 мин)"
+r "$R timeout 1800 docker pull -q '$APP_IMAGE' >/dev/null" || die "не удалось скачать $APP_IMAGE (или не успел за 30 мин)"
+log "docker pull $SESSION_IMAGE (таймаут 30 мин)"
+r "$R timeout 1800 docker pull -q '$SESSION_IMAGE' >/dev/null" || die "не удалось скачать $SESSION_IMAGE (или не успел за 30 мин)"
+r "$R timeout 60 docker logout ${REGISTRY%%/*} >/dev/null 2>&1 || true"
 r "$R rm -f /root/.docker/config.json" || true
 log "реестр: вышли"
 
@@ -507,8 +535,10 @@ for candidate in \
     break
   fi
 done
-[ -n "$gbm" ] ||
-  echo "ПРЕДУПРЕЖДЕНИЕ: libnvidia-allocator.so.${driver} не найден (ни в nvidia/current/, ни рядом) — GBM-бэкенд недоступен" >&2
+[ -n "$gbm" ] || {
+  echo "ОШИБКА: libnvidia-allocator.so.${driver} не найден (ни в nvidia/current/, ни рядом) — deploy/worker/install.sh:191 отклонит такой воркер, собирать образ дальше бессмысленно" >&2
+  exit 1
+}
 dirs=(/srv/cloud-gaming /srv/cloud-gaming/library /srv/cloud-gaming/library/steamapps
   /srv/cloud-gaming/install-scratch /srv/cloud-gaming/games /srv/cloud-gaming-scratch
   /srv/cloud-gaming-steam)
@@ -529,10 +559,17 @@ chmod 600 /opt/cloud-gaming/.env
 umask 022
 mv /tmp/build-steam-client.sh /opt/cloud-gaming/build-steam-client.sh
 chmod 755 /opt/cloud-gaming/build-steam-client.sh
-echo "==> сборка шаблона клиента Steam (10-30 минут)"
-bash /opt/cloud-gaming/build-steam-client.sh --env-file /opt/cloud-gaming/.env </dev/null
+echo "==> сборка шаблона клиента Steam (10-30 минут, таймаут 60 мин)"
+timeout 3600 bash /opt/cloud-gaming/build-steam-client.sh --env-file /opt/cloud-gaming/.env </dev/null || {
+  echo "ОШИБКА: build-steam-client.sh упал или не успел за 60 минут" >&2
+  exit 1
+}
 echo "==> зачистка следов"
 docker network rm cg-sessions >/dev/null 2>&1 || true
+if docker network inspect cg-sessions >/dev/null 2>&1; then
+  echo "ОШИБКА: сеть cg-sessions не удалилась — install.sh откажется её переиспользовать на реальном воркере (другая подсеть)" >&2
+  exit 1
+fi
 cloud-init clean --logs --seed --machine-id 2>/dev/null || cloud-init clean --logs --seed
 : > /etc/machine-id 2>/dev/null || true
 [ -L /var/lib/dbus/machine-id ] || { : > /var/lib/dbus/machine-id 2>/dev/null || true; }
@@ -545,6 +582,13 @@ rm -f /home/*/.bash_history
 rm -f /opt/cloud-gaming/.env
 REMOTE
 log "шаблон Steam собран, следы зачищены"
+
+if [ "$keep" = 1 ]; then
+  log "--keep: сервер/том/сеть/IP/ssh-ключ оставлены как есть, образ в этом запуске не собирается"
+  log "подключение: ssh -i $KEY -p $SSH_PORT $user@$ip"
+  log "когда закончите осматривать — уборка: $0 --cleanup $STATE"
+  exit 0
+fi
 
 # --- выключение и образ из тома -------------------------------------------------------------------
 # Выключаем через API, а не ssh: к этому моменту ключи хоста и authorized_keys уже зачищены
