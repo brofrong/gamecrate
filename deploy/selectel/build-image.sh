@@ -10,8 +10,10 @@
 #     REGISTRY_USER=<логин> REGISTRY_PASS=<пароль> \
 #     ./deploy/selectel/build-image.sh v0.1.8 [--base-image <id>] [--keep]
 #   ./deploy/selectel/build-image.sh --help
+#   ./deploy/selectel/build-image.sh --cleanup ~/.cache/cg-selectel/cg-image-build-v0.1.8-....state
 #
-# Авторизация Selectel (одно из, как у оркестратора — apps/orchestrator/src/config.ts):
+# Авторизация Selectel (одно из, как у оркестратора — apps/orchestrator/src/config.ts) — две
+# разные пары переменных, не смешивать в одном вызове (отдельные примеры в deploy/README.md):
 # - OS_TOKEN или SELECTEL_TOKEN — готовый X-Auth-Token/токен проекта (например, из сессии панели
 #   my.selectel.ru: живёт ~24 ч, годится для отладки, не для прода);
 # - SELECTEL_ACCOUNT_ID, SELECTEL_USERNAME, SELECTEL_PASSWORD — сервисный пользователь, токен
@@ -19,26 +21,36 @@
 # В обоих случаях нужен SELECTEL_PROJECT_ID (та же переменная, что у оркестратора).
 # REGISTRY_USER и REGISTRY_PASS — учётные данные реестра на чтение: вход на временном сервере по
 # ssh, пароль уходит туда через stdin (не в аргументах, не в самом образе) — перед выключением
-# гостя делается docker logout, в образе учётных данных не остаётся.
+# гостя делается docker logout и удаляется ~/.docker/config.json, в образе учётных данных не
+# остаётся.
 #
 # Что делает:
 # 1. Временные сеть/подсеть/роутер/группа безопасности/ssh-ключ с именем
 #    cg-image-build-<тег>-<время> (устройство — как measure-instance-start.sh), сервер из
 #    --base-image с загрузочным сетевым диском (volume, delete_on_termination=false — том
 #    переживает удаление сервера, из него и делается образ).
-# 2. По ssh (root или ubuntu + sudo): docker login реестра, docker pull cg-app:<тег> и
-#    cg-session:595.91.07-<тег> (переменная DRIVER ниже), docker logout.
+# 2. По ssh (root или ubuntu + sudo): проверка версии драйвера NVIDIA (должна совпасть с DRIVER
+#    ниже — иначе cg-session для другого драйвера не заработает), docker login реестра,
+#    docker pull cg-app:<тег> и cg-session:595.91.07-<тег> (переменная DRIVER ниже), docker logout.
 # 3. Каталоги владельца uid 1000 и временный /opt/cloud-gaming/.env с путями install.sh
 #    (deploy/worker/install.sh, /srv/cloud-gaming/...), затем сборка шаблона клиента Steam
 #    (deploy/worker/build-steam-client.sh, копируется по scp).
-# 4. Зачистка следов: cloud-init clean --logs --seed, ключи ssh хоста, authorized_keys, история
-#    shell, /opt/cloud-gaming/.env (настоящий install.sh на реальном облачном сервере создаст
-#    свой, с собственным кодом подключения и токеном).
-# 5. shutdown гостя, ожидание SHUTOFF; удаление сервера (том с delete_on_termination=false
-#    переживает это); из тома — образ (os-volume_upload_image), ожидание active.
-# 6. Удаление временного (сеть, диск, ssh-ключ, IP) — ловушка EXIT, срабатывает и при ошибке, и
-#    по успешному завершению; --keep — оставить для осмотра. Образ — не временный, им ловушка не
-#    трогает. В stdout — одна строка, id образа; весь остальной вывод — в stderr.
+# 4. Зачистка следов: сеть cg-sessions (build-steam-client.sh создаёт её с подсетью по умолчанию
+#    Docker — на реальном сервере install.sh откажется её переиспользовать с другой подсетью,
+#    поэтому удаляем здесь), docker-учётные данные, cloud-init (включая machine-id), файл sshd для
+#    порта $SSH_PORT, ключи ssh хоста, authorized_keys, история shell, временный .env.
+# 5. Выключение гостя через API Selectel (os-stop — ssh к этому моменту уже недоступен, ключи
+#    зачищены, поэтому не ssh), ожидание SHUTOFF; удаление сервера (том с
+#    delete_on_termination=false переживает это); из тома — образ (os-volume_upload_image),
+#    ожидание active.
+# 6. Удаление временного (сеть, диск, ssh-ключ и его локальный файл, IP) — ловушка EXIT,
+#    срабатывает и при ошибке, и по успешному завершению; --keep — оставить для осмотра. Образ —
+#    не временный, им ловушка не трогает, кроме случая обрыва до active (см. ниже). Каждое
+#    удаление подтверждается (ответ 404) — если что-то не подтвердилось, файл состояния не
+#    переименовывается в .done, список оставшегося уходит в лог, выход ненулевой; повторить:
+#    --cleanup <файл состояния>. Сигналы INT/TERM во время самой уборки игнорируются (второй
+#    Ctrl-C не прерывает её на половине). В stdout — одна строка, id образа; весь остальной вывод
+#    — в stderr.
 #
 # Сервер существует и стоит денег 10–30 минут (время сборки шаблона Steam). Образ после сборки —
 # как обычный образ Selectel, тоже занимает место (тариф за хранение) — старые стоит удалять
@@ -50,33 +62,41 @@ IDENTITY="${SEL_IDENTITY:-https://cloud.api.selcloud.ru/identity/v3}"
 STATE_DIR="${HOME}/.cache/cg-selectel"
 EXTERNAL_NET_NAME="external-network"
 SSH_PORT="${SSH_PORT:-443}" # как в measure-instance-start.sh: 22 из части сетей закрыт исходящим фильтром
-REGISTRY="registry.imtechnologies.ru/gamecrate/imt-cloud-gaming"
+REGISTRY="${CG_REGISTRY:-registry.imtechnologies.ru/gamecrate/imt-cloud-gaming}"
 FLAVOR="${FLAVOR:-GL10.8-32768-0-1GPU}"
 ZONE="${ZONE:-ru-6a}"
 DISK_GB="${BUILD_DISK_GB:-60}" # хватает на базовый образ + cg-app + cg-session + шаблон Steam
 DRIVER="595.91.07" # версия драйвера базового образа Selectel (задача 11 спеки)
+UPLOAD_TIMEOUT=1800 # том -> образ (os-volume_upload_image); столько же ждём "uploading" при уборке
+RETRY_SLEEP=3 # пауза между попытками в ожиданиях удаления (wait_gone) и опросах статуса (api_retry)
 
 base_image="340a58bb-d9b6-4af4-b2cf-5438b7fbaddb" # Ubuntu 26.04 LTS 64-bit GPU Driver 595 Docker
 tag=""
 keep=0
+cleanup_file=""
 
 usage() {
   cat <<'USAGE'
 Использование: deploy/selectel/build-image.sh <тег релиза> [--base-image <id>] [--keep]
+       deploy/selectel/build-image.sh --cleanup <файл состояния>
 
 Собирает готовый образ диска GPU-воркера (cg-app, cg-session, шаблон клиента Steam внутри) из
 базового образа Selectel --base-image (по умолчанию 340a58bb-d9b6-4af4-b2cf-5438b7fbaddb —
 Ubuntu 26.04 LTS 64-bit GPU Driver 595 Docker). В stdout печатает одну строку — id готового
 образа; всё остальное — в stderr.
 
-  <тег релиза>        версия cg-app/cg-session в реестре, например v0.1.8 или v0.1.8-rc.2
-  --base-image <id>   другой базовый образ Selectel (другая версия драйвера/ОС)
-  --keep              не удалять временный сервер/сеть/ssh-ключ по завершении (и при ошибке)
-  --help              эта справка
+  <тег релиза>         версия cg-app/cg-session в реестре, например v0.1.8 или v0.1.8-rc.2
+  --base-image <id>    другой базовый образ Selectel (другая версия драйвера/ОС)
+  --keep               не удалять временный сервер/сеть/ssh-ключ по завершении (и при ошибке)
+  --cleanup <файл>     повторить удаление временного по файлу состояния (~/.cache/cg-selectel/
+                       *.state) — для прерванного запуска, где уборка не удалила всё; не собирает
+                       образ, не трогает registry/base-image, в сеть Selectel идут только запросы
+                       на удаление
+  --help               эта справка
 
 Переменные окружения — см. комментарий в начале файла: авторизация Selectel (OS_TOKEN /
 SELECTEL_TOKEN / SELECTEL_ACCOUNT_ID+SELECTEL_USERNAME+SELECTEL_PASSWORD, всегда вместе с
-SELECTEL_PROJECT_ID) и REGISTRY_USER/REGISTRY_PASS (реестр на чтение).
+SELECTEL_PROJECT_ID) и REGISTRY_USER/REGISTRY_PASS (реестр на чтение, не нужны для --cleanup).
 USAGE
 }
 
@@ -95,6 +115,11 @@ while [ $# -gt 0 ]; do
       keep=1
       shift
       ;;
+    --cleanup)
+      [ $# -ge 2 ] || { usage >&2; exit 2; }
+      cleanup_file="$2"
+      shift 2
+      ;;
     -*)
       echo "неизвестный аргумент: $1" >&2
       usage >&2
@@ -107,15 +132,23 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
-[ -n "$tag" ] || { usage >&2; exit 2; }
-[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] ||
-  { echo "тег релиза должен быть вида vX.Y.Z или vX.Y.Z-rc.N, а не «${tag}»" >&2; usage >&2; exit 2; }
 
-for bin in curl jq ssh ssh-keygen scp perl; do
+for bin in curl jq perl; do
   command -v "$bin" >/dev/null || { echo "нужна утилита $bin" >&2; exit 1; }
 done
-: "${REGISTRY_USER:?нужен REGISTRY_USER (логин в реестр ${REGISTRY%%/*}, только чтение)}"
-: "${REGISTRY_PASS:?нужен REGISTRY_PASS}"
+
+if [ -n "$cleanup_file" ]; then
+  [ -f "$cleanup_file" ] || { echo "файла состояния нет: $cleanup_file" >&2; exit 1; }
+else
+  [ -n "$tag" ] || { usage >&2; exit 2; }
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] ||
+    { echo "тег релиза должен быть вида vX.Y.Z или vX.Y.Z-rc.N, а не «${tag}»" >&2; usage >&2; exit 2; }
+  for bin in ssh ssh-keygen scp; do
+    command -v "$bin" >/dev/null || { echo "нужна утилита $bin" >&2; exit 1; }
+  done
+  : "${REGISTRY_USER:?нужен REGISTRY_USER (логин в реестр ${REGISTRY%%/*}, только чтение)}"
+  : "${REGISTRY_PASS:?нужен REGISTRY_PASS}"
+fi
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
 
@@ -141,9 +174,12 @@ get_token() {
   : "${SELECTEL_ACCOUNT_ID:?нужен OS_TOKEN, SELECTEL_TOKEN или SELECTEL_ACCOUNT_ID/SELECTEL_PROJECT_ID/SELECTEL_USERNAME/SELECTEL_PASSWORD}"
   : "${SELECTEL_PROJECT_ID:?}" "${SELECTEL_USERNAME:?}" "${SELECTEL_PASSWORD:?}"
   local body hdr
-  body="$(jq -n --arg a "$SELECTEL_ACCOUNT_ID" --arg u "$SELECTEL_USERNAME" --arg p "$SELECTEL_PASSWORD" \
+  # SELECTEL_PASSWORD читаем в самой программе jq через env.* , не через --arg: аргументы
+  # процесса jq видны любому локальному пользователю через ps/proc, а переменные окружения —
+  # только через чтение /proc/<pid>/environ этого же пользователя (и то не всем).
+  body="$(jq -n --arg a "$SELECTEL_ACCOUNT_ID" --arg u "$SELECTEL_USERNAME" \
     --arg pr "$SELECTEL_PROJECT_ID" '{auth:{identity:{methods:["password"],password:{user:{name:$u,
-      domain:{name:$a},password:$p}}},scope:{project:{id:$pr}}}}')"
+      domain:{name:$a},password:env.SELECTEL_PASSWORD}}},scope:{project:{id:$pr}}}}')"
   hdr="$(printf '%s' "$body" | curl -s --http1.1 -D - -o /dev/null -H 'Content-Type: application/json' \
     --data-binary @- "$IDENTITY/auth/tokens")"
   TOKEN="$(printf '%s' "$hdr" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-subject-token"{print $2}')"
@@ -153,17 +189,19 @@ get_token() {
 # api METHOD PATH [JSON] — печатает тело ответа; при коде >= 400 — ошибка с телом. Пути — без id
 # проекта (volume/v3/volumes, как и compute/network) — см. факты спеки. Nova microversion 2.67,
 # как в measure-instance-start.sh (нужна для volume_type в block_device_mapping_v2); для
-# volume/image API лишний заголовок безвреден.
+# volume/image API лишний заголовок безвреден. Токен — заголовком из process substitution (-H
+# @файл), не аргументом curl: аргументы процесса видны через ps любому локальному пользователю,
+# а дескриптор процесс-substitution — только путь вида /dev/fd/63, не сам секрет.
 api() {
   local method="$1" path="$2" data="${3:-}" out code
   out="$(mktemp)"
   if [ -n "$data" ]; then
     code="$(printf '%s' "$data" | curl -s --http1.1 -o "$out" -w '%{http_code}' -X "$method" \
-      -H "X-Auth-Token: $TOKEN" -H 'Content-Type: application/json' \
+      -H @<(printf 'X-Auth-Token: %s\n' "$TOKEN") -H 'Content-Type: application/json' \
       -H 'X-OpenStack-Nova-API-Version: 2.67' --data-binary @- "$API/$path")"
   else
     code="$(curl -s --http1.1 -o "$out" -w '%{http_code}' -X "$method" \
-      -H "X-Auth-Token: $TOKEN" -H 'X-OpenStack-Nova-API-Version: 2.67' "$API/$path")"
+      -H @<(printf 'X-Auth-Token: %s\n' "$TOKEN") -H 'X-OpenStack-Nova-API-Version: 2.67' "$API/$path")"
   fi
   if [ "$code" -ge 400 ] || [ "$code" = 000 ]; then
     log "$method $path -> HTTP $code: $(head -c 600 "$out")"
@@ -174,61 +212,147 @@ api() {
   rm -f "$out"
 }
 
+# api_retry ... — как api, но переживает единичный сетевой/5xx сбой при опросе статуса (несколько
+# попыток подряд), чтобы не ронять весь скрипт через set -e внутри `var=$(api_retry GET ...)`
+# из-за одной временной неполадки. После 5 неудач подряд всё равно возвращает ошибку (set -e
+# должен сработать — это уже не единичный сбой, а реальная недоступность API).
+api_retry() {
+  local _
+  for _ in $(seq 1 5); do
+    api "$@" && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# http_code PATH — голый код ответа на GET тем же токеном. Для подтверждения удаления: только 404
+# значит «уже нет»; сетевой сбой/401/5xx — «неизвестно», не считаем за «нет», чтобы не терять след
+# ресурса раньше времени. Не падает под set -e при любом исходе curl.
+http_code() {
+  curl -s --http1.1 -o /dev/null -w '%{http_code}' \
+    -H @<(printf 'X-Auth-Token: %s\n' "$TOKEN") -H 'X-OpenStack-Nova-API-Version: 2.67' \
+    "$API/$1" 2>/dev/null || echo 000
+}
+
+# wait_gone PATH MAX_SEC — true, когда GET PATH вернул 404 (объекта нет). Ждёт до MAX_SEC, не
+# считая прочие коды (401/5xx/сетевой сбой) за «уже нет» — просто повторяет опрос. Ложь, если
+# время вышло, а 404 так и не увидели (объект считается всё ещё существующим).
+wait_gone() {
+  local path="$1" max="$2" t0 code
+  t0="$(now)"
+  while :; do
+    code="$(http_code "$path")"
+    [ "$code" = 404 ] && return 0
+    elapsed_over "$max" "$t0" && return 1
+    sleep "$RETRY_SLEEP"
+  done
+}
+
 # --- состояние и удаление временного ------------------------------------------------------------
 STATE=""
 remember() { printf '%s=%s\n' "$1" "$2" >>"$STATE"; }
 state_get() { [ -f "$STATE" ] && awk -F= -v k="$1" '$1==k{v=$2} END{print v}' "$STATE"; }
 
-# Срабатывает и при ошибке (set -e, trap EXIT), и по успешному завершению — единственный путь
-# удаления временных объектов, кроме --keep. Образ Selectel сюда не входит: он создаётся только
-# в самом конце и остаётся всегда. Порядок — как в measure-instance-start.sh: сначала IP и сервер
-# (том уже знаем из remember vol, а не выясняем из всё ещё живого сервера), потом сеть.
+# Срабатывает и при ошибке (set -e, trap EXIT), и по успешному завершению, и напрямую из
+# --cleanup — единственный путь удаления временных объектов, кроме --keep. Образ Selectel сюда
+# не входит, если он уже active и это было напечатано (remember image_done) — трогает только
+# недособранный (обрыв до active). Порядок — как в measure-instance-start.sh: сначала IP и сервер
+# (том уже знаем из remember vol, а не выясняем из всё ещё живого сервера), потом сеть. Каждое
+# удаление подтверждается (404) — не подтверждённое остаётся в состоянии и в выводе лога: тогда
+# файл состояния не переименовывается в .done, а функция возвращает 1 (вызывающий код превращает
+# это в ненулевой exit, --cleanup тот же файл можно запустить повторно). Сигналы INT/TERM
+# игнорируются на всё время уборки — второй Ctrl-C не должен прерывать её на половине.
 cleanup() {
+  trap '' INT TERM
   [ -n "$STATE" ] && [ -f "$STATE" ] || return 0
   log "удаление временного ($STATE)"
-  local fip server vol router subnet net sg key
+  local fip server vol image image_done router subnet net sg key left=""
   fip="$(state_get fip)"; server="$(state_get server)"; vol="$(state_get vol)"
+  image="$(state_get image)"; image_done="$(state_get image_done)"
   router="$(state_get router)"; subnet="$(state_get subnet)"; net="$(state_get net)"
   sg="$(state_get sg)"; key="$(state_get key)"
-  [ -n "$fip" ] && { api DELETE "network/v2.0/floatingips/$fip" >/dev/null 2>&1 || true; }
+
+  if [ -n "$fip" ]; then
+    api DELETE "network/v2.0/floatingips/$fip" >/dev/null 2>&1 || true
+    wait_gone "network/v2.0/floatingips/$fip" 60 || left="$left fip:$fip"
+  fi
   if [ -n "$server" ]; then
     api DELETE "compute/v2.1/servers/$server" >/dev/null 2>&1 || true
-    for _ in $(seq 1 120); do
-      api GET "compute/v2.1/servers/$server" >/dev/null 2>&1 || break
-      sleep 2
-    done
+    wait_gone "compute/v2.1/servers/$server" 240 || left="$left server:$server"
   fi
   if [ -n "$vol" ]; then
-    # Если том ещё «uploading» (сборка образа прервана посреди процесса) — DELETE отказывает,
-    # ошибка игнорируется: ломать образ, который Glance ещё копирует из тома, нельзя. Такой том
-    # останется — требует ручной проверки в панели (см. отчёт задачи).
-    for _ in $(seq 1 60); do
-      api GET "volume/v3/volumes/$vol" >/dev/null 2>&1 || break
-      api DELETE "volume/v3/volumes/$vol" >/dev/null 2>&1 || true
-      sleep 3
+    # Если том ещё "uploading" (сборка образа прервана посреди процесса) — DELETE отказывает;
+    # ждём, пока Cinder закончит копировать его в Glance (тот же бюджет, что у ожидания active
+    # образа в основном сценарии), и только потом удаляем — ломать то, что ещё копируется, нельзя.
+    local t0v vstatus
+    t0v="$(now)"
+    while :; do
+      vstatus="$(api GET "volume/v3/volumes/$vol" 2>/dev/null | jq -r .volume.status 2>/dev/null || true)"
+      [ "$vstatus" != uploading ] && break
+      elapsed_over "$UPLOAD_TIMEOUT" "$t0v" && break
+      sleep 5
     done
+    api DELETE "volume/v3/volumes/$vol" >/dev/null 2>&1 || true
+    wait_gone "volume/v3/volumes/$vol" 120 || left="$left vol:$vol"
+  fi
+  if [ -n "$image" ] && [ "$image_done" != 1 ]; then
+    # Образ не дошёл до active (или дошёл, но обрыв случился до того, как id был напечатан) —
+    # недоделанный объект в Glance тоже занимает место (тариф за хранение), бросать его нельзя.
+    api DELETE "image/v2/images/$image" >/dev/null 2>&1 || true
+    wait_gone "image/v2/images/$image" 60 || left="$left image:$image"
   fi
   if [ -n "$router" ]; then
     [ -n "$subnet" ] && { api PUT "network/v2.0/routers/$router/remove_router_interface" \
       "{\"subnet_id\":\"$subnet\"}" >/dev/null 2>&1 || true; }
     api DELETE "network/v2.0/routers/$router" >/dev/null 2>&1 || true
+    wait_gone "network/v2.0/routers/$router" 60 || left="$left router:$router"
   fi
-  [ -n "$subnet" ] && { api DELETE "network/v2.0/subnets/$subnet" >/dev/null 2>&1 || true; }
-  [ -n "$net" ] && { api DELETE "network/v2.0/networks/$net" >/dev/null 2>&1 || true; }
-  [ -n "$sg" ] && { api DELETE "network/v2.0/security-groups/$sg" >/dev/null 2>&1 || true; }
-  [ -n "$key" ] && { api DELETE "compute/v2.1/os-keypairs/$key" >/dev/null 2>&1 || true; }
+  if [ -n "$subnet" ]; then
+    api DELETE "network/v2.0/subnets/$subnet" >/dev/null 2>&1 || true
+    wait_gone "network/v2.0/subnets/$subnet" 60 || left="$left subnet:$subnet"
+  fi
+  if [ -n "$net" ]; then
+    api DELETE "network/v2.0/networks/$net" >/dev/null 2>&1 || true
+    wait_gone "network/v2.0/networks/$net" 60 || left="$left net:$net"
+  fi
+  if [ -n "$sg" ]; then
+    api DELETE "network/v2.0/security-groups/$sg" >/dev/null 2>&1 || true
+    wait_gone "network/v2.0/security-groups/$sg" 60 || left="$left sg:$sg"
+  fi
+  if [ -n "$key" ]; then
+    api DELETE "compute/v2.1/os-keypairs/$key" >/dev/null 2>&1 || true
+    wait_gone "compute/v2.1/os-keypairs/$key" 30 || left="$left key:$key"
+  fi
+
+  # Локальный приватный ключ ssh — не ресурс Selectel, но тоже временный; --keep его оставляет
+  # (тогда эта функция вообще не вызывается на обычном пути — см. trap ниже).
+  local localkey="${STATE%.state}.key"
+  rm -f "$localkey" "${localkey}.pub"
+
+  if [ -n "$left" ]; then
+    log "уборка не закончена, осталось:$left — повторить: $0 --cleanup $STATE"
+    return 1
+  fi
   mv "$STATE" "$STATE.done" 2>/dev/null || true
   log "временное удалено (состояние: $STATE.done)"
+  return 0
 }
 
 get_token
+
+if [ -n "$cleanup_file" ]; then
+  STATE="$cleanup_file"
+  cleanup
+  exit $?
+fi
 
 ts="$(date +%Y%m%d-%H%M%S)"
 NAME="cg-image-build-${tag}-${ts}"
 STATE="$STATE_DIR/$NAME.state"
 : >"$STATE"
 chmod 600 "$STATE"
-[ "$keep" = 1 ] || trap cleanup EXIT
+on_exit_cleanup() { cleanup || exit 1; }
+[ "$keep" = 1 ] || trap on_exit_cleanup EXIT
 trap 'exit 130' INT TERM
 
 # --- временная инфраструктура --------------------------------------------------------------------
@@ -292,7 +416,7 @@ log "сервер $server создаётся из $base_image"
 
 T0="$(now)"
 while :; do
-  s="$(api GET "compute/v2.1/servers/$server")"
+  s="$(api_retry GET "compute/v2.1/servers/$server")"
   status="$(jq -r .server.status <<<"$s")"
   [ "$status" = ACTIVE ] && break
   [ "$status" = ERROR ] && die "сервер в ERROR: $(jq -c '.server.fault' <<<"$s")"
@@ -301,7 +425,7 @@ while :; do
 done
 log "сервер ACTIVE"
 
-vol="$(api GET "compute/v2.1/servers/$server" |
+vol="$(api_retry GET "compute/v2.1/servers/$server" |
   jq -r '.server["os-extended-volumes:volumes_attached"][0].id // ""')"
 [ -n "$vol" ] || die "у сервера нет загрузочного тома"
 remember vol "$vol"
@@ -336,6 +460,15 @@ R='sudo'; [ "$user" = root ] && R=''
 r() { ssh "${SSH_OPTS[@]}" "$user@$ip" "$@"; }
 log "ssh готов: $user@$ip:$SSH_PORT"
 
+log "ожидание cloud-init"
+r "$R cloud-init status --wait" >/dev/null 2>&1 || true
+
+log "проверка версии драйвера NVIDIA"
+actual_driver="$(r "$R nvidia-smi --query-gpu=driver_version --format=csv,noheader" 2>/dev/null |
+  head -1 | tr -d '[:space:]')"
+[ "$actual_driver" = "$DRIVER" ] ||
+  die "базовый образ даёт драйвер NVIDIA «${actual_driver:-нет nvidia-smi}», а в скрипте DRIVER=${DRIVER} (несовместимо с cg-session:${DRIVER}-<тег>) — смените --base-image или переменную DRIVER"
+
 APP_IMAGE="$REGISTRY/cg-app:$tag"
 SESSION_IMAGE="$REGISTRY/cg-session:$DRIVER-$tag"
 log "docker login ${REGISTRY%%/*}"
@@ -348,6 +481,7 @@ r "$R docker pull -q '$APP_IMAGE' >/dev/null" || die "не удалось ска
 log "docker pull $SESSION_IMAGE"
 r "$R docker pull -q '$SESSION_IMAGE' >/dev/null" || die "не удалось скачать $SESSION_IMAGE"
 r "$R docker logout ${REGISTRY%%/*} >/dev/null 2>&1 || true"
+r "$R rm -f /root/.docker/config.json" || true
 log "реестр: вышли"
 
 log "каталоги, build-steam-client.sh"
@@ -357,13 +491,24 @@ scp -q -P "$SSH_PORT" -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFil
 # Каталоги — как dirs в deploy/worker/install.sh (владелец uid 1000); .env — только несекретные
 # значения, нужные build-steam-client.sh (SESSION_IMAGE, GBM_ALLOCATOR_PATH, STEAM_CLIENT_DIR,
 # STEAM_CLIENT_PARENT), удаляется в конце — настоящий install.sh на облачном сервере создаст свой.
+# GBM-путь — два варианта в том же порядке, что install.sh (Debian-стиль nvidia/current/ первым).
 # Вывод всего блока (в т.ч. самой сборки шаблона) — в stderr: stdout скрипта должен содержать
 # только id образа в самом конце.
 ssh "${SSH_OPTS[@]}" "$user@$ip" "$R bash -s" -- "$DRIVER" "$SESSION_IMAGE" >&2 <<'REMOTE'
 set -euo pipefail
 driver="$1"
 session_image="$2"
-gbm="/usr/lib/x86_64-linux-gnu/libnvidia-allocator.so.${driver}"
+gbm=""
+for candidate in \
+  "/usr/lib/x86_64-linux-gnu/nvidia/current/libnvidia-allocator.so.${driver}" \
+  "/usr/lib/x86_64-linux-gnu/libnvidia-allocator.so.${driver}"; do
+  if [ -f "$candidate" ]; then
+    gbm="$candidate"
+    break
+  fi
+done
+[ -n "$gbm" ] ||
+  echo "ПРЕДУПРЕЖДЕНИЕ: libnvidia-allocator.so.${driver} не найден (ни в nvidia/current/, ни рядом) — GBM-бэкенд недоступен" >&2
 dirs=(/srv/cloud-gaming /srv/cloud-gaming/library /srv/cloud-gaming/library/steamapps
   /srv/cloud-gaming/install-scratch /srv/cloud-gaming/games /srv/cloud-gaming-scratch
   /srv/cloud-gaming-steam)
@@ -385,9 +530,13 @@ umask 022
 mv /tmp/build-steam-client.sh /opt/cloud-gaming/build-steam-client.sh
 chmod 755 /opt/cloud-gaming/build-steam-client.sh
 echo "==> сборка шаблона клиента Steam (10-30 минут)"
-bash /opt/cloud-gaming/build-steam-client.sh --env-file /opt/cloud-gaming/.env
+bash /opt/cloud-gaming/build-steam-client.sh --env-file /opt/cloud-gaming/.env </dev/null
 echo "==> зачистка следов"
-cloud-init clean --logs --seed
+docker network rm cg-sessions >/dev/null 2>&1 || true
+cloud-init clean --logs --seed --machine-id 2>/dev/null || cloud-init clean --logs --seed
+: > /etc/machine-id 2>/dev/null || true
+[ -L /var/lib/dbus/machine-id ] || { : > /var/lib/dbus/machine-id 2>/dev/null || true; }
+rm -f /etc/ssh/sshd_config.d/00-cg-port.conf
 rm -f /etc/ssh/ssh_host_*
 rm -f /root/.ssh/authorized_keys
 rm -f /home/*/.ssh/authorized_keys
@@ -398,13 +547,17 @@ REMOTE
 log "шаблон Steam собран, следы зачищены"
 
 # --- выключение и образ из тома -------------------------------------------------------------------
-log "выключение гостя"
-# shellcheck disable=SC2029 # $R — локальное значение (sudo или пусто), не секрет.
-ssh "${SSH_OPTS[@]}" "$user@$ip" "$R shutdown -h now" >/dev/null 2>&1 || true
+# Выключаем через API, а не ssh: к этому моменту ключи хоста и authorized_keys уже зачищены
+# (блок выше), ssh внутрь гостя больше не зайдёт — попытка shutdown по ssh тут гарантированно
+# ничего не делает, сервер останется ACTIVE, и ниже умрём на "не выключился за 3 мин", а ловушка
+# cleanup удалит и сервер, и том с уже собранным шаблоном. os-stop работает независимо от ssh.
+log "выключение гостя (API)"
+api POST "compute/v2.1/servers/$server/action" '{"os-stop": null}' >/dev/null ||
+  die "не удалось остановить сервер $server (os-stop)"
 
 T0="$(now)"
 while :; do
-  status="$(api GET "compute/v2.1/servers/$server" | jq -r .server.status)"
+  status="$(api_retry GET "compute/v2.1/servers/$server" | jq -r .server.status)"
   [ "$status" = SHUTOFF ] && break
   elapsed_over 180 "$T0" && die "сервер не выключился за 3 мин (статус $status)"
   sleep 3
@@ -413,14 +566,12 @@ log "сервер SHUTOFF"
 
 log "удаление сервера (том $vol остаётся — delete_on_termination=false)"
 api DELETE "compute/v2.1/servers/$server" >/dev/null
-for _ in $(seq 1 60); do
-  api GET "compute/v2.1/servers/$server" >/dev/null 2>&1 || break
-  sleep 2
-done
+wait_gone "compute/v2.1/servers/$server" 240 ||
+  log "сервер $server не подтверждён удалённым за 4 мин — продолжаю (том уже отдельный ресурс)"
 
 T0="$(now)"
 while :; do
-  vstatus="$(api GET "volume/v3/volumes/$vol" | jq -r .volume.status)"
+  vstatus="$(api_retry GET "volume/v3/volumes/$vol" | jq -r .volume.status)"
   [ "$vstatus" = available ] && break
   [ "$vstatus" = error ] && die "том $vol в состоянии error"
   elapsed_over 180 "$T0" && die "том $vol не стал available за 3 мин (статус $vstatus)"
@@ -434,16 +585,18 @@ upload_body="$(jq -n --arg n "$IMAGE_NAME" \
 image_id="$(api POST "volume/v3/volumes/$vol/action" "$upload_body" |
   jq -r '.["os-volume_upload_image"].image_id // ""')"
 [ -n "$image_id" ] || die "Selectel не вернул id образа"
+remember image "$image_id"
 log "образ $image_id ($IMAGE_NAME) собирается"
 
 T0="$(now)"
 while :; do
-  istatus="$(api GET "image/v2/images/$image_id" | jq -r .status)"
+  istatus="$(api_retry GET "image/v2/images/$image_id" | jq -r .status)"
   [ "$istatus" = active ] && break
   [ "$istatus" = killed ] && die "образ $image_id в состоянии killed"
   elapsed_over 1800 "$T0" && die "образ $image_id не стал active за 30 мин (статус $istatus)"
   sleep 10
 done
+remember image_done 1
 log "образ готов: $image_id ($IMAGE_NAME)"
 
 echo "$image_id"
