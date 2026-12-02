@@ -31,6 +31,7 @@ export type MutableStatus = {
 /** Общее для шагов тика: момент, настройки, метка установки, статус. */
 export interface TickContext {
   readonly now: Date;
+  readonly startedAt: Date;
   readonly settings: CloudSettings;
   readonly tag: string;
   readonly publicUrl: string;

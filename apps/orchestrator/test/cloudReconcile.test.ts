@@ -209,7 +209,7 @@ describe("reconcile", () => {
 
         // Доделает обычный тик (`CloudScaler.advance` → `teardown`) — сверка
         // шаги удаления не дублирует.
-        yield* CloudScaler.tick(at(T0, 5));
+        yield* CloudScaler.tick(at(T0, 5), T0);
 
         const [after] = yield* db
           .select()

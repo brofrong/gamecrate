@@ -184,12 +184,12 @@ const requestServer = (name: string, imageId = "img-1") =>
 const readyServer = (hub: FakeHub, sel: FakeSelectel, start: Date) =>
   Effect.gen(function* () {
     yield* requestServer("sel-a1b2c3");
-    yield* CloudScaler.tick(start);
+    yield* CloudScaler.tick(start, start);
     const created = yield* onlyRow();
     sel.setStatus(created.osServerId!, "ACTIVE");
-    yield* CloudScaler.tick(at(start, 10));
+    yield* CloudScaler.tick(at(start, 10), start);
     yield* agentConnects(hub, created.workerId!);
-    yield* CloudScaler.tick(at(start, 20));
+    yield* CloudScaler.tick(at(start, 20), start);
     const ready = yield* onlyRow();
     expect(ready.state).toBe("ready");
     return ready;
@@ -237,7 +237,7 @@ describe("CloudScaler.tick", () => {
         yield* seedUsers("u1");
         yield* waiting("s1", "u1");
 
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         const row = yield* onlyRow();
         expect(row.state).toBe("creating");
@@ -281,7 +281,7 @@ describe("CloudScaler.tick", () => {
         expect(status.error).toBeNull();
 
         // Создающийся сервер уже считается свободным местом — второго нет.
-        yield* CloudScaler.tick(at(T0, 5));
+        yield* CloudScaler.tick(at(T0, 5), T0);
         expect(yield* rows()).toHaveLength(1);
         expect(sel.callsOf("createServer")).toHaveLength(1);
         expect(sel.callsOf("ensureInfra")).toHaveLength(1);
@@ -294,15 +294,15 @@ describe("CloudScaler.tick", () => {
         yield* setup();
         yield* seedUsers("u1");
         yield* waiting("s1", "u1");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
         const created = yield* onlyRow();
 
         // Ещё строится — ничего не меняется.
-        yield* CloudScaler.tick(at(T0, 10));
+        yield* CloudScaler.tick(at(T0, 10), T0);
         expect((yield* onlyRow()).state).toBe("creating");
 
         sel.setStatus(created.osServerId!, "ACTIVE");
-        yield* CloudScaler.tick(at(T0, 30));
+        yield* CloudScaler.tick(at(T0, 30), T0);
         const booting = yield* onlyRow();
         expect(booting.state).toBe("booting");
         expect(booting.activeAt?.toISOString()).toBe(at(T0, 30).toISOString());
@@ -326,16 +326,16 @@ describe("CloudScaler.tick", () => {
           error: "Quota exceeded",
         });
 
-        yield* CloudScaler.tick(at(T0, 40));
+        yield* CloudScaler.tick(at(T0, 40), T0);
         expect((yield* onlyRow()).state).toBe("booting");
 
         // Агент на связи, но шаблон клиента Steam не собран — ещё не готов.
         yield* agentConnects(hub, created.workerId!, { steamClient: false });
-        yield* CloudScaler.tick(at(T0, 50));
+        yield* CloudScaler.tick(at(T0, 50), T0);
         expect((yield* onlyRow()).state).toBe("booting");
 
         yield* agentConnects(hub, created.workerId!);
-        yield* CloudScaler.tick(at(T0, 60));
+        yield* CloudScaler.tick(at(T0, 60), T0);
         const ready = yield* onlyRow();
         expect(ready.state).toBe("ready");
         expect(ready.readyAt?.toISOString()).toBe(at(T0, 60).toISOString());
@@ -352,14 +352,14 @@ describe("CloudScaler.tick", () => {
         yield* setup();
         yield* seedUsers("u1");
         yield* waiting("s1", "u1");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
         const created = yield* onlyRow();
         const volumeId = sel.state.servers.get(created.osServerId!)!.volumeIds[0]!;
 
-        yield* CloudScaler.tick(at(T0, 170));
+        yield* CloudScaler.tick(at(T0, 170), T0);
         expect((yield* onlyRow()).state).toBe("creating");
 
-        yield* CloudScaler.tick(at(T0, 185));
+        yield* CloudScaler.tick(at(T0, 185), T0);
         const failed = (yield* rows()).find((r) => r.id === created.id)!;
         expect(failed.state).toBe("failed");
         expect(failed.error).toContain("ACTIVE");
@@ -370,7 +370,7 @@ describe("CloudScaler.tick", () => {
         // Nova удаляет асинхронно: пока сервер есть, диск и IP не трогаем,
         // но id диска уже записан в строку (без метки он потерялся бы).
         sel.state.deleteDelayed = true;
-        yield* CloudScaler.tick(at(T0, 190));
+        yield* CloudScaler.tick(at(T0, 190), T0);
         const deleting = (yield* rows()).find((r) => r.id === created.id)!;
         expect(deleting.state).not.toBe("deleted");
         expect(deleting.volumeId).toBe(volumeId);
@@ -379,7 +379,7 @@ describe("CloudScaler.tick", () => {
         expect(sel.state.fips.has(created.floatingIpId!)).toBe(true);
 
         sel.state.deleteDelayed = false;
-        yield* CloudScaler.tick(at(T0, 195));
+        yield* CloudScaler.tick(at(T0, 195), T0);
         const deleted = (yield* rows()).find((r) => r.id === created.id)!;
         expect(deleted.state).toBe("deleted");
         expect(deleted.deletedAt?.toISOString()).toBe(at(T0, 195).toISOString());
@@ -400,10 +400,10 @@ describe("CloudScaler.tick", () => {
         yield* setup();
         yield* seedUsers("u1");
         yield* waiting("s1", "u1");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
         const created = yield* onlyRow();
         sel.setStatus(created.osServerId!, "ERROR", "No valid host was found");
-        yield* CloudScaler.tick(at(T0, 10));
+        yield* CloudScaler.tick(at(T0, 10), T0);
         const failed = (yield* rows()).find((r) => r.id === created.id)!;
         expect(failed.state).toBe("failed");
         expect(failed.error).toContain("No valid host");
@@ -423,7 +423,7 @@ describe("CloudScaler.tick", () => {
         yield* setup();
         yield* seedUsers("u1");
         yield* waiting("s1", "u1");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
         const created = yield* onlyRow();
         const status0 = yield* loadCloudStatus;
         yield* saveCloudStatus({ ...status0, createFailures: 1 });
@@ -432,13 +432,13 @@ describe("CloudScaler.tick", () => {
           "ERROR",
           "Build of instance aborted",
         );
-        yield* CloudScaler.tick(at(T0, 10));
+        yield* CloudScaler.tick(at(T0, 10), T0);
         const status = yield* loadCloudStatus;
         expect(status.createFailures).toBe(2);
         expect(status.pausedUntil).toBe(at(T0, 10 + 60).toISOString());
         expect(status.errorKind).toBe("api");
         // Во время паузы игрок всё ещё ждёт, но новый сервер не заказывается.
-        yield* CloudScaler.tick(at(T0, 20));
+        yield* CloudScaler.tick(at(T0, 20), T0);
         expect(sel.callsOf("createServer")).toHaveLength(1);
       }),
     ));
@@ -449,16 +449,16 @@ describe("CloudScaler.tick", () => {
         yield* setup();
         yield* seedUsers("u1");
         yield* waiting("s1", "u1");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
         const created = yield* onlyRow();
         sel.setStatus(created.osServerId!, "ACTIVE");
-        yield* CloudScaler.tick(at(T0, 30));
+        yield* CloudScaler.tick(at(T0, 30), T0);
         const volumeId = (yield* onlyRow()).volumeId!;
 
-        yield* CloudScaler.tick(at(T0, 30 + 590));
+        yield* CloudScaler.tick(at(T0, 30 + 590), T0);
         expect((yield* onlyRow()).state).toBe("booting");
 
-        yield* CloudScaler.tick(at(T0, 30 + 605));
+        yield* CloudScaler.tick(at(T0, 30 + 605), T0);
         const failed = (yield* rows()).find((r) => r.id === created.id)!;
         expect(failed.state).toBe("failed");
         expect(failed.error).toContain("агент не подключился");
@@ -466,7 +466,7 @@ describe("CloudScaler.tick", () => {
         expect(paused.createFailures).toBe(1);
         expect(paused.pausedUntil).toBe(at(T0, 30 + 605 + 30).toISOString());
 
-        yield* CloudScaler.tick(at(T0, 30 + 610));
+        yield* CloudScaler.tick(at(T0, 30 + 610), T0);
         const deleted = (yield* rows()).find((r) => r.id === created.id)!;
         expect(deleted.state).toBe("deleted");
         expect(sel.state.servers.has(created.osServerId!)).toBe(false);
@@ -482,14 +482,14 @@ describe("CloudScaler.tick", () => {
         yield* setup();
         const ready = yield* readyServer(hub, sel, T0);
 
-        yield* CloudScaler.tick(W);
+        yield* CloudScaler.tick(W, W);
         const draining = yield* onlyRow();
         expect(draining.state).toBe("draining");
         expect(draining.drainingAt?.toISOString()).toBe(W.toISOString());
         expect((yield* workerRow(ready.workerId!)).draining).toBe(true);
         expect(sel.callsOf("deleteServer")).toHaveLength(0);
 
-        yield* CloudScaler.tick(at(W, 5));
+        yield* CloudScaler.tick(at(W, 5), W);
         expect(sel.callsOf("deleteServer")).toEqual([[ready.osServerId]]);
         const deleted = yield* onlyRow();
         expect(deleted.state).toBe("deleted");
@@ -508,7 +508,7 @@ describe("CloudScaler.tick", () => {
         yield* seedUsers("u1");
         const ready = yield* readyServer(hub, sel, T0);
 
-        yield* CloudScaler.tick(W);
+        yield* CloudScaler.tick(W, W);
         expect((yield* onlyRow()).state).toBe("draining");
 
         // Планировщик успел разместить сессию до пометки «на обслуживании».
@@ -520,7 +520,7 @@ describe("CloudScaler.tick", () => {
           slot: 0,
         });
 
-        yield* CloudScaler.tick(at(W, 5));
+        yield* CloudScaler.tick(at(W, 5), W);
         const kept = yield* onlyRow();
         expect(kept.state).toBe("ready");
         expect(kept.drainingAt).toBeNull();
@@ -528,7 +528,7 @@ describe("CloudScaler.tick", () => {
         expect(sel.callsOf("deleteServer")).toHaveLength(0);
 
         // Пока занят — в окне его больше не трогают.
-        yield* CloudScaler.tick(at(W, 10));
+        yield* CloudScaler.tick(at(W, 10), W);
         expect((yield* onlyRow()).state).toBe("ready");
         expect(sel.callsOf("deleteServer")).toHaveLength(0);
       }),
@@ -553,7 +553,7 @@ describe("CloudScaler.tick", () => {
           .set({ deleteRequestedAt: at(T0, 30) })
           .where(eq(cloudServers.id, ready.id));
 
-        yield* CloudScaler.tick(at(T0, 35));
+        yield* CloudScaler.tick(at(T0, 35), T0);
         expect((yield* onlyRow()).state).toBe("ready");
 
         // Освободился — вне окна и минимума: «на обслуживание», затем удаление.
@@ -561,11 +561,11 @@ describe("CloudScaler.tick", () => {
           .update(sessions)
           .set({ state: "ended", slotReleasedAt: at(T0, 38) })
           .where(eq(sessions.id, "s1"));
-        yield* CloudScaler.tick(at(T0, 40));
+        yield* CloudScaler.tick(at(T0, 40), T0);
         expect(
           (yield* rows()).find((r) => r.id === ready.id)!.state,
         ).toBe("draining");
-        yield* CloudScaler.tick(at(T0, 45));
+        yield* CloudScaler.tick(at(T0, 45), T0);
         expect((yield* rows()).find((r) => r.id === ready.id)!.state).toBe(
           "deleted",
         );
@@ -596,7 +596,7 @@ describe("CloudScaler.tick", () => {
           [at(T0, 92), 120],
         ];
         for (const [i, [when, pauseSeconds]] of attempts.entries()) {
-          yield* CloudScaler.tick(when);
+          yield* CloudScaler.tick(when, T0);
           expect(sel.callsOf("createServer")).toHaveLength(i + 1);
           const status = yield* loadCloudStatus;
           expect(status.createFailures).toBe(i + 1);
@@ -605,7 +605,7 @@ describe("CloudScaler.tick", () => {
           expect(yield* liveCount()).toBeLessThanOrEqual(2);
 
           // Во время паузы новых попыток нет, а проваленная строка удаляется.
-          yield* CloudScaler.tick(at(when, 10));
+          yield* CloudScaler.tick(at(when, 10), T0);
           expect(sel.callsOf("createServer")).toHaveLength(i + 1);
           expect(yield* liveCount()).toBe(0);
         }
@@ -630,7 +630,7 @@ describe("CloudScaler.tick", () => {
         const status = yield* loadCloudStatus;
         yield* saveCloudStatus({ ...status, createFailures: 7 });
         sel.fail("createFloatingIp", quotaError);
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
         const after = yield* loadCloudStatus;
         expect(after.createFailures).toBe(8);
         expect(after.pausedUntil).toBe(at(T0, 600).toISOString());
@@ -644,7 +644,7 @@ describe("CloudScaler.tick", () => {
         yield* setup();
         const requested = yield* requestServer("sel-0a0b0c");
 
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         const row = yield* onlyRow();
         expect(row.id).toBe(requested.id);
@@ -663,7 +663,7 @@ describe("CloudScaler.tick", () => {
       Effect.gen(function* () {
         yield* setup({ maxServers: 0 });
         const requested = yield* requestServer("sel-0a0b0c");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
         const row = (yield* rows()).find((r) => r.id === requested.id)!;
         expect(["failed", "deleted"]).toContain(row.state);
         expect(row.error).toContain("максимум");
@@ -678,7 +678,7 @@ describe("CloudScaler.tick", () => {
         yield* seedUsers("u1");
         yield* waiting("s1", "u1");
 
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         expect(yield* rows()).toHaveLength(0);
         expect(sel.callsOf("createFloatingIp")).toHaveLength(0);
@@ -705,7 +705,7 @@ describe("CloudScaler.tick", () => {
         });
         yield* waiting("s1", "u1", OWN_APP_ID_MIN);
 
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         expect(yield* rows()).toHaveLength(0);
         expect(sel.callsOf("createServer")).toHaveLength(0);
@@ -767,7 +767,7 @@ describe("CloudScaler.tick", () => {
         });
         expect(yield* CloudScaler.freeSlots()).toBe(1);
 
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
         expect(yield* rows()).toHaveLength(0);
         expect(sel.callsOf("createServer")).toHaveLength(0);
       }),
@@ -854,7 +854,7 @@ describe("CloudScaler.tick", () => {
         ] as const)
           sel.fail(method, notConfigured);
 
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         expect(yield* rows()).toHaveLength(0);
         const status = yield* loadCloudStatus;
@@ -870,7 +870,7 @@ describe("CloudScaler.tick", () => {
         yield* seedUsers("u1", "u2");
         yield* waiting("s1", "u1");
         yield* waiting("s2", "u2");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
         const [a, b] = yield* rows();
         expect(a).toBeDefined();
         expect(b).toBeDefined();
@@ -883,10 +883,10 @@ describe("CloudScaler.tick", () => {
           new SelectelError({ kind: "api", message: "HTTP 500", status: 500 }),
           1,
         );
-        yield* CloudScaler.tick(at(T0, 10));
+        yield* CloudScaler.tick(at(T0, 10), T0);
         const states = (yield* rows()).map((r) => r.state).toSorted();
         expect(states).toEqual(["booting", "creating"]);
-        yield* CloudScaler.tick(at(T0, 15));
+        yield* CloudScaler.tick(at(T0, 15), T0);
         expect((yield* rows()).every((r) => r.state === "booting")).toBe(true);
       }),
     ));
@@ -910,7 +910,7 @@ describe("CloudScaler.tick", () => {
           .set({ state: "failed", error: "тест" })
           .where(eq(cloudServers.id, ready.id));
 
-        yield* CloudScaler.tick(at(T0, 30));
+        yield* CloudScaler.tick(at(T0, 30), T0);
         expect(sel.callsOf("deleteServer")).toHaveLength(0);
         expect(sel.state.servers.has(ready.osServerId!)).toBe(true);
 
@@ -918,7 +918,7 @@ describe("CloudScaler.tick", () => {
           .update(sessions)
           .set({ state: "ended", slotReleasedAt: at(T0, 32) })
           .where(eq(sessions.id, "s1"));
-        yield* CloudScaler.tick(at(T0, 35));
+        yield* CloudScaler.tick(at(T0, 35), T0);
         expect((yield* rows()).find((r) => r.id === ready.id)!.state).toBe(
           "deleted",
         );
@@ -931,7 +931,7 @@ describe("CloudScaler.tick", () => {
         yield* setup();
         yield* seedUsers("u1");
         yield* waiting("s1", "u1");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
         const created = yield* onlyRow();
         sel.setStatus(created.osServerId!, "ACTIVE");
         sel.fail(
@@ -939,7 +939,7 @@ describe("CloudScaler.tick", () => {
           new SelectelError({ kind: "auth", message: "Selectel: не авторизован", status: 401 }),
         );
 
-        yield* CloudScaler.tick(at(T0, 10));
+        yield* CloudScaler.tick(at(T0, 10), T0);
 
         expect((yield* onlyRow()).state).toBe("creating");
         const status = yield* loadCloudStatus;
@@ -956,7 +956,7 @@ describe("CloudScaler.tick", () => {
         yield* setup({ activeTimeoutMinutes: 3 });
         yield* seedUsers("u1");
         yield* requestServer("sel-timeout-test");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         const created = yield* onlyRow();
         expect(created.state).toBe("creating");
@@ -968,12 +968,12 @@ describe("CloudScaler.tick", () => {
         );
 
         // Before 3-min timeout: row stays creating, no deleteServer calls
-        yield* CloudScaler.tick(at(T0, 60));
+        yield* CloudScaler.tick(at(T0, 60), T0);
         expect((yield* onlyRow()).state).toBe("creating");
         expect(sel.callsOf("deleteServer")).toHaveLength(0);
 
         // After timeout (now 181s > 180s): row becomes failed and starts deletion
-        yield* CloudScaler.tick(at(T0, 181));
+        yield* CloudScaler.tick(at(T0, 181), T0);
         const failed = yield* onlyRow();
         expect(failed.state).toBe("failed");
         const paused = yield* loadCloudStatus;
@@ -982,7 +982,7 @@ describe("CloudScaler.tick", () => {
         expect(paused.errorKind).toBe("quota");
 
         // Next tick completes deletion: deleteServer, then volumes, FIP, retireWorker
-        yield* CloudScaler.tick(at(T0, 185));
+        yield* CloudScaler.tick(at(T0, 185), T0);
         expect((yield* onlyRow()).state).toBe("deleted");
         expect(sel.callsOf("deleteServer")).toHaveLength(1);
         expect(sel.state.servers.has(created.osServerId!)).toBe(false);
@@ -1017,7 +1017,7 @@ describe("CloudScaler.tick", () => {
 
         // Inside delete window, planScale should drain the idle ready server
         // even though there's a pending requested row that cannot be created
-        yield* CloudScaler.tick(W);  // W is 10:52 UTC, inside the delete window (10:50..10:58)
+        yield* CloudScaler.tick(W, T0);  // W is 10:52 UTC, inside the delete window (10:50..10:58, W);
 
         const all = yield* rows();
         const readyRow = all.find((r) => r.id === ready.id);
@@ -1039,19 +1039,19 @@ describe("CloudScaler.tick", () => {
         yield* setup({ activeTimeoutMinutes: 3 });
         yield* seedUsers("u1");
         yield* requestServer("sel-slow-boot");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         const created = yield* onlyRow();
         expect(created.state).toBe("creating");
         
         // Server doesn't reach ACTIVE during first 3 min; just stays in BUILD
-        yield* CloudScaler.tick(at(T0, 60));
+        yield* CloudScaler.tick(at(T0, 60), T0);
         expect((yield* onlyRow()).state).toBe("creating");
         
         // After 3 min 10 s (timeout is 3 min), server becomes ACTIVE
         // But associateFloatingIp succeeds, so row should go to booting, not failed
         sel.setStatus(created.osServerId!, "ACTIVE");
-        yield* CloudScaler.tick(at(T0, 190));
+        yield* CloudScaler.tick(at(T0, 190), T0);
         
         const booting = yield* onlyRow();
         expect(booting.state).toBe("booting");  // Not failed!
@@ -1066,7 +1066,7 @@ describe("CloudScaler.tick", () => {
         yield* setup({ activeTimeoutMinutes: 1 });
         yield* seedUsers("u1");
         yield* requestServer("sel-auth-fail");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         const created = yield* onlyRow();
         // Server reaches ACTIVE after timeout has expired (70s > 60s)
@@ -1079,7 +1079,7 @@ describe("CloudScaler.tick", () => {
         
         // Tick after timeout: ACTIVE is seen, associateFloatingIp fails with auth
         // Fatal error should not be swallowed by failRow, should end tick via contained
-        yield* CloudScaler.tick(at(T0, 70));
+        yield* CloudScaler.tick(at(T0, 70), T0);
         
         // Row should still be in creating (not failed)
         expect((yield* onlyRow()).state).toBe("creating");
@@ -1096,7 +1096,7 @@ describe("CloudScaler.tick", () => {
         yield* setup({ enabled: false });
         yield* seedUsers("u1");
         yield* waiting("s1", "u1");
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
         expect(sel.state.calls).toHaveLength(0);
         expect(yield* rows()).toHaveLength(0);
       }),
@@ -1176,7 +1176,7 @@ describe("CloudScaler.tick", () => {
         }
         yield* waiting("s1", "u1");
 
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         expect(sel.callsOf("createServer")).toHaveLength(0);
         const status = yield* loadCloudStatus;
@@ -1184,7 +1184,7 @@ describe("CloudScaler.tick", () => {
         expect(status.error).toContain("3");
 
         // Час от третьего с конца прошёл — снова создаём.
-        yield* CloudScaler.tick(at(T0, 10 * 60 + 5));
+        yield* CloudScaler.tick(at(T0, 10 * 60 + 5), T0);
         expect(sel.callsOf("createServer")).toHaveLength(1);
       }),
     ));
@@ -1220,7 +1220,7 @@ describe("CloudScaler.tick", () => {
         }
         yield* waiting("s1", "u1");
 
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         expect(sel.callsOf("createServer")).toHaveLength(1);
       }),
@@ -1236,7 +1236,7 @@ describe("CloudScaler.tick", () => {
         hub.infos.delete(ready.workerId!);
         yield* waiting("s1", "u1");
 
-        yield* CloudScaler.tick(at(T0, 30));
+        yield* CloudScaler.tick(at(T0, 30), T0);
 
         expect(sel.callsOf("createServer")).toHaveLength(2);
         expect((yield* rows()).find((r) => r.id === ready.id)!.state).toBe(
@@ -1253,10 +1253,10 @@ describe("CloudScaler.tick", () => {
         hub.infos.delete(ready.workerId!);
 
         // Готов с T0+20; 10 мин без агента ещё не прошло.
-        yield* CloudScaler.tick(at(T0, 20 + 590));
+        yield* CloudScaler.tick(at(T0, 20 + 590), T0);
         expect((yield* onlyRow()).state).toBe("ready");
 
-        yield* CloudScaler.tick(at(T0, 20 + 605));
+        yield* CloudScaler.tick(at(T0, 20 + 605), T0);
         const failed = yield* onlyRow();
         expect(failed.state).toBe("failed");
         expect(failed.error).toContain("агент");
@@ -1280,8 +1280,38 @@ describe("CloudScaler.tick", () => {
           .set({ lastSeenAt: at(T0, 20 + 605 - 300) })
           .where(eq(workers.id, ready.workerId!));
 
-        yield* CloudScaler.tick(at(T0, 20 + 605));
+        yield* CloudScaler.tick(at(T0, 20 + 605), T0);
         expect((yield* onlyRow()).state).toBe("ready");
+      }),
+    ));
+
+  // Итоговое ревью, Important A: после рестарта оркестратора старые метки
+  // агента не причина упасть готовому серверу раньше enrollTimeout с момента
+  // перезагрузки (пол для отсчёта — время запуска слоя).
+  it("ready server with old metrics after orchestrator restart is not failed until enrollTimeout from start", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        hub.infos.delete(ready.workerId!);
+        // Последний контакт — 30 мин назад (давно, из прошлой жизни оркестратора).
+        yield* db
+          .update(workers)
+          .set({ lastSeenAt: at(T0, 20 - 1800), statsAt: at(T0, 20 - 1800) })
+          .where(eq(workers.id, ready.workerId!));
+
+        // Оркестратор перезагрузился (startedAt = T0+15 min). Проверка в T0+16 min:
+        // только 1 мин прошло с запуска — enrollTimeout ещё не истёк, сервер живой.
+        const restart = at(T0, 900);
+        yield* CloudScaler.tick(at(restart, 60), restart);
+        expect((yield* onlyRow()).state).toBe("ready");
+
+        // Проверка в T0+15 min + 10.5 min = T0+25.5 min: enrollTimeout(10 min) прошёл с момента
+        // запуска — сервер теперь failed.
+        yield* CloudScaler.tick(at(restart, 630), restart);
+        const failed = yield* onlyRow();
+        expect(failed.state).toBe("failed");
       }),
     ));
 
@@ -1295,7 +1325,7 @@ describe("CloudScaler.tick", () => {
         yield* seedUsers("u1");
         yield* waiting("s1", "u1");
 
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         expect(sel.callsOf("createServer")).toHaveLength(0);
         expect(yield* rows()).toHaveLength(0);
@@ -1357,7 +1387,7 @@ describe("CloudScaler.tick", () => {
           .set({ deleteRequestedAt: at(T0, -1) })
           .where(eq(cloudServers.id, requested.id));
 
-        yield* CloudScaler.tick(T0);
+        yield* CloudScaler.tick(T0, T0);
 
         const row = yield* onlyRow();
         expect(row.state).toBe("deleted");
@@ -1374,7 +1404,7 @@ describe("CloudScaler.tick", () => {
         yield* seedUsers("u1");
         const ready = yield* readyServer(hub, sel, T0);
 
-        yield* CloudScaler.tick(W);
+        yield* CloudScaler.tick(W, W);
         expect((yield* onlyRow()).state).toBe("draining");
 
         // Пока сервер «на обслуживании», в очередь встал игрок.
@@ -1386,7 +1416,7 @@ describe("CloudScaler.tick", () => {
           stateSince: at(W, -10),
         });
 
-        yield* CloudScaler.tick(at(W, 5));
+        yield* CloudScaler.tick(at(W, 5), W);
         const kept = yield* onlyRow();
         expect(kept.state).toBe("ready");
         expect(kept.drainingAt).toBeNull();
@@ -1417,9 +1447,9 @@ describe("CloudScaler.tick", () => {
         });
         sel.fail("tokenExpiresAt", authError);
         const ticks = Effect.gen(function* () {
-          yield* CloudScaler.tick(T0);
-          yield* CloudScaler.tick(at(T0, 5));
-          yield* CloudScaler.tick(at(T0, 10));
+          yield* CloudScaler.tick(T0, T0);
+          yield* CloudScaler.tick(at(T0, 5), T0);
+          yield* CloudScaler.tick(at(T0, 10), T0);
           expect(warnings).toHaveLength(1);
           sel.fail(
             "tokenExpiresAt",
@@ -1429,8 +1459,8 @@ describe("CloudScaler.tick", () => {
               status: 401,
             }),
           );
-          yield* CloudScaler.tick(at(T0, 15));
-          yield* CloudScaler.tick(at(T0, 20));
+          yield* CloudScaler.tick(at(T0, 15), T0);
+          yield* CloudScaler.tick(at(T0, 20), T0);
           expect(warnings).toHaveLength(2);
         });
         yield* ticks.pipe(

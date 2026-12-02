@@ -397,7 +397,9 @@ const advance = (ctx: TickContext, row: CloudRow) =>
         // места он не даёт, а платим за него. Был на связи (подключение,
         // отчёт) недавно — ждём переподключения (рестарт агента, обрыв
         // сети); дольше ожидания агента — `failed` и пауза, как у сервера,
-        // который не поднялся.
+        // который не поднялся. После перезагрузки оркестратора (Important A)
+        // метки не обновлены, но мы не считаем сервер упавшим до startedAt +
+        // enrollTimeout — агент только переподключается.
         if (row.workerId === null || hub.connected().has(row.workerId)) return;
         const [worker] = yield* db
           .select({ lastSeenAt: workers.lastSeenAt, statsAt: workers.statsAt })
@@ -407,6 +409,7 @@ const advance = (ctx: TickContext, row: CloudRow) =>
           (row.readyAt ?? row.createdAt).getTime(),
           worker?.lastSeenAt?.getTime() ?? 0,
           worker?.statsAt?.getTime() ?? 0,
+          ctx.startedAt.getTime(),
         );
         if (now.getTime() - lastSeen > settings.enrollTimeoutMinutes * 60_000)
           yield* failCreating(
@@ -462,6 +465,7 @@ const advance = (ctx: TickContext, row: CloudRow) =>
  */
 export const tick = (
   now: Date,
+  startedAt: Date,
 ): Effect.Effect<void, never, Db | AgentHub | Selectel | OrchestratorConfig> =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -477,6 +481,7 @@ export const tick = (
       stored.pausedUntil !== null && new Date(stored.pausedUntil) > now;
     const ctx: TickContext = {
       now,
+      startedAt,
       settings,
       tag: config.cloudInstallTag,
       publicUrl: config.publicUrl,
@@ -711,12 +716,16 @@ export const layer: Layer.Layer<
   Db | AgentHub | Selectel | OrchestratorConfig
 > = Layer.effectDiscard(
   Effect.gen(function* () {
+    // Момент запуска слоя — пол для отсчёта времени отсутствия агента (Important A):
+    // после перезагрузки оркестратора метки последнего контакта агента не обновляются
+    // до переподключения, но мы не падаем на здоровых серверах из-за долгого рестарта.
+    const startedAt = yield* DateTime.nowAsDate;
     // Счётчик живёт в этом фоновом фибере (не модуле), так что у каждого
     // построения слоя — свой отсчёт раз в RECONCILE_EVERY тиков.
     let ticksSinceReconcile = 0;
     const step = Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
-      yield* tick(now);
+      yield* tick(now, startedAt);
       ticksSinceReconcile += 1;
       if (ticksSinceReconcile < RECONCILE_EVERY) return;
       ticksSinceReconcile = 0;
