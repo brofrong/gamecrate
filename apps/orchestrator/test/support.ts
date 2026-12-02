@@ -76,6 +76,8 @@ export const TestOrchestratorConfig = Layer.succeed(OrchestratorConfig, {
   }),
   seedKey: testSeedKey,
   cloudInstallTag: "game.example.ru",
+  selectel: Option.none(),
+  selectelRegion: "ru-6",
 });
 
 /**

@@ -137,6 +137,18 @@ services:
       REGISTRY_SERVER: ${REGISTRY_SERVER:-}
       REGISTRY_USERNAME: ${REGISTRY_USERNAME:-}
       REGISTRY_PASSWORD: ${REGISTRY_PASSWORD:-}
+      # Метка установки облака Selectel (прод и стенд в одном проекте — разные метки). По
+      # умолчанию — хост ORCHESTRATOR_PUBLIC_URL.
+      CLOUD_INSTALL_TAG: ${CLOUD_INSTALL_TAG:-}
+      # Облако Selectel (автомасштабирование GPU-серверов, deploy/README.md «Облако Selectel»):
+      # сервисный пользователь по паролю (все четыре) или токен (SELECTEL_TOKEN + SELECTEL_PROJECT_ID,
+      # только для отладки); не задано вовсе — облако выключено.
+      SELECTEL_ACCOUNT_ID: ${SELECTEL_ACCOUNT_ID:-}
+      SELECTEL_PROJECT_ID: ${SELECTEL_PROJECT_ID:-}
+      SELECTEL_USERNAME: ${SELECTEL_USERNAME:-}
+      SELECTEL_PASSWORD: ${SELECTEL_PASSWORD:-}
+      SELECTEL_TOKEN: ${SELECTEL_TOKEN:-}
+      SELECTEL_REGION: ${SELECTEL_REGION:-ru-6}
     mem_limit: 256m
     logging: *logging
     networks:

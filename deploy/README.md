@@ -146,13 +146,16 @@ GameCrate. `X-Forwarded-Host` прокси перезаписывает, а не
   (посеянные входы пропадут, игроки один раз войдут по QR снова).
 - `REGISTRY_SERVER=registry.imtechnologies.ru`, `REGISTRY_USERNAME`, `REGISTRY_PASSWORD` — deploy
   token GitLab с правом `read_registry` (все три или ни одной): их получают агенты при обмене кода.
+- Необязательно, автомасштабирование GPU-серверов в Selectel: `SELECTEL_*` и `CLOUD_INSTALL_TAG` —
+  см. «Облако Selectel» ниже.
 
 ```sh
 grep -q '^PROFILE_KEY=' .env || printf 'PROFILE_KEY=%s\n' "$(openssl rand -base64 32)" >> .env   # так же остальные
 ```
 
 Каждый сервис получает только свои переменные (`POSTGRES_PASSWORD` — только `cg-postgres`,
-`PROFILE_KEY`, `SEED_KEY`, `REGISTRY_*` — только оркестратор, `RELAY_SECRET` — api и оркестратор, `DESKTOP_S3_*` и `DESKTOP_UPLOAD_TOKEN` — только `cg-api`).
+`PROFILE_KEY`, `SEED_KEY`, `REGISTRY_*`, `SELECTEL_*`, `CLOUD_INSTALL_TAG` — только оркестратор,
+`RELAY_SECRET` — api и оркестратор, `DESKTOP_S3_*` и `DESKTOP_UPLOAD_TOKEN` — только `cg-api`).
 
 ### Запуск и обновление главного
 
@@ -174,6 +177,29 @@ curl -s https://<домен>/healthz                             # ok
 `https://<домен>/api/auth/callback/pocket-id` (именно `/api/auth/callback/…`, не
 `/api/auth/oauth2/callback/…`) и группа админов; у Google, Яндекса и Telegram redirect
 `https://<домен>/api/auth/callback/<google|yandex|telegram>`.
+
+## Облако Selectel
+
+Автомасштабирование GPU-серверов в Selectel (цикл `CloudScaler` в оркестраторе, спека
+`docs/superpowers/specs/2026-12-02-selectel-autoscale-design.md`): без переменных ниже облако
+просто выключено, оркестратор работает как раньше.
+
+- Учётные данные — все четыре вместе: `SELECTEL_ACCOUNT_ID`, `SELECTEL_PROJECT_ID`,
+  `SELECTEL_USERNAME`, `SELECTEL_PASSWORD`. Пользователь — отдельный **сервисный пользователь**
+  Selectel (не личный логин владельца) с правами на проект, а не ролью `member`: панель Selectel →
+  управление доступом → создать пользователя → права на нужный проект. Вместо пароля можно
+  `SELECTEL_TOKEN` + `SELECTEL_PROJECT_ID` — готовый токен панели, но он живёт ~`24` ч и годится
+  только для отладки на стенде, не для прода. `SELECTEL_REGION` — пул GPU, по умолчанию `ru-6`.
+- `CLOUD_INSTALL_TAG` — метка установки (попадает в метаданные серверов/дисков и теги сети/IP в
+  Selectel): если в одном проекте Selectel несколько установок GameCrate (например, прод и стенд),
+  у каждой должна быть своя метка, иначе сверка одной установки заденет серверы другой. По
+  умолчанию — хост `ORCHESTRATOR_PUBLIC_URL`, этого достаточно для одной установки на проект.
+- Секреты — в `.env` главного сервера (рядом с `RELAY_SECRET` и т. п.) и в Bitwarden, папка
+  `AI agents`; значения не печатать и не логировать.
+- Самого включения эти переменные не делают: облако нужно ещё включить в `/admin` (вкладка
+  настроек облака — минимум/максимум серверов, запас свободных мест, id образа диска и
+  выключатель). Без переменных выше вкладка и переключатель бесполезны — создавать серверы
+  оркестратор всё равно не сможет.
 
 ## Прод: srv5
 
