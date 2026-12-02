@@ -74,6 +74,7 @@ const worker = (patch: Partial<AdminWorker> & { id: string }): AdminWorker => ({
   versions: null,
   stats: null,
   sessions: [],
+  cloud: false,
   ...patch,
 });
 

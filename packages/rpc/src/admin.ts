@@ -8,6 +8,11 @@ import {
   WorkerVersions,
 } from "./agent";
 import { AdminMiddleware, AuthMiddleware, Role } from "./auth";
+import {
+  CloudProviderStatus,
+  CloudServerState,
+  CloudSettings,
+} from "./cloud";
 import { InstallStage, SessionStage, SessionState } from "./session";
 import { SessionSettings } from "./settings";
 import { HourPack, HourPackInput, Tariff, TariffInput } from "./tariffs";
@@ -58,7 +63,10 @@ export type AdminSession = typeof AdminSession.Type;
  * null`); `pendingCode` — у сервера есть не истёкший код подключения
  * (`enroll_code_hash is not null and enroll_expires_at > now`), `null` —
  * кода нет или он истёк. Сервер без строки `worker_credentials` (ещё не
- * заводили код) — `enrolled: false`, `pendingCode: null`.
+ * заводили код) — `enrolled: false`, `pendingCode: null`. `cloud` — воркер
+ * облачного сервера Selectel (его `id` среди «живых» строк `cloud_servers`,
+ * `cloudWorkerIds` в `@cg/db`); в общем списке серверов такой воркер
+ * помечается «облако» (план «Автомасштабирование», «Админка»).
  */
 export const AdminWorker = Schema.Struct({
   id: Schema.String,
@@ -76,6 +84,7 @@ export const AdminWorker = Schema.Struct({
   versions: Schema.NullOr(WorkerVersions),
   stats: Schema.NullOr(WorkerStats),
   sessions: Schema.Array(AdminSession),
+  cloud: Schema.Boolean,
 });
 export type AdminWorker = typeof AdminWorker.Type;
 
@@ -360,6 +369,50 @@ export const AdminGameRequirements = Schema.Struct({
 });
 export type AdminGameRequirements = typeof AdminGameRequirements.Type;
 
+/**
+ * Облачный сервер Selectel для админки (блок «Облако Selectel», план
+ * «Автомасштабирование», «Админка»). `workerId` — `null`, пока сервер только
+ * `requested` (воркера для него ещё нет). `busy` — сервер держит слот
+ * сессии, на нём резерв места под установку или он ведёт задачу установки
+ * (`workerBusy` в `@cg/db`); занятый сервер кнопка «Удалить сейчас» в
+ * админке удаляет только после конца этой работы — сервис уже знает это и
+ * не удаляет его раньше срока. `deleteRequested` — админ попросил удалить
+ * (`deleteRequestedAt`); повторный запрос — не ошибка, флаг просто остаётся
+ * `true`. Строки — «живые» (`LIVE_CLOUD_STATES`) и удалённые за последние 7
+ * дней (история, как `AdminSession.recent`).
+ */
+export const AdminCloudServer = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  workerId: Schema.NullOr(Schema.String),
+  state: CloudServerState,
+  publicIp: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  readyAt: Schema.NullOr(Schema.String),
+  deletedAt: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+  busy: Schema.Boolean,
+  deleteRequested: Schema.Boolean,
+});
+export type AdminCloudServer = typeof AdminCloudServer.Type;
+
+/**
+ * Данные блока «Облако Selectel» целиком (`admin.cloud.get`). `status` —
+ * `null`, пока цикл автомасштабирования ещё не сделал ни одной проверки
+ * Selectel (нет записи `cloudStatus` в `settings`) — тогда в админке ни
+ * ошибки, ни квоты, ни паузы показывать ещё нечего. `spend` — оценка расхода
+ * по прайсу (`pricePerHourRub` × часы, см. `billedHours` в `@cg/rpc`) за
+ * сегодня и текущий месяц по Москве; не счёт — биллинг Selectel ролью member
+ * недоступен.
+ */
+export const AdminCloudView = Schema.Struct({
+  settings: CloudSettings,
+  status: Schema.NullOr(CloudProviderStatus),
+  servers: Schema.Array(AdminCloudServer),
+  spend: Schema.Struct({ todayRub: Schema.Int, monthRub: Schema.Int }),
+});
+export type AdminCloudView = typeof AdminCloudView.Type;
+
 // Порядок важен: мидлвар, добавленный последним, выполняется первым —
 // сначала AuthMiddleware кладёт CurrentUser, затем AdminMiddleware проверяет роль.
 //
@@ -460,6 +513,22 @@ export type AdminGameRequirements = typeof AdminGameRequirements.Type;
 // `admin.hourPacks.update` — изменить поля — `"ok" | "notFound"`.
 // `admin.hourPacks.setArchived` — заархивировать/разархивировать —
 // `"ok" | "notFound"`.
+//
+// `admin.cloud.get` — настройки, статус (`null` — проверок Selectel ещё не
+// было), список серверов и оценка расхода (`AdminCloudView`).
+// `admin.cloud.update` — сохранить настройки автомасштабирования: класс/
+// регион не null и такого класса/региона нет — `"classNotFound"`/
+// `"regionNotFound"`; квота плавающих IP известна и `maxServers` больше
+// `floatingIpQuota − 1` — `"maxAboveQuota"`; остальное (минимум ≤ максимум,
+// окно удаления, диапазоны) проверяет сама схема `CloudSettings`.
+// `admin.cloud.addServer` — «Добавить сервер сейчас»: вставить строку
+// `requested`, если «живых» (`LIVE_CLOUD_STATES`) меньше `maxServers`
+// (одной транзакцией с advisory-локом — иначе два одновременных клика могут
+// оба пройти проверку при READ COMMITTED), иначе — `"atMax"`.
+// `admin.cloud.deleteServer` — «Удалить сейчас»: `deleteRequestedAt = now`
+// (повтор — не ошибка, значение не трогается); нет такой «живой» строки —
+// `"notFound"`. Сам сервер удаляет цикл автомасштабирования, когда он
+// освободится (`CloudScaler`/`teardown`).
 export const AdminRpcs = RpcGroup.make(
   Rpc.make("admin.ping", { success: Schema.Literal("pong") }),
   Rpc.make("admin.settings.get", { success: SessionSettings }),
@@ -652,6 +721,21 @@ export const AdminRpcs = RpcGroup.make(
   }),
   Rpc.make("admin.hourPacks.setArchived", {
     payload: Schema.Struct({ id: Schema.String, archived: Schema.Boolean }),
+    success: Schema.Literals(["ok", "notFound"]),
+  }),
+  Rpc.make("admin.cloud.get", { success: AdminCloudView }),
+  Rpc.make("admin.cloud.update", {
+    payload: CloudSettings,
+    success: Schema.Union([
+      CloudSettings,
+      Schema.Literals(["classNotFound", "regionNotFound", "maxAboveQuota"]),
+    ]),
+  }),
+  Rpc.make("admin.cloud.addServer", {
+    success: Schema.Literals(["ok", "atMax"]),
+  }),
+  Rpc.make("admin.cloud.deleteServer", {
+    payload: Schema.Struct({ id: Schema.String }),
     success: Schema.Literals(["ok", "notFound"]),
   }),
 )

@@ -8,6 +8,12 @@ import {
   moveClass,
   renameClass,
 } from "./classes";
+import {
+  addCloudServer,
+  adminCloudGet,
+  deleteCloudServer,
+  updateCloudSettings,
+} from "./cloud";
 import { deleteGame, listGames, setPublished } from "./games";
 import { cancelInstall, listInstalls } from "./installs";
 import {
@@ -163,5 +169,17 @@ export const AdminRpcHandlers = AdminRpcs.toLayer({
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
       return yield* setArchivedHourPack(id, archived, now);
+    }),
+  "admin.cloud.get": () =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      return yield* adminCloudGet(now);
+    }),
+  "admin.cloud.update": (value) => updateCloudSettings(value),
+  "admin.cloud.addServer": () => addCloudServer(),
+  "admin.cloud.deleteServer": ({ id }) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      return yield* deleteCloudServer(id, now);
     }),
 });

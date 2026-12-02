@@ -119,6 +119,7 @@ const brofrong: AdminWorker = {
     uptimeSeconds: (11 * 24 + 17) * 3600,
   },
   sessions: [session],
+  cloud: false,
 };
 
 const renderCard = (worker: AdminWorker = brofrong) => {
