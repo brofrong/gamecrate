@@ -830,6 +830,85 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
+  it("ACTIVE step fails: associateFloatingIp error leaves row creating until timeout", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setup({ activeTimeoutMinutes: 3 });
+        yield* seedUsers("u1");
+        yield* requestServer("sel-timeout-test");
+        yield* CloudScaler.tick(T0);
+
+        const created = yield* onlyRow();
+        expect(created.state).toBe("creating");
+        sel.setStatus(created.osServerId!, "ACTIVE");
+        sel.fail(
+          "associateFloatingIp",
+          new SelectelError({ kind: "quota", message: "Selectel: квота", status: 429 }),
+          Infinity,  // fail forever
+        );
+
+        // Before 3-min timeout: row stays creating, no deleteServer calls
+        yield* CloudScaler.tick(at(T0, 60));
+        expect((yield* onlyRow()).state).toBe("creating");
+        expect(sel.callsOf("deleteServer")).toHaveLength(0);
+
+        // After timeout (now 181s > 180s): row becomes failed and starts deletion
+        yield* CloudScaler.tick(at(T0, 181));
+        const failed = yield* onlyRow();
+        expect(failed.state).toBe("failed");
+
+        // Next tick completes deletion: deleteServer, then volumes, FIP, retireWorker
+        yield* CloudScaler.tick(at(T0, 185));
+        expect((yield* onlyRow()).state).toBe("deleted");
+        expect(sel.callsOf("deleteServer")).toHaveLength(1);
+        expect(sel.state.servers.has(created.osServerId!)).toBe(false);
+        expect(sel.state.volumes.size).toBe(0);
+        expect(sel.state.fips.size).toBe(0);
+        expect((yield* credentialsOf(created.workerId!)).revokedAt).not.toBeNull();
+      }),
+    ));
+
+  it("missing config does not block drain of idle ready servers", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        // First setup with complete config to create the ready server
+        const settings = yield* setup();
+        yield* seedUsers("u1");
+        const ready = yield* readyServer(hub, sel, T0);  // created at T0, outside delete window
+
+        // Now change the config to be incomplete (missing imageId)
+        yield* saveCloudSettings({ ...settings, imageId: "" });
+
+        // Add a pending requested row (which cannot be created due to missing imageId)
+        const [pending] = yield* db
+          .insert(cloudServers)
+          .values({
+            name: "sel-pending",
+            state: "requested" as const,
+            imageId: "img-1",
+            flavorId: "3101",
+          })
+          .returning({ id: cloudServers.id });
+
+        // Inside delete window, planScale should drain the idle ready server
+        // even though there's a pending requested row that cannot be created
+        yield* CloudScaler.tick(W);  // W is 10:52 UTC, inside the delete window (10:50..10:58)
+
+        const all = yield* rows();
+        const readyRow = all.find((r) => r.id === ready.id);
+        expect(readyRow?.state).toBe("draining");
+        expect(readyRow?.drainingAt?.toISOString()).toBe(W.toISOString());
+
+        const reqRow = all.find((r) => r.id === pending?.id);
+        expect(reqRow?.state).toBe("requested");
+
+        const cloudStatus = yield* loadCloudStatus;
+        expect(cloudStatus.error).toContain("образ диска");  // missing image error
+      }),
+    ));
+
   it("disabled cloud without servers does not call Selectel", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
