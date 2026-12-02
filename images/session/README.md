@@ -58,8 +58,16 @@
     временный файл в `AT_EXECFN`, и coreutils Ubuntu 25.10+ не работают). При обновлении — брать из
     свежего `selkies-egl-desktop` или собрать из `proot-me/proot` ≥ 5.5.0.
   - `proot-bwrap` → `/usr/local/bin/` — Python-скрипт (MPL-2.0, Selkies) вместо `bwrap` для
-    pressure-vessel и `steamwebhelper` без user namespaces; sha256 `de6dd745726075b00a0e7cff3d3a15e08d87fc755c63ac005603c7d314953045`. Ищет `proot`
-    рядом с собой; запасной режим — `libfakechroot`.
+    pressure-vessel и `steamwebhelper` без user namespaces. Ищет `proot` рядом с собой; запасной
+    режим — `libfakechroot`. **Наша правка** (2026-12-02; исходный sha256
+    `de6dd745726075b00a0e7cff3d3a15e08d87fc755c63ac005603c7d314953045`, теперь `f32f42a5ab5f179e825b5cb440d2061f993a3be8abefa369a853f012a0f52bbc`)
+    под 64-битный клиент Steam (`steamrt64/steam`, Chrome 126): клиент сам живёт в контейнере
+    pressure-vessel и запускает `steamwebhelper` внутри него, поэтому под fakechroot идёт контейнер
+    клиента (под proot хелпер не успевает стартовать и падает по кругу, SIGTRAP каждые 10 с); в
+    LD_LIBRARY_PATH режима fakechroot добавлены `<tuple>/pulseaudio` дерева (абсолютный RUNPATH
+    libpulse иначе ведёт к `libpulsecommon` хоста другой версии) и, первыми, `$ORIGIN`-каталоги
+    RUNPATH программы (иначе `steamui.so` получает старый `libSDL3` рантайма). При обновлении из
+    upstream — перенести правку (функции `steam_browser_helper`, `origin_dirs`, `adjust_adverb`).
   - `steam` → `/usr/bin/steam` (оригинал уведён `dpkg-divert` в `steam.distrib`) — `BWRAP=/usr/local/bin/proot-bwrap`
     и `exec /usr/lib/steam/steam`; `steamdeps` → `/usr/bin/steamdeps` — `exit 0` (зависимости уже
     стоят, ставить их нечем: нет root и терминала).

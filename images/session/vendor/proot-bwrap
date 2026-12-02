@@ -372,9 +372,19 @@ def steam_browser_helper(command):
     a per-runtime wrapper, `steamwebhelper_sniper_wrap.sh` today, which execs
     the helper in place. This is the second and last thing here that knows
     anything about Steam.
+
+    Since the 64-bit client (`steamrt64/steam`, late 2026) the client itself
+    runs in a pressure-vessel container and starts the helper inside it, as a
+    plain child, so the helper never gets a container of its own. Then the
+    client's container is the helper's, and it is told apart by that path.
     """
-    return any(os.path.basename(word).startswith("steamwebhelper")
-               for word in command)
+    for word in command:
+        if os.path.basename(word).startswith("steamwebhelper"):
+            return True
+        parent, name = os.path.split(word.rstrip("/"))
+        if name == "steam" and os.path.basename(parent) == "steamrt64":
+            return True
+    return False
 
 
 def choose_backend(command):
@@ -779,6 +789,82 @@ def ld_so_conf_dirs(root):
     return dirs
 
 
+def elf_runpath(path):
+    """The DT_RUNPATH (or DT_RPATH) entries of an ELF file, or an empty list."""
+    import struct
+
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return []
+    if len(data) < 52 or data[:4] != b"\x7fELF" or data[5] not in (1, 2):
+        return []
+    wide = data[4] == 2
+    end = "<" if data[5] == 1 else ">"
+    try:
+        if wide:
+            phoff, = struct.unpack_from(end + "Q", data, 32)
+            phentsize, phnum = struct.unpack_from(end + "HH", data, 54)
+            header, entry = end + "IIQQQQQQ", end + "qQ"
+        else:
+            phoff, = struct.unpack_from(end + "I", data, 28)
+            phentsize, phnum = struct.unpack_from(end + "HH", data, 42)
+            header, entry = end + "IIIIIIII", end + "iI"
+        loads, dynamic = [], None
+        for n in range(phnum):
+            fields = struct.unpack_from(header, data, phoff + n * phentsize)
+            if wide:
+                kind, offset, vaddr, filesz = fields[0], fields[2], fields[3], fields[5]
+            else:
+                kind, offset, vaddr, filesz = fields[0], fields[1], fields[2], fields[4]
+            if kind == 1:
+                loads.append((vaddr, offset, filesz))
+            elif kind == 2:
+                dynamic = (offset, filesz)
+        if dynamic is None:
+            return []
+        tags = {}
+        size = struct.calcsize(entry)
+        for at in range(dynamic[0], dynamic[0] + dynamic[1], size):
+            tag, value = struct.unpack_from(entry, data, at)
+            if tag == 0:
+                break
+            tags.setdefault(tag, value)
+        strtab = tags.get(5)
+        name = tags.get(29, tags.get(15))
+        if strtab is None or name is None:
+            return []
+        for vaddr, offset, filesz in loads:
+            if vaddr <= strtab < vaddr + filesz:
+                start = strtab - vaddr + offset + name
+                return data[start:data.index(b"\0", start)].decode().split(":")
+    except (struct.error, ValueError, UnicodeDecodeError):
+        pass
+    return []
+
+
+def origin_dirs(program, root):
+    """The program's ``$ORIGIN`` RUNPATH entries, as tree paths.
+
+    Under fakechroot the ld.so cache becomes LD_LIBRARY_PATH, which the
+    loader searches before RUNPATH rather than after it, so libraries a
+    program ships beside itself lose to the runtime's copies: the Steam
+    client's steamui.so then gets the runtime's older libSDL3. Putting these
+    directories first restores the order the cache would have had.
+    """
+    if not program.startswith("/"):
+        return []
+    origin = os.path.dirname(program)
+    dirs = []
+    for entry in elf_runpath(root.path + program) or elf_runpath(program):
+        if "$ORIGIN" in entry or "${ORIGIN}" in entry:
+            path = os.path.normpath(entry.replace("${ORIGIN}", origin).replace("$ORIGIN", origin))
+            if path not in dirs:
+                dirs.append(path)
+    return dirs
+
+
 def libdl_lib_tokens(helpers):
     """What the dynamic loader expands ``$LIB`` to, per multiarch tuple.
 
@@ -888,10 +974,21 @@ def adjust_adverb(command, root, libraries):
             arg = f"{option}={root.path}{value}"
         out.append(arg)
         i += 1
-    search = list(prefixed)
+    program = command[i + 1] if i + 1 < len(command) else ""
+    search = origin_dirs(program, root)
+    search.extend(p for p in prefixed if p not in search)
     if aliases:
         search.extend(p for p in aliases.split(":") if p and p not in search)
     search.extend(p for p in ld_so_conf_dirs(root.path) if p not in search)
+    # An absolute RUNPATH is followed on the host, not in the tree: libpulse
+    # names /usr/lib/<tuple>/pulseaudio for its private libpulsecommon-<ver>,
+    # which the host has at another version (the Steam client's steamui.so
+    # then fails to load). LD_LIBRARY_PATH is searched before RUNPATH, so the
+    # tree's copies of such private directories go on it.
+    for path in list(search):
+        private = os.path.join(path, "pulseaudio")
+        if private not in search and os.path.isdir(root.path + private):
+            search.append(private)
     library_path = ":".join(root.path + p for p in search)
     out.extend(["--set-ld-library-path", library_path])
     out.extend(merge_preload_modules(modules, root, tokens))
