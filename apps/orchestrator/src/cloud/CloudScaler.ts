@@ -49,11 +49,12 @@ import {
   contained,
   createServer,
   failRow,
+  isFatal,
   type TickContext,
   teardown,
 } from "./cloudRows";
 import { planScale } from "./planScale";
-import { Selectel } from "./Selectel";
+import { Selectel, SelectelError } from "./Selectel";
 
 /** Период цикла автомасштабирования. */
 export const CLOUD_INTERVAL = "5 seconds";
@@ -215,11 +216,21 @@ const advance = (ctx: TickContext, row: CloudRow) =>
               .where(eq(cloudServers.id, row.id));
           });
           yield* step.pipe(
-            Effect.catch((error) =>
-              timedOut
-                ? failRow(row, (error as Error).message)
-                : Effect.fail(error),
-            ),
+            Effect.catch((error) => {
+              // Фатальные ошибки Selectel (`auth`, `notConfigured`) должны пройти наружу,
+              // чтобы `contained` их перехватил и конец тика + status.error
+              if (error instanceof SelectelError && isFatal(error))
+                return Effect.fail(error);
+              // Остальные ошибки: если таймаут истёк, fail row; иначе retry
+              if (timedOut)
+                return failRow(
+                  row,
+                  error instanceof SelectelError
+                    ? error.message
+                    : String(error),
+                );
+              return Effect.fail(error);
+            }),
           );
           return;
         }

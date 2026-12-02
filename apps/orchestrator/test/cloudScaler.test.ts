@@ -936,6 +936,37 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
+  it("after timeout, fatal Selectel error (auth) is not swallowed but ends tick", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setup({ activeTimeoutMinutes: 1 });
+        yield* seedUsers("u1");
+        yield* requestServer("sel-auth-fail");
+        yield* CloudScaler.tick(T0);
+
+        const created = yield* onlyRow();
+        // Server reaches ACTIVE after timeout has expired (70s > 60s)
+        sel.setStatus(created.osServerId!, "ACTIVE");
+        // But associateFloatingIp fails with auth error (fatal)
+        sel.fail(
+          "associateFloatingIp",
+          new SelectelError({ kind: "auth", message: "Selectel: не авторизован", status: 401 }),
+        );
+        
+        // Tick after timeout: ACTIVE is seen, associateFloatingIp fails with auth
+        // Fatal error should not be swallowed by failRow, should end tick via contained
+        yield* CloudScaler.tick(at(T0, 70));
+        
+        // Row should still be in creating (not failed)
+        expect((yield* onlyRow()).state).toBe("creating");
+        
+        // status.error should be set by contained (fatal error caught there)
+        const status = yield* loadCloudStatus;
+        expect(status.error).toContain("не авторизован");
+      }),
+    ));
+
   it("disabled cloud without servers does not call Selectel", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
