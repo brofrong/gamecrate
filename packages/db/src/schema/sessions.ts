@@ -133,6 +133,81 @@ export const workerCredentials = pgTable("worker_credentials", {
 });
 
 /**
+ * Состояния облачного сервера Selectel (план «Автомасштабирование»,
+ * совпадают с `CloudServerState` в `@cg/rpc`): `requested` (запись создана,
+ * Selectel ещё не вызван) → `creating` (сервер заказан) → `booting` (сервер
+ * ACTIVE, ждём подключения агента по одноразовому коду) → `ready` (агент
+ * подключился, `workerId` привязан) → `draining` (помечен на удаление, новые
+ * сессии/установки не берёт) → `deleting` (идёт удаление сервера/диска/IP в
+ * Selectel) → `deleted` (удалён, строка остаётся для истории); `failed` —
+ * сбой на любом шаге (причина — `error`), дальше тоже удаление.
+ */
+export const cloudServerStates = [
+  "requested",
+  "creating",
+  "booting",
+  "ready",
+  "draining",
+  "deleting",
+  "deleted",
+  "failed",
+] as const;
+export type CloudServerState = (typeof cloudServerStates)[number];
+
+/**
+ * «Живые» состояния облачного сервера — считаются в счёте мин/макс облачных
+ * серверов цикла автомасштабирования и в множестве занятых воркеров
+ * (`cloudWorkerIds`); `deleting`/`deleted`/`failed` — уже не живой (на
+ * удалении, удалён или в сбое, в обоих случаях место не считаем).
+ */
+export const LIVE_CLOUD_STATES: ReadonlyArray<CloudServerState> = [
+  "requested",
+  "creating",
+  "booting",
+  "ready",
+  "draining",
+];
+
+/**
+ * Облачный GPU-сервер Selectel (план «Автомасштабирование»): заводит и
+ * удаляет цикл автомасштабирования (`CloudScaler`) по настройкам облака
+ * (`CloudSettings`, `@cg/rpc`). `workerId` — строка `workers`, с которой
+ * связан сервер (`enrollCloudWorker` заводит обе одной операцией); `null` —
+ * сервер только запрошен, строки `workers` для него ещё нет. `osServerId`/
+ * `volumeId`/`floatingIpId` — id объектов в Selectel (сервер, диск,
+ * плавающий IP), появляются по мере создания; `publicIp` — привязанный
+ * плавающий IP. `imageId`/`flavorId` — образ и флейвор, с которыми создан
+ * (снимок настроек на момент создания — последующая правка настроек не
+ * трогает уже созданные серверы). `error` — причина `failed`. Отметки
+ * времени по состояниям (`deleteRequestedAt` — запрошено удаление,
+ * `drainingAt`/`readyAt`/`deletingAt`/`deletedAt` — вход в состояние,
+ * `activeAt` — сервер стал ACTIVE у Selectel, переход в `booting`) — для
+ * таймаутов (`activeTimeoutMinutes`/`enrollTimeoutMinutes`) и истории.
+ */
+export const cloudServers = pgTable("cloud_servers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  workerId: text("worker_id")
+    .unique()
+    .references(() => workers.id),
+  state: text("state", { enum: cloudServerStates }).notNull(),
+  osServerId: text("os_server_id"),
+  volumeId: text("volume_id"),
+  floatingIpId: text("floating_ip_id"),
+  publicIp: text("public_ip"),
+  imageId: text("image_id").notNull(),
+  flavorId: text("flavor_id").notNull(),
+  error: text("error"),
+  deleteRequestedAt: timestamptz("delete_requested_at"),
+  drainingAt: timestamptz("draining_at"),
+  activeAt: timestamptz("active_at"),
+  readyAt: timestamptz("ready_at"),
+  deletingAt: timestamptz("deleting_at"),
+  deletedAt: timestamptz("deleted_at"),
+  createdAt: timestamptz("created_at").notNull().defaultNow(),
+});
+
+/**
  * Игровая сессия. `id` — uuid, генерируется приложением. Частичные уникальные
  * индексы гарантируют: одна активная сессия на пользователя, один удерживаемый
  * слот на воркере (`slot_released_at is null` — слот ещё не выпущен, см.
