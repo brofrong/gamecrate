@@ -75,7 +75,7 @@ React (web), bash (скрипт образа).
     volumeType "universal2.ru-6a", volumeGb 200, окно 50..58, 3, 10, 97, classId null, regionId null`.
   - `withCloudSettingsDefaults(value: unknown): unknown` — как `withSessionSettingsDefaults`.
   - `CloudInfra` = `{ networkId, subnetId, routerId, securityGroupId, externalNetworkId }` (строки).
-  - `CloudStatus` = `{ checkedAt: string; error: NullOr(string); pausedUntil: NullOr(string);
+  - `CloudProviderStatus` = `{ checkedAt: string; error: NullOr(string); pausedUntil: NullOr(string);
     tokenExpiresAt: NullOr(string); floatingIpQuota: NullOr(Int); infra: NullOr(CloudInfra) }`.
   - `CloudServerState` = `"requested" | "creating" | "booting" | "ready" | "draining" |
     "deleting" | "deleted" | "failed"`.
@@ -385,7 +385,7 @@ React (web), bash (скрипт образа).
 - Test: `apps/api/test/adminCloud.test.ts`, `packages/rpc` — тест `billedHours` там же
 
 **Interfaces:**
-- Produces RPC: `admin.cloud.get → { settings: CloudSettings; status: NullOr(CloudStatus);
+- Produces RPC: `admin.cloud.get → { settings: CloudSettings; status: NullOr(CloudProviderStatus);
   servers: AdminCloudServer[]; spend: { todayRub: Int; monthRub: Int } }`;
   `admin.cloud.update(CloudSettings) → CloudSettings | "maxAboveQuota" | "classNotFound" |
   "regionNotFound"` (максимум > `floatingIpQuota − 1`, если квота известна);
