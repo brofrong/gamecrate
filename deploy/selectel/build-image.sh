@@ -393,7 +393,8 @@ if [ -n "$cleanup_file" ]; then
 fi
 
 ts="$(date +%Y%m%d-%H%M%S)"
-NAME="cg-image-build-${tag}-${ts}"
+# Имя ключа Nova допускает только [A-Za-z0-9 _-]; точки тега (v0.1.8-rc.2) заменяем.
+NAME="cg-image-build-${tag//[^A-Za-z0-9_-]/-}-${ts}"
 STATE="$STATE_DIR/$NAME.state"
 : >"$STATE"
 chmod 600 "$STATE"
