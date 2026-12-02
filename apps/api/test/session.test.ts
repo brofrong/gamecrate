@@ -715,7 +715,8 @@ describe("session rpc", () => {
         yield* seed;
         const db = yield* Db;
         // 5 прошлых запусков Hades: `computer` 8 с, `steam` 20 с, всего 90 с.
-        const past = Date.parse("2026-10-20T10:00:00.000Z");
+        // Отсчёт от «сейчас»: нормы берутся только из последних 30 дней (StageNorms).
+        const past = Date.now() - 5 * 86_400_000;
         for (let i = 0; i < 5; i++) {
           const pastId = crypto.randomUUID();
           const start = past + i * 3_600_000;
