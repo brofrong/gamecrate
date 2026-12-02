@@ -142,6 +142,12 @@ export type CloudInfra = typeof CloudInfra.Type;
  *   задержки `pausedUntil`: после n-й ошибки пауза min(30 с × 2^(n−1),
  *   10 мин)); сбрасывается в 0, когда какой-нибудь сервер становится `ready`.
  *   Нет в записи прежней версии — 0.
+ * - `errorKind` — вид ошибки Selectel из `error` (`auth`, `quota`,
+ *   `capacity`, `notConfigured`, `api`); `null` — ошибки нет или она не от
+ *   Selectel (не задан образ, класс и т. п.). По нему цикл облака и
+ *   планировщик решают, может ли облако сейчас создавать серверы
+ *   (`cloudCanCreate`: после `auth`/`quota`/`notConfigured` — нет). Нет в
+ *   записи прежней версии — `null`.
  */
 export const CloudProviderStatus = Schema.Struct({
   checkedAt: Schema.String,
@@ -153,6 +159,9 @@ export const CloudProviderStatus = Schema.Struct({
   createFailures: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(0)),
   ),
+  errorKind: Schema.NullOr(
+    Schema.Literals(["auth", "quota", "capacity", "notConfigured", "api"]),
+  ).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 });
 export type CloudProviderStatus = typeof CloudProviderStatus.Type;
 

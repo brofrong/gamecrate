@@ -3,8 +3,9 @@
 // `deploy/selectel/measure-instance-start.sh` (известно рабочий сценарий), кроме мест, где задача
 // явно требует другое (см. Selectel.ts).
 import { describe, expect, it } from "bun:test";
-import { Effect, Layer, Option, Redacted } from "effect";
+import { Effect, Fiber, Layer, Option, Redacted } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
 import {
   Selectel,
   SelectelError,
@@ -405,5 +406,113 @@ describe("Selectel", () => {
     expect(called).toBe(false);
     expect(error).toBeInstanceOf(SelectelError);
     expect((error as SelectelError).kind).toBe("notConfigured");
+  });
+
+  it("configured reflects whether credentials are set", async () => {
+    const client = HttpClient.make((request) => {
+      throw new Error(`must not be called: ${request.method} ${request.url}`);
+    });
+    const configured = Effect.map(Selectel, (s) => s.configured);
+    expect(await run(configured, Option.none(), client)).toBe(false);
+    expect(await run(configured, Option.some(tokenCredentials("tok")), client)).toBe(true);
+  });
+
+  // Final review, Important 4: зависшее соединение не должно держать фибер облака.
+  it("request without an answer fails as api error after 45 s", async () => {
+    const client = HttpClient.make((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/identity/v3/auth/tokens")
+        return respondJson(
+          request,
+          201,
+          { token: { expires_at: farFuture } },
+          { "X-Subject-Token": "tok" },
+        );
+      return Effect.never;
+    });
+
+    const { early, error } = await Effect.runPromise(
+      Effect.gen(function* () {
+        const selectel = yield* Selectel;
+        const fiber = yield* Effect.forkChild(Effect.flip(selectel.getServer("s1")));
+        yield* TestClock.adjust("44 seconds");
+        const early = fiber.pollUnsafe();
+        yield* TestClock.adjust("1 seconds");
+        return { early, error: yield* Fiber.join(fiber) };
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Selectel.layer(Option.some(passwordCredentials))),
+        Effect.provide(Layer.succeed(HttpClient.HttpClient, client)),
+        Effect.provide(TestClock.layer()),
+      ),
+    );
+
+    expect(early).toBeUndefined();
+    expect(error).toBeInstanceOf(SelectelError);
+    expect(error.kind).toBe("api");
+    expect(error.message).toContain("45 с");
+  });
+
+  // Final review, Important 10: неверный пароль — не ходим в Keystone каждые 5 с.
+  it("failed login backs off from 1 to 10 minutes before the next attempt", async () => {
+    let identityCalls = 0;
+    let loginOk = false;
+    const client = HttpClient.make((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/identity/v3/auth/tokens") {
+        identityCalls += 1;
+        return loginOk
+          ? respondJson(
+              request,
+              201,
+              { token: { expires_at: farFuture } },
+              { "X-Subject-Token": "tok" },
+            )
+          : respondText(request, 401, "The request you have made requires authentication.");
+      }
+      if (url.pathname === "/compute/v2.1/servers/s1")
+        return respondJson(request, 200, { server: { id: "s1", name: "s1", status: "ACTIVE" } });
+      throw new Error(`unexpected request ${request.method} ${request.url}`);
+    });
+
+    const calls = await Effect.runPromise(
+      Effect.gen(function* () {
+        const selectel = yield* Selectel;
+        const attempt = Effect.gen(function* () {
+          const error = yield* Effect.flip(selectel.getServer("s1"));
+          expect(error.kind).toBe("auth");
+          return identityCalls;
+        });
+        const seen: Array<number> = [];
+        seen.push(yield* attempt); // 1-я попытка входа
+        seen.push(yield* attempt); // пауза 1 мин — без запроса
+        yield* TestClock.adjust("59 seconds");
+        seen.push(yield* attempt);
+        yield* TestClock.adjust("1 seconds");
+        seen.push(yield* attempt); // 2-я попытка, дальше пауза 2 мин
+        yield* TestClock.adjust("119 seconds");
+        seen.push(yield* attempt);
+        yield* TestClock.adjust("1 seconds");
+        seen.push(yield* attempt); // 3-я, дальше 4 мин
+        yield* TestClock.adjust("4 minutes");
+        seen.push(yield* attempt); // 4-я, дальше 8 мин
+        yield* TestClock.adjust("8 minutes");
+        seen.push(yield* attempt); // 5-я, дальше 10 мин (потолок)
+        yield* TestClock.adjust("9 minutes");
+        seen.push(yield* attempt);
+        yield* TestClock.adjust("1 minutes");
+        loginOk = true;
+        // Пароль исправили: вход удался, пауза сброшена.
+        expect(Option.isSome(yield* selectel.getServer("s1"))).toBe(true);
+        seen.push(identityCalls);
+        return seen;
+      }).pipe(
+        Effect.provide(Selectel.layer(Option.some(passwordCredentials))),
+        Effect.provide(Layer.succeed(HttpClient.HttpClient, client)),
+        Effect.provide(TestClock.layer()),
+      ),
+    );
+
+    expect(calls).toEqual([1, 1, 1, 2, 2, 3, 4, 5, 5, 6]);
   });
 });

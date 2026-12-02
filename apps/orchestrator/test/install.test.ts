@@ -34,6 +34,7 @@ import {
   installErrors,
 } from "../src/InstallDispatcher";
 import * as InstallRepo from "../src/InstallRepo";
+import { Selectel } from "../src/cloud/Selectel";
 import { AGENT_TIMEOUT_MS, failReasons } from "../src/lifecycle";
 import * as Scheduler from "../src/Scheduler";
 import { RECONCILE_GRACE_MS, SessionRunner } from "../src/SessionRunner";
@@ -54,6 +55,7 @@ type Env =
   | InstallDispatcher
   | SessionRunner
   | SteamLoginSeeds
+  | Selectel
   | Scope.Scope;
 
 const run = <A, E>(
@@ -71,6 +73,8 @@ const run = <A, E>(
         ).pipe(
           Layer.provideMerge(Layer.succeed(AgentHub, fake.hub)),
           Layer.provideMerge(SteamLoginSeedsTest),
+          // Планировщику нужен Selectel; здесь — без учётных данных.
+          Layer.provideMerge(Selectel.notConfigured),
           Layer.provideMerge(DbTest),
           Layer.provide(Layer.succeed(References.MinimumLogLevel, "Warn")),
         ),

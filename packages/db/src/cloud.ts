@@ -258,6 +258,7 @@ const defaultCloudStatus: CloudProviderStatus = {
   floatingIpQuota: null,
   infra: null,
   createFailures: 0,
+  errorKind: null,
 };
 
 const decodeCloudStatus = Schema.decodeUnknownEffect(CloudProviderStatus);

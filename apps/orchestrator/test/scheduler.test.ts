@@ -7,16 +7,24 @@ import {
   gameRequirements,
   games,
   installJobs,
+  loadCloudStatus,
   ownGames,
+  regions,
   saveCloudSettings,
+  saveCloudStatus,
   sessions,
   tariffGrants,
   tariffs,
   user,
   userStreamSettings,
   workerBusy,
+  workerClasses,
 } from "@cg/db";
-import type { WorkerHardware } from "@cg/rpc";
+import type {
+  CloudProviderStatus,
+  CloudSettings,
+  WorkerHardware,
+} from "@cg/rpc";
 import { defaultCloudSettings } from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import { Effect, Redacted } from "effect";
@@ -31,6 +39,7 @@ import {
   insertSession,
   installOn,
   like,
+  makeFakeSelectel,
   run,
   seedUsers,
 } from "./support";
@@ -723,46 +732,121 @@ describe("scheduler: game library of each server (спека 2026-11-09 §5)", (
       }),
     ));
 
+  /**
+   * Единственный `gamestore` занят игрой, в очереди сессия Portal; облако
+   * включено (максимум 2, живых нет), настройки и статус — как в `cloud`.
+   * Возвращает, что стало с сессией: ждёт облачный сервер (`queued`) или
+   * ставится на занятый (`installing`).
+   */
+  const busyGamestoreWithCloud = (
+    fake: FakeHub,
+    cloud: {
+      readonly settings?: Partial<CloudSettings>;
+      readonly status?: Partial<CloudProviderStatus>;
+    } = {},
+  ) =>
+    Effect.gen(function* () {
+      const db = yield* Db;
+      const t0 = new Date();
+      yield* seedUsers("u-wc1", "u-wc2");
+      yield* seedGame(PORTAL, "Portal");
+      const [cls] = yield* db
+        .insert(workerClasses)
+        .values({ name: "RTX 4090", rank: 5 })
+        .returning({ id: workerClasses.id });
+      const [region] = yield* db
+        .insert(regions)
+        .values({ code: "msk", name: "Москва" })
+        .returning({ id: regions.id });
+      yield* saveCloudSettings({
+        ...defaultCloudSettings,
+        enabled: true,
+        maxServers: 2,
+        imageId: "img-1",
+        classId: cls!.id,
+        regionId: region!.id,
+        ...cloud.settings,
+      });
+      const status = yield* loadCloudStatus;
+      yield* saveCloudStatus({ ...status, ...cloud.status });
+      yield* connectWorker(fake, "w1", 1, {
+        roles: ["worker", "gamestore"],
+      });
+      yield* insertSession({
+        id: "s-wc-busy",
+        userId: "u-wc1",
+        state: "playing",
+        workerId: "w1",
+        slot: 0,
+      });
+      yield* insertSession({
+        id: "s-wc",
+        userId: "u-wc2",
+        appId: PORTAL,
+        createdAt: at(t0, -5),
+      });
+
+      yield* Scheduler.tick(t0);
+
+      const session = yield* sessionRow("s-wc");
+      expect(session.reservedWorkerId).toBeNull();
+      return session.state;
+    });
+
   it("waits for a cloud server instead of installing on a busy one when the cloud can grow", () =>
     run((fake) =>
       Effect.gen(function* () {
-        const t0 = new Date();
-        yield* seedUsers("u-wc1", "u-wc2");
-        yield* seedGame(PORTAL, "Portal");
-        // Облако включено, максимум 2 сервера, но живых нет — может вырасти.
-        yield* saveCloudSettings({
-          ...defaultCloudSettings,
-          enabled: true,
-          maxServers: 2,
-        });
-        // Единственный gamestore занят игрой.
-        yield* connectWorker(fake, "w1", 1, {
-          roles: ["worker", "gamestore"],
-        });
-        yield* insertSession({
-          id: "s-wc-busy",
-          userId: "u-wc1",
-          state: "playing",
-          workerId: "w1",
-          slot: 0,
-        });
-        yield* insertSession({
-          id: "s-wc",
-          userId: "u-wc2",
-          appId: PORTAL,
-          createdAt: at(t0, -5),
-        });
-
-        yield* Scheduler.tick(t0);
-
+        const state = yield* busyGamestoreWithCloud(fake).pipe(
+          Effect.provide(makeFakeSelectel().layer),
+        );
         // Облако может вырасти — сессия ждёт в очереди, не кладём на занятый gamestore.
-        like(yield* sessionRow("s-wc"), {
-          state: "queued",
-          installJobId: null,
-          reservedWorkerId: null,
-          reservedSlot: null,
-        });
+        expect(state).toBe("queued");
         expect(yield* installJobRows()).toEqual([]);
+      }),
+    ));
+
+  // Итоговое ревью, Important 5: облако, которое сейчас сервер не создаст,
+  // не держит игрока в очереди — игра ставится на занятый `gamestore`.
+  it("installs on a busy gamestore when Selectel credentials are missing", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        // `run` даёт Selectel без учётных данных.
+        expect(yield* busyGamestoreWithCloud(fake)).toBe("installing");
+      }),
+    ));
+
+  it("installs on a busy gamestore while cloud creation is paused", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const pausedUntil = new Date(Date.now() + 60_000).toISOString();
+        const state = yield* busyGamestoreWithCloud(fake, {
+          status: {
+            pausedUntil,
+            error: "Quota exceeded",
+            errorKind: "capacity",
+          },
+        }).pipe(Effect.provide(makeFakeSelectel().layer));
+        expect(state).toBe("installing");
+      }),
+    ));
+
+  it("installs on a busy gamestore after a Selectel auth error", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const state = yield* busyGamestoreWithCloud(fake, {
+          status: { error: "Selectel: не авторизован", errorKind: "auth" },
+        }).pipe(Effect.provide(makeFakeSelectel().layer));
+        expect(state).toBe("installing");
+      }),
+    ));
+
+  it("installs on a busy gamestore when the cloud has no disk image", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const state = yield* busyGamestoreWithCloud(fake, {
+          settings: { imageId: "" },
+        }).pipe(Effect.provide(makeFakeSelectel().layer));
+        expect(state).toBe("installing");
       }),
     ));
 

@@ -6,6 +6,7 @@ import { describe, expect, it } from "bun:test";
 import {
   cloudServers,
   Db,
+  gameRequirements,
   games,
   LIVE_CLOUD_STATES,
   loadCloudStatus,
@@ -20,9 +21,14 @@ import {
   workerCredentials,
   workers,
 } from "@cg/db";
-import { type CloudSettings, defaultCloudSettings, OWN_APP_ID_MIN } from "@cg/rpc";
+import {
+  type CloudSettings,
+  defaultCloudSettings,
+  OWN_APP_ID_MIN,
+  type WorkerHardware,
+} from "@cg/rpc";
 import { eq, inArray } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Logger, References } from "effect";
 import * as CloudScaler from "../src/cloud/CloudScaler";
 import { type Selectel, SelectelError } from "../src/cloud/Selectel";
 import { userData } from "../src/cloud/userData";
@@ -189,6 +195,18 @@ const readyServer = (hub: FakeHub, sel: FakeSelectel, start: Date) =>
     return ready;
   });
 
+const GiB = 1024 ** 3;
+
+/** Железо облачного сервера: одна карта на 24 ГиБ. */
+const hardware24GiB: WorkerHardware = {
+  cpuModel: "Test CPU",
+  cpuCores: 8,
+  cpuThreads: 16,
+  memoryBytes: 64 * GiB,
+  gpus: [{ name: "RTX 4090", memoryBytes: 24 * GiB }],
+  disks: [],
+};
+
 const quotaError = new SelectelError({
   kind: "quota",
   message: "Quota exceeded for instances",
@@ -345,6 +363,9 @@ describe("CloudScaler.tick", () => {
         const failed = (yield* rows()).find((r) => r.id === created.id)!;
         expect(failed.state).toBe("failed");
         expect(failed.error).toContain("ACTIVE");
+        const paused = yield* loadCloudStatus;
+        expect(paused.createFailures).toBe(1);
+        expect(paused.pausedUntil).toBe(at(T0, 185 + 30).toISOString());
 
         // Nova удаляет асинхронно: пока сервер есть, диск и IP не трогаем,
         // но id диска уже записан в строку (без метки он потерялся бы).
@@ -386,6 +407,39 @@ describe("CloudScaler.tick", () => {
         const failed = (yield* rows()).find((r) => r.id === created.id)!;
         expect(failed.state).toBe("failed");
         expect(failed.error).toContain("No valid host");
+        // Итоговое ревью, Critical 1: асинхронный сбой — та же пауза, что и
+        // у синхронного; «No valid host» — нет мощностей (`capacity`).
+        const status = yield* loadCloudStatus;
+        expect(status.createFailures).toBe(1);
+        expect(status.pausedUntil).toBe(at(T0, 10 + 30).toISOString());
+        expect(status.errorKind).toBe("capacity");
+        expect(status.error).toContain("No valid host");
+      }),
+    ));
+
+  it("server in ERROR with another fault pauses creation as an api error", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        yield* seedUsers("u1");
+        yield* waiting("s1", "u1");
+        yield* CloudScaler.tick(T0);
+        const created = yield* onlyRow();
+        const status0 = yield* loadCloudStatus;
+        yield* saveCloudStatus({ ...status0, createFailures: 1 });
+        sel.setStatus(
+          created.osServerId!,
+          "ERROR",
+          "Build of instance aborted",
+        );
+        yield* CloudScaler.tick(at(T0, 10));
+        const status = yield* loadCloudStatus;
+        expect(status.createFailures).toBe(2);
+        expect(status.pausedUntil).toBe(at(T0, 10 + 60).toISOString());
+        expect(status.errorKind).toBe("api");
+        // Во время паузы игрок всё ещё ждёт, но новый сервер не заказывается.
+        yield* CloudScaler.tick(at(T0, 20));
+        expect(sel.callsOf("createServer")).toHaveLength(1);
       }),
     ));
 
@@ -408,6 +462,9 @@ describe("CloudScaler.tick", () => {
         const failed = (yield* rows()).find((r) => r.id === created.id)!;
         expect(failed.state).toBe("failed");
         expect(failed.error).toContain("агент не подключился");
+        const paused = yield* loadCloudStatus;
+        expect(paused.createFailures).toBe(1);
+        expect(paused.pausedUntil).toBe(at(T0, 30 + 605 + 30).toISOString());
 
         yield* CloudScaler.tick(at(T0, 30 + 610));
         const deleted = (yield* rows()).find((r) => r.id === created.id)!;
@@ -676,10 +733,10 @@ describe("CloudScaler.tick", () => {
           stateSince: at(T0, -10),
           stopRequestedAt: at(T0, -5),
         });
-        expect(yield* CloudScaler.waitingDemand(T0)).toBe(0);
+        expect(yield* CloudScaler.waitingDemand(T0, null)).toBe(0);
 
         yield* waiting("s4", "u4");
-        expect(yield* CloudScaler.waitingDemand(T0)).toBe(1);
+        expect(yield* CloudScaler.waitingDemand(T0, null)).toBe(1);
 
         // Свой подключённый сервер с классом, шаблоном Steam и свободным местом.
         const [cls] = yield* db
@@ -767,7 +824,7 @@ describe("CloudScaler.tick", () => {
           stateSince: at(T0, -10),
         });
         expect(yield* CloudScaler.freeSlots()).toBe(0);
-        expect(yield* CloudScaler.waitingDemand(T0)).toBe(0);
+        expect(yield* CloudScaler.waitingDemand(T0, null)).toBe(0);
 
         // Сессия кончилась — резерв гаснет сам.
         yield* db
@@ -919,6 +976,10 @@ describe("CloudScaler.tick", () => {
         yield* CloudScaler.tick(at(T0, 181));
         const failed = yield* onlyRow();
         expect(failed.state).toBe("failed");
+        const paused = yield* loadCloudStatus;
+        expect(paused.createFailures).toBe(1);
+        expect(paused.pausedUntil).toBe(at(T0, 181 + 30).toISOString());
+        expect(paused.errorKind).toBe("quota");
 
         // Next tick completes deletion: deleteServer, then volumes, FIP, retireWorker
         yield* CloudScaler.tick(at(T0, 185));
@@ -1045,14 +1106,26 @@ describe("CloudScaler.tick", () => {
   // тиков через `reconcileIfNeeded` — она не должна ходить в Selectel, когда
   // облаку (как тику) нечего сверять, иначе установка без Selectel или с
   // выключенным облаком писала бы предупреждение каждую минуту.
-  it("reconcileIfNeeded skips Selectel when cloud is disabled and nothing is pending", () =>
+  // Итоговое ревью, Important 3: условие сверки — заданы ли учётные данные,
+  // а не включено ли облако (сирот надо найти и у выключенного облака).
+  it("reconcileIfNeeded skips Selectel when credentials are not configured", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
-        // Настроек нет совсем (как на свежей установке) — `defaultCloudSettings.enabled === false`,
-        // и ни одной строки `cloud_servers`.
+        sel.state.configured = false;
+        yield* setup();
         yield* CloudScaler.reconcileIfNeeded(T0, TAG);
 
         expect(sel.state.calls).toHaveLength(0);
+      }),
+    ));
+
+  it("reconcileIfNeeded runs for a disabled cloud with configured credentials", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        // Настроек нет совсем — облако выключено, строк `cloud_servers` нет.
+        yield* CloudScaler.reconcileIfNeeded(T0, TAG);
+
+        expect(sel.callsOf("listServers")).toHaveLength(1);
       }),
     ));
 
@@ -1075,6 +1148,298 @@ describe("CloudScaler.tick", () => {
         yield* CloudScaler.reconcileIfNeeded(T0, TAG);
 
         expect(sel.callsOf("listServers")).toHaveLength(1);
+      }),
+    ));
+
+  // Итоговое ревью, Critical 1: K = 3 проваленных сервера за N = 60 мин —
+  // пауза до часа от третьего с конца, даже если нарастающая пауза кончилась.
+  it("three failed servers within an hour pause creation until the hour passes", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setup();
+        yield* seedUsers("u1");
+        for (const [i, minutesAgo] of [50, 40, 30].entries()) {
+          yield* db
+            .insert(workers)
+            .values({ id: `sel-old-${i}`, publicIp: "", slots: 0 });
+          yield* db.insert(cloudServers).values({
+            name: `sel-old-${i}`,
+            state: "deleted",
+            imageId: "img-1",
+            flavorId: "3101",
+            workerId: `sel-old-${i}`,
+            error: "агент не подключился за 10 мин после ACTIVE",
+            createdAt: at(T0, -minutesAgo * 60),
+            deletedAt: at(T0, -minutesAgo * 60 + 700),
+          });
+        }
+        yield* waiting("s1", "u1");
+
+        yield* CloudScaler.tick(T0);
+
+        expect(sel.callsOf("createServer")).toHaveLength(0);
+        const status = yield* loadCloudStatus;
+        expect(status.pausedUntil).toBe(at(T0, 10 * 60).toISOString());
+        expect(status.error).toContain("3");
+
+        // Час от третьего с конца прошёл — снова создаём.
+        yield* CloudScaler.tick(at(T0, 10 * 60 + 5));
+        expect(sel.callsOf("createServer")).toHaveLength(1);
+      }),
+    ));
+
+  it("failed rows older than an hour or without a server do not pause creation", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setup();
+        yield* seedUsers("u1");
+        // Две свежие ошибки, третья — больше часа назад, и отказ «уже
+        // максимум» (сервер не заказывался) не считаются за три.
+        const failedRows = [
+          { minutesAgo: 70, workerId: "sel-old-0" as string | null },
+          { minutesAgo: 40, workerId: "sel-old-1" },
+          { minutesAgo: 30, workerId: "sel-old-2" },
+          { minutesAgo: 20, workerId: null },
+        ];
+        for (const [i, row] of failedRows.entries()) {
+          if (row.workerId !== null)
+            yield* db
+              .insert(workers)
+              .values({ id: row.workerId, publicIp: "", slots: 0 });
+          yield* db.insert(cloudServers).values({
+            name: `sel-old-${i}`,
+            state: "deleted",
+            imageId: "img-1",
+            flavorId: "3101",
+            workerId: row.workerId,
+            error: "сбой",
+            createdAt: at(T0, -row.minutesAgo * 60),
+          });
+        }
+        yield* waiting("s1", "u1");
+
+        yield* CloudScaler.tick(T0);
+
+        expect(sel.callsOf("createServer")).toHaveLength(1);
+      }),
+    ));
+
+  // Итоговое ревью, Important 2: готовый сервер без агента — не место.
+  it("ready server whose agent is gone is not counted as a free slot", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup({ maxServers: 2 });
+        yield* seedUsers("u1");
+        const ready = yield* readyServer(hub, sel, T0);
+        hub.infos.delete(ready.workerId!);
+        yield* waiting("s1", "u1");
+
+        yield* CloudScaler.tick(at(T0, 30));
+
+        expect(sel.callsOf("createServer")).toHaveLength(2);
+        expect((yield* rows()).find((r) => r.id === ready.id)!.state).toBe(
+          "ready",
+        );
+      }),
+    ));
+
+  it("ready server whose agent is gone longer than the enroll timeout fails with backoff", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        hub.infos.delete(ready.workerId!);
+
+        // Готов с T0+20; 10 мин без агента ещё не прошло.
+        yield* CloudScaler.tick(at(T0, 20 + 590));
+        expect((yield* onlyRow()).state).toBe("ready");
+
+        yield* CloudScaler.tick(at(T0, 20 + 605));
+        const failed = yield* onlyRow();
+        expect(failed.state).toBe("failed");
+        expect(failed.error).toContain("агент");
+        expect((yield* workerRow(ready.workerId!)).draining).toBe(true);
+        const status = yield* loadCloudStatus;
+        expect(status.createFailures).toBe(1);
+        expect(status.pausedUntil).toBe(at(T0, 20 + 605 + 30).toISOString());
+      }),
+    ));
+
+  it("ready server with a recently seen agent is kept while it reconnects", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        hub.infos.delete(ready.workerId!);
+        // Агент был на связи 5 мин назад (рестарт агента, обрыв сети).
+        yield* db
+          .update(workers)
+          .set({ lastSeenAt: at(T0, 20 + 605 - 300) })
+          .where(eq(workers.id, ready.workerId!));
+
+        yield* CloudScaler.tick(at(T0, 20 + 605));
+        expect((yield* onlyRow()).state).toBe("ready");
+      }),
+    ));
+
+  // Итоговое ревью, Important 5: создание по спросу — по общему правилу
+  // `cloudCanCreate`, в том числе «учётные данные заданы».
+  it("tick does not create servers when Selectel credentials are not configured", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        sel.state.configured = false;
+        yield* setup();
+        yield* seedUsers("u1");
+        yield* waiting("s1", "u1");
+
+        yield* CloudScaler.tick(T0);
+
+        expect(sel.callsOf("createServer")).toHaveLength(0);
+        expect(yield* rows()).toHaveLength(0);
+      }),
+    ));
+
+  // Итоговое ревью, Important 6: спрос — только сессии, которые облачный
+  // класс может запустить.
+  it("waiting demand skips games the cloud server hardware does not fit", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const settings = yield* setup({ maxServers: 2 });
+        yield* seedUsers("u1", "u2");
+        yield* db.insert(games).values([
+          { appId: 730, name: "Тяжёлая" },
+          { appId: 440, name: "Лёгкая" },
+        ]);
+        yield* db.insert(gameRequirements).values([
+          {
+            appId: 730,
+            minVramBytes: 40 * GiB,
+            minRamBytes: 0,
+            minCpuThreads: 0,
+          },
+          {
+            appId: 440,
+            minVramBytes: 8 * GiB,
+            minRamBytes: 0,
+            minCpuThreads: 0,
+          },
+        ]);
+        yield* waiting("s1", "u1", 730);
+
+        // Готового облачного сервера нет — железо неизвестно, сессия в счёт.
+        expect(yield* CloudScaler.waitingDemand(T0, settings.classId)).toBe(1);
+
+        const ready = yield* readyServer(hub, sel, at(T0, -60));
+        yield* db
+          .update(workers)
+          .set({ hardware: hardware24GiB })
+          .where(eq(workers.id, ready.workerId!));
+        // 40 ГиБ VRAM облачному серверу (24 ГиБ) не по силам.
+        expect(yield* CloudScaler.waitingDemand(T0, settings.classId)).toBe(0);
+
+        yield* waiting("s2", "u2", 440);
+        expect(yield* CloudScaler.waitingDemand(T0, settings.classId)).toBe(1);
+      }),
+    ));
+
+  it("requested row with a delete request is closed without creating a server", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setup();
+        const requested = yield* requestServer("sel-0d0e0f");
+        yield* db
+          .update(cloudServers)
+          .set({ deleteRequestedAt: at(T0, -1) })
+          .where(eq(cloudServers.id, requested.id));
+
+        yield* CloudScaler.tick(T0);
+
+        const row = yield* onlyRow();
+        expect(row.state).toBe("deleted");
+        expect(row.deletedAt?.toISOString()).toBe(T0.toISOString());
+        expect(sel.callsOf("createFloatingIp")).toHaveLength(0);
+        expect(sel.callsOf("createServer")).toHaveLength(0);
+      }),
+    ));
+
+  it("draining server goes back to work when a player is waiting", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        yield* seedUsers("u1");
+        const ready = yield* readyServer(hub, sel, T0);
+
+        yield* CloudScaler.tick(W);
+        expect((yield* onlyRow()).state).toBe("draining");
+
+        // Пока сервер «на обслуживании», в очередь встал игрок.
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          appId: 570,
+          createdAt: at(W, -10),
+          stateSince: at(W, -10),
+        });
+
+        yield* CloudScaler.tick(at(W, 5));
+        const kept = yield* onlyRow();
+        expect(kept.state).toBe("ready");
+        expect(kept.drainingAt).toBeNull();
+        expect((yield* workerRow(ready.workerId!)).draining).toBe(false);
+        expect(sel.callsOf("deleteServer")).toHaveLength(0);
+      }),
+    ));
+
+  // Итоговое ревью, Important 10: одна и та же ошибка Selectel — одно
+  // предупреждение, а не каждые 5 с.
+  it("repeated Selectel error is logged once until it changes", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const warnings: Array<string> = [];
+        const capture = Logger.make(({ logLevel, message }) => {
+          const first = Array.isArray(message) ? message[0] : message;
+          if (
+            logLevel === "Warn" &&
+            first === "Cloud tick stopped: Selectel unavailable"
+          )
+            warnings.push(first);
+        });
+        const authError = new SelectelError({
+          kind: "auth",
+          message: "Selectel: не авторизован",
+          status: 401,
+        });
+        sel.fail("tokenExpiresAt", authError);
+        const ticks = Effect.gen(function* () {
+          yield* CloudScaler.tick(T0);
+          yield* CloudScaler.tick(at(T0, 5));
+          yield* CloudScaler.tick(at(T0, 10));
+          expect(warnings).toHaveLength(1);
+          sel.fail(
+            "tokenExpiresAt",
+            new SelectelError({
+              kind: "auth",
+              message: "Selectel: токен отозван",
+              status: 401,
+            }),
+          );
+          yield* CloudScaler.tick(at(T0, 15));
+          yield* CloudScaler.tick(at(T0, 20));
+          expect(warnings).toHaveLength(2);
+        });
+        yield* ticks.pipe(
+          Effect.provide(Logger.layer([capture])),
+          Effect.provideService(References.MinimumLogLevel, "Warn"),
+        );
+        const status = yield* loadCloudStatus;
+        expect(status.error).toContain("токен отозван");
+        expect(status.errorKind).toBe("auth");
       }),
     ));
 });

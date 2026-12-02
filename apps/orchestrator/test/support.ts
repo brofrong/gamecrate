@@ -136,7 +136,8 @@ export const makeFakeHub = () => {
 };
 export type FakeHub = ReturnType<typeof makeFakeHub>;
 
-export type Env = Db | AgentHub | SessionRunner | SteamLoginSeeds | Scope.Scope;
+export type Env =
+  Db | AgentHub | SessionRunner | SteamLoginSeeds | Selectel | Scope.Scope;
 
 /** Прогоняет тест с фейковым хабом и полным окружением оркестратора. */
 export const run = <A, E>(
@@ -151,6 +152,9 @@ export const run = <A, E>(
         SessionRunner.layerWithoutLoops(options).pipe(
           Layer.provideMerge(Layer.succeed(AgentHub, fake.hub)),
           Layer.provideMerge(SteamLoginSeedsTest),
+          // Selectel без учётных данных (как установка без облака); тесты
+          // облака подменяют его фейком (`makeFakeSelectel`).
+          Layer.provideMerge(Selectel.notConfigured),
           Layer.provideMerge(DbTest),
           Layer.provide(Layer.succeed(References.MinimumLogLevel, "Warn")),
         ),
@@ -377,7 +381,10 @@ export interface FakeServer {
 }
 
 /** Методы `Selectel`, у которых фейк умеет подменять ответ ошибкой. */
-export type FakeSelectelMethod = keyof Selectel["Service"];
+export type FakeSelectelMethod = Exclude<
+  keyof Selectel["Service"],
+  "configured"
+>;
 
 /** Инфраструктура, которую «создаёт» `ensureInfra` фейка. */
 export const fakeInfra: CloudInfra = {
@@ -418,6 +425,8 @@ export const makeFakeSelectel = () => {
     deleteDelayed: false,
     quota: 12,
     tokenExpiresAt: null as Date | null,
+    /** Учётные данные «заданы» (`Selectel.configured`). */
+    configured: true,
   };
   let seq = 0;
   const next = (prefix: string) => `${prefix}-${++seq}`;
@@ -445,6 +454,9 @@ export const makeFakeSelectel = () => {
     });
 
   const shape: Selectel["Service"] = {
+    get configured() {
+      return state.configured;
+    },
     createFloatingIp: (externalNetworkId, tag) =>
       call("createFloatingIp", [externalNetworkId, tag], () => {
         const id = next("fip");

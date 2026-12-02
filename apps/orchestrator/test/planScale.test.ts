@@ -18,6 +18,7 @@ const server = (
   createdAt: T0,
   busy: false,
   deleteRequested: false,
+  contributesSlot: true,
   ...opts,
 });
 
@@ -168,6 +169,40 @@ describe("planScale — drain", () => {
       servers: [server("s1")],
     });
     expect(decision.drain).toEqual([]);
+  });
+});
+
+// Итоговое ревью, Important 2: готовый сервер без подключённого агента
+// не входит во `freeSlots` — его удаление свободных мест не убавляет.
+describe("planScale — ready server without agent", () => {
+  it("delete-requested server without agent does not use up a free slot", () => {
+    const decision = planScale({
+      settings: settings({ minServers: 0, spareSlots: 0 }),
+      now: at(52),
+      paused: false,
+      waiting: 0,
+      freeSlots: 1,
+      servers: [
+        server("gone", { deleteRequested: true, contributesSlot: false }),
+        server("idle", { createdAt: at(10) }),
+      ],
+    });
+    expect(decision.drain.toSorted()).toEqual(["gone", "idle"]);
+  });
+
+  it("idle server without agent is drained without touching the spare", () => {
+    const decision = planScale({
+      settings: settings({ minServers: 0, spareSlots: 1 }),
+      now: at(52),
+      paused: false,
+      waiting: 0,
+      freeSlots: 1,
+      servers: [
+        server("gone", { createdAt: at(10), contributesSlot: false }),
+        server("idle", { createdAt: at(40) }),
+      ],
+    });
+    expect(decision.drain).toEqual(["gone"]);
   });
 });
 

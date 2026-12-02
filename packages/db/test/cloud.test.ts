@@ -351,8 +351,15 @@ describe("cloud status", () => {
         const loaded = yield* loadCloudStatus;
         expect(loaded.error).toBe("квота");
         expect(loaded.createFailures).toBe(0);
-        yield* saveCloudStatus({ ...loaded, createFailures: 3 });
-        expect((yield* loadCloudStatus).createFailures).toBe(3);
+        expect(loaded.errorKind).toBeNull();
+        yield* saveCloudStatus({
+          ...loaded,
+          createFailures: 3,
+          errorKind: "quota",
+        });
+        const saved = yield* loadCloudStatus;
+        expect(saved.createFailures).toBe(3);
+        expect(saved.errorKind).toBe("quota");
       }),
     ));
 });

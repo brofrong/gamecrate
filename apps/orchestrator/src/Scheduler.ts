@@ -14,6 +14,7 @@ import {
   installJobs,
   LIVE_CLOUD_STATES,
   loadCloudSettings,
+  loadCloudStatus,
   ownGames,
   sessions,
   user,
@@ -37,6 +38,8 @@ import {
 } from "drizzle-orm";
 import { Cause, DateTime, Effect, Layer, Schedule } from "effect";
 import { AgentHub, type WorkerInfo } from "./AgentHub";
+import { cloudCanCreate } from "./cloud/cloudGate";
+import { Selectel } from "./cloud/Selectel";
 import * as InstallRepo from "./InstallRepo";
 import * as SessionRepo from "./SessionRepo";
 import { holdsSlot } from "./SessionRepo";
@@ -569,10 +572,16 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
           // d. Свободного места нет: игра где-то стоит — ждём; нигде нет —
           // при росте облака ждать сервер, иначе установка на занятый без резерва.
           if (withGame.length > 0) continue;
-          // Если облако может вырасти, сессия ждёт в очереди (спотрос на сервер);
-          // иначе устанавливаем на занятый `gamestore` (облако отключено или в максимуме).
+          // Если облако может вырасти, сессия ждёт в очереди (спрос на сервер);
+          // иначе устанавливаем на занятый `gamestore`: облако отключено, в
+          // максимуме или сейчас не создаст сервер (`cloudCanCreate`: пауза,
+          // ошибка доступа/квоты, нет образа/класса/региона или учётных данных).
           const cloudSettings = yield* loadCloudSettings;
-          if (cloudSettings.enabled) {
+          const cloudStatus = yield* loadCloudStatus;
+          const selectel = yield* Selectel;
+          if (
+            cloudCanCreate(cloudSettings, cloudStatus, selectel.configured, now)
+          ) {
             const liveRows = yield* db
               .select({ state: cloudServers.state })
               .from(cloudServers)
@@ -712,16 +721,19 @@ export const tick = (now: Date) =>
   });
 
 /** Фоновый цикл планировщика (каждые 2 с); сбои прохода логируются. */
-export const layer: Layer.Layer<never, never, Db | AgentHub | SteamLoginSeeds> =
-  Layer.effectDiscard(
-    DateTime.nowAsDate.pipe(
-      Effect.flatMap(tick),
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.interrupt
-          : Effect.logError("Scheduler tick failed", Cause.pretty(cause)),
-      ),
-      Effect.repeat(Schedule.spaced(SCHEDULER_INTERVAL)),
-      Effect.forkScoped,
+export const layer: Layer.Layer<
+  never,
+  never,
+  Db | AgentHub | SteamLoginSeeds | Selectel
+> = Layer.effectDiscard(
+  DateTime.nowAsDate.pipe(
+    Effect.flatMap(tick),
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.logError("Scheduler tick failed", Cause.pretty(cause)),
     ),
-  );
+    Effect.repeat(Schedule.spaced(SCHEDULER_INTERVAL)),
+    Effect.forkScoped,
+  ),
+);

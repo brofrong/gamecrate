@@ -61,6 +61,7 @@ export const contained = <E, R>(
       if (isSelectelError(error) && isFatal(error)) return Effect.fail(error);
       const message = isSelectelError(error) ? error.message : String(error);
       ctx.status.error = message;
+      ctx.status.errorKind = isSelectelError(error) ? error.kind : null;
       return Effect.logWarning("Cloud server step failed", {
         what,
         rowId,
@@ -70,6 +71,7 @@ export const contained = <E, R>(
     Effect.catchDefect((defect) =>
       Effect.gen(function* () {
         ctx.status.error = `Облако: сбой шага «${what}»`;
+        ctx.status.errorKind = null;
         yield* Effect.logError("Cloud server step crashed", {
           what,
           rowId,
@@ -111,6 +113,53 @@ export const failRow = (
       }),
     );
   }).pipe(Effect.orDie);
+
+/** Вид ошибки Selectel (`SelectelError.kind`) — пишется в `status.errorKind`. */
+export type SelectelErrorKind = SelectelError["kind"];
+
+/**
+ * Провал создания сервера — нарастающая пауза (Ruling E; итоговое ревью,
+ * Critical 1): счёт ошибок подряд +1, `pausedUntil = now +
+ * createBackoffMs(n)`, ошибка и её вид — в статус. Одинаково для сбоя при
+ * заказе (`createServer`) и для асинхронных: сервер пропал, `ERROR`, нет
+ * IP, не стал ACTIVE, агент не подключился или пропал. Сбрасывает счёт
+ * только переход какого-нибудь сервера в `ready`.
+ */
+export const recordCreateFailure = (
+  ctx: TickContext,
+  rowId: string,
+  kind: SelectelErrorKind,
+  message: string,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const { now, status } = ctx;
+    const failures = status.createFailures + 1;
+    status.createFailures = failures;
+    status.pausedUntil = new Date(
+      now.getTime() + createBackoffMs(failures),
+    ).toISOString();
+    status.error = message;
+    status.errorKind = kind;
+    yield* Effect.logWarning("Cloud server create failed, pausing", {
+      rowId,
+      kind,
+      error: message,
+      failures,
+      pausedUntil: status.pausedUntil,
+    });
+  });
+
+/** `failRow` + `recordCreateFailure`: сервер не поднялся — строка `failed` и пауза. */
+export const failCreating = (
+  ctx: TickContext,
+  row: Pick<CloudRow, "id" | "workerId">,
+  reason: string,
+  kind: SelectelErrorKind,
+): Effect.Effect<void, never, Db> =>
+  Effect.andThen(
+    failRow(row, reason),
+    recordCreateFailure(ctx, row.id, kind, reason),
+  );
 
 /**
  * Удаление строки `failed`/`deleting` (спека «Удаление»), по шагу за тик,
@@ -277,19 +326,7 @@ export const createServer = (
         Effect.gen(function* () {
           yield* failRow({ id, workerId }, error.message);
           if (isFatal(error)) return yield* Effect.fail(error);
-          const failures = status.createFailures + 1;
-          status.createFailures = failures;
-          status.pausedUntil = new Date(
-            now.getTime() + createBackoffMs(failures),
-          ).toISOString();
-          status.error = error.message;
-          yield* Effect.logWarning("Cloud server create failed, pausing", {
-            rowId: id,
-            kind: error.kind,
-            error: error.message,
-            failures,
-            pausedUntil: status.pausedUntil,
-          });
+          yield* recordCreateFailure(ctx, id, error.kind, error.message);
           return false;
         }),
       ),
@@ -298,6 +335,7 @@ export const createServer = (
     Effect.catchDefect((defect) =>
       Effect.gen(function* () {
         ctx.status.error = "Облако: сбой создания сервера";
+        ctx.status.errorKind = null;
         yield* Effect.logError("Cloud server create crashed", String(defect));
         return false;
       }),

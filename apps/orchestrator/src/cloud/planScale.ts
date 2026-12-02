@@ -11,6 +11,13 @@ export type ScaleServer = {
   readonly createdAt: Date;
   readonly busy: boolean;
   readonly deleteRequested: boolean;
+  /**
+   * Готовый сервер входит во `freeSlots` — его агент на связи (итоговое
+   * ревью, Important 2). Агент отключился — места он не даёт, и его
+   * удаление свободных мест не убавляет. Для создающихся (`PENDING_STATES`)
+   * не читается: они считаются местом сами.
+   */
+  readonly contributesSlot: boolean;
 };
 
 export type ScaleInput = {
@@ -86,12 +93,18 @@ export const planScale = (input: ScaleInput): ScaleDecision => {
   let live = live0;
   let free = free0;
 
+  // Сколько свободных мест уходит с сервером: создающийся — одно (он
+  // посчитан в `free0`), готовый — одно, только если входит во `freeSlots`.
+  const slotOf = (server: ScaleServer): number =>
+    PENDING_STATES.has(server.state) ||
+    (server.state === "ready" && server.contributesSlot)
+      ? 1
+      : 0;
+
   const applyDrain = (server: ScaleServer) => {
     drained.add(server.id);
     live -= 1;
-    if (server.state === "ready" || PENDING_STATES.has(server.state)) {
-      free -= 1;
-    }
+    free -= slotOf(server);
   };
 
   // Принудительное удаление: кто-то попросил удалить сервер (Task 4,
@@ -113,7 +126,7 @@ export const planScale = (input: ScaleInput): ScaleDecision => {
       .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 
     for (const server of idle) {
-      if (free - 1 >= spare && live - 1 >= min) {
+      if (free - slotOf(server) >= spare && live - 1 >= min) {
         applyDrain(server);
       } else {
         break;

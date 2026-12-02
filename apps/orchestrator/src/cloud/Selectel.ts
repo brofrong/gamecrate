@@ -8,7 +8,16 @@
 // порт Nova не удаляет при удалении сервера — `preserve_on_delete` — и он не несёт метки
 // `cg-managed`, так что протёк бы мимо очистки по тегу).
 import type { CloudInfra } from "@cg/rpc";
-import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
 /** Базовый URL региональных API (Nova/Neutron/Cinder) — без схемы идентификации. */
@@ -101,6 +110,12 @@ export interface CreateServerRequest {
 }
 
 interface SelectelShape {
+  /**
+   * Учётные данные заданы (`SELECTEL_*` в `.env`). Без них любой вызов падает
+   * `notConfigured`; флаг даёт проверить это заранее, без вызова (сверка, решение
+   * планировщика «ждать облачный сервер»).
+   */
+  readonly configured: boolean;
   readonly createFloatingIp: (
     externalNetworkId: string,
     tag: string,
@@ -160,7 +175,17 @@ interface RawResponse {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-/** Один сетевой вызов; любая ошибка клиента (транспорт, тело) → `SelectelError` kind `api`. */
+/**
+ * Предел ожидания одного запроса (итоговое ревью, Important 4): зависшее соединение без
+ * ответа не должно навсегда держать фибер цикла облака — после него запрос считается
+ * сбоем API, следующий тик попробует снова.
+ */
+const REQUEST_TIMEOUT_SECONDS = 45;
+
+/**
+ * Один сетевой вызов; любая ошибка клиента (транспорт, тело) и нет ответа за
+ * `REQUEST_TIMEOUT_SECONDS` → `SelectelError` kind `api`.
+ */
 const sendOnce = (
   client: HttpClient.HttpClient,
   method: Method,
@@ -174,7 +199,17 @@ const sendOnce = (
         Effect.map((text) => ({ status: response.status, text, headers: response.headers })),
       ),
     ),
-    Effect.catch(() => Effect.fail(apiError(null, `Selectel: сеть (${method} ${url})`))),
+    Effect.timeout(`${REQUEST_TIMEOUT_SECONDS} seconds`),
+    Effect.catch((error) =>
+      Effect.fail(
+        Cause.isTimeoutError(error)
+          ? apiError(
+              null,
+              `Selectel: нет ответа за ${REQUEST_TIMEOUT_SECONDS} с (${method} ${url})`,
+            )
+          : apiError(null, `Selectel: сеть (${method} ${url})`),
+      ),
+    ),
   );
 
 interface TokenState {
@@ -251,11 +286,28 @@ interface Authenticator {
   readonly expiresAt: () => Date | null;
 }
 
+/**
+ * Пауза перед новой попыткой входа после отказа Keystone (`auth`, итоговое ревью,
+ * Important 10): неверный пароль или отозванный токен не исправятся сами, а цикл облака
+ * ходит в Selectel каждые 5 с — без паузы это был бы вход каждые 5 с. Пауза растёт
+ * 1 → 2 → 4 → 8 → 10 мин (потолок); удачный вход её сбрасывает. Пока пауза идёт,
+ * запрос сразу падает прежней ошибкой, без обращения к Keystone.
+ */
+const AUTH_BACKOFF_FIRST_MS = 60 * 1000;
+const AUTH_BACKOFF_MAX_MS = 10 * 60 * 1000;
+
+interface AuthFailure {
+  readonly error: SelectelError;
+  readonly until: number;
+  readonly delayMs: number;
+}
+
 const makeAuthenticator = (
   client: HttpClient.HttpClient,
   credentials: SelectelCredentials,
 ): Authenticator => {
   let cached: TokenState | null = null;
+  let failure: AuthFailure | null = null;
 
   const authenticate = (): Effect.Effect<TokenState, SelectelError> =>
     credentials._tag === "Token"
@@ -270,7 +322,22 @@ const makeAuthenticator = (
       ) {
         return cached.token;
       }
-      const fresh = yield* authenticate();
+      const now = yield* Clock.currentTimeMillis;
+      if (failure !== null && now < failure.until)
+        return yield* Effect.fail(failure.error);
+      const fresh = yield* authenticate().pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (error.kind !== "auth") return;
+            const delayMs =
+              failure === null
+                ? AUTH_BACKOFF_FIRST_MS
+                : Math.min(failure.delayMs * 2, AUTH_BACKOFF_MAX_MS);
+            failure = { error, until: now + delayMs, delayMs };
+          }),
+        ),
+      );
+      failure = null;
       cached = fresh;
       return fresh.token;
     });
@@ -314,6 +381,7 @@ const notConfiguredError = (): SelectelError =>
   });
 
 const notConfiguredShape: SelectelShape = {
+  configured: false,
   createFloatingIp: () => Effect.fail(notConfiguredError()),
   associateFloatingIp: () => Effect.fail(notConfiguredError()),
   createServer: () => Effect.fail(notConfiguredError()),
@@ -712,6 +780,7 @@ const makeConfigured = (
     });
 
   return {
+    configured: true,
     createFloatingIp,
     associateFloatingIp,
     createServer,
@@ -747,4 +816,10 @@ export class Selectel extends Context.Service<Selectel, SelectelShape>()(
     region = "ru-6",
   ): Layer.Layer<Selectel, never, HttpClient.HttpClient> =>
     Layer.effect(Selectel, make(credentials, region));
+
+  /** Selectel без учётных данных: любой вызов → `notConfigured` (тесты, окружения без облака). */
+  static readonly notConfigured: Layer.Layer<Selectel> = Layer.succeed(
+    Selectel,
+    notConfiguredShape,
+  );
 }
