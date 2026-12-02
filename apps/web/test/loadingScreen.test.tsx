@@ -1,7 +1,15 @@
 // Экран загрузки до появления игры (спека 2026-10-27-loading-screen §2): этапы
 // списком, общая полоска, «Отменить», запасной фон вместо битой картинки; время
 // этапов и «Показать экран» при 2× нормы (спека 2026-10-29-launch-timers, часть 2).
-import { afterEach, describe, expect, it, jest, mock, setSystemTime } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  jest,
+  mock,
+  setSystemTime,
+} from "bun:test";
 import type {
   InstallStage,
   SessionStage,
@@ -10,7 +18,13 @@ import type {
   SessionView,
   StageTiming,
 } from "@cg/rpc";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { Player } from "../src/components/Player";
 import {
@@ -305,7 +319,14 @@ describe("loading screen", () => {
 
   it("queued with a queue snapshot shows the queue line instead of the generic wait text", () => {
     renderPlayer(
-      view("queued", { queue: { position: 3, total: 7, etaMinutes: 10 } }),
+      view("queued", {
+        queue: {
+          position: 3,
+          total: 7,
+          etaMinutes: 10,
+          cloudStartingSince: null,
+        },
+      }),
     );
     expect(
       screen.getByText("Вы 3-й в очереди · ждут 7 человек · ≈ 10 мин"),
@@ -317,7 +338,12 @@ describe("loading screen", () => {
 describe("loading screen: queue upsell", () => {
   it("loading screen shows queue line and upsell when a higher tariff exists", async () => {
     const queued = view("queued", {
-      queue: { position: 1, total: 2, etaMinutes: null },
+      queue: {
+        position: 1,
+        total: 2,
+        etaMinutes: null,
+        cloudStartingSince: null,
+      },
     });
     render(
       <RouterProvider
@@ -335,7 +361,9 @@ describe("loading screen: queue upsell", () => {
     );
 
     expect(
-      await screen.findByText("Вы 1-й в очереди · ждут 2 человека · оцениваем…"),
+      await screen.findByText(
+        "Вы 1-й в очереди · ждут 2 человека · оцениваем…",
+      ),
     ).toBeTruthy();
     const link = screen.getByRole("link", {
       name: "В тарифе выше очередь короче",
@@ -345,11 +373,16 @@ describe("loading screen: queue upsell", () => {
 
   it("no upsell hint without a higher tariff", () => {
     renderPlayer(
-      view("queued", { queue: { position: 1, total: 1, etaMinutes: 5 } }),
+      view("queued", {
+        queue: {
+          position: 1,
+          total: 1,
+          etaMinutes: 5,
+          cloudStartingSince: null,
+        },
+      }),
     );
-    expect(
-      screen.queryByText("В тарифе выше очередь короче"),
-    ).toBeNull();
+    expect(screen.queryByText("В тарифе выше очередь короче")).toBeNull();
   });
 });
 
@@ -365,8 +398,7 @@ describe("loading screen: notify when the queue clears", () => {
       static requestPermission = requestPermission;
       constructor(public title: string) {}
     }
-    (globalThis as { Notification?: unknown }).Notification =
-      FakeNotification;
+    (globalThis as { Notification?: unknown }).Notification = FakeNotification;
     return { requestPermission };
   };
 

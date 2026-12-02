@@ -19,7 +19,10 @@ import { rpcStub } from "./moduleStubs";
 
 const sessionId = "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b";
 
-const view = (state: SessionState, patch: Partial<SessionView> = {}): SessionView => ({
+const view = (
+  state: SessionState,
+  patch: Partial<SessionView> = {},
+): SessionView => ({
   id: sessionId,
   appId: 620,
   gameName: "Portal 2",
@@ -40,7 +43,10 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}): SessionVie
   ...patch,
 });
 
-type Active = AsyncResult.AsyncResult<SessionView | null, { readonly _tag: string }>;
+type Active = AsyncResult.AsyncResult<
+  SessionView | null,
+  { readonly _tag: string }
+>;
 /**
  * `session.active`: начальное значение задаёт `initialValues`, а перезапрос
  * (`useAtomRefresh` → `invalidate`) заново зовёт `read` — он считает перезапросы и
@@ -74,12 +80,10 @@ type HeartbeatPayload = {
   readonly queueOnly?: boolean;
 };
 let heartbeatCalls: Array<HeartbeatPayload> = [];
-const heartbeatAtom = Atom.fn(
-  (arg: { readonly payload: HeartbeatPayload }) => {
-    heartbeatCalls.push(arg.payload);
-    return Effect.succeed(undefined);
-  },
-);
+const heartbeatAtom = Atom.fn((arg: { readonly payload: HeartbeatPayload }) => {
+  heartbeatCalls.push(arg.payload);
+  return Effect.succeed(undefined);
+});
 
 mock.module("../src/rpc", () => ({
   ...rpcStub(),
@@ -92,11 +96,7 @@ mock.module("../src/rpc", () => ({
 const { QueueWatcher } = await import("../src/components/QueueWatcher");
 
 /** Позволяет тесту двигать `session.watch` вручную — тот же приём, что требует push из потока. */
-function Driver({
-  apiRef,
-}: {
-  apiRef: { set?: (v: SessionView) => void };
-}) {
+function Driver({ apiRef }: { apiRef: { set?: (v: SessionView) => void } }) {
   const setView = useAtomSet(sessionWatchAtom(sessionId));
   apiRef.set = (v: SessionView) => setView(AsyncResult.success(v));
   return <QueueWatcher />;
@@ -220,7 +220,7 @@ describe("QueueWatcher", () => {
     render(
       <RegistryProvider
         initialValues={[
-            signedIn,
+          signedIn,
           [activeSessionAtom, AsyncResult.success(view("queued"))],
           [sessionWatchAtom(sessionId), AsyncResult.success(view("queued"))],
         ]}
@@ -247,7 +247,7 @@ describe("QueueWatcher", () => {
     render(
       <RegistryProvider
         initialValues={[
-            signedIn,
+          signedIn,
           [activeSessionAtom, AsyncResult.success(view("queued"))],
           [sessionWatchAtom(sessionId), AsyncResult.success(view("queued"))],
         ]}
@@ -275,7 +275,7 @@ describe("QueueWatcher", () => {
     render(
       <RegistryProvider
         initialValues={[
-            signedIn,
+          signedIn,
           [activeSessionAtom, AsyncResult.success(view("queued"))],
           [sessionWatchAtom(sessionId), AsyncResult.success(view("queued"))],
         ]}
@@ -304,7 +304,7 @@ describe("QueueWatcher", () => {
     render(
       <RegistryProvider
         initialValues={[
-            signedIn,
+          signedIn,
           [activeSessionAtom, AsyncResult.success(view("queued"))],
           [sessionWatchAtom(sessionId), AsyncResult.success(view("queued"))],
         ]}
@@ -403,7 +403,10 @@ describe("QueueWatcher in the desktop app", () => {
   };
 
   it("server ready while the window is hidden: system notification via the app, not new Notification", () => {
-    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    Object.defineProperty(document, "hidden", {
+      value: true,
+      configurable: true,
+    });
     const { ctor: notifyCtor } = stubNotification();
     const invoke = setBridge();
     const { apiRef } = renderQueued(view("queued"));
@@ -418,7 +421,10 @@ describe("QueueWatcher in the desktop app", () => {
   });
 
   it("server ready while the window is visible but another app is focused: notifies", () => {
-    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    Object.defineProperty(document, "hidden", {
+      value: false,
+      configurable: true,
+    });
     const hasFocus = spyOn(document, "hasFocus").mockReturnValue(false);
     try {
       const invoke = setBridge();
@@ -431,7 +437,10 @@ describe("QueueWatcher in the desktop app", () => {
   });
 
   it("server ready while the player looks at the window: no notification", () => {
-    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+    Object.defineProperty(document, "hidden", {
+      value: false,
+      configurable: true,
+    });
     const hasFocus = spyOn(document, "hasFocus").mockReturnValue(true);
     try {
       const invoke = setBridge();
@@ -446,11 +455,25 @@ describe("QueueWatcher in the desktop app", () => {
   it("queue position changes go to the tray via set_status", () => {
     const invoke = setBridge();
     const { apiRef } = renderQueued(
-      view("queued", { queue: { position: 3, total: 5, etaMinutes: 4 } }),
+      view("queued", {
+        queue: {
+          position: 3,
+          total: 5,
+          etaMinutes: 4,
+          cloudStartingSince: null,
+        },
+      }),
     );
     act(() =>
       apiRef.set?.(
-        view("queued", { queue: { position: 2, total: 5, etaMinutes: 3 } }),
+        view("queued", {
+          queue: {
+            position: 2,
+            total: 5,
+            etaMinutes: 3,
+            cloudStartingSince: null,
+          },
+        }),
       ),
     );
 
@@ -465,7 +488,9 @@ describe("QueueWatcher in the desktop app", () => {
   it("leaving the queue for good resets the tray to idle", () => {
     const invoke = setBridge();
     const { apiRef } = renderQueued(view("queued"));
-    act(() => apiRef.set?.(view("ended", { failReason: "Вы вышли из очереди" })));
+    act(() =>
+      apiRef.set?.(view("ended", { failReason: "Вы вышли из очереди" })),
+    );
     expect(invoke).toHaveBeenLastCalledWith("set_status", {
       status: { kind: "idle" },
     });

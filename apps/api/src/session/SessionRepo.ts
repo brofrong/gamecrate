@@ -90,6 +90,7 @@ const sessionWithGame = {
   queuePosition: sessions.queuePosition,
   queueTotal: sessions.queueTotal,
   queueEtaMinutes: sessions.queueEtaMinutes,
+  queueCloudSince: sessions.queueCloudSince,
   limitGraceUntil: sessions.limitGraceUntil,
 };
 
@@ -111,6 +112,7 @@ type SessionWithGame = {
   readonly queuePosition: number | null;
   readonly queueTotal: number | null;
   readonly queueEtaMinutes: number | null;
+  readonly queueCloudSince: Date | null;
   readonly limitGraceUntil: Date | null;
 };
 
@@ -269,6 +271,7 @@ const timingOf = (row: SessionWithGame, now: Date) =>
  * (`queuePosition` не null — планировщик очереди пишет все три поля одним
  * отчётом, `queueTotal`/`queueEtaMinutes` защищаемся запасным значением
  * просто на случай рассинхрона, а не ломаем вид отсутствующим числом).
+ * `cloudStartingSince` — тем же отчётом (`queue_cloud_since`), в ISO 8601.
  */
 const queueOf = (row: SessionWithGame): SessionQueue | null => {
   if (row.state !== "queued" || row.queuePosition === null) return null;
@@ -276,6 +279,7 @@ const queueOf = (row: SessionWithGame): SessionQueue | null => {
     position: row.queuePosition,
     total: row.queueTotal ?? row.queuePosition,
     etaMinutes: row.queueEtaMinutes,
+    cloudStartingSince: row.queueCloudSince?.toISOString() ?? null,
   };
 };
 

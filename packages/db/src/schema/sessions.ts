@@ -271,6 +271,12 @@ export const sessions = pgTable(
     queuePosition: integer("queue_position"),
     queueTotal: integer("queue_total"),
     queueEtaMinutes: integer("queue_eta_minutes"),
+    // Облачный сервер поднимается прямо сейчас (план «Автомасштабирование», задача 10
+    // «Запускаем для вас сервер»): самый ранний `createdAt` строки `cloud_servers` в
+    // `requested`/`creating`/`booting`, если такая есть, облако включено и сессия ждёт
+    // Steam-игру (`QueueSnapshot.refreshQueue`); иначе `null`. Отдельно от `queueEtaMinutes` —
+    // своя строка на экране загрузки вместо обычной оценки очереди.
+    queueCloudSince: timestamptz("queue_cloud_since"),
     // Минимальное окно предупреждения перед остановкой по лимиту тарифа (спека §4):
     // оркестратор ставит `now + max(остаток, 2 мин)`, когда впервые видит остаток
     // меньше 2 минут, и не останавливает сессию раньше этого момента, даже если

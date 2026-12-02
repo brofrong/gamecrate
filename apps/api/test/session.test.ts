@@ -1110,6 +1110,7 @@ describe("SessionView.queue и SessionView.limit", () => {
       position: 2,
       total: 5,
       etaMinutes: 10,
+      cloudStartingSince: null,
     });
     expect(result.starting?.queue).toBeNull();
   });

@@ -9,7 +9,10 @@ import {
   useDesktopStatusMirror,
 } from "../src/lib/desktopStatus";
 
-const view = (state: SessionState, patch: Partial<SessionView> = {}): SessionView => ({
+const view = (
+  state: SessionState,
+  patch: Partial<SessionView> = {},
+): SessionView => ({
   id: "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b",
   appId: 620,
   gameName: "Portal 2",
@@ -31,7 +34,9 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}): SessionVie
 });
 
 const queued = (position: number, total: number, etaMinutes: number | null) =>
-  view("queued", { queue: { position, total, etaMinutes } });
+  view("queued", {
+    queue: { position, total, etaMinutes, cloudStartingSince: null },
+  });
 
 const setBridge = () => {
   const invoke = mock(async (_cmd: string, _args?: unknown) => undefined);

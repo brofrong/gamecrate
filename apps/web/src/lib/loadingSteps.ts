@@ -106,7 +106,10 @@ const evenBounds = (n: number, from: number, to: number) =>
  * - дальше — этапы запуска, а после установки перед ними одна строка
  *   «Игра установлена» на месте этапов установки.
  */
-function plan(view: SessionView): {
+function plan(
+  view: SessionView,
+  nowServerMs?: number,
+): {
   labels: ReadonlyArray<string>;
   /** Этап каждой строки (у «Ждём свободный сервер» и «Игра установлена» — null). */
   stages: ReadonlyArray<Timed | null>;
@@ -151,7 +154,12 @@ function plan(view: SessionView): {
     // Место в очереди приходит не сразу (снимок планировщика) — до него строка
     // прежняя.
     const queueLabel =
-      view.queue === null ? "Ждём свободный сервер" : queueLine(view.queue);
+      view.queue === null
+        ? "Ждём свободный сервер"
+        : queueLine(
+            view.queue,
+            nowServerMs === undefined ? new Date() : new Date(nowServerMs),
+          );
     return {
       labels: [...prefix, queueLabel, ...launchLabels],
       // В очереди времени этапов не показываем.
@@ -219,7 +227,7 @@ export function loadingSteps(
   view: SessionView,
   nowServerMs?: number,
 ): ReadonlyArray<LoadingStep> {
-  const { labels, stages, current } = plan(view);
+  const { labels, stages, current } = plan(view, nowServerMs);
   const timing = nowServerMs === undefined ? null : view.timing;
   return labels.map((label, i) => {
     const status = i < current ? "done" : i === current ? "now" : "next";
@@ -372,7 +380,7 @@ export function loadingProgress(
   msInStage: number,
   nowServerMs?: number,
 ): number {
-  const { labels, current, fraction, bounds } = plan(view);
+  const { labels, current, fraction, bounds } = plan(view, nowServerMs);
   if (current >= labels.length) return 1;
   const from = bounds[current] ?? 0;
   const to = bounds[current + 1] ?? 1;

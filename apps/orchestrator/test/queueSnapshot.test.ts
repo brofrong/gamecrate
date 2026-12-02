@@ -1,7 +1,10 @@
 // Снимок места в очереди (спека 2026-11-10 §5): место/всего среди сессий,
 // претендующих на те же серверы, и оценка ожидания по освобождениям слотов.
+// Задача 10 плана «Автомасштабирование» («Запускаем для вас сервер»):
+// `queue_cloud_since` — пока облако поднимает сервер для очереди Steam-игр.
 import { describe, expect, it } from "bun:test";
-import { Db, sessions } from "@cg/db";
+import { cloudServers, Db, saveCloudSettings, sessions } from "@cg/db";
+import { defaultCloudSettings } from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import {
@@ -146,6 +149,7 @@ const queueColumns = (id: string) =>
         queuePosition: sessions.queuePosition,
         queueTotal: sessions.queueTotal,
         queueEtaMinutes: sessions.queueEtaMinutes,
+        queueCloudSince: sessions.queueCloudSince,
       })
       .from(sessions)
       .where(eq(sessions.id, id));
@@ -248,6 +252,55 @@ describe("refreshQueue", () => {
           queueTotal: 1,
           queueEtaMinutes: null,
         });
+      }),
+    ));
+});
+
+// Задача 10 плана «Автомасштабирование» («Запускаем для вас сервер»):
+// `queue_cloud_since` для ждущих Steam-игру, пока облако поднимает сервер.
+describe("refreshQueue — queue_cloud_since", () => {
+  it("marks waiting sessions while a cloud server is booting", () =>
+    run(() =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* saveCloudSettings({ ...defaultCloudSettings, enabled: true });
+        const db = yield* Db;
+        const since = at(t0, -60);
+        yield* db.insert(cloudServers).values({
+          name: "cloud-1",
+          state: "booting",
+          imageId: "img-1",
+          flavorId: "3101",
+          createdAt: since,
+        });
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          createdAt: at(t0, -30),
+        });
+
+        yield* refreshQueue(t0);
+
+        like(yield* queueColumns("s1"), { queueCloudSince: since });
+      }),
+    ));
+
+  it("clears the mark when no server is starting", () =>
+    run(() =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* saveCloudSettings({ ...defaultCloudSettings, enabled: true });
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          createdAt: at(t0, -30),
+        });
+
+        yield* refreshQueue(t0);
+
+        like(yield* queueColumns("s1"), { queueCloudSince: null });
       }),
     ));
 });
