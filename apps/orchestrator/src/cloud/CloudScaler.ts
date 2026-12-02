@@ -54,10 +54,14 @@ import {
   teardown,
 } from "./cloudRows";
 import { planScale } from "./planScale";
+import { reconcile } from "./reconcile";
 import { Selectel, SelectelError } from "./Selectel";
 
 /** Период цикла автомасштабирования. */
 export const CLOUD_INTERVAL = "5 seconds";
+
+/** Раз во сколько тиков фоновый цикл сверяется с Selectel (~1 мин, спека «Сбои и сверка»). */
+export const RECONCILE_EVERY = 12;
 
 /**
  * Сессии в очереди, которым облако должно найти место: ждут в очереди
@@ -487,14 +491,27 @@ export const layer: Layer.Layer<
   never,
   Db | AgentHub | Selectel | OrchestratorConfig
 > = Layer.effectDiscard(
-  DateTime.nowAsDate.pipe(
-    Effect.flatMap(tick),
-    Effect.catchCause((cause) =>
-      Cause.hasInterruptsOnly(cause)
-        ? Effect.interrupt
-        : Effect.logError("Cloud scaler tick failed", Cause.pretty(cause)),
-    ),
-    Effect.repeat(Schedule.spaced(CLOUD_INTERVAL)),
-    Effect.forkScoped,
-  ),
+  Effect.gen(function* () {
+    // Счётчик живёт в этом фоновом фибере (не модуле), так что у каждого
+    // построения слоя — свой отсчёт раз в RECONCILE_EVERY тиков.
+    let ticksSinceReconcile = 0;
+    const step = Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      yield* tick(now);
+      ticksSinceReconcile += 1;
+      if (ticksSinceReconcile < RECONCILE_EVERY) return;
+      ticksSinceReconcile = 0;
+      const config = yield* OrchestratorConfig;
+      yield* reconcile(now, config.cloudInstallTag);
+    });
+    yield* step.pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logError("Cloud scaler tick failed", Cause.pretty(cause)),
+      ),
+      Effect.repeat(Schedule.spaced(CLOUD_INTERVAL)),
+      Effect.forkScoped,
+    );
+  }),
 );
