@@ -239,7 +239,7 @@ docker exec "${name}" rm -rf "${steam}/logs"
 docker exec -d "${name}" cg-session-exec \
   bash -c 'exec steam -silent </dev/null >/tmp/cg-steam-template.log 2>&1'
 for ((i = 0; ; i++)); do
-  docker exec "${name}" pgrep -f 'ubuntu12_32/steam( |$)' >/dev/null && break
+  docker exec "${name}" pgrep -f '(ubuntu12_32|steamrt64)/steam( |$)' >/dev/null && break
   if [ "${i}" -ge 120 ]; then
     echo "ОШИБКА: Steam не запустился через docker exec за 120 с (нет процесса сессии?)" >&2
     docker exec "${name}" tail -n 20 /tmp/cg-steam-template.log >&2 || true

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -50,8 +50,8 @@ const setEnviron = (pid: string, vars: Record<string, string>) => {
   writeFileSync(join(procDir, pid, "environ"), body);
 };
 
-const addClient = () => {
-  addProcess(CLIENT_PID, "steam", "/home/ubuntu/.local/share/Steam/ubuntu12_32/steam -silent");
+const addClient = (cmdline = "/home/ubuntu/.local/share/Steam/ubuntu12_32/steam -silent") => {
+  addProcess(CLIENT_PID, "steam", cmdline);
   setEnviron(CLIENT_PID, CLIENT_ENV);
 };
 
@@ -61,6 +61,7 @@ const addShutdownSteam = () => {
     join(bin, "steam"),
     `#!/bin/bash
 if [ "\${1:-}" = "-shutdown" ]; then
+  touch "${dir}/shutdown-called"
   grep -v '^${CLIENT_PID} ' "${processesFile}" > "${processesFile}.tmp" 2>/dev/null || true
   mv "${processesFile}.tmp" "${processesFile}"
 fi
@@ -143,6 +144,16 @@ describe("cg-steam-shutdown", () => {
     // Фейковый steam убирает клиента из таблицы процессов почти мгновенно — ждать все 30 с
     // (цикл опроса) скрипт не должен.
     expect(elapsedMs).toBeLessThan(10000);
+  });
+
+  it("finds the 64-bit client (steamrt64/steam) and shuts it down", () => {
+    addClient("/home/ubuntu/.local/share/Steam/steamrt64/steam -srt-logger-opened -silent");
+    addShutdownSteam();
+
+    const result = run();
+
+    expect(result.exitCode).toBe(0);
+    expect(existsSync(join(dir, "shutdown-called"))).toBe(true);
   });
 
   it("does not need plasmashell", () => {
