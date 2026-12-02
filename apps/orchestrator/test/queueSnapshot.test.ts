@@ -3,8 +3,8 @@
 // Задача 10 плана «Автомасштабирование» («Запускаем для вас сервер»):
 // `queue_cloud_since` — пока облако поднимает сервер для очереди Steam-игр.
 import { describe, expect, it } from "bun:test";
-import { cloudServers, Db, saveCloudSettings, sessions } from "@cg/db";
-import { defaultCloudSettings } from "@cg/rpc";
+import { cloudServers, Db, games, saveCloudSettings, sessions } from "@cg/db";
+import { defaultCloudSettings, OWN_APP_ID_MIN } from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import {
@@ -292,6 +292,65 @@ describe("refreshQueue — queue_cloud_since", () => {
         const t0 = new Date();
         yield* seedUsers("u1");
         yield* saveCloudSettings({ ...defaultCloudSettings, enabled: true });
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          createdAt: at(t0, -30),
+        });
+
+        yield* refreshQueue(t0);
+
+        like(yield* queueColumns("s1"), { queueCloudSince: null });
+      }),
+    ));
+
+  it("snapshot leaves own games without the cloud mark", () =>
+    run(() =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* saveCloudSettings({ ...defaultCloudSettings, enabled: true });
+        const db = yield* Db;
+        yield* db.insert(cloudServers).values({
+          name: "cloud-1",
+          state: "booting",
+          imageId: "img-1",
+          flavorId: "3101",
+          createdAt: at(t0, -60),
+        });
+        // Своя игра — облако под неё не поднимают (ruling задачи 10), метки
+        // не получает, даже когда облачный сервер уже где-то поднимается.
+        yield* db
+          .insert(games)
+          .values({ appId: OWN_APP_ID_MIN, name: "Своя игра" })
+          .onConflictDoNothing();
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          appId: OWN_APP_ID_MIN,
+          createdAt: at(t0, -30),
+        });
+
+        yield* refreshQueue(t0);
+
+        like(yield* queueColumns("s1"), { queueCloudSince: null });
+      }),
+    ));
+
+  it("snapshot ignores booting servers when the cloud is disabled", () =>
+    run(() =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* saveCloudSettings({ ...defaultCloudSettings, enabled: false });
+        const db = yield* Db;
+        yield* db.insert(cloudServers).values({
+          name: "cloud-1",
+          state: "booting",
+          imageId: "img-1",
+          flavorId: "3101",
+          createdAt: at(t0, -60),
+        });
         yield* insertSession({
           id: "s1",
           userId: "u1",

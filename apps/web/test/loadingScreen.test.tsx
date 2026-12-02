@@ -1,15 +1,7 @@
 // Экран загрузки до появления игры (спека 2026-10-27-loading-screen §2): этапы
 // списком, общая полоска, «Отменить», запасной фон вместо битой картинки; время
 // этапов и «Показать экран» при 2× нормы (спека 2026-10-29-launch-timers, часть 2).
-import {
-  afterEach,
-  describe,
-  expect,
-  it,
-  jest,
-  mock,
-  setSystemTime,
-} from "bun:test";
+import { afterEach, describe, expect, it, jest, mock, setSystemTime } from "bun:test";
 import type {
   InstallStage,
   SessionStage,
@@ -18,13 +10,7 @@ import type {
   SessionView,
   StageTiming,
 } from "@cg/rpc";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { Player } from "../src/components/Player";
 import {
@@ -361,9 +347,7 @@ describe("loading screen: queue upsell", () => {
     );
 
     expect(
-      await screen.findByText(
-        "Вы 1-й в очереди · ждут 2 человека · оцениваем…",
-      ),
+      await screen.findByText("Вы 1-й в очереди · ждут 2 человека · оцениваем…"),
     ).toBeTruthy();
     const link = screen.getByRole("link", {
       name: "В тарифе выше очередь короче",
@@ -382,7 +366,9 @@ describe("loading screen: queue upsell", () => {
         },
       }),
     );
-    expect(screen.queryByText("В тарифе выше очередь короче")).toBeNull();
+    expect(
+      screen.queryByText("В тарифе выше очередь короче"),
+    ).toBeNull();
   });
 });
 
@@ -398,7 +384,8 @@ describe("loading screen: notify when the queue clears", () => {
       static requestPermission = requestPermission;
       constructor(public title: string) {}
     }
-    (globalThis as { Notification?: unknown }).Notification = FakeNotification;
+    (globalThis as { Notification?: unknown }).Notification =
+      FakeNotification;
     return { requestPermission };
   };
 
