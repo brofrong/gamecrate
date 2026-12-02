@@ -10,9 +10,9 @@ set -u
 
 timeout_sec=30
 
-# Процесс клиента: …/ubuntu12_32/steam (не steam-runtime, не steamwebhelper). pgrep не находит сам
-# себя, а командная строка этого скрипта шаблона не содержит.
-client_running() { pgrep -f 'ubuntu12_32/steam( |$)' >/dev/null; }
+# Процесс клиента: …/ubuntu12_32/steam или 64-битный …/steamrt64/steam (не steam-runtime, не
+# steamwebhelper). pgrep не находит сам себя, а командная строка этого скрипта шаблона не содержит.
+client_running() { pgrep -f '(ubuntu12_32|steamrt64)/steam( |$)' >/dev/null; }
 
 if ! client_running; then
   exit 0

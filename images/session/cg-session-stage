@@ -131,7 +131,7 @@ reaper_pattern="AppId=${app_id}( |\$)"
 reaper_pid=$(pgrep -f "${reaper_pattern}" | head -1)
 
 # Клиент Steam — как в cg-steam-shutdown (не steam-runtime, не steamwebhelper).
-client_pid() { pgrep -f 'ubuntu12_32/steam( |$)' | head -1; }
+client_pid() { pgrep -f '(ubuntu12_32|steamrt64)/steam( |$)' | head -1; }
 
 is_visible() {
   [ -n "${reaper_pid}" ] || return 1

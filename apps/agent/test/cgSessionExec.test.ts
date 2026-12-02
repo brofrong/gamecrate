@@ -157,6 +157,22 @@ describe("cg-session-exec", () => {
     }
   });
 
+  it("takes the environment from the 64-bit Steam client (steamrt64/steam)", () => {
+    addProcess(
+      STEAM_PID,
+      "steam",
+      "/home/ubuntu/.local/share/Steam/steamrt64/steam -srt-logger-opened -silent",
+    );
+    setEnviron(STEAM_PID, SESSION_VARS);
+    addProcess(LABWC_PID, "labwc", "/usr/bin/labwc");
+    setEnviron(LABWC_PID, { ...SESSION_VARS, DISPLAY: ":9" });
+
+    const result = run(["probe"]);
+
+    expect(result.exitCode).toBe(0);
+    expect(probeEnv()).toContain(`DISPLAY=${SESSION_VARS.DISPLAY}`);
+  });
+
   it("prefers the Steam client over the compositor when both are running", () => {
     addProcess(
       STEAM_PID,

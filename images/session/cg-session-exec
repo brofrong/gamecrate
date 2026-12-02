@@ -5,8 +5,9 @@
 # build-steam-client.sh (повторный `steam -silent` во втором цикле сборки шаблона).
 #
 # Источник окружения — первый найденный процесс:
-#   1. клиент Steam (…/ubuntu12_32/steam, не steam-runtime/steamwebhelper) — его окружение и
-#      нужно в большинстве случаев (steam -shutdown, повторный steam -silent);
+#   1. клиент Steam (…/ubuntu12_32/steam или 64-битный …/steamrt64/steam, не steam-runtime/
+#      steamwebhelper; у 64-битного первым идёт внешний процесс, вне pressure-vessel) — его
+#      окружение и нужно в большинстве случаев (steam -shutdown, повторный steam -silent);
 #   2. композитор сессии labwc (образ kiosk, план 4) — когда клиента ещё нет. В его
 #      /proc/<pid>/environ WAYLAND_DISPLAY — сокет внешнего композитора захвата Selkies
 #      (wayland-1): свой сокет сессии (wayland-0) labwc выставляет себе через setenv, а /proc
@@ -37,11 +38,12 @@ if [ "$#" -eq 0 ]; then
 fi
 
 # Первый найденный — порядок важен (см. выше). pgrep -f нашёл бы и сам этот скрипт, если бы его
-# командная строка совпала с шаблоном, но «ubuntu12_32/steam» в её аргументах не встречается.
+# командная строка совпала с шаблоном, но «ubuntu12_32/steam» и «steamrt64/steam» в её аргументах
+# не встречаются.
 # Печатает «pid источник».
 session_pid() {
   local pid
-  pid="$(pgrep -f 'ubuntu12_32/steam( |$)' | head -1)"
+  pid="$(pgrep -f '(ubuntu12_32|steamrt64)/steam( |$)' | head -1)"
   if [ -n "${pid}" ]; then
     printf '%s steam\n' "${pid}"
     return 0
