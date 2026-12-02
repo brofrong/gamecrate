@@ -6,11 +6,14 @@
 // (спека 2026-12-02 «Скачивание на свободный сервер»).
 import {
   activeReservation,
+  cloudServers,
   cloudWorkerIds,
   currentTariff,
   Db,
   eligibleWorkers,
   installJobs,
+  LIVE_CLOUD_STATES,
+  loadCloudSettings,
   ownGames,
   sessions,
   user,
@@ -564,8 +567,18 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
           }
 
           // d. Свободного места нет: игра где-то стоит — ждём; нигде нет —
-          // установка на занятый сервер без резерва.
+          // при росте облака ждать сервер, иначе установка на занятый без резерва.
           if (withGame.length > 0) continue;
+          // Если облако может вырасти, сессия ждёт в очереди (спотрос на сервер);
+          // иначе устанавливаем на занятый `gamestore` (облако отключено или в максимуме).
+          const cloudSettings = yield* loadCloudSettings;
+          if (cloudSettings.enabled) {
+            const liveRows = yield* db
+              .select({ state: cloudServers.state })
+              .from(cloudServers)
+              .where(inArray(cloudServers.state, LIVE_CLOUD_STATES));
+            if (liveRows.length < cloudSettings.maxServers) continue;
+          }
           const outcome = yield* startInstall(
             now,
             session,

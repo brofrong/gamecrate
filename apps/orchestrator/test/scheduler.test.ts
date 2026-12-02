@@ -8,6 +8,7 @@ import {
   games,
   installJobs,
   ownGames,
+  saveCloudSettings,
   sessions,
   tariffGrants,
   tariffs,
@@ -16,6 +17,7 @@ import {
   workerBusy,
 } from "@cg/db";
 import type { WorkerHardware } from "@cg/rpc";
+import { defaultCloudSettings } from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import { Effect, Redacted } from "effect";
 import * as InstallRepo from "../src/InstallRepo";
@@ -715,6 +717,94 @@ describe("scheduler: game library of each server (спека 2026-11-09 §5)", (
         like(yield* sessionRow("s1"), {
           state: "installing",
           installJobId: "job-w2",
+          reservedWorkerId: null,
+          reservedSlot: null,
+        });
+      }),
+    ));
+
+  it("waits for a cloud server instead of installing on a busy one when the cloud can grow", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u-wc1", "u-wc2");
+        yield* seedGame(PORTAL, "Portal");
+        // Облако включено, максимум 2 сервера, но живых нет — может вырасти.
+        yield* saveCloudSettings({
+          ...defaultCloudSettings,
+          enabled: true,
+          maxServers: 2,
+        });
+        // Единственный gamestore занят игрой.
+        yield* connectWorker(fake, "w1", 1, {
+          roles: ["worker", "gamestore"],
+        });
+        yield* insertSession({
+          id: "s-wc-busy",
+          userId: "u-wc1",
+          state: "playing",
+          workerId: "w1",
+          slot: 0,
+        });
+        yield* insertSession({
+          id: "s-wc",
+          userId: "u-wc2",
+          appId: PORTAL,
+          createdAt: at(t0, -5),
+        });
+
+        yield* Scheduler.tick(t0);
+
+        // Облако может вырасти — сессия ждёт в очереди, не кладём на занятый gamestore.
+        like(yield* sessionRow("s-wc"), {
+          state: "queued",
+          installJobId: null,
+          reservedWorkerId: null,
+          reservedSlot: null,
+        });
+        expect(yield* installJobRows()).toEqual([]);
+      }),
+    ));
+
+  it("installs on a busy gamestore when the cloud is at its maximum", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u-mc1", "u-mc2");
+        yield* seedGame(PORTAL, "Portal");
+        // Облако включено, максимум 1 сервер, но уже 1 живой — не может вырасти.
+        yield* saveCloudSettings({
+          ...defaultCloudSettings,
+          enabled: true,
+          maxServers: 1,
+        });
+        // Единственный gamestore занят, но он облачный.
+        yield* connectWorker(fake, "w-cloud", 1, {
+          roles: ["worker", "gamestore"],
+        });
+        yield* cloudServer("w-cloud");
+        yield* insertSession({
+          id: "s-mc-busy",
+          userId: "u-mc1",
+          state: "playing",
+          workerId: "w-cloud",
+          slot: 0,
+        });
+        yield* insertSession({
+          id: "s-mc",
+          userId: "u-mc2",
+          appId: PORTAL,
+          createdAt: at(t0, -5),
+        });
+
+        yield* Scheduler.tick(t0);
+
+        // Облако на максимуме — устанавливаем на занятый без резерва.
+        const [job] = yield* installJobRows();
+        like(job, { appId: PORTAL, workerId: "w-cloud", state: "queued" });
+        like(yield* sessionRow("s-mc"), {
+          state: "installing",
+          installJobId: job?.id ?? "",
           reservedWorkerId: null,
           reservedSlot: null,
         });
