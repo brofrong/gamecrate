@@ -149,6 +149,8 @@ gbm_binds=()
 if [ -n "${gbm}" ] && [ -f "${gbm}" ]; then
   gbm_binds=(-v "${gbm}:/usr/lib/x86_64-linux-gnu/libnvidia-allocator.so.1:ro"
     -v "${gbm}:/usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so:ro")
+elif [ -z "${gbm}" ]; then
+  echo "    GBM_ALLOCATOR_PATH пуст — GBM-бэкенд подкладывает nvidia-container-toolkit"
 else
   echo "    ВНИМАНИЕ: ${gbm} не найден — без GBM-бэкенда NVIDIA" >&2
 fi

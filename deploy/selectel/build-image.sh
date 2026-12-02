@@ -622,6 +622,12 @@ done
   echo "ОШИБКА: libnvidia-allocator.so.${driver} не найден (ни в nvidia/current/, ни рядом) — deploy/worker/install.sh:191 отклонит такой воркер, собирать образ дальше бессмысленно" >&2
   exit 1
 }
+# Как install.sh после docker pull: ссылку GBM подкладывает сам toolkit — без своих монтирований.
+if docker run --rm --runtime nvidia --gpus all --network none --entrypoint test "$session_image" \
+  -e /usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so </dev/null >/dev/null 2>&1; then
+  echo "==> GBM-бэкенд NVIDIA подкладывает nvidia-container-toolkit — без своих монтирований"
+  gbm=""
+fi
 dirs=(/srv/cloud-gaming /srv/cloud-gaming/library /srv/cloud-gaming/library/steamapps
   /srv/cloud-gaming/install-scratch /srv/cloud-gaming/games /srv/cloud-gaming-scratch
   /srv/cloud-gaming-steam)

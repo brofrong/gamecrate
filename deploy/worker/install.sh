@@ -297,6 +297,16 @@ for image in "${app_image}" "${session_image}"; do
 done
 echo "==> docker pull ${session_image} (несколько ГБ)"
 docker pull "${session_image}" </dev/null || fail "не удалось скачать ${session_image}"
+# Свежий nvidia-container-toolkit (Ubuntu, драйвер 595) сам кладёт в контейнер
+# libnvidia-allocator.so.1 и ссылку gbm/nvidia-drm_gbm.so — наши bind-монтирования поверх них
+# валят хук toolkit («failed to create symlink: device or resource busy»). Тогда GBM_ALLOCATOR_PATH
+# пустой: агент и build-steam-client.sh не монтируют. Старый toolkit (Debian, 550) ссылку не
+# делает — нужны наши монтирования.
+if docker run --rm --runtime nvidia --gpus all --network none --entrypoint test "${session_image}" \
+  -e /usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so </dev/null >/dev/null 2>&1; then
+  echo "==> GBM-бэкенд NVIDIA подкладывает nvidia-container-toolkit — без своих монтирований"
+  gbm=""
+fi
 
 # ---------------------------------------------------------------------------------------------
 # 3. Каталоги, сеть, .env и файлы с главного
