@@ -179,6 +179,8 @@ const advance = (ctx: TickContext, row: CloudRow) =>
         // Нет id сервера — процесс упал между заказом и записью: строку
         // доводит сверка (Task 5) по метке `cg-server`.
         if (row.osServerId === null) return;
+        const timeoutMs = settings.activeTimeoutMinutes * 60_000;
+        const timedOut = now.getTime() - row.createdAt.getTime() > timeoutMs;
         const found = yield* selectel.getServer(row.osServerId);
         if (found._tag === "None")
           return yield* failRow(row, "сервер пропал в Selectel до ACTIVE");
@@ -189,6 +191,11 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             `Selectel: ошибка создания сервера${server.fault === null ? "" : ` — ${server.fault}`}`,
           );
         if (server.status === "ACTIVE") {
+          if (timedOut)
+            return yield* failRow(
+              row,
+              `сервер не стал ACTIVE за ${settings.activeTimeoutMinutes} мин, но уже перешёл в ACTIVE (возможна ошибка интеграции)`,
+            );
           if (row.floatingIpId === null)
             return yield* failRow(row, "у сервера нет плавающего IP");
           yield* selectel.associateFloatingIp(row.floatingIpId, row.osServerId);
@@ -207,9 +214,8 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             .where(eq(cloudServers.id, row.id));
           return;
         }
-        const timeoutMs = settings.activeTimeoutMinutes * 60_000;
-        if (now.getTime() - row.createdAt.getTime() > timeoutMs)
-          yield* failRow(
+        if (timedOut)
+          return yield* failRow(
             row,
             `сервер не стал ACTIVE за ${settings.activeTimeoutMinutes} мин (статус ${server.status})`,
           );
@@ -358,8 +364,7 @@ export const tick = (
       // Строки `requested` (админ: «Добавить сервер сейчас») — без
       // проверки спроса и паузы, но не сверх максимума.
       const requested = pending.filter((r) => r.state === "requested");
-      if (requested.length > 0) {
-        if (!canCreate()) return;
+      if (requested.length > 0 && canCreate()) {
         let live = (yield* rowsIn(LIVE_CLOUD_STATES)).filter(
           (r) => r.state !== "requested",
         ).length;
