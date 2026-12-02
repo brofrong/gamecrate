@@ -295,6 +295,15 @@ describe("WorkerCard", () => {
     expect(rowValue("GPU")).toContain("нет данных");
   });
 
+  it("cloud: true — бейдж «облако», cloud: false — без бейджа", () => {
+    renderCard({ ...brofrong, cloud: true });
+    expect(screen.getByText("облако")).toBeTruthy();
+    cleanup();
+
+    renderCard();
+    expect(screen.queryByText("облако")).toBeNull();
+  });
+
   it("нет снимка железа и версий — «нет данных», карточка не падает", () => {
     renderCard({
       ...brofrong,

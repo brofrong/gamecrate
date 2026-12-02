@@ -360,6 +360,7 @@ export function WorkerCard({
         {worker.lastSeenAt === null && (
           <Badge variant="secondary">Ждёт подключения</Badge>
         )}
+        {worker.cloud && <Badge variant="secondary">облако</Badge>}
         <span className="flex-1" />
         <RegionPicker worker={worker} regions={regions} onChange={onSetRegion} />
         <ClassPicker worker={worker} classes={classes} onChange={onSetClass} />
