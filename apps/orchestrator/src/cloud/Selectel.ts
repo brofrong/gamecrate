@@ -2,9 +2,11 @@
 // автомасштабирования облачных GPU-серверов (план «Автомасштабирование», Task 2). Пути и тела
 // запросов — как в известно рабочем `deploy/selectel/measure-instance-start.sh`, кроме мест, где
 // задача прямо требует иное: `createServer` отдаёт `delete_on_termination: false` (мы сами
-// управляем диском при удалении) и крепит группу безопасности по id через предварительно
-// созданный порт Neutron (`networks:[{port}]`), а не по имени (`security_groups:[{name}]`) — у нас
-// есть только id общей, многократно используемой группы.
+// управляем диском при удалении). Группа безопасности в теле сервера крепится по id через
+// `security_groups:[{name: securityGroupId}]` — Nova у Neutron-сетей ищет группу по полю `name`
+// и среди имени, и среди id, так что отдельный Neutron-порт не нужен (предварительно созданный
+// порт Nova не удаляет при удалении сервера — `preserve_on_delete` — и он не несёт метки
+// `cg-managed`, так что протёк бы мимо очистки по тегу).
 import type { CloudInfra } from "@cg/rpc";
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -369,6 +371,49 @@ const makeConfigured = (
   const putTag = (resourcePath: string, tag: string): Effect.Effect<void, SelectelError> =>
     req("PUT", `${resourcePath}/tags/${encodeURIComponent(tag)}`).pipe(Effect.asVoid);
 
+  /**
+   * Создание платного объекта и его последующая обработка (тег, доп. шаги) — два отдельных
+   * вызова; если `continuation` падает (например, `PUT .../tags/...`), только что созданный
+   * объект остаётся без метки `cg-managed` и невидим для очистки по тегу, хотя продолжает
+   * тарифицироваться. Поэтому при ошибке `continuation` лучшим усилием удаляем объект
+   * (`resourcePath`), ошибку самого удаления игнорируем, и возвращаем исходную ошибку.
+   */
+  const withCleanupOnFailure = <T>(
+    resourcePath: string,
+    continuation: Effect.Effect<T, SelectelError>,
+  ): Effect.Effect<T, SelectelError> =>
+    continuation.pipe(
+      Effect.catch((error) =>
+        req("DELETE", resourcePath).pipe(
+          Effect.catch(() => Effect.void),
+          Effect.flatMap(() => Effect.fail(error)),
+        ),
+      ),
+    );
+
+  /**
+   * Та же схема для роутера: если после `add_router_interface` падает `continuation` (тег),
+   * роутер уже держит интерфейс подсети — Neutron обычно отказывает удалять такой роутер, пока
+   * интерфейс не отсоединён. Поэтому перед удалением лучшим усилием отсоединяем подсеть.
+   */
+  const withRouterCleanupOnFailure = <T>(
+    routerId: string,
+    subnetId: string,
+    continuation: Effect.Effect<T, SelectelError>,
+  ): Effect.Effect<T, SelectelError> =>
+    continuation.pipe(
+      Effect.catch((error) =>
+        req("PUT", `network/v2.0/routers/${routerId}/remove_router_interface`, {
+          subnet_id: subnetId,
+        }).pipe(
+          Effect.catch(() => Effect.void),
+          Effect.flatMap(() => req("DELETE", `network/v2.0/routers/${routerId}`)),
+          Effect.catch(() => Effect.void),
+          Effect.flatMap(() => Effect.fail(error)),
+        ),
+      ),
+    );
+
   const createFloatingIp = (
     externalNetworkId: string,
     tag: string,
@@ -379,8 +424,11 @@ const makeConfigured = (
       { floatingip: { floating_network_id: externalNetworkId } },
     ).pipe(
       Effect.flatMap(({ floatingip }) =>
-        putTag(`network/v2.0/floatingips/${floatingip.id}`, managedTag(tag)).pipe(
-          Effect.as({ id: floatingip.id, address: floatingip.floating_ip_address }),
+        withCleanupOnFailure(
+          `network/v2.0/floatingips/${floatingip.id}`,
+          putTag(`network/v2.0/floatingips/${floatingip.id}`, managedTag(tag)).pipe(
+            Effect.as({ id: floatingip.id, address: floatingip.floating_ip_address }),
+          ),
         ),
       ),
     );
@@ -406,34 +454,28 @@ const makeConfigured = (
   const createServer = (
     serverReq: CreateServerRequest,
   ): Effect.Effect<{ id: string }, SelectelError> =>
-    req<{ port: { id: string } }>("POST", "network/v2.0/ports", {
-      port: { network_id: serverReq.networkId, security_groups: [serverReq.securityGroupId] },
-    }).pipe(
-      Effect.flatMap(({ port }) =>
-        req<{ server: { id: string } }>("POST", "compute/v2.1/servers", {
-          server: {
-            name: serverReq.name,
-            flavorRef: serverReq.flavorId,
-            availability_zone: serverReq.zone,
-            user_data: toBase64(serverReq.userData),
-            metadata: serverReq.metadata,
-            networks: [{ port: port.id }],
-            block_device_mapping_v2: [
-              {
-                boot_index: 0,
-                uuid: serverReq.imageId,
-                source_type: "image",
-                destination_type: "volume",
-                volume_size: serverReq.volumeGb,
-                volume_type: serverReq.volumeType,
-                delete_on_termination: false,
-              },
-            ],
+    req<{ server: { id: string } }>("POST", "compute/v2.1/servers", {
+      server: {
+        name: serverReq.name,
+        flavorRef: serverReq.flavorId,
+        availability_zone: serverReq.zone,
+        user_data: toBase64(serverReq.userData),
+        metadata: serverReq.metadata,
+        networks: [{ uuid: serverReq.networkId }],
+        security_groups: [{ name: serverReq.securityGroupId }],
+        block_device_mapping_v2: [
+          {
+            boot_index: 0,
+            uuid: serverReq.imageId,
+            source_type: "image",
+            destination_type: "volume",
+            volume_size: serverReq.volumeGb,
+            volume_type: serverReq.volumeType,
+            delete_on_termination: false,
           },
-        }),
-      ),
-      Effect.map(({ server }) => ({ id: server.id })),
-    );
+        ],
+      },
+    }).pipe(Effect.map(({ server }) => ({ id: server.id })));
 
   interface NovaServerJson {
     readonly id: string;
@@ -545,8 +587,11 @@ const makeConfigured = (
           network: { name: `cg-${tag}` },
         }).pipe(
           Effect.flatMap(({ network }) =>
-            putTag(`network/v2.0/networks/${network.id}`, managedTag(tag)).pipe(
-              Effect.as(network.id),
+            withCleanupOnFailure(
+              `network/v2.0/networks/${network.id}`,
+              putTag(`network/v2.0/networks/${network.id}`, managedTag(tag)).pipe(
+                Effect.as(network.id),
+              ),
             ),
           ),
         );
@@ -571,8 +616,11 @@ const makeConfigured = (
           },
         }).pipe(
           Effect.flatMap(({ subnet }) =>
-            putTag(`network/v2.0/subnets/${subnet.id}`, managedTag(tag)).pipe(
-              Effect.as(subnet.id),
+            withCleanupOnFailure(
+              `network/v2.0/subnets/${subnet.id}`,
+              putTag(`network/v2.0/subnets/${subnet.id}`, managedTag(tag)).pipe(
+                Effect.as(subnet.id),
+              ),
             ),
           ),
         );
@@ -595,12 +643,16 @@ const makeConfigured = (
           router: { name: `cg-${tag}`, external_gateway_info: { network_id: externalNetworkId } },
         }).pipe(
           Effect.flatMap(({ router }) =>
-            req("PUT", `network/v2.0/routers/${router.id}/add_router_interface`, {
-              subnet_id: subnetId,
-            }).pipe(
-              Effect.flatMap(() =>
-                putTag(`network/v2.0/routers/${router.id}`, managedTag(tag)).pipe(
-                  Effect.as(router.id),
+            withRouterCleanupOnFailure(
+              router.id,
+              subnetId,
+              req("PUT", `network/v2.0/routers/${router.id}/add_router_interface`, {
+                subnet_id: subnetId,
+              }).pipe(
+                Effect.flatMap(() =>
+                  putTag(`network/v2.0/routers/${router.id}`, managedTag(tag)).pipe(
+                    Effect.as(router.id),
+                  ),
                 ),
               ),
             ),
@@ -621,23 +673,26 @@ const makeConfigured = (
           security_group: { name: `cg-${tag}`, description: "GameCrate cloud autoscale" },
         }).pipe(
           Effect.flatMap(({ security_group }) =>
-            Effect.forEach(
-              securityGroupRules,
-              (rule) =>
-                req("POST", "network/v2.0/security-group-rules", {
-                  security_group_rule: {
-                    security_group_id: security_group.id,
-                    direction: "ingress",
-                    ethertype: "IPv4",
-                    remote_ip_prefix: "0.0.0.0/0",
-                    ...rule,
-                  },
-                }),
-              { discard: true },
-            ).pipe(
-              Effect.flatMap(() =>
-                putTag(`network/v2.0/security-groups/${security_group.id}`, managedTag(tag)).pipe(
-                  Effect.as(security_group.id),
+            withCleanupOnFailure(
+              `network/v2.0/security-groups/${security_group.id}`,
+              Effect.forEach(
+                securityGroupRules,
+                (rule) =>
+                  req("POST", "network/v2.0/security-group-rules", {
+                    security_group_rule: {
+                      security_group_id: security_group.id,
+                      direction: "ingress",
+                      ethertype: "IPv4",
+                      remote_ip_prefix: "0.0.0.0/0",
+                      ...rule,
+                    },
+                  }),
+                { discard: true },
+              ).pipe(
+                Effect.flatMap(() =>
+                  putTag(`network/v2.0/security-groups/${security_group.id}`, managedTag(tag)).pipe(
+                    Effect.as(security_group.id),
+                  ),
                 ),
               ),
             ),

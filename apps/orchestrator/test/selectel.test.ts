@@ -129,8 +129,6 @@ describe("Selectel", () => {
           { token: { expires_at: farFuture } },
           { "X-Subject-Token": "tok" },
         );
-      if (url.pathname === "/network/v2.0/ports" && request.method === "POST")
-        return respondJson(request, 201, { port: { id: "port-1" } });
       if (url.pathname === "/compute/v2.1/servers" && request.method === "POST")
         return respondJson(request, 202, { server: { id: "srv-1" } });
       throw new Error(`unexpected request ${request.method} ${request.url}`);
@@ -164,7 +162,8 @@ describe("Selectel", () => {
         availability_zone: string;
         user_data: string;
         metadata: Record<string, string>;
-        networks: Array<{ port: string }>;
+        networks: Array<{ uuid: string }>;
+        security_groups: Array<{ name: string }>;
         block_device_mapping_v2: Array<Record<string, unknown>>;
       };
     };
@@ -176,7 +175,11 @@ describe("Selectel", () => {
       "cg-managed": "install-1",
       "cg-server": "cg-worker-1",
     });
-    expect(body.server.networks).toEqual([{ port: "port-1" }]);
+    // Сеть — по uuid; группа безопасности — по id в поле `name` (Nova у Neutron-сетей ищет
+    // группу и среди имён, и среди id), без отдельного Neutron-порта (см. комментарий в
+    // Selectel.ts: предварительно созданный порт Nova не удаляет и не метит тегом).
+    expect(body.server.networks).toEqual([{ uuid: "net-1" }]);
+    expect(body.server.security_groups).toEqual([{ name: "sg-1" }]);
     expect(body.server.block_device_mapping_v2[0]).toEqual({
       boot_index: 0,
       uuid: "image-1",
@@ -187,12 +190,7 @@ describe("Selectel", () => {
       delete_on_termination: false,
     });
 
-    const portRequest = requests.find(
-      (r) => r.path === "/network/v2.0/ports" && r.method === "POST",
-    );
-    expect(portRequest!.body).toEqual({
-      port: { network_id: "net-1", security_groups: ["sg-1"] },
-    });
+    expect(requests.some((r) => r.path === "/network/v2.0/ports")).toBe(false);
   });
 
   it("delete of missing server, volume or ip succeeds", async () => {
@@ -244,6 +242,50 @@ describe("Selectel", () => {
     const error = await run(program, Option.some(tokenCredentials("tok")), client);
     expect(error).toBeInstanceOf(SelectelError);
     expect((error as SelectelError).kind).toBe("quota");
+  });
+
+  it("createFloatingIp deletes the created floating ip when tagging fails", async () => {
+    const requests: Array<{ method: string; path: string }> = [];
+
+    const client = HttpClient.make((request) => {
+      const url = new URL(request.url);
+      requests.push({ method: request.method, path: url.pathname });
+      if (url.pathname === "/identity/v3/auth/tokens")
+        return respondJson(
+          request,
+          200,
+          { token: { expires_at: farFuture } },
+          { "X-Subject-Token": "tok" },
+        );
+      if (url.pathname === "/network/v2.0/floatingips" && request.method === "POST")
+        return respondJson(request, 201, {
+          floatingip: { id: "fip-1", floating_ip_address: "1.2.3.4" },
+        });
+      if (
+        url.pathname === "/network/v2.0/floatingips/fip-1/tags/cg-managed%3Dinstall-1" &&
+        request.method === "PUT"
+      )
+        return respondText(request, 500, "tag service unavailable");
+      if (url.pathname === "/network/v2.0/floatingips/fip-1" && request.method === "DELETE")
+        return respondText(request, 204, "");
+      throw new Error(`unexpected request ${request.method} ${request.url}`);
+    });
+
+    const program = Effect.gen(function* () {
+      const selectel = yield* Selectel;
+      return yield* Effect.flip(selectel.createFloatingIp("ext-net", "install-1"));
+    });
+
+    const error = await run(program, Option.some(tokenCredentials("tok")), client);
+    expect(error).toBeInstanceOf(SelectelError);
+    expect((error as SelectelError).status).toBe(500);
+    // Созданный, но непомеченный (из-за ошибки PUT tags) IP лучшим усилием удалён — иначе он
+    // платится, но невидим для очистки по тегу `cg-managed`.
+    expect(
+      requests.some(
+        (r) => r.method === "DELETE" && r.path === "/network/v2.0/floatingips/fip-1",
+      ),
+    ).toBe(true);
   });
 
   it("ensureInfra twice creates network, subnet, router, sg only once (второй вызов — только GET)", async () => {
