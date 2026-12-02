@@ -305,7 +305,14 @@ describe("loading screen", () => {
 
   it("queued with a queue snapshot shows the queue line instead of the generic wait text", () => {
     renderPlayer(
-      view("queued", { queue: { position: 3, total: 7, etaMinutes: 10 } }),
+      view("queued", {
+        queue: {
+          position: 3,
+          total: 7,
+          etaMinutes: 10,
+          cloudStartingSince: null,
+        },
+      }),
     );
     expect(
       screen.getByText("Вы 3-й в очереди · ждут 7 человек · ≈ 10 мин"),
@@ -317,7 +324,12 @@ describe("loading screen", () => {
 describe("loading screen: queue upsell", () => {
   it("loading screen shows queue line and upsell when a higher tariff exists", async () => {
     const queued = view("queued", {
-      queue: { position: 1, total: 2, etaMinutes: null },
+      queue: {
+        position: 1,
+        total: 2,
+        etaMinutes: null,
+        cloudStartingSince: null,
+      },
     });
     render(
       <RouterProvider
@@ -345,7 +357,14 @@ describe("loading screen: queue upsell", () => {
 
   it("no upsell hint without a higher tariff", () => {
     renderPlayer(
-      view("queued", { queue: { position: 1, total: 1, etaMinutes: 5 } }),
+      view("queued", {
+        queue: {
+          position: 1,
+          total: 1,
+          etaMinutes: 5,
+          cloudStartingSince: null,
+        },
+      }),
     );
     expect(
       screen.queryByText("В тарифе выше очередь короче"),

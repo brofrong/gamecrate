@@ -2,7 +2,15 @@
 // привязкой к региону, статусом подключения (код/токен) и активными
 // сессиями на каждом; включение/выключение обслуживания; назначение класса
 // (блок «Классы», спека §5.1) и региона (спека §6).
-import { Db, games, sessions, user, workerCredentials, workers } from "@cg/db";
+import {
+  cloudWorkerIds,
+  Db,
+  games,
+  sessions,
+  user,
+  workerCredentials,
+  workers,
+} from "@cg/db";
 import { type AdminSession, type AdminWorker, WORKER_ONLINE_MS } from "@cg/rpc";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -57,6 +65,7 @@ export const listWorkers = (
 ): Effect.Effect<Array<AdminWorker>, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
+    const cloudIds = yield* cloudWorkerIds();
     const rows = yield* db
       .select(workerColumns)
       .from(workers)
@@ -100,6 +109,7 @@ export const listWorkers = (
           hardware: row.hardware,
           versions: row.versions,
           stats: row.stats,
+          cloud: cloudIds.has(row.id),
         });
         sessionsById.set(row.id, []);
       }

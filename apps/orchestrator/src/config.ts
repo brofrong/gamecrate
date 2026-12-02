@@ -9,6 +9,7 @@ import {
   type Redacted,
   Schema,
 } from "effect";
+import type { SelectelCredentials } from "./cloud/Selectel";
 
 /**
  * base64 ровно 32 байт (AES-256): 43 символа и один `=` — после декодирования
@@ -86,8 +87,89 @@ const registryOrNone: Config.Config<Option.Option<RegistryCredentials>> =
     }),
   );
 
-/** Описание переменных окружения оркестратора. */
-export const orchestratorConfig = Config.all({
+/** `ConfigError` без значения с именами недостающих переменных Selectel (через запятую). */
+const selectelConfigError = (missing: ReadonlyArray<string>): Config.ConfigError =>
+  new Config.ConfigError(
+    new ConfigProvider.SourceError({
+      message: `Облако Selectel: не заданы ${missing.join(", ")}`,
+    }),
+  );
+
+/**
+ * Учётные данные Selectel (`SelectelCredentials`): сервисный пользователь по паролю
+ * (`SELECTEL_ACCOUNT_ID`, `SELECTEL_PROJECT_ID`, `SELECTEL_USERNAME`, `SELECTEL_PASSWORD`) — для
+ * прода, или готовый токен (`SELECTEL_TOKEN`, `SELECTEL_PROJECT_ID`) — только для отладки на
+ * стенде (панельный токен живёт ~24 ч). Ни одной переменной не задано — `None`; режим определяет
+ * характерная для него переменная (`SELECTEL_USERNAME`/`SELECTEL_PASSWORD`/`SELECTEL_ACCOUNT_ID` —
+ * пароль, `SELECTEL_TOKEN` — токен; `SELECTEL_PROJECT_ID` общий для обоих); неполный набор
+ * выбранного режима — `ConfigError` с именами недостающих переменных.
+ */
+const selectelOrNone: Config.Config<Option.Option<SelectelCredentials>> =
+  Config.all([
+    Config.option(Config.String("SELECTEL_ACCOUNT_ID")),
+    Config.option(Config.String("SELECTEL_PROJECT_ID")),
+    Config.option(Config.String("SELECTEL_USERNAME")),
+    Config.option(Config.Redacted("SELECTEL_PASSWORD")),
+    Config.option(Config.Redacted("SELECTEL_TOKEN")),
+  ]).pipe(
+    Config.mapEffect(([accountId, projectId, username, password, token]) => {
+      if (
+        Option.isNone(accountId) &&
+        Option.isNone(projectId) &&
+        Option.isNone(username) &&
+        Option.isNone(password) &&
+        Option.isNone(token)
+      )
+        return Effect.succeed(Option.none());
+
+      const passwordModeVar =
+        Option.isSome(accountId) ||
+        Option.isSome(username) ||
+        Option.isSome(password);
+      const tokenMode = Option.isSome(token) && !passwordModeVar;
+
+      if (tokenMode) {
+        if (Option.isNone(projectId))
+          return Effect.fail(selectelConfigError(["SELECTEL_PROJECT_ID"]));
+        return Effect.succeed(
+          Option.some({
+            _tag: "Token" as const,
+            token: token.value,
+            projectId: projectId.value,
+          }),
+        );
+      }
+
+      if (
+        Option.isSome(accountId) &&
+        Option.isSome(projectId) &&
+        Option.isSome(username) &&
+        Option.isSome(password)
+      )
+        return Effect.succeed(
+          Option.some({
+            _tag: "Password" as const,
+            accountId: accountId.value,
+            projectId: projectId.value,
+            username: username.value,
+            password: password.value,
+          }),
+        );
+
+      const missing = [
+        ["SELECTEL_ACCOUNT_ID", Option.isSome(accountId)] as const,
+        ["SELECTEL_PROJECT_ID", Option.isSome(projectId)] as const,
+        ["SELECTEL_USERNAME", Option.isSome(username)] as const,
+        ["SELECTEL_PASSWORD", Option.isSome(password)] as const,
+      ]
+        .filter(([, isSet]) => !isSet)
+        .map(([name]) => name);
+      return Effect.fail(selectelConfigError(missing));
+    }),
+  );
+
+/** Описание переменных окружения оркестратора (без производных значений). */
+const orchestratorEnv = Config.all({
   port: Config.Port("ORCHESTRATOR_PORT").pipe(Config.withDefault(3001)),
   databaseUrl: Config.Redacted("DATABASE_URL"),
   /**
@@ -133,7 +215,33 @@ export const orchestratorConfig = Config.all({
    * тот формат — ConfigError при старте; значение в ошибку не попадает.
    */
   seedKey: base64Key32("SEED_KEY"),
+  /** Сырое `CLOUD_INSTALL_TAG`; итоговое значение — `cloudInstallTag` ниже. */
+  cloudInstallTagEnv: Config.option(Config.String("CLOUD_INSTALL_TAG")),
+  /** Учётные данные Selectel (пароль/токен) или `None`, если облако не настроено. */
+  selectel: selectelOrNone,
+  /** Регион Selectel (пул GPU `ru-6a`/`ru-7b` — спека «Selectel facts»). По умолчанию `ru-6`. */
+  selectelRegion: Config.String("SELECTEL_REGION").pipe(
+    Config.withDefault("ru-6"),
+  ),
 });
+
+/**
+ * Конфигурация оркестратора. `cloudInstallTag` — метка установки облака
+ * Selectel (`cg-managed=<метка>` в метаданных серверов и дисков и в тегах IP
+ * и сети, спека «Метка установки»): `CLOUD_INSTALL_TAG`, по умолчанию — хост
+ * публичного адреса главного (`gamecrate.srv5.wbrofrong.ru`). Прод и стенд в
+ * одном проекте Selectel должны иметь разные метки — тогда сверка одного не
+ * трогает серверы другого.
+ */
+export const orchestratorConfig = orchestratorEnv.pipe(
+  Config.map(({ cloudInstallTagEnv, ...values }) => ({
+    ...values,
+    cloudInstallTag: Option.getOrElse(
+      Option.filter(cloudInstallTagEnv, (tag) => tag.trim() !== ""),
+      () => new URL(values.publicUrl).host,
+    ),
+  })),
+);
 
 export type OrchestratorConfigValues = Config.Success<
   typeof orchestratorConfig

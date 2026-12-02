@@ -4,10 +4,18 @@
 // Пишет `queue_position/queue_total/queue_eta_minutes`, api отдаёт их в
 // `SessionView.queue`. Триггер `session_changed` эти колонки не слушает:
 // `session.watch` и так перечитывает сессию каждые 5 с.
-import { Db, eligibleWorkers, sessions } from "@cg/db";
+import {
+  cloudServers,
+  type Database,
+  Db,
+  eligibleWorkers,
+  loadCloudSettings,
+  sessions,
+} from "@cg/db";
 import { isOwnAppId } from "@cg/rpc";
 import {
   and,
+  asc,
   count,
   eq,
   gte,
@@ -119,6 +127,26 @@ export const rankQueue = (
 };
 
 /**
+ * Самый ранний `createdAt` среди облачных серверов, которые ещё не доехали до
+ * `ready` (`requested`/`creating`/`booting`) — момент, с которого считается
+ * «запускаем для вас сервер» (задача 10). `null` — таких серверов нет.
+ */
+const earliestCloudSince = (db: Database) =>
+  Effect.gen(function* () {
+    const [row] = yield* db
+      .select({ createdAt: cloudServers.createdAt })
+      .from(cloudServers)
+      .where(inArray(cloudServers.state, ["requested", "creating", "booting"]))
+      .orderBy(asc(cloudServers.createdAt))
+      .limit(1);
+    return row?.createdAt ?? null;
+  });
+
+/** `a` и `b` — один и тот же момент (или оба `null`); `Date` сравнивать `===` нельзя. */
+const sameInstant = (a: Date | null, b: Date | null): boolean =>
+  a === b || (a !== null && b !== null && a.getTime() === b.getTime());
+
+/**
  * Пересчёт снимка очереди на момент `now`:
  *
  * - ждущие сессии — те же, что просматривает планировщик (`waitingInQueue`,
@@ -129,6 +157,12 @@ export const rankQueue = (
  *   поставят на один из них);
  * - освобождения — сессии, выпустившие слот на сервере из `targets` за
  *   последний час (`slot_released_at`);
+ * - `queueCloudSince` (задача 10 «Запускаем для вас сервер») — одно и то же
+ *   значение для всех ждущих Steam-игру (`!isOwnAppId`): самый ранний
+ *   `createdAt` ещё не готового облачного сервера, если облако включено, —
+ *   не зависит от `targets`, потому что игрока в любом случае посадят на
+ *   первый освободившийся сервер, облачный или обычный; своя игра — всегда
+ *   `null` (облако поднимают только под Steam-игры);
  * - колонки пишутся только у сессий, чьи значения изменились; у остальных
  *   сессий (ушли из очереди или больше не ждут) непустые колонки обнуляются.
  */
@@ -142,6 +176,11 @@ export const refreshQueue = (
       (id) => hub.info(id)?.roles.includes("worker") ?? false,
     );
 
+    const cloudSettings = yield* loadCloudSettings;
+    const cloudSince = cloudSettings.enabled
+      ? yield* earliestCloudSince(db)
+      : null;
+
     const waiting = yield* db
       .select({
         id: sessions.id,
@@ -152,6 +191,7 @@ export const refreshQueue = (
         queuePosition: sessions.queuePosition,
         queueTotal: sessions.queueTotal,
         queueEtaMinutes: sessions.queueEtaMinutes,
+        queueCloudSince: sessions.queueCloudSince,
       })
       .from(sessions)
       .where(and(waitingInQueue, placeableGame, not(userBlocked)))
@@ -214,10 +254,14 @@ export const refreshQueue = (
     const places = rankQueue(entries, releasesPerHour);
     for (const session of waiting) {
       const place = places.get(session.id)!;
+      // Своя игра — облако под неё не поднимают (ruling задачи 10), ждущему
+      // Steam-игры — общий момент начала поднятия сервера, если он есть.
+      const cloudSinceFor = isOwnAppId(session.appId) ? null : cloudSince;
       if (
         session.queuePosition === place.position &&
         session.queueTotal === place.total &&
-        session.queueEtaMinutes === place.etaMinutes
+        session.queueEtaMinutes === place.etaMinutes &&
+        sameInstant(session.queueCloudSince, cloudSinceFor)
       )
         continue;
       yield* db
@@ -226,6 +270,7 @@ export const refreshQueue = (
           queuePosition: place.position,
           queueTotal: place.total,
           queueEtaMinutes: place.etaMinutes,
+          queueCloudSince: cloudSinceFor,
         })
         .where(and(eq(sessions.id, session.id), eq(sessions.state, "queued")));
     }
@@ -233,13 +278,19 @@ export const refreshQueue = (
     const ranked = waiting.map((s) => s.id);
     yield* db
       .update(sessions)
-      .set({ queuePosition: null, queueTotal: null, queueEtaMinutes: null })
+      .set({
+        queuePosition: null,
+        queueTotal: null,
+        queueEtaMinutes: null,
+        queueCloudSince: null,
+      })
       .where(
         and(
           or(
             isNotNull(sessions.queuePosition),
             isNotNull(sessions.queueTotal),
             isNotNull(sessions.queueEtaMinutes),
+            isNotNull(sessions.queueCloudSince),
           ),
           ...(ranked.length === 0 ? [] : [notInArray(sessions.id, ranked)]),
         ),

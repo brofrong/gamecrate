@@ -20,6 +20,7 @@ import {
   IssueCodeDialog,
 } from "@/components/admin/AddWorkerDialog";
 import { ClassesCard } from "@/components/admin/ClassesCard";
+import { CloudPanel } from "@/components/admin/CloudPanel";
 import { FailuresCard } from "@/components/admin/FailuresCard";
 import { GamesTab } from "@/components/admin/GamesTab";
 import { InstallsTab } from "@/components/admin/InstallsTab";
@@ -421,6 +422,7 @@ function WorkersTab({ onStop }: { onStop: (sessionId: string) => void }) {
     <div className="flex flex-col gap-6">
       <ClassesCard />
       <RegionsCard />
+      <CloudPanel classes={classes} regions={regions} />
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Серверы</h2>
         <AddWorkerDialog regions={regions} />

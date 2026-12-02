@@ -826,6 +826,22 @@ describe("config", () => {
     expect(result.success.s3PublicEndpoint).toBe("https://s3.game.example.ru");
     expect(Redacted.value(result.success.s3SecretKey)).toBe("secret-key");
     expect(Redacted.value(result.success.profileKey)).toBe(testProfileKey);
+    expect(result.success.cloudInstallTag).toBe("game.example.ru");
+  });
+
+  it("CLOUD_INSTALL_TAG overrides the install tag, blank falls back to the public host", async () => {
+    const custom = await parse({ ...baseEnv, CLOUD_INSTALL_TAG: "stand-1" });
+    expect(custom._tag).toBe("Success");
+    if (custom._tag === "Success")
+      expect(custom.success.cloudInstallTag).toBe("stand-1");
+    const blank = await parse({
+      ...baseEnv,
+      ORCHESTRATOR_PUBLIC_URL: "http://127.0.0.1:3001/",
+      CLOUD_INSTALL_TAG: " ",
+    });
+    expect(blank._tag).toBe("Success");
+    if (blank._tag === "Success")
+      expect(blank.success.cloudInstallTag).toBe("127.0.0.1:3001");
   });
 
   it("requires the public URL with an http(s) scheme, S3 and PROFILE_KEY", async () => {

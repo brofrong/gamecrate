@@ -34,6 +34,7 @@ import {
   installErrors,
 } from "../src/InstallDispatcher";
 import * as InstallRepo from "../src/InstallRepo";
+import { Selectel } from "../src/cloud/Selectel";
 import { AGENT_TIMEOUT_MS, failReasons } from "../src/lifecycle";
 import * as Scheduler from "../src/Scheduler";
 import { RECONCILE_GRACE_MS, SessionRunner } from "../src/SessionRunner";
@@ -54,6 +55,7 @@ type Env =
   | InstallDispatcher
   | SessionRunner
   | SteamLoginSeeds
+  | Selectel
   | Scope.Scope;
 
 const run = <A, E>(
@@ -71,6 +73,8 @@ const run = <A, E>(
         ).pipe(
           Layer.provideMerge(Layer.succeed(AgentHub, fake.hub)),
           Layer.provideMerge(SteamLoginSeedsTest),
+          // Планировщику нужен Selectel; здесь — без учётных данных.
+          Layer.provideMerge(Selectel.notConfigured),
           Layer.provideMerge(DbTest),
           Layer.provide(Layer.succeed(References.MinimumLogLevel, "Warn")),
         ),
@@ -293,8 +297,12 @@ describe("install jobs", () => {
           installJobId: job.id,
           workerId: null,
           slot: null,
+          // Слот 0 w1 — резерв s1 под установку (спека 2026-12-02).
+          reservedWorkerId: "w1",
+          reservedSlot: 0,
         });
-        // Установленная игра размещается как раньше — с профилем пользователя.
+        // Установленная игра размещается как раньше — с профилем
+        // пользователя, на слоте, свободном от резерва.
         like(yield* sessionRow("s2"), { state: "starting", workerId: "w1" });
         expect(fake.sent).toEqual([
           {
@@ -304,8 +312,8 @@ describe("install jobs", () => {
               sessionId: "s2",
               userId: "u2",
               appId: PORTAL,
-              slot: 0,
-              udpPort: 59000,
+              slot: 1,
+              udpPort: 59001,
               profile: { version: 3, objectKey: "profiles/u2/p3.cgp" },
               steamLogin: null,
               display: { width: 1920, height: 1080 },

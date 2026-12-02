@@ -4,6 +4,7 @@
 import type {
   AdminInstall,
   AgentRoles,
+  CloudServerState,
   InstallStage,
   SessionStage,
   SessionState,
@@ -81,6 +82,36 @@ export function formatShortDate(iso: string): string {
   const date = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(date.getDate())}.${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+const moscowTimeFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Europe/Moscow",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/**
+ * «14:30» по московскому времени (блок «Облако Selectel»: пауза создания, истечение
+ * токена) — как `formatPlanDate` в `planFormat.ts`, но часы и минуты вместо дня и месяца.
+ */
+export function formatMoscowTime(iso: string): string {
+  return moscowTimeFormatter.format(new Date(iso));
+}
+
+const CLOUD_SERVER_STATE_LABELS: Readonly<Record<CloudServerState, string>> = {
+  requested: "заказан",
+  creating: "создаётся",
+  booting: "загружается",
+  ready: "готов",
+  draining: "освобождается",
+  deleting: "удаляется",
+  deleted: "удалён",
+  failed: "ошибка",
+};
+
+/** Состояние облачного сервера Selectel по-русски (блок «Облако Selectel»). */
+export function cloudServerStateLabel(state: CloudServerState): string {
+  return CLOUD_SERVER_STATE_LABELS[state];
 }
 
 const DISK_KINDS: Readonly<Record<Disk["kind"], string>> = {

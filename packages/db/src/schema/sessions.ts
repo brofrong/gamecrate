@@ -133,6 +133,81 @@ export const workerCredentials = pgTable("worker_credentials", {
 });
 
 /**
+ * Состояния облачного сервера Selectel (план «Автомасштабирование»,
+ * совпадают с `CloudServerState` в `@cg/rpc`): `requested` (запись создана,
+ * Selectel ещё не вызван) → `creating` (сервер заказан) → `booting` (сервер
+ * ACTIVE, ждём подключения агента по одноразовому коду) → `ready` (агент
+ * подключился, `workerId` привязан) → `draining` (помечен на удаление, новые
+ * сессии/установки не берёт) → `deleting` (идёт удаление сервера/диска/IP в
+ * Selectel) → `deleted` (удалён, строка остаётся для истории); `failed` —
+ * сбой на любом шаге (причина — `error`), дальше тоже удаление.
+ */
+export const cloudServerStates = [
+  "requested",
+  "creating",
+  "booting",
+  "ready",
+  "draining",
+  "deleting",
+  "deleted",
+  "failed",
+] as const;
+export type CloudServerState = (typeof cloudServerStates)[number];
+
+/**
+ * «Живые» состояния облачного сервера — считаются в счёте мин/макс облачных
+ * серверов цикла автомасштабирования и в множестве занятых воркеров
+ * (`cloudWorkerIds`); `deleting`/`deleted`/`failed` — уже не живой (на
+ * удалении, удалён или в сбое, в обоих случаях место не считаем).
+ */
+export const LIVE_CLOUD_STATES: ReadonlyArray<CloudServerState> = [
+  "requested",
+  "creating",
+  "booting",
+  "ready",
+  "draining",
+];
+
+/**
+ * Облачный GPU-сервер Selectel (план «Автомасштабирование»): заводит и
+ * удаляет цикл автомасштабирования (`CloudScaler`) по настройкам облака
+ * (`CloudSettings`, `@cg/rpc`). `workerId` — строка `workers`, с которой
+ * связан сервер (`enrollCloudWorker` заводит обе одной операцией); `null` —
+ * сервер только запрошен, строки `workers` для него ещё нет. `osServerId`/
+ * `volumeId`/`floatingIpId` — id объектов в Selectel (сервер, диск,
+ * плавающий IP), появляются по мере создания; `publicIp` — привязанный
+ * плавающий IP. `imageId`/`flavorId` — образ и флейвор, с которыми создан
+ * (снимок настроек на момент создания — последующая правка настроек не
+ * трогает уже созданные серверы). `error` — причина `failed`. Отметки
+ * времени по состояниям (`deleteRequestedAt` — запрошено удаление,
+ * `drainingAt`/`readyAt`/`deletingAt`/`deletedAt` — вход в состояние,
+ * `activeAt` — сервер стал ACTIVE у Selectel, переход в `booting`) — для
+ * таймаутов (`activeTimeoutMinutes`/`enrollTimeoutMinutes`) и истории.
+ */
+export const cloudServers = pgTable("cloud_servers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  workerId: text("worker_id")
+    .unique()
+    .references(() => workers.id),
+  state: text("state", { enum: cloudServerStates }).notNull(),
+  osServerId: text("os_server_id"),
+  volumeId: text("volume_id"),
+  floatingIpId: text("floating_ip_id"),
+  publicIp: text("public_ip"),
+  imageId: text("image_id").notNull(),
+  flavorId: text("flavor_id").notNull(),
+  error: text("error"),
+  deleteRequestedAt: timestamptz("delete_requested_at"),
+  drainingAt: timestamptz("draining_at"),
+  activeAt: timestamptz("active_at"),
+  readyAt: timestamptz("ready_at"),
+  deletingAt: timestamptz("deleting_at"),
+  deletedAt: timestamptz("deleted_at"),
+  createdAt: timestamptz("created_at").notNull().defaultNow(),
+});
+
+/**
  * Игровая сессия. `id` — uuid, генерируется приложением. Частичные уникальные
  * индексы гарантируют: одна активная сессия на пользователя, один удерживаемый
  * слот на воркере (`slot_released_at is null` — слот ещё не выпущен, см.
@@ -160,6 +235,14 @@ export const sessions = pgTable(
     // Активная задача установки игры в `installing` (Task 5); id не очищается
     // после установки — последняя задача сессии остаётся для истории.
     installJobId: text("install_job_id").references(() => installJobs.id),
+    // Резерв места под установку (спека 2026-12-02 «Скачивание на свободный
+    // сервер»): слот `reservedSlot` сервера `reservedWorkerId`, где для сессии
+    // качается игра; после установки сессия запускается на нём, другим
+    // сессиям планировщик его не отдаёт. Действует, пока сессия `queued`/
+    // `installing` (`activeReservation` в `cloud.ts`); концом сессии гаснет
+    // сам — колонки не чистятся, размещение на резерве их обнуляет.
+    reservedWorkerId: text("reserved_worker_id").references(() => workers.id),
+    reservedSlot: integer("reserved_slot"),
     // Этап запуска до появления игрового окна (экран загрузки, Task 2); null —
     // агент о нём ещё не отчитался или сессия уже дальше stage'ей.
     stage: text("stage", { enum: sessionStages }),
@@ -188,6 +271,12 @@ export const sessions = pgTable(
     queuePosition: integer("queue_position"),
     queueTotal: integer("queue_total"),
     queueEtaMinutes: integer("queue_eta_minutes"),
+    // Облачный сервер поднимается прямо сейчас (план «Автомасштабирование», задача 10
+    // «Запускаем для вас сервер»): самый ранний `createdAt` строки `cloud_servers` в
+    // `requested`/`creating`/`booting`, если такая есть, облако включено и сессия ждёт
+    // Steam-игру (`QueueSnapshot.refreshQueue`); иначе `null`. Отдельно от `queueEtaMinutes` —
+    // своя строка на экране загрузки вместо обычной оценки очереди.
+    queueCloudSince: timestamptz("queue_cloud_since"),
     // Минимальное окно предупреждения перед остановкой по лимиту тарифа (спека §4):
     // оркестратор ставит `now + max(остаток, 2 мин)`, когда впервые видит остаток
     // меньше 2 минут, и не останавливает сессию раньше этого момента, даже если
@@ -202,6 +291,13 @@ export const sessions = pgTable(
     uniqueIndex("sessions_held_worker_slot_idx")
       .on(t.workerId, t.slot)
       .where(sql`${t.slotReleasedAt} is null`),
+    // Один активный резерв на слот сервера; условие — то же, что
+    // `activeReservation` (`cloud.ts`).
+    uniqueIndex("sessions_reserved_worker_slot_idx")
+      .on(t.reservedWorkerId, t.reservedSlot)
+      .where(
+        sql`${t.reservedWorkerId} is not null and ${t.state} in ('queued', 'installing')`,
+      ),
     // Порядок очереди: сначала приоритет тарифа (выше — раньше), затем
     // время постановки (планировщик очереди, Task 6+).
     index("sessions_queue_idx").on(

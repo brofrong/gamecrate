@@ -17,6 +17,7 @@ import { DbTest } from "@cg/db/test";
 import type {
   AgentCommand,
   AgentRoles,
+  CloudInfra,
   OwnGamePackage,
   WorkerHardware,
   WorkerStats,
@@ -39,6 +40,11 @@ import {
   type AgentHubShape,
   type WorkerInfo,
 } from "../src/AgentHub";
+import {
+  type CreateServerRequest,
+  Selectel,
+  SelectelError,
+} from "../src/cloud/Selectel";
 import { OrchestratorConfig } from "../src/config";
 import { SessionRunner, type SessionRunnerOptions } from "../src/SessionRunner";
 import type { SteamLoginSeeds } from "../src/SteamLoginSeeds";
@@ -69,6 +75,9 @@ export const TestOrchestratorConfig = Layer.succeed(OrchestratorConfig, {
     password: Redacted.make("test-registry-password"),
   }),
   seedKey: testSeedKey,
+  cloudInstallTag: "game.example.ru",
+  selectel: Option.none(),
+  selectelRegion: "ru-6",
 });
 
 /**
@@ -127,7 +136,8 @@ export const makeFakeHub = () => {
 };
 export type FakeHub = ReturnType<typeof makeFakeHub>;
 
-export type Env = Db | AgentHub | SessionRunner | SteamLoginSeeds | Scope.Scope;
+export type Env =
+  Db | AgentHub | SessionRunner | SteamLoginSeeds | Selectel | Scope.Scope;
 
 /** Прогоняет тест с фейковым хабом и полным окружением оркестратора. */
 export const run = <A, E>(
@@ -142,6 +152,9 @@ export const run = <A, E>(
         SessionRunner.layerWithoutLoops(options).pipe(
           Layer.provideMerge(Layer.succeed(AgentHub, fake.hub)),
           Layer.provideMerge(SteamLoginSeedsTest),
+          // Selectel без учётных данных (как установка без облака); тесты
+          // облака подменяют его фейком (`makeFakeSelectel`).
+          Layer.provideMerge(Selectel.notConfigured),
           Layer.provideMerge(DbTest),
           Layer.provide(Layer.succeed(References.MinimumLogLevel, "Warn")),
         ),
@@ -355,3 +368,217 @@ export const insertSession = (values: {
     const db = yield* Db;
     yield* db.insert(sessions).values({ appId: 570, ...values });
   });
+
+/** Сервер в фейковом Selectel: то, что видит `getServer`, плюс запрос создания. */
+export interface FakeServer {
+  id: string;
+  name: string;
+  status: string;
+  fault: string | null;
+  metadata: Readonly<Record<string, string>>;
+  volumeIds: ReadonlyArray<string>;
+  request: CreateServerRequest;
+}
+
+/** Методы `Selectel`, у которых фейк умеет подменять ответ ошибкой. */
+export type FakeSelectelMethod = Exclude<
+  keyof Selectel["Service"],
+  "configured"
+>;
+
+/** Инфраструктура, которую «создаёт» `ensureInfra` фейка. */
+export const fakeInfra: CloudInfra = {
+  networkId: "net-1",
+  subnetId: "subnet-1",
+  routerId: "router-1",
+  securityGroupId: "sg-1",
+  externalNetworkId: "ext-1",
+};
+
+/**
+ * Фейковый Selectel: серверы, диски и плавающие IP — в памяти; статус
+ * сервера задаёт тест (`setStatus`), новый сервер — `BUILD` с одним диском
+ * `in-use`. Удаление диска, привязанного к ещё существующему серверу, падает,
+ * как в Selectel. `deleteDelayed` — `deleteServer` принимает запрос, но
+ * сервер не исчезает (Nova удаляет асинхронно). `fail(method, error, times)` —
+ * следующие `times` вызовов метода (по умолчанию все) падают этой ошибкой.
+ * Каждый вызов записывается в `calls`.
+ */
+export const makeFakeSelectel = () => {
+  const servers = new Map<string, FakeServer>();
+  const volumes = new Map<
+    string,
+    { id: string; status: string; metadata: Readonly<Record<string, string>> }
+  >();
+  const fips = new Map<
+    string,
+    { id: string; address: string; portId: string | null; tag: string }
+  >();
+  const calls: Array<{ method: FakeSelectelMethod; args: ReadonlyArray<unknown> }> =
+    [];
+  const failures = new Map<FakeSelectelMethod, { error: SelectelError; left: number }>();
+  const state = {
+    servers,
+    volumes,
+    fips,
+    calls,
+    deleteDelayed: false,
+    quota: 12,
+    tokenExpiresAt: null as Date | null,
+    /** Учётные данные «заданы» (`Selectel.configured`). */
+    configured: true,
+  };
+  let seq = 0;
+  const next = (prefix: string) => `${prefix}-${++seq}`;
+
+  /** Вызов метода: запись в `calls`, затем подменённая ошибка или `body`. */
+  const call = <A>(
+    method: FakeSelectelMethod,
+    args: ReadonlyArray<unknown>,
+    body: () => A,
+  ): Effect.Effect<A, SelectelError> =>
+    Effect.suspend(() => {
+      calls.push({ method, args });
+      const failure = failures.get(method);
+      if (failure !== undefined && failure.left > 0) {
+        failure.left -= 1;
+        return Effect.fail(failure.error);
+      }
+      return Effect.try({
+        try: body,
+        catch: (e) =>
+          e instanceof SelectelError
+            ? e
+            : new SelectelError({ kind: "api", message: String(e), status: null }),
+      });
+    });
+
+  const shape: Selectel["Service"] = {
+    get configured() {
+      return state.configured;
+    },
+    createFloatingIp: (externalNetworkId, tag) =>
+      call("createFloatingIp", [externalNetworkId, tag], () => {
+        const id = next("fip");
+        const address = `198.51.100.${seq}`;
+        fips.set(id, { id, address, portId: null, tag });
+        return { id, address };
+      }),
+    associateFloatingIp: (fipId, serverId) =>
+      call("associateFloatingIp", [fipId, serverId], () => {
+        const fip = fips.get(fipId);
+        if (fip === undefined || !servers.has(serverId))
+          throw new SelectelError({ kind: "api", message: "нет IP или сервера", status: 404 });
+        fip.portId = `port-${serverId}`;
+      }),
+    createServer: (request) =>
+      call("createServer", [request], () => {
+        const id = next("srv");
+        const volumeId = next("vol");
+        volumes.set(volumeId, { id: volumeId, status: "in-use", metadata: {} });
+        servers.set(id, {
+          id,
+          name: request.name,
+          status: "BUILD",
+          fault: null,
+          metadata: request.metadata,
+          volumeIds: [volumeId],
+          request,
+        });
+        return { id };
+      }),
+    getServer: (id) =>
+      call("getServer", [id], () => {
+        const server = servers.get(id);
+        return server === undefined
+          ? Option.none()
+          : Option.some({
+              id: server.id,
+              name: server.name,
+              status: server.status,
+              metadata: server.metadata,
+              volumeIds: server.volumeIds,
+              fault: server.fault,
+            });
+      }),
+    listServers: () =>
+      call("listServers", [], () =>
+        [...servers.values()].map((s) => ({
+          id: s.id,
+          name: s.name,
+          status: s.status,
+          metadata: s.metadata,
+          volumeIds: s.volumeIds,
+          fault: s.fault,
+        })),
+      ),
+    deleteServer: (id) =>
+      call("deleteServer", [id], () => {
+        if (state.deleteDelayed) return;
+        const server = servers.get(id);
+        if (server === undefined) return;
+        servers.delete(id);
+        for (const volumeId of server.volumeIds) {
+          const volume = volumes.get(volumeId);
+          if (volume !== undefined) volume.status = "available";
+        }
+        for (const fip of fips.values())
+          if (fip.portId === `port-${id}`) fip.portId = null;
+      }),
+    tagVolume: (id, metadata) =>
+      call("tagVolume", [id, metadata], () => {
+        const volume = volumes.get(id);
+        if (volume === undefined)
+          throw new SelectelError({ kind: "api", message: "нет диска", status: 404 });
+        volume.metadata = metadata;
+      }),
+    listVolumes: () => call("listVolumes", [], () => [...volumes.values()]),
+    deleteVolume: (id) =>
+      call("deleteVolume", [id], () => {
+        const volume = volumes.get(id);
+        if (volume === undefined) return;
+        if (volume.status === "in-use")
+          throw new SelectelError({
+            kind: "api",
+            message: `диск ${id} ещё подключён`,
+            status: 400,
+          });
+        volumes.delete(id);
+      }),
+    listFloatingIps: (tag) =>
+      call("listFloatingIps", [tag], () =>
+        [...fips.values()]
+          .filter((f) => f.tag === tag)
+          .map(({ id, address, portId }) => ({ id, address, portId })),
+      ),
+    deleteFloatingIp: (id) =>
+      call("deleteFloatingIp", [id], () => {
+        fips.delete(id);
+      }),
+    floatingIpQuota: () => call("floatingIpQuota", [], () => state.quota),
+    ensureInfra: (tag) => call("ensureInfra", [tag], () => fakeInfra),
+    tokenExpiresAt: () => call("tokenExpiresAt", [], () => state.tokenExpiresAt),
+  };
+
+  return {
+    layer: Layer.succeed(Selectel, shape),
+    state,
+    /** Следующие `times` вызовов `method` падают ошибкой `error`. */
+    fail: (method: FakeSelectelMethod, error: SelectelError, times = Number.POSITIVE_INFINITY) => {
+      failures.set(method, { error, left: times });
+    },
+    /** Снять все подменённые ошибки. */
+    clearFailures: () => failures.clear(),
+    /** Статус сервера у Selectel (`ACTIVE`, `ERROR` с `fault` и т. п.). */
+    setStatus: (id: string, status: string, fault: string | null = null) => {
+      const server = servers.get(id);
+      if (server === undefined) throw new Error(`fake selectel: нет сервера ${id}`);
+      server.status = status;
+      server.fault = fault;
+    },
+    /** Вызовы метода `method` в порядке поступления (аргументы). */
+    callsOf: (method: FakeSelectelMethod) =>
+      calls.filter((c) => c.method === method).map((c) => c.args),
+  };
+};
+export type FakeSelectel = ReturnType<typeof makeFakeSelectel>;

@@ -119,6 +119,7 @@ const brofrong: AdminWorker = {
     uptimeSeconds: (11 * 24 + 17) * 3600,
   },
   sessions: [session],
+  cloud: false,
 };
 
 const renderCard = (worker: AdminWorker = brofrong) => {
@@ -292,6 +293,15 @@ describe("WorkerCard", () => {
     if (hardware === null) throw new Error("fixture");
     renderCard({ ...brofrong, hardware: { ...hardware, gpus: [] } });
     expect(rowValue("GPU")).toContain("нет данных");
+  });
+
+  it("cloud: true — бейдж «облако», cloud: false — без бейджа", () => {
+    renderCard({ ...brofrong, cloud: true });
+    expect(screen.getByText("облако")).toBeTruthy();
+    cleanup();
+
+    renderCard();
+    expect(screen.queryByText("облако")).toBeNull();
   });
 
   it("нет снимка железа и версий — «нет данных», карточка не падает", () => {

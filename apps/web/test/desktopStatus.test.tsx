@@ -31,7 +31,9 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}): SessionVie
 });
 
 const queued = (position: number, total: number, etaMinutes: number | null) =>
-  view("queued", { queue: { position, total, etaMinutes } });
+  view("queued", {
+    queue: { position, total, etaMinutes, cloudStartingSince: null },
+  });
 
 const setBridge = () => {
   const invoke = mock(async (_cmd: string, _args?: unknown) => undefined);

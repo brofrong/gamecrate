@@ -1,0 +1,1 @@
+ALTER TABLE "sessions" ADD COLUMN "queue_cloud_since" timestamp with time zone;

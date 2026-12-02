@@ -446,11 +446,25 @@ describe("QueueWatcher in the desktop app", () => {
   it("queue position changes go to the tray via set_status", () => {
     const invoke = setBridge();
     const { apiRef } = renderQueued(
-      view("queued", { queue: { position: 3, total: 5, etaMinutes: 4 } }),
+      view("queued", {
+        queue: {
+          position: 3,
+          total: 5,
+          etaMinutes: 4,
+          cloudStartingSince: null,
+        },
+      }),
     );
     act(() =>
       apiRef.set?.(
-        view("queued", { queue: { position: 2, total: 5, etaMinutes: 3 } }),
+        view("queued", {
+          queue: {
+            position: 2,
+            total: 5,
+            etaMinutes: 3,
+            cloudStartingSince: null,
+          },
+        }),
       ),
     );
 

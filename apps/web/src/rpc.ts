@@ -1,6 +1,7 @@
 // Effect RPC-клиент по WebSocket на `/rpc` (NDJSON, как на сервере) и атомы для React.
 import {
   AppRpcs,
+  type CloudSettings,
   type HourPackInput,
   type Requirements,
   type Role,
@@ -398,6 +399,33 @@ export const adminAddMinutesArgs = (
   minutes: number,
   comment: string,
 ) => ({ payload: { userId, minutes, comment }, reactivityKeys: adminKeys }) as const;
+
+/** Данные блока «Облако Selectel» целиком (вкладка «Серверы», опрос раз в 5 с). */
+export const adminCloudAtom = Api.query("admin.cloud.get", undefined, {
+  reactivityKeys: adminKeys,
+});
+
+/**
+ * Сохранить настройки автомасштабирования; класс/регион не найден — `"classNotFound"`/
+ * `"regionNotFound"`, максимум больше квоты IP − 1 — `"maxAboveQuota"`.
+ */
+export const adminUpdateCloudSettingsAtom = Api.mutation("admin.cloud.update");
+export const adminUpdateCloudSettingsArgs = (settings: CloudSettings) =>
+  ({ payload: settings, reactivityKeys: adminKeys }) as const;
+
+/** «Добавить сервер сейчас»; уже максимум живых серверов — `"atMax"`. */
+export const adminAddCloudServerAtom = Api.mutation("admin.cloud.addServer");
+export const adminAddCloudServerArgs = {
+  payload: undefined,
+  reactivityKeys: adminKeys,
+} as const;
+
+/** «Удалить сейчас» (помечает `deleteRequestedAt`, сам сервис освобождает/удаляет позже). */
+export const adminDeleteCloudServerAtom = Api.mutation(
+  "admin.cloud.deleteServer",
+);
+export const adminDeleteCloudServerArgs = (id: string) =>
+  ({ payload: { id }, reactivityKeys: adminKeys }) as const;
 
 /** `_tag` типизированной ошибки RPC (`Unauthorized`, `Forbidden`, `SteamUnavailable`, `RpcClientError`…). */
 export const errorTag = (cause: Cause.Cause<{ readonly _tag: string }>) =>

@@ -98,11 +98,17 @@ export type SessionTiming = typeof SessionTiming.Type;
  * Место в очереди (спека §5): `position`/`total` — место и длина очереди по приоритету
  * тарифа, `etaMinutes` — оценка ожидания в минутах (округление и «больше часа» — на
  * сайте, здесь целое число минут или `null`, когда оценить не вышло).
+ * `cloudStartingSince` — план «Автомасштабирование», задача 10 «Запускаем для вас
+ * сервер»: ISO 8601 момента, когда начал подниматься облачный сервер, на который может
+ * попасть эта сессия (`sessions.queue_cloud_since`); `null` — облако не поднимает сервер
+ * для этой сессии (своя игра, облако выключено или свободных серверов и так хватает) —
+ * тогда строка очереди обычная, по `position`/`total`/`etaMinutes`.
  */
 export const SessionQueue = Schema.Struct({
   position: Schema.Int,
   total: Schema.Int,
   etaMinutes: Schema.NullOr(Schema.Int),
+  cloudStartingSince: Schema.NullOr(Schema.String),
 });
 export type SessionQueue = typeof SessionQueue.Type;
 

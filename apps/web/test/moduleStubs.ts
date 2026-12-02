@@ -232,6 +232,19 @@ export const rpcStub = () => ({
     payload: { userId, minutes, comment },
     reactivityKeys: adminKeys,
   }),
+  adminCloudAtom: query(),
+  adminUpdateCloudSettingsAtom: mutation(),
+  adminUpdateCloudSettingsArgs: (settings: unknown) => ({
+    payload: settings,
+    reactivityKeys: adminKeys,
+  }),
+  adminAddCloudServerAtom: mutation(),
+  adminAddCloudServerArgs: { payload: undefined, reactivityKeys: adminKeys },
+  adminDeleteCloudServerAtom: mutation(),
+  adminDeleteCloudServerArgs: (id: string) => ({
+    payload: { id },
+    reactivityKeys: adminKeys,
+  }),
   errorTag,
   resultErrorTag: <A, E extends { readonly _tag: string }>(
     result: AsyncResult.AsyncResult<A, E>,

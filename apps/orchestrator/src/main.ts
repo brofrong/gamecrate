@@ -4,8 +4,10 @@
 import { Db, runMigrations } from "@cg/db";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { Cause, DateTime, Effect, Layer, Schedule } from "effect";
-import { HttpRouter } from "effect/http";
+import { FetchHttpClient, HttpRouter } from "effect/http";
 import { AgentHub } from "./AgentHub";
+import * as CloudScaler from "./cloud/CloudScaler";
+import { Selectel } from "./cloud/Selectel";
 import { OrchestratorConfig } from "./config";
 import { GameDeleter } from "./GameDeleter";
 import { HttpApp } from "./http";
@@ -26,6 +28,17 @@ const BunServer = Layer.unwrap(
 );
 
 /**
+ * Клиент Selectel (`cloud/Selectel.ts`): без учётных данных (`config.selectel` — `None`) строит
+ * «не настроен» — вызовы падают с `kind: "notConfigured"`, и `CloudScaler` просто не создаёт
+ * серверов. `FetchHttpClient` — его единственная внешняя зависимость, не связанная с конфигом.
+ */
+const SelectelLayer = Layer.unwrap(
+  OrchestratorConfig.useSync((config) =>
+    Selectel.layer(config.selectel, config.selectelRegion),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+/**
  * Снимок места в очереди (каждые 5 с, спека 2026-11-10 §5); сбои прохода
  * логируются, как у планировщика.
  */
@@ -44,7 +57,8 @@ const QueueSnapshot = Layer.effectDiscard(
 
 /**
  * Фоновая работа: подписки на хаб, таймеры сессий, планировщик и снимок
- * очереди, установки и удаление игр, входы в Steam по QR.
+ * очереди, установки и удаление игр, входы в Steam по QR, автомасштабирование
+ * облачных серверов Selectel.
  */
 const Sessions = Layer.mergeAll(
   SessionRunner.layer,
@@ -53,6 +67,7 @@ const Sessions = Layer.mergeAll(
   InstallDispatcher.layer,
   GameDeleter.layer,
   SteamLoginRunner.layer.pipe(Layer.provide(SteamQr.live)),
+  CloudScaler.layer,
 );
 
 // `Layer.provide(Sessions)` строит ведение сессий раньше HTTP-сервера: раннер,
@@ -72,6 +87,7 @@ const Server = Layer.mergeAll(
   RelayServer,
 ).pipe(
   Layer.provide(Sessions),
+  Layer.provide(SelectelLayer),
   Layer.provide(Tunnels.layer),
   Layer.provide(WorkerAuth.layer),
   Layer.provide(AgentHub.layer),
