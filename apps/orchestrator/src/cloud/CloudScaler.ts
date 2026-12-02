@@ -179,9 +179,10 @@ const advance = (ctx: TickContext, row: CloudRow) =>
         // Нет id сервера — процесс упал между заказом и записью: строку
         // доводит сверка (Task 5) по метке `cg-server`.
         if (row.osServerId === null) return;
+        const osServerId = row.osServerId;
         const timeoutMs = settings.activeTimeoutMinutes * 60_000;
         const timedOut = now.getTime() - row.createdAt.getTime() > timeoutMs;
-        const found = yield* selectel.getServer(row.osServerId);
+        const found = yield* selectel.getServer(osServerId);
         if (found._tag === "None")
           return yield* failRow(row, "сервер пропал в Selectel до ACTIVE");
         const server = found.value;
@@ -191,27 +192,35 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             `Selectel: ошибка создания сервера${server.fault === null ? "" : ` — ${server.fault}`}`,
           );
         if (server.status === "ACTIVE") {
-          if (timedOut)
-            return yield* failRow(
-              row,
-              `сервер не стал ACTIVE за ${settings.activeTimeoutMinutes} мин, но уже перешёл в ACTIVE (возможна ошибка интеграции)`,
-            );
           if (row.floatingIpId === null)
             return yield* failRow(row, "у сервера нет плавающего IP");
-          yield* selectel.associateFloatingIp(row.floatingIpId, row.osServerId);
-          for (const volumeId of server.volumeIds)
-            yield* selectel.tagVolume(volumeId, {
-              "cg-managed": ctx.tag,
-              "cg-server": row.id,
-            });
-          yield* db
-            .update(cloudServers)
-            .set({
-              state: "booting",
-              activeAt: now,
-              volumeId: server.volumeIds[0] ?? row.volumeId,
-            })
-            .where(eq(cloudServers.id, row.id));
+          const fipId = row.floatingIpId;
+          // Попытаться связать FIP и метить диски, даже если таймаут истёк (сервер может
+          // быть медленный, но рабочий). Если шаг падёт и таймаут истёк, fail с его ошибкой.
+          // Если шаг падёт но таймаут ещё не истёк, ошибка пройдёт через contained и retry.
+          const step = Effect.gen(function* () {
+            yield* selectel.associateFloatingIp(fipId, osServerId);
+            for (const volumeId of server.volumeIds)
+              yield* selectel.tagVolume(volumeId, {
+                "cg-managed": ctx.tag,
+                "cg-server": row.id,
+              });
+            yield* db
+              .update(cloudServers)
+              .set({
+                state: "booting",
+                activeAt: now,
+                volumeId: server.volumeIds[0] ?? row.volumeId,
+              })
+              .where(eq(cloudServers.id, row.id));
+          });
+          yield* step.pipe(
+            Effect.catch((error) =>
+              timedOut
+                ? failRow(row, (error as Error).message)
+                : Effect.fail(error),
+            ),
+          );
           return;
         }
         if (timedOut)

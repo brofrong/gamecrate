@@ -909,6 +909,33 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
+  it("slow server becomes ACTIVE after timeout but step succeeds → booting not failed", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setup({ activeTimeoutMinutes: 3 });
+        yield* seedUsers("u1");
+        yield* requestServer("sel-slow-boot");
+        yield* CloudScaler.tick(T0);
+
+        const created = yield* onlyRow();
+        expect(created.state).toBe("creating");
+        
+        // Server doesn't reach ACTIVE during first 3 min; just stays in BUILD
+        yield* CloudScaler.tick(at(T0, 60));
+        expect((yield* onlyRow()).state).toBe("creating");
+        
+        // After 3 min 10 s (timeout is 3 min), server becomes ACTIVE
+        // But associateFloatingIp succeeds, so row should go to booting, not failed
+        sel.setStatus(created.osServerId!, "ACTIVE");
+        yield* CloudScaler.tick(at(T0, 190));
+        
+        const booting = yield* onlyRow();
+        expect(booting.state).toBe("booting");  // Not failed!
+        expect(booting.activeAt?.toISOString()).toBe(at(T0, 190).toISOString());
+      }),
+    ));
+
   it("disabled cloud without servers does not call Selectel", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
