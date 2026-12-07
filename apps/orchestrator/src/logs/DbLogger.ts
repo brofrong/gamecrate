@@ -1,0 +1,141 @@
+// Логгер оркестратора в общую таблицу логов (спека 2026-12-07 «Логи в
+// админке», задача 4): все `Effect.log*` вызовы фоновых слоёв (сессии,
+// скейлер, хаб агентов, http) помимо консоли пишутся в `logs` c `source:
+// "orchestrator"`. Доставка — «как получится»: вставка идёт пачками через
+// ограниченный буфер в памяти, переполнение и ошибки вставки строки теряют,
+// но не блокируют и не роняют логирующий fiber.
+import { insertLogs, type Db, type NewLogRow } from "@cg/db";
+import {
+  droppedMessage,
+  LogBuffer,
+  logMessageParts,
+  maskSecrets,
+  truncateLine,
+} from "@cg/rpc";
+import {
+  Cause,
+  Duration,
+  Effect,
+  Layer,
+  Logger,
+  LogLevel,
+  Schedule,
+} from "effect";
+import { fieldsToColumns } from "./ingest";
+
+/** Буфер в памяти — не больше стольки строк и стольки байт (спека §DbLogger). */
+const BUFFER_MAX_ITEMS = 5000;
+const BUFFER_MAX_BYTES = 2 * 1024 * 1024;
+/** Раз в сколько писатель сливает буфер в базу. */
+const WRITE_INTERVAL = Duration.seconds(1);
+/** Не больше стольких строк за один слив — как `LOG_BATCH_MAX_LINES` у агента. */
+const WRITE_BATCH_SIZE = 500;
+/** Ошибка вставки — в консоль не чаще раза в минуту (висящая база не должна её заспамить). */
+const ERROR_LOG_INTERVAL = Duration.minutes(1);
+
+/** Грубая оценка размера строки для предела буфера — без похода в JSON.stringify на каждый байт. */
+const rowBytes = (row: NewLogRow): number =>
+  row.message.length + (row.fields ? JSON.stringify(row.fields).length : 0);
+
+/**
+ * Строка таблицы `logs` из одного события `Effect.log*` оркестратора, или
+ * `undefined` для уровней ниже `Info` (`Debug`/`Trace` не копим — их и так
+ * много, а толку в проде нет). Текст и поля — общий разбор `logMessageParts`
+ * (тот же, что у `agent.logs`), затем `maskSecrets`/`truncateLine` на тексте:
+ * `logMessageParts` уже маскирует `fields`/`fields.cause`, но не сам текст
+ * сообщения — его прячем здесь отдельно. Колонки (`workerId`/`sessionId`/…) —
+ * `fieldsToColumns`, как у приёма логов агента (задача 3).
+ */
+export const toOrchestratorRow = (
+  options: Logger.Options<unknown>,
+): NewLogRow | undefined => {
+  if (!LogLevel.isGreaterThanOrEqualTo(options.logLevel, "Info")) {
+    return undefined;
+  }
+  const { message, fields } = logMessageParts(options.message, options.cause);
+  return {
+    at: options.date,
+    source: "orchestrator",
+    level: options.logLevel as NewLogRow["level"],
+    message: truncateLine(maskSecrets(message)),
+    fields,
+    ...fieldsToColumns(fields),
+  };
+};
+
+/**
+ * Строит логгер и его писателя. Выполняется в скоупе слоя (`Logger.layer`
+ * запускает элементы-эффекты в своём скоупе) — `forkScoped`/`addFinalizer`
+ * привязаны к этому же скоупу, то есть живут, пока жив `DbLogger.layer`.
+ */
+const make = Effect.gen(function* () {
+  const buffer = new LogBuffer<NewLogRow>({
+    maxItems: BUFFER_MAX_ITEMS,
+    maxBytes: BUFFER_MAX_BYTES,
+    sizeOf: rowBytes,
+    dropped: (n) => ({
+      at: new Date(),
+      source: "orchestrator",
+      level: "Warn",
+      message: droppedMessage(n),
+    }),
+  });
+
+  const dbLogger = Logger.make<unknown, void>((options) => {
+    const row = toOrchestratorRow(options);
+    if (row !== undefined) buffer.push(row);
+  });
+
+  let lastErrorAt = 0;
+  const reportFailure = (cause: Cause.Cause<unknown>) =>
+    Effect.sync(() => {
+      const now = Date.now();
+      if (now - lastErrorAt < Duration.toMillis(ERROR_LOG_INTERVAL)) return;
+      lastErrorAt = now;
+      console.error("[DbLogger] insert в logs не прошёл:", Cause.pretty(cause));
+    });
+
+  /**
+   * Один слив буфера. Строки, не записанные из-за ошибки, не возвращаются в
+   * буфер (`putBack`) — спека: доставка «как получится», при сбое строки
+   * выбрасываются, а не накапливаются бесконечно поверх новых. Работает с
+   * `Logger.CurrentLoggers = { Logger.defaultLogger }` — иначе собственные
+   * строки писателя (в т. ч. из `reportFailure`) снова попадут в тот же
+   * буфер, который он сам же сливает (самоподкачка).
+   */
+  const writeOnce = Effect.gen(function* () {
+    const rows = buffer.take(WRITE_BATCH_SIZE);
+    if (rows.length === 0) return;
+    yield* insertLogs(rows).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : reportFailure(cause),
+      ),
+    );
+  }).pipe(
+    Effect.provideService(
+      Logger.CurrentLoggers,
+      new Set([Logger.defaultLogger]),
+    ),
+  );
+
+  yield* writeOnce.pipe(
+    Effect.repeat(Schedule.spaced(WRITE_INTERVAL)),
+    Effect.forkScoped,
+  );
+  // При остановке слоя — последняя попытка записи накопленного (лучшее
+  // усилие: одна попытка, без повторов, остановку дольше не тянет).
+  yield* Effect.addFinalizer(() => writeOnce);
+
+  return dbLogger;
+});
+
+/**
+ * Слой логгера оркестратора: подключается в `main.ts` поверх `Db.layer` и
+ * оборачивает фоновые слои (`Sessions`/`CloudScaler`/`AgentHub`/http) —
+ * `mergeWithExisting: true` оставляет и консольный вывод.
+ */
+export const layer: Layer.Layer<never, never, Db> = Logger.layer([make], {
+  mergeWithExisting: true,
+});

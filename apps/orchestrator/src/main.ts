@@ -12,6 +12,8 @@ import { OrchestratorConfig } from "./config";
 import { GameDeleter } from "./GameDeleter";
 import { HttpApp } from "./http";
 import { InstallDispatcher } from "./InstallDispatcher";
+import * as DbLogger from "./logs/DbLogger";
+import * as LogPruner from "./logs/LogPruner";
 import { QUEUE_REFRESH_INTERVAL, refreshQueue } from "./QueueSnapshot";
 import { RelayServer } from "./relay";
 import * as Scheduler from "./Scheduler";
@@ -56,6 +58,17 @@ const QueueSnapshot = Layer.effectDiscard(
 );
 
 /**
+ * Логгер оркестратора в таблицу `logs` (`source: "orchestrator"`) и
+ * ежедневная чистка этой таблицы (спека 2026-12-07 «Логи в админке», задача
+ * 4). Подключается ниже ко всему дереву `Server` (через каскадное
+ * `Layer.provide` — требование `Db` у `Logging` закрывает `Db.layer` в конце
+ * той же цепочки), поэтому все фоновые слои (`Sessions`, `CloudScaler`,
+ * `AgentHub`, http) логируют через него, а не только код оркестратора,
+ * написанный после этой точки.
+ */
+const Logging = Layer.mergeAll(DbLogger.layer, LogPruner.layer);
+
+/**
  * Фоновая работа: подписки на хаб, таймеры сессий, планировщик и снимок
  * очереди, установки и удаление игр, входы в Steam по QR, автомасштабирование
  * облачных серверов Selectel.
@@ -92,6 +105,7 @@ const Server = Layer.mergeAll(
   Layer.provide(WorkerAuth.layer),
   Layer.provide(AgentHub.layer),
   Layer.provide(SteamLoginSeeds.layer),
+  Layer.provide(Logging),
   Layer.provide(Db.layer),
   Layer.provide(OrchestratorConfig.layer),
 );
