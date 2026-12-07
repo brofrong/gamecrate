@@ -292,6 +292,16 @@ export const queryLogs = (
  * новом чтении 3 — добавляется одна строка `"b"` с временем последнего (не
  * первого) совпадения в новом чтении, остальные совпадения — это уже
  * сохранённые строки. Возвращает число вставленных строк.
+ *
+ * Чтение количества и вставка разницы — одной транзакцией с advisory-локом
+ * по `cloudServer` (как `start` в `apps/api/src/steamLogin/SteamLoginRepo.ts`):
+ * простая транзакция тут не спасает сама по себе — при READ COMMITTED два
+ * конкурентных вызова для одного сервера (повторный опрос после таймаута,
+ * пересекающиеся «готов»/«удалён»-перехваты, задвоенный поллер) оба прочитают
+ * одно и то же количество уже сохранённых строк, посчитают одну и ту же
+ * недостачу и вставят дубликаты. Лок на `hashtext('logs:boot:' || cloudServer)`
+ * сериализует такие вызовы для одного сервера; держится до конца транзакции,
+ * освобождается сам при commit/rollback; на разные серверы не влияет.
  */
 export const insertBootLines = (
   cloudServer: string,
@@ -300,40 +310,49 @@ export const insertBootLines = (
   Effect.gen(function* () {
     if (lines.length === 0) return 0;
     const db = yield* Db;
-    const existing = yield* db
-      .select({ message: logs.message })
-      .from(logs)
-      .where(and(eq(logs.cloudServer, cloudServer), eq(logs.source, "boot")));
-    const existingCounts = new Map<string, number>();
-    for (const row of existing) {
-      existingCounts.set(
-        row.message,
-        (existingCounts.get(row.message) ?? 0) + 1,
-      );
-    }
-    const newOccurrences = new Map<string, Array<Date>>();
-    for (const line of lines) {
-      const list = newOccurrences.get(line.message);
-      if (list) list.push(line.at);
-      else newOccurrences.set(line.message, [line.at]);
-    }
-    const toInsert: Array<NewLogRow> = [];
-    for (const [message, occurrences] of newOccurrences) {
-      const already = existingCounts.get(message) ?? 0;
-      const missing = occurrences.length - already;
-      if (missing <= 0) continue;
-      for (const at of occurrences.slice(occurrences.length - missing)) {
-        toInsert.push({
-          at,
-          source: "boot",
-          level: "Info",
-          message,
-          cloudServer,
-          workerId: cloudServer,
-        });
-      }
-    }
-    if (toInsert.length === 0) return 0;
-    yield* db.insert(logs).values(toInsert);
-    return toInsert.length;
+    return yield* db.transaction((tx) =>
+      Effect.gen(function* () {
+        yield* tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${`logs:boot:${cloudServer}`})::bigint)`,
+        );
+        const existing = yield* tx
+          .select({ message: logs.message })
+          .from(logs)
+          .where(
+            and(eq(logs.cloudServer, cloudServer), eq(logs.source, "boot")),
+          );
+        const existingCounts = new Map<string, number>();
+        for (const row of existing) {
+          existingCounts.set(
+            row.message,
+            (existingCounts.get(row.message) ?? 0) + 1,
+          );
+        }
+        const newOccurrences = new Map<string, Array<Date>>();
+        for (const line of lines) {
+          const list = newOccurrences.get(line.message);
+          if (list) list.push(line.at);
+          else newOccurrences.set(line.message, [line.at]);
+        }
+        const toInsert: Array<NewLogRow> = [];
+        for (const [message, occurrences] of newOccurrences) {
+          const already = existingCounts.get(message) ?? 0;
+          const missing = occurrences.length - already;
+          if (missing <= 0) continue;
+          for (const at of occurrences.slice(occurrences.length - missing)) {
+            toInsert.push({
+              at,
+              source: "boot",
+              level: "Info",
+              message,
+              cloudServer,
+              workerId: cloudServer,
+            });
+          }
+        }
+        if (toInsert.length === 0) return 0;
+        yield* tx.insert(logs).values(toInsert);
+        return toInsert.length;
+      }),
+    );
   }).pipe(Effect.orDie);

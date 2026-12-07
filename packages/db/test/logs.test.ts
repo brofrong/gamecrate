@@ -392,4 +392,39 @@ describe("logs", () => {
         expect(counts.get("c")).toBe(1);
       }),
     ));
+
+  it("insertBootLines serializes concurrent calls for the same server", () =>
+    run(
+      Effect.gen(function* () {
+        const at = (i: number) => new Date(BASE.getTime() + i * 1000);
+        const sameLines = [
+          { at: at(0), message: "a" },
+          { at: at(1), message: "b" },
+        ];
+
+        // Один и тот же опрос консоли, пришедший конкурентно (повтор после
+        // таймаута, задвоенный поллер) — без сериализации по advisory-локу
+        // оба вызова читают одно и то же количество уже сохранённых строк и
+        // оба вставляют "a"/"b", получая дубликаты.
+        yield* Effect.all(
+          Array.from({ length: 30 }, () =>
+            insertBootLines("sel-concurrent", sameLines),
+          ),
+          { concurrency: "unbounded" },
+        );
+
+        const db = yield* Db;
+        const rows = yield* db
+          .select({ message: logs.message })
+          .from(logs)
+          .where(eq(logs.cloudServer, "sel-concurrent"));
+        const counts = new Map<string, number>();
+        for (const row of rows) {
+          counts.set(row.message, (counts.get(row.message) ?? 0) + 1);
+        }
+        expect(counts.get("a")).toBe(1);
+        expect(counts.get("b")).toBe(1);
+        expect(rows).toHaveLength(2);
+      }),
+    ));
 });
