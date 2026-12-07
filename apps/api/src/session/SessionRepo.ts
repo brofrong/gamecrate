@@ -122,8 +122,18 @@ type SessionWithGame = {
   readonly stopRequestedAt: Date | null;
 };
 
-/** Сессии с названием игры, отобранные по `where`. */
-const selectSessions = (where: SQL | undefined) =>
+/**
+ * Сессии с названием игры, отобранные по `where`. Экспортирована только ради
+ * `session.test.ts` (`watchActive ignores another user's sessions`): тест
+ * подсчитывает по аргументу `where`, сколько раз на самом деле читалось
+ * активное представление конкретного пользователя — иначе отличить "фильтр
+ * `isOwnSession` отбросил чужое уведомление" от "отбросил `changesWith`,
+ * потому что значение не изменилось" нельзя: `activeView`/`activeRow` как
+ * JS-функции вызываются один раз при подписке (строят Effect), а повторные
+ * чтения по уведомлениям — это повторный запуск того же Effect, и видно их
+ * только на этом уровне. Поведение не меняется, только видимость.
+ */
+export const selectSessions = (where: SQL | undefined) =>
   Effect.gen(function* () {
     const db = yield* Db;
     return yield* db
