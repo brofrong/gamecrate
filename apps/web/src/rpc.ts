@@ -12,6 +12,7 @@ import { BrowserSocket } from "@effect/platform-browser";
 import { Cause, Effect, Layer, Option, Stream } from "effect";
 import { AsyncResult, Atom, AtomRpc } from "effect/reactivity";
 import { RpcClient, RpcSerialization } from "effect/rpc";
+import { retryStreamUnless } from "@/lib/retryStream";
 
 /** `ws(s)://<тот же хост>/rpc`: cookie сессии уходит с апгрейдом сам (same origin). */
 const rpcUrl = () => {
@@ -74,37 +75,16 @@ export const adminPingAtom = Api.query("admin.ping", undefined);
 const sessionKeys = ["session"] as const;
 
 /**
- * Повторяет поток `make()`, пока он падает с ошибкой, для которой `isFatal` — `false`
- * (с паузой `delayMs`); `isFatal` — `true` — ошибка не повторяется, уходит как есть
- * (`Stream.catchIf` без `orElse`). Каждая попытка — свежий `make()` (новая подписка).
- */
-function retryStreamUnless<A, E extends { readonly _tag: string }, R>(
-  make: () => Stream.Stream<A, E, R>,
-  isFatal: (error: E) => boolean,
-  delayMs: number,
-): Stream.Stream<A, E, R> {
-  return make().pipe(
-    Stream.catchIf(
-      (error) => !isFatal(error),
-      () =>
-        Stream.unwrap(
-          Effect.sleep(delayMs).pipe(
-            Effect.as(retryStreamUnless(make, isFatal, delayMs)),
-          ),
-        ),
-    ),
-  );
-}
-
-/**
  * Активная сессия пользователя (не `ended`/`failed`) или `null` — живой поток
  * `session.watchActive`: сервер сам присылает новое значение при каждом изменении
  * (сессия началась на другом устройстве/вкладке, сменила состояние, закончилась) —
  * без ручных перезапросов атома. `Unauthorized` (гость или истёкшая сессия) не
- * повторяется — сразу `Failure`; любая другая ошибка (обрыв сокета, временный сбой
- * сервера) — переподписка через 3 с. `keepAlive`: подписка держится, даже когда
- * карточку сессии никто не рисует (её компонент размонтирован), чтобы `QueueWatcher`
- * в `__root.tsx` не терял обновления сессии, запущенной на другом устройстве.
+ * повторяется — сразу `Failure`; любая другая причина сбоя, включая обрыв сокета,
+ * временный сбой сервера, и `Interrupt`/defect (сервер шлёт `Exit` при штатном
+ * деплое/перезапуске — `retryStreamUnless`, `lib/retryStream.ts`) — переподписка
+ * через 3 с. `keepAlive`: подписка держится, даже когда карточку сессии никто не
+ * рисует (её компонент размонтирован), чтобы `QueueWatcher` в `__root.tsx` не терял
+ * обновления сессии, запущенной на другом устройстве.
  */
 export const activeSessionAtom = Atom.keepAlive(
   Api.runtime.atom(
@@ -116,7 +96,6 @@ export const activeSessionAtom = Atom.keepAlive(
           ),
         ),
       (error) => error._tag === "Unauthorized",
-      3_000,
     ),
   ),
 );
