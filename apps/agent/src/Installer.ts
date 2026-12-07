@@ -99,6 +99,8 @@ export const INSTALL_POLL = Duration.seconds(2);
  * загрузка считается остановившейся.
  */
 export const STALL_TIMEOUT = Duration.minutes(10);
+/** Как часто `watch` пишет в лог «Install progress» ходом загрузки. */
+export const INSTALL_PROGRESS_LOG_EVERY = Duration.minutes(1);
 
 /** Причины `InstallFailed` (их видит пользователь). */
 export const installReasons = {
@@ -492,12 +494,32 @@ const make = Effect.gen(function* () {
       let lastReported: number | undefined;
       let downloadStarted = false;
       let changedAt = yield* Clock.currentTimeMillis;
+      // Раз в минуту — «Install progress»; bytesPerMinute считаем от
+      // предыдущего такого лога (а не от каждого опроса манифеста).
+      let lastLoggedAt = changedAt;
+      let lastLoggedBytes: number | undefined;
+      let loggedBaseline = false;
       while (true) {
         const fields = yield* readManifest(job);
         if (fields?.StateFlags === "4") return fields;
         const now = yield* Clock.currentTimeMillis;
         const manifestBytes = count(fields?.BytesDownloaded);
         const bytesTotal = count(fields?.BytesToDownload);
+        if (!loggedBaseline) {
+          // Точка отсчёта для bytesPerMinute — байты на старте опроса, а не
+          // на первом логе (иначе первая строка всегда была бы без скорости).
+          loggedBaseline = true;
+          lastLoggedBytes = manifestBytes;
+        }
+        // Поля манифеста для «Install progress»/«Install stalled»; манифеста
+        // нет — везде null.
+        const manifestLogFields = () => ({
+          bytesDownloaded: manifestBytes ?? null,
+          bytesToDownload: bytesTotal ?? null,
+          bytesStaged: count(fields?.BytesStaged) ?? null,
+          bytesToStage: count(fields?.BytesToStage) ?? null,
+          stateFlags: fields?.StateFlags ?? null,
+        });
         if (manifestBytes !== undefined && bytesTotal !== undefined) {
           let bytesDownloaded = manifestBytes;
           if (bytesTotal > 0 && !downloadStarted) {
@@ -526,6 +548,27 @@ const make = Effect.gen(function* () {
             });
           }
         }
+        if (
+          now - lastLoggedAt >=
+          Duration.toMillis(INSTALL_PROGRESS_LOG_EVERY)
+        ) {
+          const downloadingBytesNow = yield* measureDownloading(
+            downloadingDir(job),
+          );
+          const bytesPerMinute =
+            manifestBytes !== undefined && lastLoggedBytes !== undefined
+              ? manifestBytes - lastLoggedBytes
+              : null;
+          yield* Effect.logInfo("Install progress", {
+            jobId: job.jobId,
+            appId: job.appId,
+            ...manifestLogFields(),
+            downloadingBytes: downloadingBytesNow,
+            bytesPerMinute,
+          });
+          lastLoggedAt = now;
+          lastLoggedBytes = manifestBytes;
+        }
         if (fields !== undefined) {
           const state = [
             fields.BytesDownloaded,
@@ -544,8 +587,19 @@ const make = Effect.gen(function* () {
           lastActivity = activity;
           changedAt = now;
         }
-        if (now - changedAt >= Duration.toMillis(STALL_TIMEOUT))
+        if (now - changedAt >= Duration.toMillis(STALL_TIMEOUT)) {
+          const downloadingBytesNow = yield* measureDownloading(
+            downloadingDir(job),
+          );
+          yield* Effect.logWarning("Install stalled", {
+            jobId: job.jobId,
+            appId: job.appId,
+            ...manifestLogFields(),
+            downloadingBytes: downloadingBytesNow,
+            stalledForSeconds: Math.floor((now - changedAt) / 1000),
+          });
           return yield* new Abort({ reason: installReasons.stalled });
+        }
         yield* Effect.sleep(INSTALL_POLL);
       }
     });

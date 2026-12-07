@@ -909,11 +909,14 @@ const make = Effect.gen(function* () {
     Effect.suspend(() => {
       if (stageRank(stage) <= stageRank(session.stage)) return Effect.void;
       session.stage = stage;
-      return emit({
-        _tag: "SessionStage",
+      return Effect.logInfo("Session stage", {
         sessionId: session.sessionId,
         stage,
-      });
+      }).pipe(
+        Effect.andThen(
+          emit({ _tag: "SessionStage", sessionId: session.sessionId, stage }),
+        ),
+      );
     });
 
   /**
@@ -1229,6 +1232,10 @@ const make = Effect.gen(function* () {
   const finish = (session: Session) =>
     Effect.gen(function* () {
       session.phase = "stopping";
+      // Явная остановка (StopSession подхвачен гонкой) против игры, которая
+      // вышла сама (watchGame завершился первым) — для лога.
+      const stopRequested = yield* Deferred.isDone(session.stopRequested);
+      const reason = stopRequested ? "stopRequested" : "gameExited";
       let cloudSynced = false;
       if (session.gameRunning) {
         // Остановка посреди игры — итог замеров (игра закрылась сама — его уже
@@ -1293,6 +1300,7 @@ const make = Effect.gen(function* () {
       // До `settle`: с повторами уборки он может идти долго (зависший контейнер).
       yield* Effect.logInfo("Session stopped", {
         sessionId: session.sessionId,
+        reason,
         cloudSynced,
         profileSaved,
       });

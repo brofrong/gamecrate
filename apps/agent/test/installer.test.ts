@@ -1066,6 +1066,86 @@ describe("Installer", () => {
       }),
     ));
 
+  it("install logs progress once a minute with manifest bytes and speed", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    const MB = 1024 * 1024;
+    const manifest = (h: Harness, bytesDownloaded: number) => {
+      h.fake.state.manifest = acf({
+        appid: "736260",
+        StateFlags: "1026",
+        BytesToDownload: String(1000 * MB),
+        BytesDownloaded: String(bytesDownloaded),
+      });
+    };
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          manifest(h, 60 * MB);
+          yield* h.tick("1 minute");
+          manifest(h, 120 * MB);
+          yield* h.tick("1 minute");
+          manifest(h, 180 * MB);
+          yield* h.tick("1 minute");
+          const progress = logs.filter((line) =>
+            line.text.includes("Install progress"),
+          );
+          expect(progress).toHaveLength(3);
+          for (const line of progress) {
+            expect(line.text).toContain('jobId: "j1"');
+            expect(line.text).toContain("appId: 736260");
+            expect(line.text).toContain(`bytesPerMinute: ${60 * MB}`);
+          }
+        }),
+      {
+        // Манифест с нулевого байта — точка отсчёта для bytesPerMinute уже
+        // известна до первого лога (иначе первая строка была бы без скорости).
+        setup: (fake) => {
+          fake.state.manifest = acf({
+            appid: "736260",
+            StateFlags: "1026",
+            BytesToDownload: String(1000 * MB),
+            BytesDownloaded: "0",
+          });
+        },
+        logs,
+      },
+    );
+  });
+
+  it("stalled install logs last manifest state before abort", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          h.fake.state.manifest = acf({
+            appid: "736260",
+            StateFlags: "1026",
+            BytesToDownload: "88",
+            BytesDownloaded: "44",
+          });
+          yield* h.tick("2 seconds");
+          expect((yield* h.drain).map((r) => r._tag)).toEqual([
+            "InstallProgress",
+          ]);
+          yield* h.tick("10 minutes");
+          expect(yield* h.drain).toEqual([failed(installReasons.stalled)]);
+          const stalled = logs.find((line) =>
+            line.text.includes("Install stalled"),
+          );
+          expect(stalled?.text).toContain('jobId: "j1"');
+          expect(stalled?.text).toContain("bytesDownloaded: 44");
+          const match = stalled?.text.match(/stalledForSeconds: (\d+)/);
+          expect(match).not.toBeNull();
+          expect(Number(match?.[1])).toBeGreaterThanOrEqual(600);
+        }),
+      { logs },
+    );
+  });
+
   it("unexpected defect fails the job and removes the installer", () =>
     run(
       (h) =>

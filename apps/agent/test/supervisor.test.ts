@@ -580,6 +580,12 @@ const run = (
     readonly config?: Partial<AgentConfigValues>;
     /** `LogSink` (Task 6): нет — хвосты Steam/контейнера ничего не делают (как в проде без центральных логов). */
     readonly logSink?: LogSinkShape;
+    /**
+     * Минимальный уровень лога, попадающего в `fake.state.logged`. По
+     * умолчанию `"Warn"` (как было); тестам новых `Effect.logInfo` (этапы,
+     * «Session stopped») нужен `"All"`.
+     */
+    readonly minLogLevel?: "Warn" | "All";
   } = {},
 ) => {
   const fake = makeFake();
@@ -656,7 +662,10 @@ const run = (
           }),
         ]),
       ),
-      Effect.provideService(References.MinimumLogLevel, "Warn"),
+      Effect.provideService(
+        References.MinimumLogLevel,
+        options.minLogLevel ?? "Warn",
+      ),
       (effect) =>
         options.logSink === undefined
           ? effect
@@ -1142,6 +1151,67 @@ describe("SessionSupervisor", () => {
       }),
     ));
 
+  it("session stopped log carries reason gameExited when the game exits on its own", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          h.fake.state.cloud = 3;
+          yield* startReady(h);
+          h.fake.state.game = true;
+          yield* h.tick("5 seconds");
+          h.fake.state.game = false;
+          yield* h.tick("5 seconds");
+          yield* h.drain;
+          h.fake.state.cloud = 4;
+          yield* h.tick("2 seconds");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "Stopped",
+              sessionId: "s1",
+              cloudSynced: true,
+              profileSaved: true,
+            },
+          ]);
+          const stoppedLog = h.fake.state.logged.find((line) =>
+            line.includes("Session stopped"),
+          );
+          expect(stoppedLog).toContain('"s1"');
+          expect(stoppedLog).toContain("gameExited");
+        }),
+      () => {},
+      { minLogLevel: "All" },
+    ));
+
+  it("session stopped log carries reason stopRequested after an explicit StopSession", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* startReady(h);
+          h.fake.state.game = true;
+          yield* h.tick("5 seconds");
+          yield* h.drain;
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
+          yield* h.tick("0 seconds");
+          h.fake.state.cloud = 1;
+          yield* h.tick("2 seconds");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "Stopped",
+              sessionId: "s1",
+              cloudSynced: true,
+              profileSaved: true,
+            },
+          ]);
+          const stoppedLog = h.fake.state.logged.find((line) =>
+            line.includes("Session stopped"),
+          );
+          expect(stoppedLog).toContain('"s1"');
+          expect(stoppedLog).toContain("stopRequested");
+        }),
+      () => {},
+      { minLogLevel: "All" },
+    ));
+
   it("stop before the game ever ran stops at once without waiting for the cloud", () =>
     run((h) =>
       Effect.gen(function* () {
@@ -1197,6 +1267,25 @@ describe("SessionSupervisor", () => {
       (fake) => {
         fake.state.failCreate = true;
       },
+    ));
+
+  it("session failure log carries the reason", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds");
+          yield* h.drain;
+          const failedLog = h.fake.state.logged.find((line) =>
+            line.includes("Session failed"),
+          );
+          expect(failedLog).toContain('"s1"');
+          expect(failedLog).toContain(failReasons.dockerStart);
+        }),
+      (fake) => {
+        fake.state.failCreate = true;
+      },
+      { minLogLevel: "All" },
     ));
 
   it("failed create never removes an existing container of that name", () =>
@@ -2820,6 +2909,33 @@ describe("SessionSupervisor stages", () => {
           "visible",
         ];
       },
+    ));
+
+  it("every stage change is logged with sessionId", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds");
+          for (let i = 0; i < 5; i++) yield* h.tick("2 seconds");
+          const stageLogs = h.fake.state.logged.filter((line) =>
+            line.includes("Session stage"),
+          );
+          // Столько же строк, сколько этапов (computer..visible) из теста выше.
+          expect(stageLogs).toHaveLength(6);
+          for (const line of stageLogs) expect(line).toContain('"s1"');
+        }),
+      (fake) => {
+        fake.state.stages = [
+          "steam",
+          "login",
+          "login",
+          "prepare",
+          "loading",
+          "visible",
+        ];
+      },
+      { minLogLevel: "All" },
     ));
 
   it("stage polling slows down while the stage stays the same", () =>
