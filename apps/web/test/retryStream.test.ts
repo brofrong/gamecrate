@@ -3,7 +3,7 @@
 // страниц (`myGamesPage.test.tsx`, `queueWatcher.test.tsx`), так что сам комбинатор там
 // не проверить (ревью задачи 4, раунд 1, пункт 2). Короткая задержка (`DELAY_MS`) вместо
 // продовых 3 с (`DEFAULT_RETRY_DELAY_MS`), чтобы тесты не ждали.
-import { Cause, Effect, Exit, Stream } from "effect";
+import { Cause, Effect, Exit, Fiber, Stream } from "effect";
 import { describe, expect, it } from "bun:test";
 import {
   DEFAULT_RETRY_DELAY_MS,
@@ -92,5 +92,55 @@ describe("retryStreamUnless", () => {
 
     expect(result).toEqual([7]);
     expect(attempts).toBe(2);
+  });
+
+  it(
+    "много переподписок не накапливают слои (плоская реализация, ревью " +
+      "финала ветки, minor 1) — и фатальная ошибка после них всё ещё всплывает",
+    async () => {
+      let attempts = 0;
+      const N = 20_000;
+      const stream = retryStreamUnless<number, Unauthorized, never>(
+        () => {
+          attempts += 1;
+          return attempts <= N
+            ? Stream.fail<Unauthorized>({ _tag: "Unauthorized" })
+            : Stream.make(99);
+        },
+        () => false,
+        0,
+      );
+
+      const result = await Effect.runPromise(
+        Stream.runCollect(stream).pipe(Effect.timeout("10 seconds")),
+      );
+
+      expect(result).toEqual([99]);
+      expect(attempts).toBe(N + 1);
+    },
+  );
+
+  it("прерывание потребителя отменяет фоновый цикл переподписки (не виснет)", async () => {
+    let attempts = 0;
+    const stream = retryStreamUnless<number, Boom, never>(
+      () => {
+        attempts += 1;
+        return Stream.fail<Boom>({ _tag: "Boom" });
+      },
+      () => false,
+      50,
+    );
+
+    const exit = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(Stream.runCollect(stream));
+        yield* Effect.sleep(20);
+        yield* Fiber.interrupt(fiber);
+        return yield* Fiber.await(fiber);
+      }).pipe(Effect.timeout("1 second")),
+    );
+
+    expect(Exit.hasInterrupts(exit)).toBe(true);
+    expect(attempts).toBeGreaterThan(0);
   });
 });
