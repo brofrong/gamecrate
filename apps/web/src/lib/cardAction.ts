@@ -1,6 +1,6 @@
 // Действие кнопки «Играть»/«Установить»/«Вернуться в игру» (`play`/`resume`/`blocked`)
 // — чистая логика без React; используется кнопкой на странице игры (`GameHero`).
-import type { CloudStatus, SessionView } from "@cg/rpc";
+import { type CloudStatus, isFinishing, type SessionView } from "@cg/rpc";
 
 /** «Играть» у установленной игры, «Установить» у остальных — запрос один и тот же. */
 export function playLabel(cloud: CloudStatus): "Играть" | "Установить" {
@@ -43,16 +43,20 @@ export type LibraryPlay = {
  * остальных «Играть» неактивна (`blocked`). Иначе, если у игры сейчас нет
  * подходящего воркера (`available: false`, спека §3) — `unavailable`;
  * `resume`/`blocked` важнее `unavailable` (активная сессия уже где-то идёт).
+ * Сессия, которая уже завершается (`isFinishing`, задача 5 — мгновенный
+ * выход), для этой кнопки как активной и не было: «Вернуться в игру» не
+ * имеет смысла, а другие игры ею не блокируются.
  */
 export function cardAction(
   game: { appId: number; available: boolean },
   play: LibraryPlay,
 ): CardAction {
   const { active, startingAppId } = play;
-  if (active && active.appId === game.appId) {
+  const finishing = active != null && isFinishing(active);
+  if (active && !finishing && active.appId === game.appId) {
     return { kind: "resume", onResume: play.onResume };
   }
-  if (active) return { kind: "blocked" };
+  if (active && !finishing) return { kind: "blocked" };
   if (!game.available) return { kind: "unavailable" };
   return {
     kind: "play",

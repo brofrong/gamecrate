@@ -87,7 +87,9 @@ export function SessionStatus({
           icon={spinner}
           title="Сохраняем прогресс…"
           gameName={gameName}
-        />
+        >
+          <LibraryButton onLibrary={onLibrary} />
+        </StatusScreen>
       );
     case "ended":
       // Причина у `ended` — сессию закрыл сервер (таймаут запуска, игрок не

@@ -3,8 +3,8 @@
 // прототип `docs/brand/prototypes/app-home-mobile.html`). Ничего не рендерит для
 // терминальных состояний (`ended`/`failed`) — на деле `session.active` их и не
 // возвращает, но компонент проверяет сам, чтобы не зависеть от инварианта вызывающего.
-import { isTerminalSessionState, type SessionView } from "@cg/rpc";
-import { Gamepad2 } from "lucide-react";
+import { isFinishing, isTerminalSessionState, type SessionView } from "@cg/rpc";
+import { Gamepad2, Loader2 } from "lucide-react";
 import { GameCover, headerUrl } from "@/components/app/GameCover";
 import { Panel, PanelHeader } from "@/components/app/Panel";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,10 @@ export function ActiveSessionPanel({
 }) {
   if (isTerminalSessionState(session.state)) return null;
 
-  const label = stateLabel(session);
+  // Сессия уже доигрывает перед остановкой (§5 — мгновенный выход): никакого
+  // «Вернуться» — игрок уже в библиотеке, карточка только отражает ход остановки.
+  const finishing = isFinishing(session);
+  const label = finishing ? "завершается…" : stateLabel(session);
   const cover = {
     appId: session.appId,
     name: session.gameName,
@@ -62,13 +65,25 @@ export function ActiveSessionPanel({
           <span className="truncate text-[13px] font-semibold text-[#eef1ff]">
             {session.gameName}
           </span>
-          <span className="truncate text-[11px] text-[#3ddc97]">
-            {`● ${label}`}
+          <span className="flex items-center gap-1 truncate text-[11px] text-[#3ddc97]">
+            {finishing ? (
+              <Loader2 className="size-3 shrink-0 animate-spin" />
+            ) : (
+              "●"
+            )}{" "}
+            {label}
           </span>
         </div>
-        <Button type="button" size="sm" className="ml-auto" onClick={onResume}>
-          Вернуться
-        </Button>
+        {!finishing && (
+          <Button
+            type="button"
+            size="sm"
+            className="ml-auto"
+            onClick={onResume}
+          >
+            Вернуться
+          </Button>
+        )}
       </div>
     );
   }
@@ -81,16 +96,21 @@ export function ActiveSessionPanel({
       </div>
       <div className="flex flex-col">
         <span className="font-semibold text-[#eef1ff]">{session.gameName}</span>
-        <span className="text-sm text-[#3ddc97]">{label}</span>
+        <span className="flex items-center gap-1.5 text-sm text-[#3ddc97]">
+          {finishing && <Loader2 className="size-3.5 shrink-0 animate-spin" />}
+          {label}
+        </span>
       </div>
-      <Button
-        type="button"
-        variant="outline"
-        className="w-full"
-        onClick={onResume}
-      >
-        Вернуться в игру
-      </Button>
+      {!finishing && (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          onClick={onResume}
+        >
+          Вернуться в игру
+        </Button>
+      )}
     </Panel>
   );
 }

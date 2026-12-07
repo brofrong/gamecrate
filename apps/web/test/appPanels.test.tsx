@@ -364,6 +364,30 @@ describe("ActiveSessionPanel", () => {
     expect(screen.getByRole("button", { name: "Вернуться" })).toBeTruthy();
   });
 
+  it("finishing session shows завершается… and no resume button", () => {
+    const finishingCases = [
+      session({ state: "playing", stopRequested: true }),
+      session({ state: "stopping" }),
+    ];
+    for (const finishing of finishingCases) {
+      const full = render(
+        <ActiveSessionPanel session={finishing} onResume={() => {}} />,
+      );
+      expect(screen.getByText("завершается…")).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "Вернуться в игру" }),
+      ).toBeNull();
+      full.unmount();
+
+      const compact = render(
+        <ActiveSessionPanel session={finishing} onResume={() => {}} compact />,
+      );
+      expect(screen.getByText("завершается…")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Вернуться" })).toBeNull();
+      compact.unmount();
+    }
+  });
+
   it("renders nothing for a terminal session", () => {
     const { container } = render(
       <ActiveSessionPanel

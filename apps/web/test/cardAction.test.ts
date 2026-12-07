@@ -96,4 +96,14 @@ describe("cardAction", () => {
       onResume: play.onResume,
     });
   });
+
+  it("a finishing active session does not block or resume", () => {
+    const finishing: SessionView = { ...session, stopRequested: true };
+    const play: LibraryPlay = { ...basePlay, active: finishing };
+
+    // Та же игра: не «Вернуться в игру» — сессия уже завершается, как без неё.
+    expect(cardAction({ appId: 620, available: true }, play).kind).toBe("play");
+    // Другая игра: не заблокирована завершающейся сессией.
+    expect(cardAction({ appId: 10, available: true }, play).kind).toBe("play");
+  });
 });
