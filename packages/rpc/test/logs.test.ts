@@ -67,6 +67,14 @@ describe("safeFields", () => {
       LOG_FIELDS_MAX_BYTES,
     );
   });
+
+  it("masks secrets even past the depth cutoff", () => {
+    const workerToken = `cgw_${"x".repeat(40)}`;
+    const result = safeFields({
+      l1: { l2: { l3: { l4: { token: workerToken } } } },
+    });
+    expect(JSON.stringify(result)).not.toContain(workerToken);
+  });
 });
 
 describe("logMessageParts", () => {
@@ -83,6 +91,13 @@ describe("logMessageParts", () => {
     const plain = logMessageParts(["a", 1, "b"]);
     expect(plain.message).toBe("a 1 b");
     expect(plain.fields).toBeUndefined();
+  });
+
+  it("masks secrets inside the cause text", () => {
+    const cause = Cause.fail("login failed, Authorization: Bearer abc.def");
+    const result = logMessageParts(["Login failed"], cause);
+    expect(result.fields?.cause).toBeDefined();
+    expect(String(result.fields?.cause)).not.toContain("abc.def");
   });
 });
 

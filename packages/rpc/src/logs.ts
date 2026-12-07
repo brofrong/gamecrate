@@ -162,7 +162,11 @@ const toSafeValue = (
   if (value instanceof Date) return value.toISOString();
   if (typeof value === "string") return maskSecrets(value, extra);
   if (depth >= MAX_FIELDS_DEPTH) {
-    return typeof value === "object" ? safeJsonStringify(value) : value;
+    // Глубже не разбираем по ключам, но секреты внутри всё равно могли быть —
+    // маскируем сериализованный JSON целиком, тем же `extra`.
+    return typeof value === "object"
+      ? maskSecrets(safeJsonStringify(value), extra)
+      : value;
   }
   if (Array.isArray(value)) {
     return value.map((item) => toSafeValue(item, extra, depth + 1));
@@ -209,12 +213,17 @@ export const safeFields = (
  * (не строка → JSON); один объект среди остальных элементов становится
  * `fields` (через `safeFields`), остальные элементы дописываются к тексту
  * через пробел. Непустой `cause` добавляет `fields.cause = Cause.pretty(cause)`
- * (обрезанный до `LOG_FIELDS_MAX_BYTES`). Общий для логгеров агента (Task 5) и
- * оркестратора (Task 4), чтобы строка в БД выглядела одинаково для обоих.
+ * (замаскировано `maskSecrets` и обрезано до `LOG_FIELDS_MAX_BYTES` — в
+ * причину падения легко попадает секрет, например текст ошибки Steam с
+ * refresh-токеном). `extra` — те же точные значения секретов, что и у
+ * `maskSecrets`/`safeFields` (переменные окружения агента и т. п.); необязателен.
+ * Общий для логгеров агента (Task 5) и оркестратора (Task 4), чтобы строка в
+ * БД выглядела одинаково для обоих.
  */
 export const logMessageParts = (
   message: unknown,
   cause?: Cause.Cause<unknown>,
+  extra?: ReadonlyArray<string>,
 ): { message: string; fields?: Record<string, unknown> } => {
   const parts: ReadonlyArray<unknown> = Array.isArray(message)
     ? message
@@ -235,7 +244,7 @@ export const logMessageParts = (
       !Cause.isCause(part) &&
       !(part instanceof Date)
     ) {
-      fields = safeFields(part);
+      fields = safeFields(part, extra);
     } else {
       textParts.push(typeof part === "string" ? part : safeJsonStringify(part));
     }
@@ -243,7 +252,10 @@ export const logMessageParts = (
   if (cause !== undefined && cause.reasons.length > 0) {
     fields = {
       ...fields,
-      cause: truncateLine(Cause.pretty(cause), LOG_FIELDS_MAX_BYTES),
+      cause: truncateLine(
+        maskSecrets(Cause.pretty(cause), extra),
+        LOG_FIELDS_MAX_BYTES,
+      ),
     };
   }
   const text = textParts.join(" ");
