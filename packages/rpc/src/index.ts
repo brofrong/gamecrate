@@ -14,6 +14,7 @@ export * from "./agent";
 export * from "./auth";
 export * from "./cloud";
 export * from "./cloudBilling";
+export * from "./egs";
 export * from "./library";
 export * from "./loginMethods";
 export * from "./ownGames";

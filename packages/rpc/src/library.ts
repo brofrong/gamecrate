@@ -2,6 +2,7 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AuthMiddleware } from "./auth";
+import { EpicAccountState } from "./egs";
 import { OwnGameInfo } from "./ownGames";
 
 /**
@@ -56,7 +57,10 @@ export type CloudStatus = typeof CloudStatus.Type;
  * Игра в библиотеке пользователя. `coverUrl` — вертикальная обложка Steam
  * (`library_600x900_2x.jpg`); если она не загрузилась, фронт берёт `header.jpg`.
  * `lastPlayedAt` — ISO 8601 последней не-failed сессии пользователя в этой
- * игре, null — ещё не играл.
+ * игре, null — ещё не играл. `notRunnable` — игру нельзя запустить в
+ * GameCrate (план «Epic Games Store»: часть игр EGS несовместима с Proton/
+ * Linux), текст показывается вместо кнопки запуска; нет поля — игра
+ * запускается как обычно.
  */
 export const LibraryEntry = Schema.Struct({
   appId: Schema.Int,
@@ -66,8 +70,20 @@ export const LibraryEntry = Schema.Struct({
   coverUrl: Schema.String,
   cloud: CloudStatus,
   lastPlayedAt: Schema.NullOr(Schema.String),
+  notRunnable: Schema.optional(Schema.String),
 });
 export type LibraryEntry = typeof LibraryEntry.Type;
+
+/**
+ * Состояние привязки Epic Games в блоке библиотеки (план «Epic Games
+ * Store»): `state` — `ok`/`relink` (`EpicAccountState`), `syncing` —
+ * синхронизация библиотеки Epic идёт сейчас.
+ */
+export const EpicLibraryState = Schema.Struct({
+  state: EpicAccountState,
+  syncing: Schema.Boolean,
+});
+export type EpicLibraryState = typeof EpicLibraryState.Type;
 
 /**
  * Библиотека для экрана `/library`. `Private` — профиль Steam скрывает
@@ -77,14 +93,19 @@ export type LibraryEntry = typeof LibraryEntry.Type;
  * имени), за ними — открытые свои игры (по имени),
  * время последней синхронизации (ISO 8601, null — ещё не было) и
  * `steamProfile` — у пользователя привязан Steam (иначе библиотека своя,
- * не из Steam).
+ * не из Steam). `epic` — привязка Epic Games пользователя (план «Epic Games
+ * Store»); нет поля — магазин EGS выключен или аккаунт не привязан.
  */
 export const LibraryView = Schema.Union([
-  Schema.TaggedStruct("Private", { entries: Schema.Array(LibraryEntry) }),
+  Schema.TaggedStruct("Private", {
+    entries: Schema.Array(LibraryEntry),
+    epic: Schema.optional(EpicLibraryState),
+  }),
   Schema.TaggedStruct("Ready", {
     entries: Schema.Array(LibraryEntry),
     syncedAt: Schema.NullOr(Schema.String),
     steamProfile: Schema.Boolean,
+    epic: Schema.optional(EpicLibraryState),
   }),
 ]);
 export type LibraryView = typeof LibraryView.Type;
@@ -193,11 +214,29 @@ export const GameSessionEntry = Schema.Struct({
 export type GameSessionEntry = typeof GameSessionEntry.Type;
 
 /**
+ * Описание игры Epic Games Store для страницы игры (план «Epic Games
+ * Store»): `developer`/`description` — из каталога EGS, `null` — нет данных;
+ * `heroUrl` — широкая обложка (fallback — обычная `coverUrl` игры);
+ * `notRunnable` — та же причина, что в `LibraryEntry.notRunnable` (`null` —
+ * запускается как обычно).
+ */
+export const EgsGameInfo = Schema.Struct({
+  appName: Schema.String,
+  developer: Schema.NullOr(Schema.String),
+  description: Schema.NullOr(Schema.String),
+  heroUrl: Schema.NullOr(Schema.String),
+  notRunnable: Schema.NullOr(Schema.String),
+});
+export type EgsGameInfo = typeof EgsGameInfo.Type;
+
+/**
  * Страница игры `/app/game/<appId>` (спека 2026-10-27 §4.3). `details: null` —
  * Steam Store не ответил и кэша нет (или Steam игру не знает); фронт рисует то,
  * что есть. `inLibrary: false` — игры нет в библиотеке пользователя («В тренде»).
  * `own: null` — игра из Steam (обычная страница); есть — своя игра, фронт
  * показывает её вместо Steam-блоков («Фанатский ПК-порт», «Управление»).
+ * `egs` — игра Epic Games Store (план «Epic Games Store»), фронт показывает
+ * её вместо Steam-блоков описания; нет поля — игра из Steam или своя.
  */
 export const GameView = Schema.Struct({
   appId: Schema.Int,
@@ -215,6 +254,7 @@ export const GameView = Schema.Struct({
   /** Есть ли сейчас подходящий игре воркер для пользователя (спека §3). */
   available: Schema.Boolean,
   own: Schema.NullOr(OwnGameInfo),
+  egs: Schema.optional(EgsGameInfo),
 });
 export type GameView = typeof GameView.Type;
 

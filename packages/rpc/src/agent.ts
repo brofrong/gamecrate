@@ -235,6 +235,35 @@ export const SteamLoginSeed = Schema.Struct({
 export type SteamLoginSeed = typeof SteamLoginSeed.Type;
 
 /**
+ * Запуск игры Epic Games Store в сессии (план «Epic Games Store»):
+ * `appName` — код приложения EGS (`egs.app_name` каталога), `exchangeCode` —
+ * одноразовый код, которым агент входит в Legendary контейнера привязанным
+ * аккаунтом игрока (`Redacted` — как `SteamLoginSeed`, секрет по проводу
+ * всё же уходит агенту, но не печатается). `accountId`/`displayName` —
+ * аккаунт Epic, которым происходит вход (для журналов и экрана сессии).
+ */
+export const EgsLaunch = Schema.Struct({
+  appName: Schema.String,
+  exchangeCode: Schema.RedactedFromValue(Schema.String),
+  accountId: Schema.String,
+  displayName: Schema.String,
+});
+export type EgsLaunch = typeof EgsLaunch.Type;
+
+/**
+ * Установка игры Epic Games Store в общую библиотеку (план «Epic Games
+ * Store»): `appName` — код приложения EGS, `exchangeCode` — одноразовый код
+ * входа Legendary (`Redacted`, как `EgsLaunch`), `update` — переустановить
+ * уже установленную игру новой версией, а не ставить с нуля.
+ */
+export const EgsInstall = Schema.Struct({
+  appName: Schema.String,
+  exchangeCode: Schema.RedactedFromValue(Schema.String),
+  update: Schema.Boolean,
+});
+export type EgsInstall = typeof EgsInstall.Type;
+
+/**
  * Команда оркестратора агенту: поднять или погасить контейнер сессии,
  * запустить или отменить установку игры в общую библиотеку, удалить игру из
  * неё (`DeleteGame`, итог — `GameDeleted`/`GameDeleteFailed`; всё — роль
@@ -262,6 +291,10 @@ export type SteamLoginSeed = typeof SteamLoginSeed.Type;
  * `StartSession.maxBitrateMbps` — потолок битрейта Selkies (Мбит/с) из
  * действующего тарифа пользователя (спека 2026-11-10 §2, Task 8); нет поля
  * (старый оркестратор) — агент берёт потолок 40 Мбит/с.
+ * `StartSession.egs`/`InstallGame.egs` — есть, значит `appId` — игра Epic
+ * Games Store (план «Epic Games Store»): запускать/ставить её через
+ * Legendary указанным аккаунтом, а не Steam-клиентом; нет поля — обычный
+ * Steam-запуск/установка, как раньше.
  * `OpenTunnel` — открыть канал тоннеля стрима (спека 2026-11-09 §4):
  * WebSocket `/agent/tunnel/<tunnelId>` к оркестратору со своим токеном в
  * `Authorization: Bearer`, по нему — одно соединение с Selkies сессии
@@ -282,6 +315,7 @@ export const AgentCommand = Schema.Union([
     steamLoginResetAt: Schema.optional(Schema.String),
     ownGame: Schema.optional(OwnGamePackage),
     maxBitrateMbps: Schema.optional(Schema.Int),
+    egs: Schema.optional(EgsLaunch),
   }),
   Schema.TaggedStruct("StopSession", { sessionId: Schema.String }),
   Schema.TaggedStruct("InstallGame", {
@@ -292,6 +326,7 @@ export const AgentCommand = Schema.Union([
     steamLogin: Schema.NullOr(SteamLoginSeed),
     steamLoginTimeoutSeconds: Schema.Int,
     steamLoginResetAt: Schema.optional(Schema.String),
+    egs: Schema.optional(EgsInstall),
   }),
   Schema.TaggedStruct("CancelInstall", { jobId: Schema.String }),
   Schema.TaggedStruct("DeleteGame", { appId: Schema.Int }),
@@ -310,6 +345,14 @@ export type AgentCommand = typeof AgentCommand.Type;
  * владельцу задачи как есть (а не общую «Не удалось установить игру»).
  */
 export const steamLoginRequiredReason = "Войдите в Steam";
+
+/**
+ * Причина `InstallFailed` установки игры Epic Games Store, когда Legendary
+ * не смог войти переданным `exchangeCode` (код истёк или отозван). Показывается
+ * владельцу задачи как есть, как `steamLoginRequiredReason`.
+ */
+export const epicInstallLoginReason =
+  "Не удалось войти в Epic Games — подключите Epic заново";
 
 /**
  * Откуда пиковая VRAM сессии (спека §4.1): `process` — сумма памяти процессов

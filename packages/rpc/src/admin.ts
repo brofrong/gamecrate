@@ -13,6 +13,7 @@ import {
   CloudServerState,
   CloudSettings,
 } from "./cloud";
+import { EpicAccountState } from "./egs";
 import { InstallStage, SessionStage, SessionState } from "./session";
 import { SessionSettings } from "./settings";
 import { HourPack, HourPackInput, Tariff, TariffInput } from "./tariffs";
@@ -147,6 +148,35 @@ export const AdminGame = Schema.Struct({
 export type AdminGame = typeof AdminGame.Type;
 
 /**
+ * Игра Epic Games Store на сервере для админки (план «Epic Games Store»,
+ * вкладка «Игры»): те же поля, что у `AdminGame` (строка «сервер–игра»), плюс
+ * `appName` — код приложения EGS каталога; `blockedReason` — админ закрыл эту
+ * игру игрокам (`admin.games.setEgsBlocked`), текст — причина, показывается
+ * вместо кнопки запуска (`null` — не закрыта); `thirdParty` — DRM/лончер
+ * поверх EGS (EAC, Denuvo online и т. п., если игра требует его отдельно от
+ * Legendary), `null` — нет. Включение этого типа в `AdminGames.games`/
+ * `AdminGames.egs` и обработчик `admin.games.setEgsBlocked` — отдельная
+ * задача (здесь только тип, см. ruling контролёра задачи 1).
+ */
+export const AdminEgsGame = Schema.Struct({
+  workerId: Schema.String,
+  appId: Schema.Int,
+  name: Schema.String,
+  sizeBytes: Schema.Number,
+  installedAt: Schema.String,
+  lastLaunchAt: Schema.NullOr(Schema.String),
+  launches: Schema.Int,
+  activeSessions: Schema.Int,
+  installing: Schema.Boolean,
+  deleting: Schema.Boolean,
+  deleteError: Schema.NullOr(Schema.String),
+  appName: Schema.String,
+  blockedReason: Schema.NullOr(Schema.String),
+  thirdParty: Schema.NullOr(Schema.String),
+});
+export type AdminEgsGame = typeof AdminEgsGame.Type;
+
+/**
  * Своя сборка вне Steam для админки (раздел «Свои сборки», спека 2026-11-03
  * «Свои игры»). `slug`/`version` — текущий пакет из `own_games`;
  * `published` — открыта ли игра игрокам («Открыта игрокам»). `workers` — id
@@ -229,6 +259,20 @@ export const AdminUser = Schema.Struct({
   tariffName: Schema.String,
 });
 export type AdminUser = typeof AdminUser.Type;
+
+/**
+ * Привязанный аккаунт Epic Games пользователя для карточки в админке (план
+ * «Epic Games Store»): `state` — `ok`/`relink` (`EpicAccountState`),
+ * `syncedAt` — ISO 8601 последней синхронизации библиотеки Epic, `null` —
+ * ещё не было. Включение в `AdminUser.epic` и `admin.users.resetEpic` —
+ * отдельная задача (см. ruling контролёра задачи 1).
+ */
+export const AdminUserEpic = Schema.Struct({
+  displayName: Schema.String,
+  state: EpicAccountState,
+  syncedAt: Schema.NullOr(Schema.String),
+});
+export type AdminUserEpic = typeof AdminUserEpic.Type;
 
 /**
  * Тариф, остаток минут и история выдач/начислений пользователя (карточка
