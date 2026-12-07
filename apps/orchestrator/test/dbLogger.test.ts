@@ -166,4 +166,32 @@ describe("DbLogger", () => {
     expect(elapsedMs).toBeDefined();
     expect(elapsedMs as number).toBeLessThan(100);
   });
+
+  it("the final write at shutdown is bounded by a timeout", async () => {
+    // База, у которой insert зависает (не падает) — проверяет фикс по
+    // ревью: финализатор DbLogger.layer («последняя попытка записи») не
+    // должен держать закрытие скоупа слоя (а значит и остановку
+    // оркестратора) дольше DbLogger.FINAL_WRITE_TIMEOUT.
+    const fakeDb = {
+      insert: () => ({ values: () => Effect.never }),
+    } as unknown as Database;
+
+    const start = performance.now();
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* Effect.logInfo("shutdown-timeout-line");
+        }).pipe(
+          Effect.provideService(References.MinimumLogLevel, "Info"),
+          Effect.provide(DbLogger.layer),
+          Effect.provide(Layer.succeed(Db, fakeDb)),
+        ),
+      ),
+    );
+    const elapsed = performance.now() - start;
+    // Запас сверх самого таймаута — на интерпретацию/запуск, не на ожидание.
+    expect(elapsed).toBeLessThan(
+      Duration.toMillis(DbLogger.FINAL_WRITE_TIMEOUT) + 1000,
+    );
+  });
 });

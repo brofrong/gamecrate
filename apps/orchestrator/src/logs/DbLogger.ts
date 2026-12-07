@@ -32,6 +32,14 @@ const WRITE_INTERVAL = Duration.seconds(1);
 const WRITE_BATCH_SIZE = 500;
 /** Ошибка вставки — в консоль не чаще раза в минуту (висящая база не должна её заспамить). */
 const ERROR_LOG_INTERVAL = Duration.minutes(1);
+/**
+ * Предел последней попытки записи при остановке слоя (фикс по ревью: без
+ * этого предела зависшая, но не упавшая база — например, полуоткрытое TCP-
+ * соединение при SIGTERM — держит `catchCause`, который реагирует только на
+ * уже завершившуюся причину, и остановка `Layer.launch(Server)` не
+ * завершается никогда, что противоречит «не блокирует оркестратор».
+ */
+export const FINAL_WRITE_TIMEOUT = Duration.seconds(3);
 
 /** Грубая оценка размера строки для предела буфера — без похода в JSON.stringify на каждый байт. */
 const rowBytes = (row: NewLogRow): number =>
@@ -92,7 +100,10 @@ const make = Effect.gen(function* () {
       const now = Date.now();
       if (now - lastErrorAt < Duration.toMillis(ERROR_LOG_INTERVAL)) return;
       lastErrorAt = now;
-      console.error("[DbLogger] insert в logs не прошёл:", Cause.pretty(cause));
+      console.error(
+        "[DbLogger] insert в logs не прошёл:",
+        maskSecrets(Cause.pretty(cause)),
+      );
     });
 
   /**
@@ -125,8 +136,13 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
   // При остановке слоя — последняя попытка записи накопленного (лучшее
-  // усилие: одна попытка, без повторов, остановку дольше не тянет).
-  yield* Effect.addFinalizer(() => writeOnce);
+  // усилие: одна попытка, без повторов), но не дольше FINAL_WRITE_TIMEOUT —
+  // `catchCause` внутри `writeOnce` реагирует только на уже завершившуюся
+  // причину, а зависшая (не упавшая) вставка никогда её не даёт; `timeoutOption`
+  // молча прерывает попытку по истечении срока, и остановка слоя не висит.
+  yield* Effect.addFinalizer(() =>
+    writeOnce.pipe(Effect.timeoutOption(FINAL_WRITE_TIMEOUT), Effect.asVoid),
+  );
 
   return dbLogger;
 });

@@ -60,13 +60,20 @@ const QueueSnapshot = Layer.effectDiscard(
 /**
  * Логгер оркестратора в таблицу `logs` (`source: "orchestrator"`) и
  * ежедневная чистка этой таблицы (спека 2026-12-07 «Логи в админке», задача
- * 4). Подключается ниже ко всему дереву `Server` (через каскадное
+ * 4). `Layer.provideMerge` (не `Layer.mergeAll`) — `LogPruner` строится с уже
+ * готовым `DbLogger` как зависимостью, а не параллельно с ним: иначе фоновый
+ * цикл `LogPruner` не увидел бы обновлённый `Logger.CurrentLoggers`
+ * `DbLogger`, и строки «Logs pruned»/ошибки чистки в таблицу `logs` не
+ * попадали бы (фикс по ревью) — а именно это и есть смысл задачи: всё, что
+ * происходит, сохраняется. `provideMerge` при этом оставляет выход
+ * `DbLogger.layer` в составе `Logging`, так что экземпляр логгера — один.
+ * Подключается ниже ко всему дереву `Server` (через каскадное
  * `Layer.provide` — требование `Db` у `Logging` закрывает `Db.layer` в конце
  * той же цепочки), поэтому все фоновые слои (`Sessions`, `CloudScaler`,
  * `AgentHub`, http) логируют через него, а не только код оркестратора,
  * написанный после этой точки.
  */
-const Logging = Layer.mergeAll(DbLogger.layer, LogPruner.layer);
+const Logging = LogPruner.layer.pipe(Layer.provideMerge(DbLogger.layer));
 
 /**
  * Фоновая работа: подписки на хаб, таймеры сессий, планировщик и снимок
