@@ -301,21 +301,21 @@ describe("parseLegendaryLine", () => {
 describe("egsInstallSpec", () => {
   it("has no GPU, 2 GiB shm, legendary tmpfs and no exchange code in env", () => {
     const config = testConfig({ installScratchDir: Option.some("/raid/install") });
-    const spec = egsInstallSpec(config, { jobId: "j1", appName: "Hazelnut", update: false });
+    const spec = egsInstallSpec(config, { jobId: "j1", appId: 42, appName: "Hazelnut", update: false });
     expect(spec.gpus).toBe(false);
     expect(spec.shmSizeBytes).toBe(2 * 1024 * 1024 * 1024);
     expect(spec.tmpfs["/run/cg-legendary"]).toBe("mode=0700,uid=1000,size=64m");
     expect(spec.env).toEqual({ CG_EGS_APP: "Hazelnut", CG_EGS_MODE: "install" });
     expect(JSON.stringify(spec)).not.toContain("EXCH");
-    expect(spec.labels).toEqual({ "cg.install": "j1" });
+    expect(spec.labels).toEqual({ "cg.install": "j1", "cg.app": "42" });
     expect(spec.name).toBe("cg-i-j1");
   });
 
   it("binds the install scratch dir for a fresh install and the game dir for an update", () => {
     const config = testConfig({ installScratchDir: Option.some("/raid/install"), libraryDir: "/raid/lib" });
-    const fresh = egsInstallSpec(config, { jobId: "j1", appName: "Hazelnut", update: false });
+    const fresh = egsInstallSpec(config, { jobId: "j1", appId: 42, appName: "Hazelnut", update: false });
     expect(fresh.binds).toEqual(["/raid/install/egs-j1:/install"]);
-    const update = egsInstallSpec(config, { jobId: "j2", appName: "Hazelnut", update: true });
+    const update = egsInstallSpec(config, { jobId: "j2", appId: 42, appName: "Hazelnut", update: true });
     expect(update.binds).toEqual(["/raid/lib/steamapps/egs/Hazelnut:/install/Hazelnut"]);
     expect(update.env).toEqual({ CG_EGS_APP: "Hazelnut", CG_EGS_MODE: "update" });
   });

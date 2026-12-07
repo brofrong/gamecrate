@@ -58,8 +58,6 @@ import {
 import { FreeSpace, hasFreeSpace } from "./DiskSpace";
 import {
   EGS_APP_FILE,
-  EGS_CODE_DIR,
-  EGS_CODE_FILE,
   EGS_STALL_AFTER,
   EGS_STALL_KILL_CMD,
   egsGameDir,
@@ -69,6 +67,7 @@ import {
   egsScratchDir,
   findEgsGame,
   parseLegendaryLine,
+  putExchangeCode,
 } from "./egs/EgsGames";
 import {
   emptyTrash,
@@ -898,20 +897,11 @@ const make = Effect.gen(function* () {
       yield* docker
         .create(egsInstallSpec(config, job))
         .pipe(Effect.mapError(startFailed));
-      const mtime = Math.floor((yield* Clock.currentTimeMillis) / 1000);
       // Секрет распаковывается ровно здесь, прямо в тело запроса Docker —
       // ни в env контейнера, ни в лог/ошибку он не попадает.
-      yield* docker
-        .putArchive(
-          job.name,
-          EGS_CODE_DIR,
-          singleFileTar(
-            EGS_CODE_FILE,
-            new TextEncoder().encode(Redacted.value(job.exchangeCode)),
-            { uid: 1000, gid: 1000, mode: 0o400, mtime },
-          ),
-        )
-        .pipe(Effect.mapError(startFailed));
+      yield* putExchangeCode(docker, job.name, job.exchangeCode).pipe(
+        Effect.mapError(startFailed),
+      );
       yield* docker.start(job.name).pipe(Effect.mapError(startFailed));
       yield* emit({ _tag: "InstallStage", jobId: job.jobId, stage: "login" });
       return yield* watchEgs(job);

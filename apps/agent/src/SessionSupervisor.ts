@@ -34,7 +34,6 @@ import {
   Layer,
   Option,
   Queue,
-  Redacted,
   Ref,
   Result,
   Schema,
@@ -49,11 +48,7 @@ import {
   type DockerError,
   isGone,
 } from "./DockerClient";
-import {
-  EGS_CODE_DIR,
-  EGS_CODE_FILE,
-  EGS_LEGENDARY_TMPFS,
-} from "./egs/EgsGames";
+import { EGS_LEGENDARY_TMPFS, egsGameDir, putExchangeCode } from "./egs/EgsGames";
 import { parseGpuProcesses, parseNvidiaSmi } from "./hostProbe";
 import { HELPER_LABEL } from "./Helper";
 import { isValidId } from "./ids";
@@ -74,7 +69,6 @@ import {
 } from "./Overlay";
 import { FreeSpace, hasFreeSpace } from "./DiskSpace";
 import { PrefixTemplates } from "./PrefixTemplate";
-import { singleFileTar } from "./profile/codec";
 import { restoreProfile, saveProfile } from "./profile/HomeProfile";
 import type { ProfileCommitter } from "./profile/ProfileCommitter";
 import type { ProfileStore } from "./profile/ProfileStore";
@@ -124,13 +118,14 @@ export const CLOUD_TIMEOUT = Duration.seconds(60);
 export const CLOUD_POLL = Duration.seconds(2);
 export const STAGE_POLL = Duration.seconds(2);
 /**
- * Остановка своей игры: после SIGTERM ждём, пока уйдёт обёртка игры (игра
- * дописывает конфиг и сохранения — SoH пишет их по SIGTERM), опрос раз в
- * `OWN_GAME_EXIT_POLL`; дольше `OWN_GAME_EXIT_TIMEOUT` — предупреждение, и
- * профиль снимается как есть.
+ * Остановка своей игры или EGS-игры: ждём, пока уйдёт обёртка `cg-game-exit`
+ * (своя игра — после SIGTERM, она дописывает конфиг и сохранения сама, SoH
+ * пишет их по SIGTERM; EGS-игра — после `cg-egs-close`, то есть `wineserver
+ * -k`, без гарантии сохранения), опрос раз в `GAME_EXIT_POLL`; дольше
+ * `GAME_EXIT_TIMEOUT` — предупреждение, и профиль снимается как есть.
  */
-export const OWN_GAME_EXIT_TIMEOUT = Duration.seconds(15);
-export const OWN_GAME_EXIT_POLL = Duration.millis(500);
+export const GAME_EXIT_TIMEOUT = Duration.seconds(15);
+export const GAME_EXIT_POLL = Duration.millis(500);
 /**
  * Этап не меняется дольше этого — опрос реже (`STAGE_SLOW_POLL`): окно игры не
  * находится (лаунчер, нераспознанная игра), а скрипт на каждый вызов обходит процессы
@@ -184,6 +179,7 @@ export const failReasons = {
   profileTooLarge: "Профиль пользователя слишком большой (больше 200 МиБ)",
   noSpace: "На сервере закончилось место",
   ownGameMissing: "Игры нет на этом сервере",
+  egsUnsupported: "Образ сервера не поддерживает EGS-игры",
 } as const;
 
 /** Допустимый `sessionId`/`userId` (см. `ids.ts`). */
@@ -689,10 +685,10 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * Своя игра или EGS-игра после SIGTERM: ждёт, пока обёртка `cg-game-exit`
-   * уйдёт (игра вышла и конец записан), не дольше `OWN_GAME_EXIT_TIMEOUT` —
-   * иначе предупреждение. Контейнера нет — ждать нечего; сбой проверки — опрос
-   * продолжается.
+   * Своя игра после SIGTERM, EGS-игра после `cg-egs-close` (`wineserver -k`):
+   * ждёт, пока обёртка `cg-game-exit` уйдёт (игра вышла и конец записан), не
+   * дольше `GAME_EXIT_TIMEOUT` — иначе предупреждение. Контейнера нет — ждать
+   * нечего; сбой проверки — опрос продолжается.
    */
   const awaitGameExit = (session: Session) =>
     Effect.gen(function* () {
@@ -704,10 +700,10 @@ const make = Effect.gen(function* () {
           ),
         )
       )
-        yield* Effect.sleep(OWN_GAME_EXIT_POLL);
+        yield* Effect.sleep(GAME_EXIT_POLL);
     }).pipe(
       Effect.timeoutOrElse({
-        duration: OWN_GAME_EXIT_TIMEOUT,
+        duration: GAME_EXIT_TIMEOUT,
         orElse: () =>
           Effect.logWarning(
             "Game did not exit after SIGTERM, saving the profile anyway",
@@ -974,11 +970,14 @@ const make = Effect.gen(function* () {
    * образ) — одно предупреждение, и опрос
    * заканчивается: этап `prepare` (своя игра — `loading`) тогда сообщит
    * `watchGame`. Контейнера нет — опрос молча заканчивается: сбой сессии
-   * решают проверки Selkies и игры. Своя игра: `cg-session-stage --own`
-   * печатает и `computer` (обёртки ещё нет) — это ответ, а не сбой. Код 2 на
-   * `--own` (непонятный аргумент) — образ сессии без своих игр: его `cg-launch`
-   * не знает `CG_GAME` и запускает Steam, игры не будет — `Abort`
-   * (`ownGameMissing`). У Steam-игры код 2 — обычный сбой проверки.
+   * решают проверки Selkies и игры. Своя игра и EGS-игра: `cg-session-stage
+   * --own`/`--egs` печатают и `computer` (обёртки ещё нет) — это ответ, а не
+   * сбой. Код 2 на `--own` (непонятный аргумент) — образ сессии без своих
+   * игр: его `cg-launch` не знает `CG_GAME` и запускает Steam, игры не будет —
+   * `Abort` (`ownGameMissing`). Код 2 на `--egs` по той же причине — у скрипта
+   * нет ветки `--egs` (старый образ без поддержки EGS), он пробует разобрать
+   * `--egs` как числовой appid и падает на этом — `Abort` (`egsUnsupported`).
+   * У Steam-игры код 2 — обычный сбой проверки.
    */
   const watchStage = (session: Session) =>
     Effect.gen(function* () {
@@ -1011,6 +1010,20 @@ const make = Effect.gen(function* () {
                         new Abort({
                           reason: failReasons.ownGameMissing,
                           cause: "session image without own-game support",
+                        }),
+                      ),
+                    ),
+                  );
+                if (exitCode === 2 && isEgs(session))
+                  return Effect.logError(
+                    "Session image has no EGS support: cg-session-stage --egs exited with 2",
+                    { sessionId: session.sessionId },
+                  ).pipe(
+                    Effect.andThen(
+                      Effect.fail(
+                        new Abort({
+                          reason: failReasons.egsUnsupported,
+                          cause: "session image without EGS support",
                         }),
                       ),
                     ),
@@ -1293,8 +1306,9 @@ const make = Effect.gen(function* () {
             }),
           ),
         );
-        // Своя игра и EGS-игра дописывают сохранения по SIGTERM: профиль —
-        // после выхода обёртки `cg-game-exit`.
+        // Своя игра дописывает сохранения по SIGTERM; EGS-игру `cg-egs-close`
+        // просто прибивает (`wineserver -k`), без гарантии сохранения. В обоих
+        // случаях профиль снимаем только после выхода обёртки `cg-game-exit`.
         if (isOwn(session) || isEgs(session)) yield* awaitGameExit(session);
       }
       if (session.cloudBaseline !== undefined)
@@ -1501,20 +1515,10 @@ const make = Effect.gen(function* () {
       );
       yield* docker.create(spec).pipe(Effect.mapError(dockerStart));
       session.created = true;
-      if (egs !== undefined) {
-        const mtime = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-        yield* docker
-          .putArchive(
-            session.name,
-            EGS_CODE_DIR,
-            singleFileTar(
-              EGS_CODE_FILE,
-              new TextEncoder().encode(Redacted.value(egs.exchangeCode)),
-              { uid: 1000, gid: 1000, mode: 0o400, mtime },
-            ),
-          )
-          .pipe(Effect.mapError(dockerStart));
-      }
+      if (egs !== undefined)
+        yield* putExchangeCode(docker, session.name, egs.exchangeCode).pipe(
+          Effect.mapError(dockerStart),
+        );
       // Профиль, посев входа и старт — по одному монтированию volatile-слоёв.
       const from = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -1661,6 +1665,8 @@ const make = Effect.gen(function* () {
     if (!isValidId(command.userId)) return "userId";
     if (command.slot < 0 || command.slot >= config.slots) return "slot";
     if (command.udpPort !== config.udpPortBase + command.slot) return "udpPort";
+    if (command.egs !== undefined && !isValidId(command.egs.appName))
+      return "egs.appName";
     return undefined;
   };
 
@@ -1716,6 +1722,23 @@ const make = Effect.gen(function* () {
           sessionId: command.sessionId,
           ownGame: formatOwnGame(command.ownGame),
           gamesDir: Option.getOrUndefined(config.gamesDir),
+        });
+        yield* emit({
+          _tag: "Failed",
+          sessionId: command.sessionId,
+          reason: failReasons.ownGameMissing,
+        });
+        return;
+      }
+      // EGS-игра — только с уже установленной игрой на этом воркере (Docker не
+      // трогаем), как своя игра выше.
+      if (
+        command.egs !== undefined &&
+        !isDirectory(egsGameDir(config, command.egs.appName))
+      ) {
+        yield* Effect.logError("EGS game is missing", {
+          sessionId: command.sessionId,
+          appName: command.egs.appName,
         });
         yield* emit({
           _tag: "Failed",

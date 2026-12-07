@@ -6,7 +6,7 @@
 // запуска, ни выгрузка облака), игру заканчивает `cg-egs-close`/обёртка
 // `cg-game-exit`, а не `pkill` по `AppId=`.
 import { describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentCommand, AgentReport, ProfileCommit } from "@cg/rpc";
@@ -34,6 +34,7 @@ import { ProfileCommitter } from "../src/profile/ProfileCommitter";
 import { ProfileStore } from "../src/profile/ProfileStore";
 import {
   commands,
+  failReasons,
   gameCommands,
   SessionSupervisor,
   sessionSpec,
@@ -42,9 +43,34 @@ import {
 import { FreeSpace } from "../src/DiskSpace";
 import { PrefixTemplates } from "../src/PrefixTemplate";
 import { defaultHostProbe, HostProbe } from "../src/WorkerMonitor";
-import { tarOfFile, testConfig, unusedDocker } from "./fakes";
+import { tarOfFile, testConfig, testSteamLogin, unusedDocker } from "./fakes";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
+
+const decoder = new TextDecoder();
+
+/** Октальное ASCII-поле ustar (с замыкающим `\0`) → число. */
+const readOctal = (tar: Uint8Array, offset: number, length: number) =>
+  Number.parseInt(
+    decoder.decode(tar.subarray(offset, offset + length)).replace(/\0/g, "").trim(),
+    8,
+  );
+
+/**
+ * Разбирает единственную запись ustar-архива, который кладёт `putExchangeCode`
+ * (`singleFileTar`): имя, права, владелец и содержимое — чтобы проверить, что
+ * внутрь контейнера уходит именно код обмена, а не что-то ещё.
+ */
+const tarEntry = (tar: Uint8Array) => {
+  const size = readOctal(tar, 124, 12);
+  return {
+    name: decoder.decode(tar.subarray(0, 100)).replace(/\0.*$/s, ""),
+    mode: readOctal(tar, 100, 8),
+    uid: readOctal(tar, 108, 8),
+    gid: readOctal(tar, 116, 8),
+    data: tar.subarray(512, 512 + size),
+  };
+};
 
 /** Искусственный appId EGS-игры (план «Epic Games Store», диапазон 1.8e9–1.9e9). */
 const EGS_APP_ID = 1_800_000_777;
@@ -104,9 +130,26 @@ describe("sessionSpec for egs", () => {
   it("Steam sessionSpec is unchanged", () => {
     const config = testConfig({});
     const spec = sessionSpec(config, start, "pw");
-    expect(spec.env.CG_GAME).toBeUndefined();
-    expect(spec.env.CG_EGS_APP).toBeUndefined();
-    expect(spec.labels["cg.egs"]).toBeUndefined();
+    // Полный снимок env/labels (база до ветки EGS, commit 76efe53) — EGS не
+    // должна была задеть ни одного поля Steam-сессии.
+    expect(spec.env).toEqual({
+      CG_APP_ID: String(EGS_APP_ID),
+      SELKIES_WEBRTC_UDP_MUX_PORT: "59001",
+      SELKIES_WEBRTC_PUBLIC_IP: "203.0.113.7",
+      PASSWD: "pw",
+      SELKIES_MANUAL_WIDTH: "1920",
+      SELKIES_MANUAL_HEIGHT: "1080",
+      DISPLAY_SIZEW: "1920",
+      DISPLAY_SIZEH: "1080",
+      SELKIES_VIDEO_BITRATE: "10000,2000-40000",
+    });
+    expect(spec.labels).toEqual({
+      "cg.session": "s1",
+      "cg.slot": "1",
+      "cg.app": String(EGS_APP_ID),
+      "cg.user": "u1",
+      "cg.base-version": "",
+    });
     expect(spec.tmpfs).toEqual({
       "/dev/input": "mode=1777,size=64k,nosuid,nodev,noexec",
     });
@@ -126,6 +169,20 @@ describe("gameCommands for egs", () => {
   });
 });
 
+/** Подхваченный контейнер EGS-игры `a` с меткой `cg.egs`. */
+const egsContainer: ContainerInfo = {
+  name: "cg-session-a",
+  labels: {
+    "cg.session": "a",
+    "cg.slot": "1",
+    "cg.app": String(EGS_APP_ID),
+    "cg.user": "ua",
+    "cg.base-version": "3",
+    "cg.egs": egsLaunch.appName,
+  },
+  running: true,
+};
+
 /** Фейковый dockerd, хранилище профилей и оркестратор для сессии EGS-игры. */
 const makeFake = () => {
   const scratch = mkdtempSync(join(tmpdir(), "cg-egs-session-"));
@@ -142,6 +199,8 @@ const makeFake = () => {
     helpers: [] as ContainerInfo[],
     volumes: [] as string[],
     put: [] as Array<{ container: string; path: string; tar: Uint8Array }>,
+    /** `putArchive` (код обмена) отвечает ошибкой — проверка failure-пути. */
+    putArchiveFails: false,
     packed: bytes("session-home-tar"),
     packExit: 0,
     uploaded: [] as Array<{ userId: string; tar: Uint8Array }>,
@@ -212,9 +271,14 @@ const makeFake = () => {
         return [];
       }),
     putArchive: (container, path, tar) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         record(`putArchive ${container} ${path}`);
         state.put.push({ container, path, tar });
+        return state.putArchiveFails
+          ? Effect.fail(
+              new DockerError({ operation: "putArchive", message: "disk full" }),
+            )
+          : Effect.void;
       }),
     getArchive: (container, path) =>
       Effect.suspend(() => {
@@ -264,6 +328,12 @@ const makeFake = () => {
               exitCode: state.game ? 0 : 1,
               stdout: state.game ? "42\n" : "",
             });
+          // EGS-сессия никогда не выгружает облако Steam, но счётчик должен
+          // быть настоящим (а не просто неинкрементируемым полем) — на случай,
+          // если регрессия когда-нибудь заставит код снова дёрнуть grep.
+          case "grep":
+            state.cloudChecks++;
+            return Effect.succeed({ exitCode: 1, stdout: "0\n" });
           case "cat":
             if (cmd.join(" ") !== "cat /tmp/cg-game-exit")
               return Effect.succeed({ exitCode: 2, stdout: "" });
@@ -289,7 +359,8 @@ const makeFake = () => {
           case "/usr/local/bin/cg-profile-pack":
             return Effect.succeed({ exitCode: state.packExit, stdout: "" });
           // Steam не трогаем у EGS-игры: вход/параметры запуска/выгрузка облака
-          // не должны вызываться вовсе (тест 4 проверяет их отсутствие в calls).
+          // не должны вызываться вовсе (тест «exchange code never appears in
+          // agent logs» и «egs game exit» проверяют их отсутствие в calls).
           default:
             return Effect.succeed({ exitCode: 127, stdout: "" });
         }
@@ -323,15 +394,21 @@ interface Harness {
   readonly fake: Fake;
   readonly supervisor: SessionSupervisorShape;
   readonly drain: Effect.Effect<Array<AgentReport>>;
+  readonly drainAll: Effect.Effect<Array<AgentReport>>;
   readonly tick: (duration: Duration.Input) => Effect.Effect<void>;
 }
 
 /** Супервизор на фейках и TestClock; `logs`, если дан, собирает текст всех записей лога. */
 const run = (
   body: (h: Harness) => Effect.Effect<void, unknown>,
-  options: { readonly logs?: Array<string> } = {},
+  setup: (fake: Fake) => void = () => {},
+  options: {
+    readonly logs?: Array<string>;
+    readonly config?: Partial<AgentConfigValues>;
+  } = {},
 ) => {
   const fake = makeFake();
+  setup(fake);
   const program = Effect.gen(function* () {
     const context = yield* Layer.build(
       SessionSupervisor.layer.pipe(
@@ -339,12 +416,16 @@ const run = (
         Layer.provide(Layer.succeed(ProfileStore, fake.store)),
         Layer.provide(Layer.succeed(ProfileCommitter, fake.committer)),
         Layer.provide(
-          Layer.succeed(AgentConfig, testConfig({ scratchDir: fake.state.scratch })),
+          Layer.succeed(
+            AgentConfig,
+            testConfig({ scratchDir: fake.state.scratch, ...options.config }),
+          ),
         ),
       ),
     );
     const supervisor = Context.get(context, SessionSupervisor);
-    const drain = Queue.clear(supervisor.reports).pipe(
+    const drainAll = Queue.clear(supervisor.reports);
+    const drain = drainAll.pipe(
       Effect.map((reports) =>
         reports.filter(
           (report) => report._tag !== "SessionStage" && report._tag !== "SessionMetrics",
@@ -357,7 +438,7 @@ const run = (
         for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
       });
     yield* tick("0 seconds");
-    yield* body({ fake, supervisor, drain, tick });
+    yield* body({ fake, supervisor, drain, drainAll, tick });
   });
   const logs = options.logs;
   return Effect.runPromise(
@@ -401,6 +482,34 @@ const run = (
   );
 };
 
+/**
+ * `run`, но с настоящим каталогом EGS-игры на диске — с ним `start()` проходит
+ * новую проверку `egsGameDir` (Ruling L, второй пункт). `withGame: false` —
+ * каталог не создаётся, для проверки обратного случая.
+ */
+const runEgs = async (
+  body: (h: Harness) => Effect.Effect<void, unknown>,
+  setup: (fake: Fake) => void = () => {},
+  options: {
+    readonly logs?: Array<string>;
+    readonly withGame?: boolean;
+  } = {},
+) => {
+  const libraryDir = mkdtempSync(join(tmpdir(), "cg-egs-library-"));
+  try {
+    if (options.withGame !== false)
+      mkdirSync(join(libraryDir, "steamapps", "egs", egsLaunch.appName), {
+        recursive: true,
+      });
+    await run(body, setup, {
+      ...(options.logs !== undefined && { logs: options.logs }),
+      config: { libraryDir },
+    });
+  } finally {
+    rmSync(libraryDir, { recursive: true, force: true });
+  }
+};
+
 /** Вызовы после первого `from` (включительно). */
 const callsFrom = (fake: Fake, from: string) =>
   fake.state.calls.slice(fake.state.calls.indexOf(from));
@@ -412,11 +521,30 @@ const held = (id: string) => [
   `start cg-s-${id}-hold`,
 ];
 
+/** Остановка контейнера сессии `id` с сохранённым профилем: удалить его и слои. */
+const removedWithLayers = (id: string) => [
+  `stop cg-session-${id} 15`,
+  `remove cg-session-${id}`,
+  `removeVolume cg-s-${id}-client`,
+  `removeVolume cg-s-${id}-apps`,
+  `remove cg-s-${id}-cleanup`,
+  `create cg-s-${id}-cleanup`,
+  `start cg-s-${id}-cleanup`,
+  `wait cg-s-${id}-cleanup`,
+  `remove cg-s-${id}-cleanup`,
+];
+
 describe("EGS session lifecycle", () => {
   it("start puts exchange code before docker start and never seeds Steam login", () =>
-    run((h) =>
+    runEgs((h) =>
       Effect.gen(function* () {
-        yield* h.supervisor.handle(egsStart);
+        // Как у настоящей Steam-сессии: steamLogin и его сброс заданы, но для
+        // EGS-игры посев и сброс должны быть пропущены целиком.
+        yield* h.supervisor.handle({
+          ...egsStart,
+          steamLogin: testSteamLogin(),
+          steamLoginResetAt: "2026-11-03T10:00:00.000Z",
+        });
         yield* h.tick("0 seconds");
         expect(yield* h.drain).toEqual([
           { _tag: "StreamReady", sessionId: "s1", streamUrl },
@@ -431,13 +559,23 @@ describe("EGS session lifecycle", () => {
         ]);
         // Код обмена кладётся файлом в контейнер — не сеется ни в Steam, ни иначе.
         expect(h.fake.state.put).toHaveLength(1);
-        expect(h.fake.state.put[0]?.path).toBe("/var/lib/cg-egs");
+        const put = h.fake.state.put[0];
+        expect(put?.container).toBe("cg-session-s1");
+        expect(put?.path).toBe("/var/lib/cg-egs");
+        const entry = tarEntry(put!.tar);
+        expect(entry.name).toBe("exchange-code");
+        expect(decoder.decode(entry.data)).toBe(
+          Redacted.value(egsLaunch.exchangeCode),
+        );
+        expect(entry.mode).toBe(0o400);
+        expect(entry.uid).toBe(1000);
+        expect(entry.gid).toBe(1000);
       }),
     ));
 
   it("exchange code never appears in agent logs", () => {
     const logs: Array<string> = [];
-    return run(
+    return runEgs(
       (h) =>
         Effect.gen(function* () {
           yield* h.supervisor.handle(egsStart);
@@ -454,12 +592,44 @@ describe("EGS session lifecycle", () => {
           const raw = Redacted.value(egsLaunch.exchangeCode);
           expect(logs.some((line) => line.includes(raw))).toBe(false);
         }),
+      undefined,
+      { logs },
+    );
+  });
+
+  it("exchange code is absent from spec and logs when putArchive fails", () => {
+    const logs: Array<string> = [];
+    return runEgs(
+      (h) =>
+        Effect.gen(function* () {
+          h.fake.state.putArchiveFails = true;
+          yield* h.supervisor.handle(egsStart);
+          yield* h.tick("0 seconds");
+          const reports = yield* h.drainAll;
+          expect(
+            reports.some(
+              (report) =>
+                report._tag === "Failed" && report.reason === failReasons.dockerStart,
+            ),
+          ).toBe(true);
+          const raw = Redacted.value(egsLaunch.exchangeCode);
+          expect(logs.some((line) => line.includes(raw))).toBe(false);
+          // Контейнер успел быть создан (putArchive идёт после create) — код
+          // обмена не должен всплыть ни в его env, ни в его метках.
+          const spec = h.fake.state.created.find(
+            (created) => created.name === "cg-session-s1",
+          );
+          expect(spec).toBeDefined();
+          expect(JSON.stringify(spec?.env ?? {})).not.toContain(raw);
+          expect(JSON.stringify(spec?.labels ?? {})).not.toContain(raw);
+        }),
+      undefined,
       { logs },
     );
   });
 
   it("egs game exit ends session without Steam shutdown", () =>
-    run((h) =>
+    runEgs((h) =>
       Effect.gen(function* () {
         yield* h.supervisor.handle(egsStart);
         yield* h.tick("0 seconds");
@@ -487,5 +657,94 @@ describe("EGS session lifecycle", () => {
           "exec cg-session-s1 /usr/local/bin/cg-steam-shutdown",
         );
       }),
+    ));
+
+  it("EGS game without an installed copy fails with ownGameMissing, no docker calls", () =>
+    runEgs(
+      (h) =>
+        Effect.gen(function* () {
+          const before = h.fake.state.dockerCalls;
+          yield* h.supervisor.handle(egsStart);
+          yield* h.tick("0 seconds");
+          expect(yield* h.drainAll).toEqual([
+            { _tag: "Failed", sessionId: "s1", reason: failReasons.ownGameMissing },
+          ]);
+          expect(h.fake.state.dockerCalls).toBe(before);
+          expect(yield* h.supervisor.snapshot).toEqual([]);
+        }),
+      undefined,
+      { withGame: false },
+    ));
+
+  it("EGS session on an image without EGS support (stage exit 2) fails with egsUnsupported", () =>
+    runEgs(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(egsStart);
+          yield* h.tick("0 seconds");
+          // Старый образ: cg-session-stage не знает `--egs` и выходит с 2.
+          const reports = yield* h.drainAll;
+          expect(reports.at(-1)).toEqual({
+            _tag: "Failed",
+            sessionId: "s1",
+            reason: failReasons.egsUnsupported,
+          });
+          expect(h.fake.state.calls).toContain("stop cg-session-s1 15");
+          expect(
+            h.fake.state.logged.filter((line) => line.includes("no EGS support")),
+          ).toHaveLength(1);
+          expect(yield* h.supervisor.snapshot).toEqual([]);
+        }),
+      (fake) => {
+        fake.state.stages = [{ exitCode: 2 }];
+      },
+    ));
+
+  it("adopts an EGS session after agent restart: EGS commands, no cloud baseline", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          expect(yield* h.supervisor.snapshot).toEqual([
+            {
+              sessionId: "a",
+              slot: 1,
+              streamUrl: "http://cg-session-a:8080",
+              gameRunning: true,
+            },
+          ]);
+          yield* h.drain;
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "a" });
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "Stopped",
+              sessionId: "a",
+              cloudSynced: false,
+              profileSaved: true,
+            },
+          ]);
+          // Команда закрытия — EGS (cg-egs-close), не pkill по AppId=/своей игре.
+          expect(
+            callsFrom(h.fake, "exec cg-session-a /usr/local/bin/cg-egs-close"),
+          ).toEqual([
+            "exec cg-session-a /usr/local/bin/cg-egs-close",
+            "exec cg-session-a /usr/local/bin/cg-profile-pack",
+            "archiveSize cg-session-a /tmp/cg-profile.tar",
+            "getArchive cg-session-a /tmp/cg-profile.tar",
+            "store.put ua",
+            "commit profiles/ua/new.cgp",
+            ...removedWithLayers("a"),
+          ]);
+          // Облака у EGS нет вовсе: подхват не считал базовый cloudCount, а
+          // остановка не грепала журнал Steam.
+          expect(h.fake.state.cloudChecks).toBe(0);
+        }),
+      (fake) => {
+        mkdirSync(join(fake.state.scratch, "a", "client", "upper"), {
+          recursive: true,
+        });
+        fake.state.game = true;
+        fake.state.existing = [egsContainer];
+      },
     ));
 });

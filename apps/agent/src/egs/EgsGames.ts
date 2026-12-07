@@ -5,11 +5,12 @@
 // Task 3 (images/session/cg-egs-install, cg-egs-meta).
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { Duration, Option } from "effect";
+import { Clock, Duration, Effect, Option, Redacted } from "effect";
 import type { AgentConfigValues } from "../config";
-import type { ContainerSpec } from "../DockerClient";
+import type { ContainerSpec, DockerClientShape } from "../DockerClient";
 import { helperSpec } from "../Helper";
 import { INSTALL_LABEL } from "../Installer";
+import { singleFileTar } from "../profile/codec";
 
 /** Каталог EGS-игр библиотеки: `<LIBRARY_DIR>/steamapps/egs`. */
 export const egsGamesDir = (config: AgentConfigValues) =>
@@ -166,6 +167,33 @@ export const egsScratchDir = (config: AgentConfigValues, jobId: string) =>
 export const EGS_CODE_DIR = "/var/lib/cg-egs";
 export const EGS_CODE_FILE = "exchange-code";
 
+/**
+ * Код обмена EGS в созданный (можно ещё не запущенный) контейнер: единое
+ * место распаковки секрета — `Redacted.value` вызывается только здесь,
+ * дальше код уходит прямо в тело `putArchive`, не оседая ни в env/метках
+ * контейнера, ни в логе/ошибке (их видит `Installer`/`SessionSupervisor`,
+ * вызывающий этот хелпер). Используют установщик (`downloadEgs`) и
+ * сессия EGS-игры (`launch`) — раньше логика была продублирована в обоих.
+ */
+export const putExchangeCode = (
+  docker: Pick<DockerClientShape, "putArchive">,
+  container: string,
+  code: Redacted.Redacted<string>,
+) =>
+  Effect.gen(function* () {
+    const mtime = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+    yield* docker.putArchive(
+      container,
+      EGS_CODE_DIR,
+      singleFileTar(EGS_CODE_FILE, new TextEncoder().encode(Redacted.value(code)), {
+        uid: 1000,
+        gid: 1000,
+        mode: 0o400,
+        mtime,
+      }),
+    );
+  });
+
 const EGS_ENTRYPOINT = "/usr/local/bin/cg-egs-install";
 const EGS_SHM_BYTES = 2 * 1024 * 1024 * 1024;
 export const EGS_TMPFS_DIR = "/run/cg-legendary";
@@ -195,16 +223,19 @@ export const EGS_STALL_KILL_CMD: ReadonlyArray<string> = [
 /**
  * Контейнер-установщик EGS-игры: образ сессии без GPU (`helperSpec`), но с
  * настоящей сетью (Legendary качает из интернета — не `"none"`, как у
- * помощников) и меткой установки `cg.install=<jobId>` (не `cg.helper`).
+ * помощников) и меткой установки `cg.install=<jobId>` (не `cg.helper`), а
+ * также меткой `cg.app=<appId>` (как у сессии) — по ней `PrefixTemplate`
+ * видит, что игра занята установкой/обновлением, и не трогает её шаблон.
  * `install` — бинд свежего каталога scratch в `/install`; `update` — бинд
  * самой установленной игры в `/install/<appName>` (Legendary обновит её на
  * месте). Код обмена не передаётся: он секрет и кладётся отдельно
- * `putArchive` в `EGS_CODE_DIR` (вызывающий код), в env его нет.
+ * `putExchangeCode` (вызывающий код), в env его нет.
  */
 export const egsInstallSpec = (
   config: AgentConfigValues,
   job: {
     readonly jobId: string;
+    readonly appId: number;
     readonly appName: string;
     readonly update: boolean;
   },
@@ -224,6 +255,6 @@ export const egsInstallSpec = (
       : [`${egsScratchDir(config, job.jobId)}:/install`],
   }),
   network: config.sessionNetwork,
-  labels: { [INSTALL_LABEL]: job.jobId },
+  labels: { [INSTALL_LABEL]: job.jobId, "cg.app": String(job.appId) },
   shmSizeBytes: EGS_SHM_BYTES,
 });
