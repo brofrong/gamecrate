@@ -8,6 +8,7 @@ import {
   type StreamSettings,
 } from "@cg/rpc";
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { focusStream, focusStreamOnClick } from "@/lib/fullscreen";
 import { createSelkiesBridge, type SelkiesBridge } from "@/lib/selkiesBridge";
 import { useStreamStats } from "@/lib/useStreamStats";
 import type { StreamSettingsControl } from "@/lib/useStreamSettings";
@@ -110,6 +111,16 @@ function StreamFrame({
 }) {
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(retry.current), []);
+
+  // Клавиатура — игре: экран загрузки снят (или стрим открыт сразу) — фокус в iframe, а клик по
+  // игре возвращает его, если он остался на странице. Без этого в Zen (Firefox) игра загружалась
+  // без клавиатуры — мышь работала, клавиши нет до перезагрузки страницы (2026-12-07).
+  useEffect(() => {
+    const frame = ref.current;
+    if (frame === null || hidden) return;
+    focusStream(frame);
+    return focusStreamOnClick(frame);
+  }, [ref, hidden]);
 
   return (
     <iframe

@@ -538,6 +538,25 @@ describe("session", () => {
     expect(screen.getByRole("button", { name: "Меню" })).toBeTruthy();
   });
 
+  it("the stream gets the keyboard when the loading screen goes away", () => {
+    // Zen (2026-12-07): игра загрузилась, клавиши оставались на странице до перезагрузки.
+    const focus = spyOn(HTMLIFrameElement.prototype, "focus");
+    try {
+      const { container, rerender } = renderPlayer(
+        view("playing", { stage: "loading" }),
+      );
+      const frame = streamFrame(container);
+      expect(frame?.hasAttribute("inert")).toBe(true);
+      expect(focus).not.toHaveBeenCalled();
+
+      rerenderPlayer(rerender, view("playing", { stage: "visible" }));
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(focus.mock.contexts[0]).toBe(frame);
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
   it("show screen reveals the stream and stays revealed", () => {
     const { container, rerender } = renderPlayer(
       view("starting", { stage: "login" }),

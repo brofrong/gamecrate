@@ -132,6 +132,42 @@ export function focusStream(frame: HTMLIFrameElement | null): void {
 }
 
 /**
+ * Клик по игре отдаёт ей клавиатуру, если фокус остался на странице. В Zen (Firefox) клик по
+ * стриму фокус в iframe не переносил: мышь работала, клавиши — нет, до перезагрузки страницы
+ * (2026-12-07). Слушает `pointerdown` в документе iframe (тот же origin) и переподписывается на
+ * каждую загрузку iframe; когда фокус уже в стриме, его не трогает. Возвращает «стоп».
+ */
+export function focusStreamOnClick(frame: HTMLIFrameElement): () => void {
+  let detachDocument = () => {};
+
+  const attach = () => {
+    detachDocument();
+    detachDocument = () => {};
+    let doc: Document | null;
+    try {
+      doc = frame.contentDocument;
+    } catch {
+      return;
+    }
+    if (doc === null) return;
+    const target = doc;
+    const onPointerDown = () => {
+      if (frame.ownerDocument.activeElement !== frame) focusStream(frame);
+    };
+    target.addEventListener("pointerdown", onPointerDown, true);
+    detachDocument = () =>
+      target.removeEventListener("pointerdown", onPointerDown, true);
+  };
+
+  attach();
+  frame.addEventListener("load", attach);
+  return () => {
+    frame.removeEventListener("load", attach);
+    detachDocument();
+  };
+}
+
+/**
  * Захват мыши (его отказ — не ошибка: мышь захватит первый клик по игре), полный экран на
  * `root`, захват клавиш (отказ — тоже не ошибка: остаётся обычный полный экран) и фокус в стрим.
  * Мышь — до полного экрана, в том же жесте: Chrome тратит жест пользователя на
