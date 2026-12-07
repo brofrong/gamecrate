@@ -37,6 +37,7 @@ import {
   Option,
   Queue,
   Result,
+  Scope,
   Semaphore,
 } from "effect";
 import { AgentConfig, type AgentConfigValues } from "./config";
@@ -56,6 +57,7 @@ import {
   TrashMoveError,
 } from "./GameRemoval";
 import { isValidId } from "./ids";
+import { startTails, STEAM_LOG_FILES, type TailHandle } from "./logs/tails";
 import {
   cleanup,
   holdName,
@@ -380,6 +382,8 @@ interface Job {
    * запуске не было.
    */
   loginResetAt: string | undefined;
+  /** Хвосты журналов Steam контейнера (Task 6); `undefined` — ещё не начаты. */
+  tails: TailHandle | undefined;
 }
 
 type Services = AgentConfig | DockerClient | ProfileStore | ProfileCommitter;
@@ -692,6 +696,16 @@ const make = Effect.gen(function* () {
         steamLoginSeeded: job.seeded,
         steamLoginCleared: job.loginResetAt !== undefined,
       });
+      job.tails = yield* startTails({
+        container: job.name,
+        overlays: job.overlays,
+        files: STEAM_LOG_FILES.install,
+        meta: { installJobId: job.jobId },
+        fromNow: false,
+      }).pipe(
+        Effect.provideService(DockerClient, docker),
+        Effect.provideService(Scope.Scope, scope),
+      );
       yield* emit({ _tag: "InstallStage", jobId: job.jobId, stage: "login" });
       yield* waitForSteamLogon(job, logOffset);
       // Вход принят, но до скачивания Steam ещё десятки секунд готовится
@@ -733,6 +747,9 @@ const make = Effect.gen(function* () {
           stage: saved.failure.stage,
           error: saved.failure.message,
         });
+      // Хвосты журналов дочитываются до конца раньше остановки контейнера —
+      // иначе последние строки Steam и его stdout/stderr потеряются.
+      yield* job.tails?.finish ?? Effect.void;
       const stopFailed = (cause: unknown) =>
         new Abort({ reason: installReasons.stop, cause });
       yield* docker
@@ -808,6 +825,8 @@ const make = Effect.gen(function* () {
         reason: abort.reason,
         cause: abort.cause,
       });
+      // До удаления контейнера — дочитать хвосты журналов (best-effort).
+      yield* job.tails?.finish ?? Effect.void;
       const removed = yield* docker.remove(job.name).pipe(
         Effect.as(true),
         Effect.catchTag("DockerError", (error) =>
@@ -900,6 +919,7 @@ const make = Effect.gen(function* () {
         seeded: false,
         seedPutAt: undefined,
         loginResetAt: undefined,
+        tails: undefined,
       };
       current = job;
       yield* Effect.logInfo("InstallGame accepted", {

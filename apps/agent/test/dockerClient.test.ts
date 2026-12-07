@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Stream } from "effect";
 import {
   type ContainerSpec,
   DockerClient,
@@ -246,6 +246,40 @@ describe("DockerClient", () => {
     expect(recorded[0]?.path).toBe(
       "/v1.47/containers/cg-session-s1/logs?stdout=true&stderr=true",
     );
+  });
+
+  it("logLines demuxes stdout/stderr, parses timestamps and joins split lines", async () => {
+    respond = () =>
+      new Response(
+        Buffer.concat([
+          frame(1, "2026-12-07T10:00:00.100000000Z hel"),
+          frame(1, "lo\n"),
+          frame(2, "2026-12-07T10:00:01.000000000Z err1\n"),
+        ]),
+        { status: 200 },
+      );
+    const lines = await run(
+      docker
+        .logLines("cg-session-s1", { follow: false })
+        .pipe(Stream.runCollect),
+    );
+    expect(lines).toEqual([
+      { stream: "stdout", at: "2026-12-07T10:00:00.100000000Z", text: "hello" },
+      { stream: "stderr", at: "2026-12-07T10:00:01.000000000Z", text: "err1" },
+    ]);
+    expect(recorded[0]?.path).toBe(
+      "/v1.47/containers/cg-session-s1/logs?stdout=1&stderr=1&timestamps=1",
+    );
+  });
+
+  it("logLines on missing container is empty", async () => {
+    respond = () => new Response(null, { status: 404 });
+    const lines = await run(
+      docker
+        .logLines("cg-session-s1", { follow: false })
+        .pipe(Stream.runCollect),
+    );
+    expect(lines).toEqual([]);
   });
 
   it("listByLabel lists all containers with that label", async () => {

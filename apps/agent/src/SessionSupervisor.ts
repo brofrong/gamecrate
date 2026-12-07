@@ -36,6 +36,7 @@ import {
   Ref,
   Result,
   Schema,
+  Scope,
 } from "effect";
 import { randomBytes } from "node:crypto";
 import { AgentConfig, type AgentConfigValues } from "./config";
@@ -50,6 +51,8 @@ import {
 import { parseGpuProcesses, parseNvidiaSmi } from "./hostProbe";
 import { HELPER_LABEL } from "./Helper";
 import { isValidId } from "./ids";
+import { LogSink } from "./logs/LogSink";
+import { startTails, STEAM_LOG_FILES, type TailHandle } from "./logs/tails";
 import {
   OWN_GAME_LABEL,
   OWN_GAME_MOUNT,
@@ -511,6 +514,8 @@ interface Session {
   metrics: GameMetrics | undefined;
   /** Пришёл `StopSession`. */
   readonly stopRequested: Deferred.Deferred<void>;
+  /** Хвосты журналов Steam и вывода контейнера (Task 6); `undefined` — ещё не начаты. */
+  tails: TailHandle | undefined;
 }
 
 /** Контейнер, в котором выполняются проверки. */
@@ -1110,9 +1115,10 @@ const make = Effect.gen(function* () {
    */
   const cleanupOnce = (session: Session, mode: CleanupMode) =>
     (mode === "remove"
-      ? docker
-          .remove(session.name)
-          .pipe(Effect.andThen(cleanup(session.overlays).pipe(withServices)))
+      ? (session.tails?.finish ?? Effect.void).pipe(
+          Effect.andThen(docker.remove(session.name)),
+          Effect.andThen(cleanup(session.overlays).pipe(withServices)),
+        )
       : docker
           .stop(session.name, STOP_TIMEOUT_SEC)
           .pipe(
@@ -1422,6 +1428,7 @@ const make = Effect.gen(function* () {
     profile: ProfileRef | null,
     steamLogin: SteamLoginSeed | null,
     steamLoginResetAt: string | undefined,
+    password: string,
   ) =>
     Effect.gen(function* () {
       const dockerStart = (cause: unknown) =>
@@ -1475,6 +1482,19 @@ const make = Effect.gen(function* () {
         steamLoginSeeded: session.seeded,
         steamLoginCleared: session.loginResetAt !== undefined,
       });
+      session.tails = yield* startTails({
+        container: session.name,
+        overlays: session.overlays,
+        files: STEAM_LOG_FILES.session,
+        meta: { sessionId: session.sessionId },
+        fromNow: false,
+      }).pipe(
+        Effect.provideService(DockerClient, docker),
+        Effect.provideService(Scope.Scope, scope),
+      );
+      // Пароль контейнера — секрет: маскируется в отданных строках, пока сервис есть.
+      const sink = yield* Effect.serviceOption(LogSink);
+      if (Option.isSome(sink)) sink.value.addSecret(password);
     });
 
   /** Жизнь сессии: [создание] → готовность Selkies → игра → остановка. */
@@ -1486,6 +1506,7 @@ const make = Effect.gen(function* () {
           readonly profile: ProfileRef | null;
           readonly steamLogin: SteamLoginSeed | null;
           readonly steamLoginResetAt: string | undefined;
+          readonly password: string;
         }
       | undefined,
   ) =>
@@ -1497,6 +1518,7 @@ const make = Effect.gen(function* () {
           launchWith.profile,
           launchWith.steamLogin,
           launchWith.steamLoginResetAt,
+          launchWith.password,
         );
       // Опрос этапов и наблюдение за посеянным входом идут параллельно
       // готовности и игре; scope закрывается (fiber прерван) до finish/fail —
@@ -1559,6 +1581,7 @@ const make = Effect.gen(function* () {
         cloudBaseline: fields.cloudBaseline,
         metrics: undefined,
         stopRequested: yield* Deferred.make<void>(),
+        tails: undefined,
       };
       sessions.set(session.sessionId, session);
       return session;
@@ -1663,12 +1686,14 @@ const make = Effect.gen(function* () {
           : {}),
         profileVersion: command.profile?.version ?? null,
       });
+      const password = sessionPassword();
       yield* Effect.forkIn(
         lifecycle(session, {
-          spec: sessionSpec(config, command, sessionPassword()),
+          spec: sessionSpec(config, command, password),
           profile: command.profile,
           steamLogin: command.steamLogin,
           steamLoginResetAt: command.steamLoginResetAt,
+          password,
         }),
         scope,
       );
@@ -1819,6 +1844,18 @@ const make = Effect.gen(function* () {
         gameRunning,
         stopping: options.stop,
       });
+      // Контейнер уже шёл до этого запуска агента: хвосты — только с текущего
+      // места в файлах/выводе, без старых строк.
+      session.tails = yield* startTails({
+        container: session.name,
+        overlays: session.overlays,
+        files: STEAM_LOG_FILES.session,
+        meta: { sessionId: session.sessionId },
+        fromNow: true,
+      }).pipe(
+        Effect.provideService(DockerClient, docker),
+        Effect.provideService(Scope.Scope, scope),
+      );
       yield* Effect.forkIn(lifecycle(session, undefined), scope);
       return session;
     });

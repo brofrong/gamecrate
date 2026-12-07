@@ -20,6 +20,7 @@ import {
   Option,
   Queue,
   References,
+  Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { AgentConfig, type AgentConfigValues } from "../src/config";
@@ -29,7 +30,9 @@ import {
   DockerClient,
   DockerError,
   type DockerClientShape,
+  type DockerLogLine,
 } from "../src/DockerClient";
+import { LogSink, type LogSinkShape } from "../src/logs/LogSink";
 import {
   PACK_OUTPUT,
   PROFILE_MAX_BYTES,
@@ -160,6 +163,8 @@ const makeFake = () => {
     logged: [] as Array<string>,
     /** Число любых обращений к DockerClient. */
     dockerCalls: 0,
+    /** `logLines(follow: false)` отдаёт это (Task 6: дочитывание хвоста контейнера). */
+    containerLogLines: [] as DockerLogLine[],
     /** Тома, которые есть в dockerd (`volumeExists`). */
     volumes: [] as string[],
     /** Тома с метками для `listVolumes`. */
@@ -308,6 +313,12 @@ const makeFake = () => {
         record(`listVolumes ${label}`);
         return state.labelledVolumes;
       }),
+    // Task 6: хвосты контейнера. Записывается синхронно в момент вызова —
+    // так тест видит точный порядок относительно `stop`/`remove`.
+    logLines: (name, opts) => {
+      record(`logLines ${name} follow=${opts.follow}`);
+      return Stream.fromIterable(state.containerLogLines);
+    },
     putArchive: (container, path, tar) =>
       Effect.sync(() => {
         record(`putArchive ${container} ${path}`);
@@ -567,6 +578,8 @@ const run = (
   options: {
     readonly templates?: boolean;
     readonly config?: Partial<AgentConfigValues>;
+    /** `LogSink` (Task 6): нет — хвосты Steam/контейнера ничего не делают (как в проде без центральных логов). */
+    readonly logSink?: LogSinkShape;
   } = {},
 ) => {
   const fake = makeFake();
@@ -598,7 +611,12 @@ const run = (
     const tick = (duration: Duration.Input) =>
       Effect.gen(function* () {
         yield* TestClock.adjust(duration);
-        for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
+        // 300, не 20: форкнутые fiber хвостов (Task 6, `startTails`) соперничают
+        // за ход планировщика с другими fiber на `Effect.sleep`/`Clock` — при
+        // малом бюджете `yieldNow` опрос/детекция сбоя иногда не успевает
+        // долиться до ассерта теста (воспроизводится и без новых тестов, если
+        // включить `LogSink` у уже существующего теста — см. installer.test.ts).
+        for (let i = 0; i < 300; i++) yield* Effect.yieldNow;
       });
     yield* tick("0 seconds");
     yield* body({ fake, supervisor, drain, drainAll, tick });
@@ -639,6 +657,10 @@ const run = (
         ]),
       ),
       Effect.provideService(References.MinimumLogLevel, "Warn"),
+      (effect) =>
+        options.logSink === undefined
+          ? effect
+          : Effect.provideService(effect, LogSink, options.logSink),
       Effect.ensuring(
         Effect.sync(() =>
           rmSync(fake.state.scratch, { recursive: true, force: true }),
@@ -697,6 +719,20 @@ const start: Extract<AgentCommand, { _tag: "StartSession" }> = {
 };
 
 const streamUrl = "http://cg-session-s1:8080";
+
+/**
+ * Ждёт, пока `predicate` станет истинным, тикая по чуть-чуть (до 50 раз).
+ * Нужен там, где `finish` хвостов (Task 6) читает настоящие файлы через
+ * `node:fs/promises`: это реальный ввод-вывод, а не сон на `TestClock`, и
+ * конечное число `yieldNow` внутри одного `tick` не гарантирует, что чтение
+ * успеет завершиться — особенно под нагрузкой (весь набор тестов агента
+ * параллельно). Условие обычно истинно уже после первого-второго тика;
+ * 50 — подстраховка, а не ожидаемое число попыток.
+ */
+const until = (h: Harness, predicate: () => boolean) =>
+  Effect.gen(function* () {
+    for (let i = 0; i < 50 && !predicate(); i++) yield* h.tick("0 seconds");
+  });
 
 /** Старт сессии и ожидание StreamReady (Selkies уже отвечает). */
 const startReady = (h: Harness) =>
@@ -2065,6 +2101,94 @@ describe("SessionSupervisor", () => {
         ]);
       }),
     ));
+
+  it("session cleanup flushes tails before docker remove", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* startReady(h);
+          // Строка появляется в выводе контейнера уже после запуска, пока
+          // сессия ещё жива — `finish` должен забрать и её, не только то, что
+          // отдал `follow` до этого момента.
+          h.fake.state.containerLogLines = [
+            {
+              stream: "stdout",
+              at: new Date().toISOString(),
+              text: "late output",
+            },
+          ];
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
+          yield* until(h, () =>
+            h.fake.state.calls.includes("remove cg-session-s1"),
+          );
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "Stopped",
+              sessionId: "s1",
+              cloudSynced: false,
+              profileSaved: true,
+            },
+          ]);
+
+          const calls = h.fake.state.calls;
+          const removeAt = calls.indexOf("remove cg-session-s1");
+          const logLinesAt = calls.indexOf(
+            "logLines cg-session-s1 follow=false",
+          );
+          expect(removeAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeLessThan(removeAt);
+
+          const containerLines = sink
+            .take(100)
+            .filter((line) => line.source === "container");
+          expect(containerLines.map((line) => line.message)).toContain(
+            "late output",
+          );
+        }),
+      () => {},
+      { logSink: sink },
+    );
+  });
+
+  it("session password is masked in shipped lines", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* startReady(h);
+          const password = sessionSpecs(h.fake)[0]?.env.PASSWD ?? "";
+          expect(password.length).toBeGreaterThanOrEqual(6);
+          const logsDir = join(
+            h.fake.state.scratch,
+            "s1",
+            "client",
+            "upper",
+            "logs",
+          );
+          mkdirSync(logsDir, { recursive: true });
+          writeFileSync(
+            join(logsDir, "content_log.txt"),
+            `Login OK, PASSWD=${password}\n`,
+          );
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
+          yield* until(h, () =>
+            h.fake.state.calls.includes("remove cg-session-s1"),
+          );
+          yield* h.drain;
+
+          const steamLines = sink
+            .take(100)
+            .filter((line) => line.source === "steam");
+          expect(steamLines.map((line) => line.message)).toEqual([
+            "Login OK, PASSWD=***",
+          ]);
+        }),
+      () => {},
+      { logSink: sink },
+    );
+  });
 
   it("session that had a prefix asks for a template after its container is removed", () =>
     run(

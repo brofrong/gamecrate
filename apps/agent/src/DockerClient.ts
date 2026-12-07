@@ -2,7 +2,7 @@
 // Только то, что нужно агенту: контейнеры сессий и помощников, exec, логи,
 // список по метке, overlay-тома, архивы файлов контейнера (профиль), статистика
 // и процессы контейнера сессии (замеры ресурсов игры).
-import { Context, Duration, Effect, Layer, Schema } from "effect";
+import { Context, Duration, Effect, Layer, Schema, Stream } from "effect";
 import { AgentConfig } from "./config";
 
 /** Версия API в пути запросов. Docker 25+ (минимум API 1.44) её поддерживает. */
@@ -131,6 +131,27 @@ export interface RequestOptions {
   readonly timeout?: Duration.Input;
 }
 
+/**
+ * Строка журнала контейнера потоком (`logLines`, Task 6: хвосты для
+ * `LogSink`) — после demux кадра и разбора префикса времени `timestamps=1`.
+ * `at` — RFC3339Nano от dockerd; пустая строка — кадр пришёл без метки
+ * времени (не должно случаться при `timestamps=1`, но парсер не роняет поток).
+ */
+export interface DockerLogLine {
+  readonly stream: "stdout" | "stderr";
+  readonly at: string;
+  readonly text: string;
+}
+
+/** Параметры `logLines` — окно и режим чтения `GET …/logs`. */
+export interface LogLinesOptions {
+  readonly follow: boolean;
+  /** Unix-секунды (можно с дробью) — `since`/`until` фильтра dockerd. */
+  readonly since?: number;
+  readonly until?: number;
+  readonly tail?: number;
+}
+
 export interface DockerClientShape {
   /** Создать контейнер, не запуская; id контейнера. */
   readonly create: (spec: ContainerSpec) => Effect.Effect<string, DockerError>;
@@ -213,6 +234,15 @@ export interface DockerClientShape {
   readonly top: (
     name: string,
   ) => Effect.Effect<ReadonlyArray<number>, DockerError>;
+  /**
+   * `GET /containers/{id}/logs?stdout=1&stderr=1&timestamps=1` потоком —
+   * хвосты (Task 6): demux кадров, строки с разбором временной метки, перенос
+   * недописанной строки между кадрами. Нет контейнера (404) — пустой поток.
+   */
+  readonly logLines: (
+    name: string,
+    opts: LogLinesOptions,
+  ) => Stream.Stream<DockerLogLine, DockerError>;
 }
 
 /** Тело `POST /containers/create` для спецификации. */
@@ -296,6 +326,146 @@ export const demux = (bytes: Uint8Array) => {
     chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join("") +
     decoder.decode();
   return { stdout: text(stdout), combined: text(all) };
+};
+
+/** Номер потока в кадре demux: 1 — stdout, 2 — stderr. */
+type StreamNo = 1 | 2;
+const streamName = (streamNo: StreamNo): "stdout" | "stderr" =>
+  streamNo === 1 ? "stdout" : "stderr";
+
+/**
+ * Разбор строки `logLines` после снятия кадра: dockerd (`timestamps=1`)
+ * ставит перед каждой строкой `<RFC3339Nano метка><пробел>`. Нет метки (не
+ * должно случаться) — вся строка идёт в `text`, `at` пустая. Пустая строка
+ * (нет и метки, и текста) — не строка, `undefined`.
+ */
+const timestampPrefixRe = /^(\S+)[ \t]/;
+const parseLogLine = (
+  streamNo: StreamNo,
+  raw: string,
+): DockerLogLine | undefined => {
+  if (raw.length === 0) return undefined;
+  const match = timestampPrefixRe.exec(raw);
+  return match === null
+    ? { stream: streamName(streamNo), at: "", text: raw }
+    : {
+        stream: streamName(streamNo),
+        at: match[1] ?? "",
+        text: raw.slice(match[0].length),
+      };
+};
+
+/** Накопленное между вызовами `demuxStep`: недочитанный хвост кадра и недописанная строка на поток. */
+interface DemuxState {
+  readonly buffer: Uint8Array;
+  readonly partial: Readonly<Record<StreamNo, string>>;
+}
+const emptyDemuxState: DemuxState = {
+  buffer: new Uint8Array(0),
+  partial: { 1: "", 2: "" },
+};
+
+const concatBytes = (a: Uint8Array, b: Uint8Array): Uint8Array => {
+  if (a.length === 0) return b;
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+};
+
+const lineDecoder = new TextDecoder();
+
+/** Хвост на поток разбить по `\n`: завершённые строки — разобрать, последний (возможно пустой) кусок — новый partial. */
+const splitLines = (
+  streamNo: StreamNo,
+  partial: string,
+  text: string,
+): readonly [tail: string, lines: ReadonlyArray<DockerLogLine>] => {
+  const parts = (partial + text).split("\n");
+  const tail = parts.pop() ?? "";
+  const lines: Array<DockerLogLine> = [];
+  for (const raw of parts) {
+    const line = parseLogLine(streamNo, raw);
+    if (line !== undefined) lines.push(line);
+  }
+  return [tail, lines];
+};
+
+/**
+ * Шаг `Stream.mapAccum` для `logLines`: снимает из накопленного буфера все
+ * целиком пришедшие кадры (кадр не целиком — остаток ждёт в `buffer` со
+ * следующим кусочком), делит payload каждого на строки. Байт потока кадра не
+ * 1/2 (TTY, без демультиплексирования) — не наш случай (контейнеры агента
+ * без TTY), остаток буфера дальше не разбирается.
+ */
+export const demuxStep = (
+  state: DemuxState,
+  chunk: Uint8Array,
+): readonly [DemuxState, ReadonlyArray<DockerLogLine>] => {
+  const buffer = concatBytes(state.buffer, chunk);
+  const view = new DataView(
+    buffer.buffer,
+    buffer.byteOffset,
+    buffer.byteLength,
+  );
+  let offset = 0;
+  let partial1 = state.partial[1];
+  let partial2 = state.partial[2];
+  const lines: Array<DockerLogLine> = [];
+  while (offset + 8 <= buffer.length) {
+    const streamByte = buffer[offset];
+    if (streamByte !== 1 && streamByte !== 2) break;
+    const size = view.getUint32(offset + 4);
+    if (offset + 8 + size > buffer.length) break;
+    const payload = buffer.subarray(offset + 8, offset + 8 + size);
+    const text = lineDecoder.decode(payload);
+    if (streamByte === 1) {
+      const [tail, newLines] = splitLines(1, partial1, text);
+      partial1 = tail;
+      lines.push(...newLines);
+    } else {
+      const [tail, newLines] = splitLines(2, partial2, text);
+      partial2 = tail;
+      lines.push(...newLines);
+    }
+    offset += 8 + size;
+  }
+  return [
+    { buffer: buffer.subarray(offset), partial: { 1: partial1, 2: partial2 } },
+    lines,
+  ];
+};
+
+/** `onHalt` для `Stream.mapAccum`: конец потока — отдать недописанные строки как есть. */
+const flushDemuxPartial = (state: DemuxState): ReadonlyArray<DockerLogLine> => {
+  const lines: Array<DockerLogLine> = [];
+  const l1 = parseLogLine(1, state.partial[1]);
+  if (l1 !== undefined) lines.push(l1);
+  const l2 = parseLogLine(2, state.partial[2]);
+  if (l2 !== undefined) lines.push(l2);
+  return lines;
+};
+
+/** Разбор RFC3339Nano в (секунды, наносекунды) — некорректная строка → (0, 0). */
+const parseDockerTs = (
+  ts: string,
+): readonly [seconds: number, nanos: number] => {
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?Z$/.exec(ts);
+  if (match === null) return [0, 0];
+  const seconds = Date.parse(`${match[1]}Z`) / 1000;
+  const frac = (match[2] ?? "").padEnd(9, "0").slice(0, 9);
+  return [seconds, Number(frac)];
+};
+
+/**
+ * Сравнение временных меток dockerd (RFC3339Nano) по (секунды, наносекунды),
+ * не по строке: Go может отдавать разное число дробных знаков, обычное
+ * сравнение строк в этом случае ошибается.
+ */
+export const compareDockerTs = (a: string, b: string): number => {
+  const [aSec, aNanos] = parseDockerTs(a);
+  const [bSec, bNanos] = parseDockerTs(b);
+  return aSec !== bSec ? aSec - bSec : aNanos - bNanos;
 };
 
 const ContainerList = Schema.Array(
@@ -538,6 +708,62 @@ export const make = (socketPath: string): DockerClientShape => {
         `${containerPath(name)}/logs?stdout=true&stderr=true`,
         { ok: [200] },
       ).pipe(Effect.map(({ bytes }) => demux(bytes).combined)),
+
+    // Потоковый вариант (Task 6, хвосты): свой fetch вместо `request` — тело
+    // читается постепенно (`response.body`), а не целиком в память, follow
+    // держит соединение открытым сколько нужно вызывающему (таймаут — не
+    // здесь, а снаружи, в `tails.ts#finish`).
+    logLines: (name, opts) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const params = new URLSearchParams({
+            stdout: "1",
+            stderr: "1",
+            timestamps: "1",
+          });
+          if (opts.follow) params.set("follow", "1");
+          if (opts.since !== undefined) params.set("since", String(opts.since));
+          if (opts.until !== undefined) params.set("until", String(opts.until));
+          if (opts.tail !== undefined) params.set("tail", String(opts.tail));
+          const response = yield* Effect.tryPromise({
+            try: (signal) =>
+              fetch(
+                `http://docker/${DOCKER_API_VERSION}${containerPath(name)}/logs?${params}`,
+                { unix: socketPath, redirect: "error", method: "GET", signal },
+              ),
+            catch: (cause) =>
+              new DockerError({
+                operation: "logLines",
+                message: cause instanceof Error ? cause.message : String(cause),
+              }),
+          });
+          if (response.status === 404) return Stream.empty;
+          if (!response.ok) {
+            const text = yield* Effect.promise(() => response.text());
+            return Stream.fail(
+              new DockerError({
+                operation: "logLines",
+                status: response.status,
+                message: text.trim() || `HTTP ${response.status}`,
+              }),
+            );
+          }
+          const body = response.body;
+          if (body === null) return Stream.empty;
+          return Stream.fromReadableStream({
+            evaluate: () => body,
+            onError: (cause) =>
+              new DockerError({
+                operation: "logLines",
+                message: cause instanceof Error ? cause.message : String(cause),
+              }),
+          }).pipe(
+            Stream.mapAccum(() => emptyDemuxState, demuxStep, {
+              onHalt: flushDemuxPartial,
+            }),
+          );
+        }),
+      ),
 
     inspect: (name) =>
       request("inspect", "GET", `${containerPath(name)}/json`, {

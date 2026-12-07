@@ -27,6 +27,7 @@ import {
   Option,
   Queue,
   References,
+  Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { AgentConfig, type AgentConfigValues } from "../src/config";
@@ -36,6 +37,7 @@ import {
   DockerClient,
   DockerError,
   type DockerClientShape,
+  type DockerLogLine,
 } from "../src/DockerClient";
 import {
   deleteReasons,
@@ -49,6 +51,7 @@ import {
   stubManifest,
 } from "../src/Installer";
 import { extractSingleFile } from "../src/profile/codec";
+import { LogSink, type LogSinkShape } from "../src/logs/LogSink";
 import { PACK_OUTPUT } from "../src/profile/HomeProfile";
 import { ProfileCommitter } from "../src/profile/ProfileCommitter";
 import { ProfileStore, ProfileStoreError } from "../src/profile/ProfileStore";
@@ -174,6 +177,8 @@ const makeFake = () => {
      * не нужно заботиться о детекции входа; тесты самой детекции отключают.
      */
     autoLogin: true,
+    /** `logLines(follow: false)` отдаёт это (Task 6: дочитывание хвоста контейнера). */
+    containerLogLines: [] as DockerLogLine[],
   };
   /** Свободно на ФС scratch (`FreeSpace`) и каталоги, которые проверялись. */
   const disk = {
@@ -255,6 +260,12 @@ const makeFake = () => {
         record(`volumeExists ${name}`);
         return false;
       }),
+    // Task 6: хвосты контейнера. Записывается синхронно в момент вызова —
+    // так тест видит точный порядок относительно `remove`/`stop`.
+    logLines: (name, opts) => {
+      record(`logLines ${name} follow=${opts.follow}`);
+      return Stream.fromIterable(state.containerLogLines);
+    },
     putArchive: (container, path, tar) =>
       Effect.suspend(() => {
         record(`putArchive ${container} ${path}`);
@@ -453,6 +464,8 @@ const run = (
     ) => Effect.Effect<TemplateOutcome>;
     /** Фейк `PrefixTemplates.building`; нет — всегда `false`. */
     readonly templateBuilding?: (appId: number) => boolean;
+    /** `LogSink` (Task 6): нет — хвосты Steam/контейнера ничего не делают (как в проде без центральных логов). */
+    readonly logSink?: LogSinkShape;
   } = {},
 ) => {
   const fake = makeFake();
@@ -487,7 +500,7 @@ const run = (
     const tick = (duration: Duration.Input) =>
       Effect.gen(function* () {
         yield* TestClock.adjust(duration);
-        for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
+        for (let i = 0; i < 300; i++) yield* Effect.yieldNow;
       });
     yield* tick("0 seconds");
     yield* body({ fake, installer, drain, drainAll, tick });
@@ -566,6 +579,10 @@ const run = (
           Effect.provideService(References.MinimumLogLevel, "All"),
         );
       },
+      (effect) =>
+        options.logSink === undefined
+          ? effect
+          : Effect.provideService(effect, LogSink, options.logSink),
       Effect.ensuring(
         Effect.sync(() =>
           rmSync(fake.state.root, { recursive: true, force: true }),
@@ -1514,6 +1531,53 @@ describe("Installer", () => {
           ).toBe(false);
         }),
       { logs },
+    );
+  });
+
+  it("failed install flushes Steam logs before removing the container", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          // Строки появляются в журнале клиента уже после старта контейнера,
+          // до того как Installer решит его убрать — `finish` должен их
+          // дочитать сам, не дожидаясь следующего опроса раз в секунду.
+          write(clientUpperOf(h.fake, "j1"), {
+            "logs/content_log.txt": "Log A\nLog B\n",
+          });
+          // Контейнер исчез — быстрый сбой (containerGone), не стояние
+          // STALL_TIMEOUT: не нужно прогонять форкнутый опрос файлов через
+          // сотни виртуальных секунд одним прыжком TestClock.
+          h.fake.state.gone = true;
+          yield* h.tick("2 seconds");
+          expect(yield* h.drain).toEqual([
+            failed(installReasons.containerGone),
+          ]);
+
+          const calls = h.fake.state.calls;
+          const removeAt = calls.indexOf("remove cg-install-j1");
+          const logLinesAt = calls.indexOf(
+            "logLines cg-install-j1 follow=false",
+          );
+          expect(removeAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeLessThan(removeAt);
+
+          const steamLines = sink
+            .take(100)
+            .filter((line) => line.source === "steam");
+          expect(steamLines.map((line) => line.message)).toEqual([
+            "Log A",
+            "Log B",
+          ]);
+          for (const line of steamLines) {
+            expect(line.installJobId).toBe("j1");
+            expect(line.stream).toBe("content_log");
+          }
+        }),
+      { logSink: sink },
     );
   });
 
