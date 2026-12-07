@@ -32,7 +32,13 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}): SessionVie
 
 const queued = (position: number, total: number, etaMinutes: number | null) =>
   view("queued", {
-    queue: { position, total, etaMinutes, cloudStartingSince: null },
+    queue: {
+      position,
+      total,
+      etaMinutes,
+      cloudStartingSince: null,
+      cloudStage: null,
+    },
   });
 
 const setBridge = () => {

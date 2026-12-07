@@ -1,7 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import type { WorkerHardware, WorkerStats, WorkerVersions } from "@cg/rpc";
+import {
+  defaultCloudSettings,
+  type CloudSettings,
+  type WorkerHardware,
+  type WorkerStats,
+  type WorkerVersions,
+} from "@cg/rpc";
 import { Effect } from "effect";
 import {
+  cloudServers,
   Db,
   games,
   gameRequirements,
@@ -9,9 +16,12 @@ import {
   workerClasses,
   workers,
   type Database,
+  saveCloudSettings,
+  saveCloudStatus,
 } from "../src/index";
 import {
   allowedClasses,
+  cloudCanServe,
   eligibleWorkers,
   fitsRequirements,
   gameAvailable,
@@ -419,6 +429,157 @@ describe("gameAvailable", () => {
 
 /** appId своей игры, вне диапазона Steam (`OWN_APP_ID_MIN` в `@cg/rpc`). */
 const OWN_APP_ID = 1900000001;
+
+describe("gameAvailable with the cloud (решение владельца 2026-12-07)", () => {
+  const now = new Date("2026-12-07T06:00:00.000Z");
+
+  /** Облако включено и настроено: класс `classId`, максимум `maxServers`. */
+  const enableCloud = (classId: string, patch: Partial<CloudSettings> = {}) =>
+    saveCloudSettings({
+      ...defaultCloudSettings,
+      enabled: true,
+      maxServers: 1,
+      imageId: "img",
+      classId,
+      regionId: "region-1",
+      ...patch,
+    });
+
+  /** Нет ни одного воркера на связи, есть Steam-игра 1 и классы. */
+  const noWorkers = Effect.gen(function* () {
+    const db = yield* Db;
+    const classes = yield* setupClasses(db);
+    yield* db.insert(games).values({ appId: 1, name: "G1" });
+    return classes;
+  });
+
+  it("no live worker, cloud can create a server: available", () =>
+    run(
+      Effect.gen(function* () {
+        const { strong } = yield* noWorkers;
+        yield* enableCloud(strong.id);
+        expect(yield* gameAvailable("u1", 1, now)).toBe(true);
+      }),
+    ));
+
+  it("cloud disabled: unavailable", () =>
+    run(
+      Effect.gen(function* () {
+        const { strong } = yield* noWorkers;
+        yield* enableCloud(strong.id, { enabled: false });
+        expect(yield* gameAvailable("u1", 1, now)).toBe(false);
+      }),
+    ));
+
+  it("sticky Selectel error (auth): unavailable", () =>
+    run(
+      Effect.gen(function* () {
+        const { strong } = yield* noWorkers;
+        yield* enableCloud(strong.id);
+        yield* saveCloudStatus({
+          checkedAt: now.toISOString(),
+          error: "401",
+          pausedUntil: null,
+          tokenExpiresAt: null,
+          floatingIpQuota: null,
+          infra: null,
+          createFailures: 0,
+          errorKind: "auth",
+        });
+        expect(yield* gameAvailable("u1", 1, now)).toBe(false);
+      }),
+    ));
+
+  it("cloud at its maximum with a draining server: unavailable", () =>
+    run(
+      Effect.gen(function* () {
+        const { strong } = yield* noWorkers;
+        yield* enableCloud(strong.id);
+        yield* (yield* Db).insert(cloudServers).values({
+          name: "sel-1",
+          state: "draining",
+          imageId: "img",
+          flavorId: "3101",
+        });
+        expect(yield* gameAvailable("u1", 1, now)).toBe(false);
+      }),
+    ));
+
+  it("a cloud server is already booting: available even at the maximum", () =>
+    run(
+      Effect.gen(function* () {
+        const { strong } = yield* noWorkers;
+        yield* enableCloud(strong.id, { maxServers: 1 });
+        yield* (yield* Db).insert(cloudServers).values({
+          name: "sel-1",
+          state: "booting",
+          imageId: "img",
+          flavorId: "3101",
+        });
+        expect(yield* gameAvailable("u1", 1, now)).toBe(true);
+      }),
+    ));
+
+  it("cloud class unknown to the user: unavailable", () =>
+    run(
+      Effect.gen(function* () {
+        yield* noWorkers;
+        yield* enableCloud("00000000-0000-0000-0000-000000000000");
+        expect(yield* gameAvailable("u1", 1, now)).toBe(false);
+      }),
+    ));
+
+  it("known cloud hardware too small for the game: unavailable", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const { strong } = yield* noWorkers;
+        yield* enableCloud(strong.id, { maxServers: 2 });
+        yield* db.insert(gameRequirements).values({
+          appId: 1,
+          minVramBytes: 32 * GiB,
+          minRamBytes: 0,
+          minCpuThreads: 0,
+          updatedBy: null,
+        });
+        // Готовый облачный сервер давно не на связи (его нет среди живых
+        // воркеров), но его железо известно: 24 ГиБ VRAM.
+        yield* db.insert(workers).values({
+          id: "w-cloud",
+          publicIp: "203.0.113.9",
+          versions: steamClientVersions,
+          slots: 1,
+          roles: ["worker"],
+          classId: strong.id,
+          hardware: hardware({
+            vramBytes: 24 * GiB,
+            ramBytes: 64 * GiB,
+            cpuThreads: 16,
+          }),
+        });
+        yield* db.insert(cloudServers).values({
+          name: "sel-1",
+          workerId: "w-cloud",
+          state: "ready",
+          imageId: "img",
+          flavorId: "3101",
+        });
+        expect(yield* cloudCanServe("u1", 1, now)).toBe(false);
+        expect(yield* gameAvailable("u1", 1, now)).toBe(false);
+      }),
+    ));
+
+  it("own games never wait for the cloud", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const { strong } = yield* setupClasses(db);
+        yield* setupOwnGame(db, "1");
+        yield* enableCloud(strong.id);
+        expect(yield* gameAvailable("u1", OWN_APP_ID, now)).toBe(false);
+      }),
+    ));
+});
 
 /** `WorkerStats` с заглушками нагрузки — важен только `ownGames`. */
 const statsWith = (

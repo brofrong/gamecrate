@@ -4,7 +4,7 @@
 // «Автомасштабирование», задача 10 «Запускаем для вас сервер»: пока для очереди
 // поднимается облачный сервер (`queue.cloudStartingSince`), строка — своя, вместо
 // обычного места в очереди.
-import type { SessionQueue } from "@cg/rpc";
+import type { CloudStage, SessionQueue } from "@cg/rpc";
 
 /**
  * Русское склонение «человек»: «человека» при остатке 2–4 по модулю 10, кроме
@@ -32,20 +32,35 @@ function etaPart(etaMinutes: number | null): string {
 const CLOUD_BOOT_MS = 120_000;
 
 /**
- * «Запускаем для вас сервер · ≈ N мин» — пока с начала поднятия (`since`) не прошло
- * 2 минуты, иначе «почти готово» (момент готовности не угадываем точнее). `N` — остаток
- * до 2 минут в минутах, вверх, не меньше 1 — строка не должна показывать «≈ 0 мин».
+ * Этап поднятия сервера словами игрока (решение владельца 2026-12-07: видно, что сервер
+ * поднимается и на каком он этапе): `ordering` — Selectel выделяет машину и готовит
+ * диск, `booting` — машина загружается и подключается к нам.
  */
-function cloudLine(since: Date, now: Date): string {
+const CLOUD_STAGE_TEXT: Record<CloudStage, string> = {
+  ordering: "выделяем машину",
+  booting: "система загружается",
+};
+
+/**
+ * «Запускаем для вас сервер · выделяем машину · ≈ N мин» — пока с начала поднятия
+ * (`since`) не прошло 2 минуты, иначе «почти готово» (момент готовности не угадываем
+ * точнее). Этап (`stage`) вставляется, если известен. `N` — остаток до 2 минут в минутах,
+ * вверх, не меньше 1 — строка не должна показывать «≈ 0 мин».
+ */
+function cloudLine(since: Date, stage: CloudStage | null, now: Date): string {
+  const head =
+    stage === null
+      ? "Запускаем для вас сервер"
+      : `Запускаем для вас сервер · ${CLOUD_STAGE_TEXT[stage]}`;
   const elapsedMs = now.getTime() - since.getTime();
   if (elapsedMs > CLOUD_BOOT_MS) {
-    return "Запускаем для вас сервер · почти готово";
+    return `${head} · почти готово`;
   }
   const minutesLeft = Math.max(
     1,
     Math.ceil((CLOUD_BOOT_MS - elapsedMs) / 60_000),
   );
-  return `Запускаем для вас сервер · ≈ ${minutesLeft} мин`;
+  return `${head} · ≈ ${minutesLeft} мин`;
 }
 
 /**
@@ -56,9 +71,9 @@ function cloudLine(since: Date, now: Date): string {
  * его таймеров, см. `loadingSteps.ts`).
  */
 export function queueLine(queue: SessionQueue, now: Date): string {
-  const { position, total, etaMinutes, cloudStartingSince } = queue;
+  const { position, total, etaMinutes, cloudStartingSince, cloudStage } = queue;
   if (cloudStartingSince !== null) {
-    return cloudLine(new Date(cloudStartingSince), now);
+    return cloudLine(new Date(cloudStartingSince), cloudStage, now);
   }
   return `Вы ${position}-й в очереди · ждут ${total} ${waitingWord(total)} · ${etaPart(etaMinutes)}`;
 }

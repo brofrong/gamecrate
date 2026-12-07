@@ -13,6 +13,7 @@ import {
   eligibleWorkers,
   installJobs,
   LIVE_CLOUD_STATES,
+  cloudCanCreate,
   loadCloudSettings,
   loadCloudStatus,
   ownGames,
@@ -38,7 +39,6 @@ import {
 } from "drizzle-orm";
 import { Cause, DateTime, Effect, Layer, Schedule } from "effect";
 import { AgentHub, type WorkerInfo } from "./AgentHub";
-import { cloudCanCreate } from "./cloud/cloudGate";
 import { Selectel } from "./cloud/Selectel";
 import * as InstallRepo from "./InstallRepo";
 import * as SessionRepo from "./SessionRepo";

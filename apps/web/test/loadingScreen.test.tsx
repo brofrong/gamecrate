@@ -311,6 +311,7 @@ describe("loading screen", () => {
           total: 7,
           etaMinutes: 10,
           cloudStartingSince: null,
+          cloudStage: null,
         },
       }),
     );
@@ -329,6 +330,7 @@ describe("loading screen: queue upsell", () => {
         total: 2,
         etaMinutes: null,
         cloudStartingSince: null,
+        cloudStage: null,
       },
     });
     render(
@@ -363,6 +365,7 @@ describe("loading screen: queue upsell", () => {
           total: 1,
           etaMinutes: 5,
           cloudStartingSince: null,
+          cloudStage: null,
         },
       }),
     );

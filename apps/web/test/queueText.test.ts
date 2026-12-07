@@ -14,6 +14,7 @@ const queue = (
 ): SessionQueue => ({
   etaMinutes: null,
   cloudStartingSince: null,
+  cloudStage: null,
   ...patch,
 });
 
@@ -82,6 +83,34 @@ describe("queueLine", () => {
         NOW,
       ),
     ).toBe("Запускаем для вас сервер · почти готово");
+  });
+
+  it("shows the cloud server stage when it is known", () => {
+    const since = new Date(NOW.getTime() - 30_000);
+    expect(
+      queueLine(
+        queue({
+          position: 1,
+          total: 1,
+          cloudStartingSince: since.toISOString(),
+          cloudStage: "ordering",
+        }),
+        NOW,
+      ),
+    ).toBe("Запускаем для вас сервер · выделяем машину · ≈ 2 мин");
+    expect(
+      queueLine(
+        queue({
+          position: 1,
+          total: 1,
+          cloudStartingSince: new Date(
+            NOW.getTime() - 3 * 60_000,
+          ).toISOString(),
+          cloudStage: "booting",
+        }),
+        NOW,
+      ),
+    ).toBe("Запускаем для вас сервер · система загружается · почти готово");
   });
 
   it("без облака — старая строка места в очереди", () => {
