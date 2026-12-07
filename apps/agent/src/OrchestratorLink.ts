@@ -17,7 +17,6 @@ import {
   AgentRpcs,
   LOG_BATCH_MAX_LINES,
   LOGS_CAPABILITY,
-  type LogLine,
 } from "@cg/rpc";
 import { BunSocket } from "@effect/platform-bun";
 import {
@@ -173,41 +172,97 @@ export const run = Effect.gen(function* () {
     /** Старый оркестратор не умеет `agent.logs` — отправка выключена до переподключения. */
     let logsDisabled = false;
 
-    const trySend = (lines: ReadonlyArray<LogLine>, flushed?: string) =>
-      Effect.exit(
-        client["agent.logs"]({
-          lines,
-          ...(flushed !== undefined && { flushed }),
-        }),
-      ).pipe(
-        Effect.flatMap((exit) => {
-          if (Exit.isSuccess(exit)) return Effect.void;
-          if (isUnknownRpc(exit.cause)) {
-            logsDisabled = true;
-            return Effect.logWarning(
-              "Orchestrator does not accept logs, sending disabled until reconnect",
-            );
-          }
-          sink.putBack(lines);
-          return Effect.sleep(Duration.seconds(5));
-        }),
-      );
-
-    /** Один тик: пачка не больше `LOG_BATCH_MAX_LINES`, пустую не шлём. */
-    const shipTick = Effect.suspend(() => {
-      if (logsDisabled) return Effect.void;
-      const lines = sink.take(LOG_BATCH_MAX_LINES);
-      return lines.length === 0 ? Effect.void : trySend(lines);
-    }).pipe(sendLock.withPermit);
+    /**
+     * `"disabled"` — оркестратор не знает `agent.logs` (отправка выключена
+     * этим самым вызовом, предупреждение надо залогировать один раз);
+     * `"skip"` — отправка уже была выключена раньше, этот вызов ничего не
+     * брал из `sink` и не слал (чтобы не терять строки без предупреждения
+     * на каждом тике); `"retry"` — отказ не по причине незнакомого RPC,
+     * строки возвращены в `sink`, стоит подождать перед следующей попыткой.
+     */
+    type SendOutcome = "ok" | "disabled" | "retry" | "skip";
 
     /**
-     * Раз в 1 с или сразу же, если накопилась целая пачка. Ошибки тика
-     * поглощаются (не только трезво обработанные в `trySend`, но и любой
-     * неожиданный дефект) — доставка логов не должна прерывать соединение.
+     * Взять из `sink` очередную пачку (не больше `max`) и отправить одним
+     * RPC-вызовом. Взятие, вызов и, при отказе, возврат строк в `sink` —
+     * одна непрерываемая операция: `Effect.exit(...).pipe(Effect.flatMap(...))`
+     * (как было раньше) не гарантирует, что `putBack` выполнится при
+     * прерывании (обрыв соединения, пока `agent.logs` висит без ответа) —
+     * continuation после `flatMap` сам является точкой, которую можно
+     * прервать, и может не запуститься вовсе, унеся пачку безвозвратно
+     * (ревью round 1, finding #1). `sink.take()` — первая синхронная
+     * инструкция внутри маски, без зазора перед ней, где взятые строки уже
+     * нельзя потерять. Прерываемый — только сам RPC-вызов (`restore`),
+     * иначе переподключение ждало бы ответа оркестратора до 5 с.
+     *
+     * Пустую пачку не шлём вовсе — кроме самого последнего вызова
+     * `FlushLogs` (`flushId` задан и строк больше не осталось): туда нужно
+     * доставить метку `flushed`, даже если новых строк с прошлой пачки нет.
+     */
+    const takeAndSend = (
+      max: number,
+      flushId?: string,
+    ): Effect.Effect<{
+      readonly outcome: SendOutcome;
+      readonly wasLast: boolean;
+    }> =>
+      Effect.gen(function* () {
+        if (logsDisabled)
+          return { outcome: "skip" as SendOutcome, wasLast: false };
+        return yield* Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            const lines = sink.take(max);
+            const wasLast = sink.pending() === 0;
+            const isFlushMarker = flushId !== undefined && wasLast;
+            if (lines.length === 0 && !isFlushMarker)
+              return { outcome: "ok" as SendOutcome, wasLast };
+            return yield* restore(
+              client["agent.logs"]({
+                lines,
+                ...(isFlushMarker && { flushed: flushId }),
+              }),
+            ).pipe(
+              Effect.matchCause({
+                onFailure: (cause) => {
+                  if (isUnknownRpc(cause)) {
+                    logsDisabled = true;
+                    return { outcome: "disabled" as SendOutcome, wasLast };
+                  }
+                  sink.putBack(lines);
+                  return { outcome: "retry" as SendOutcome, wasLast };
+                },
+                onSuccess: () => ({ outcome: "ok" as SendOutcome, wasLast }),
+              }),
+            );
+          }),
+        );
+      });
+
+    /** Один тик: пачка не больше `LOG_BATCH_MAX_LINES`. */
+    const shipTick = takeAndSend(LOG_BATCH_MAX_LINES).pipe(sendLock.withPermit);
+
+    /**
+     * Раз в 1 с или сразу же, если накопилась целая пачка. Предупреждение о
+     * выключении — только на самом переходе (outcome `"disabled"`, не
+     * `"skip"`), иначе оно бы повторялось на каждом тике. Ошибки тика
+     * поглощаются (не только трезво обработанные в `takeAndSend`, но и
+     * любой неожиданный дефект) — доставка логов не должна прерывать
+     * соединение.
      */
     const shipLogs = Effect.gen(function* () {
       while (true) {
-        yield* shipTick.pipe(Effect.catchCause(() => Effect.void));
+        const result = yield* shipTick.pipe(
+          Effect.catchCause(() =>
+            Effect.succeed({ outcome: "ok" as SendOutcome, wasLast: true }),
+          ),
+        );
+        if (result.outcome === "disabled") {
+          yield* Effect.logWarning(
+            "Orchestrator does not accept logs, sending disabled until reconnect",
+          );
+        } else if (result.outcome === "retry") {
+          yield* Effect.sleep(Duration.seconds(5));
+        }
         if (!logsDisabled && sink.pending() >= LOG_BATCH_MAX_LINES) continue;
         yield* Effect.sleep(Duration.seconds(1));
       }
@@ -217,10 +272,18 @@ export const run = Effect.gen(function* () {
     const flushLogs = (flushId: string) =>
       Effect.gen(function* () {
         while (!logsDisabled) {
-          const lines = sink.take(LOG_BATCH_MAX_LINES);
-          const last = sink.pending() === 0;
-          yield* trySend(lines, last ? flushId : undefined);
-          if (last) return;
+          const { outcome, wasLast } = yield* takeAndSend(
+            LOG_BATCH_MAX_LINES,
+            flushId,
+          );
+          if (outcome === "disabled") {
+            yield* Effect.logWarning(
+              "Orchestrator does not accept logs, sending disabled until reconnect",
+            );
+          } else if (outcome === "retry") {
+            yield* Effect.sleep(Duration.seconds(5));
+          }
+          if (wasLast) return;
         }
       }).pipe(sendLock.withPermit);
 

@@ -44,9 +44,19 @@ export interface LogSinkShape {
    * Немедленно вставить маркер пропуска (`droppedMessage`) по `key`, если
    * потолок скорости что-то выбросил по нему — иначе он ждал бы следующую
    * пропущенную строку этого ключа, которой может и не быть (хвост
-   * закончился, Task 6: контейнер/файл перестал писать).
+   * закончился, Task 6: контейнер/файл перестал писать). Также забывает
+   * внутреннее состояние по `key` целиком (окно ограничителя скорости,
+   * метаданные source/stream) — без этого оно росло бы неограниченно по
+   * числу уникальных ключей хвостов (ревью round 1, finding #2).
    */
   readonly flushDropped: (key: string) => void;
+  /**
+   * Текущий список точных секретов для маскирования (тот же, что получает
+   * `maskSecrets`/`safeFields` изнутри `push`) — нужен `agentLogger`, чтобы
+   * маскировать `fields`, а не только текст сообщения; живой, то есть видит
+   * секреты, добавленные позже через `addSecret`.
+   */
+  readonly secrets: () => ReadonlyArray<string>;
 }
 
 /** Размер строки для предела буфера — как у DbLogger оркестратора, без похода в полный JSON.stringify. */
@@ -103,7 +113,14 @@ export class LogSink extends Context.Service<LogSink, LogSinkShape>()(
       message: truncateLine(maskSecrets(line.message, secretList)),
     });
 
-    const flushDropped = (key: string): void => {
+    /**
+     * Только вставить маркер пропуска, если есть что вставлять — без
+     * забывания состояния по `key`. Используется `pushTailed` перед каждой
+     * прошедшей строкой (хвост ещё жив, окно скорости должно жить дальше);
+     * внешний `flushDropped` оборачивает её же, дополнительно забывая `key`
+     * (см. ниже).
+     */
+    const emitDroppedMarker = (key: string): void => {
       const n =
         sourceLimiter.takeDropped(key) + (serverDropsByKey.get(key) ?? 0);
       serverDropsByKey.delete(key);
@@ -116,6 +133,17 @@ export class LogSink extends Context.Service<LogSink, LogSinkShape>()(
         level: "Warn",
         message: droppedMessage(n),
       });
+    };
+
+    const flushDropped = (key: string): void => {
+      emitDroppedMarker(key);
+      // Забываем ключ полностью: serverLimiter — один общий ключ на всех
+      // источников, его не трогаем, а всё, что привязано именно к этому
+      // key (окно sourceLimiter, метаданные source/stream) — забываем, хвост
+      // по нему закончился (иначе `windows`/`tailMeta` росли бы вечно по
+      // числу уникальных ключей — ревью round 1, finding #2).
+      sourceLimiter.forget(key);
+      tailMeta.delete(key);
     };
 
     return {
@@ -131,7 +159,7 @@ export class LogSink extends Context.Service<LogSink, LogSinkShape>()(
           serverDropsByKey.set(key, (serverDropsByKey.get(key) ?? 0) + 1);
           return;
         }
-        flushDropped(key);
+        emitDroppedMarker(key);
         buffer.push(sanitize(line));
       },
       addSecret: (value) => secretList.push(value),
@@ -139,6 +167,7 @@ export class LogSink extends Context.Service<LogSink, LogSinkShape>()(
       putBack: (lines) => buffer.putBack(lines),
       pending: () => buffer.length,
       flushDropped,
+      secrets: () => secretList,
     };
   };
 }
@@ -148,12 +177,21 @@ export class LogSink extends Context.Service<LogSink, LogSinkShape>()(
  * оркестратора — `Debug`/`Trace` в проде не нужны, а объём только растёт).
  * `sessionId`/`jobId` (→ `installJobId`) — из полей сообщения, если они там
  * есть (большинство строк агента их несёт — сессии, установки). Маскирование
- * текста и обрезка — внутри `sink.push` (одно место для всех источников).
+ * текста и обрезка — внутри `sink.push` (одно место для всех источников);
+ * `fields` маскируются здесь же, через `sink.secrets()` (ревью round 1,
+ * finding #3) — без этого поля получали только общую regex-маскировку
+ * (`maskSecrets` без `extra`), а не точное значение секрета. `secrets()`
+ * читается на каждый вызов — подхватывает секреты, добавленные позже через
+ * `addSecret`.
  */
 export const agentLogger = (sink: LogSinkShape): Logger.Logger<unknown, void> =>
   Logger.make((options) => {
     if (!LogLevel.isGreaterThanOrEqualTo(options.logLevel, "Info")) return;
-    const { message, fields } = logMessageParts(options.message, options.cause);
+    const { message, fields } = logMessageParts(
+      options.message,
+      options.cause,
+      sink.secrets(),
+    );
     const sessionId = fields?.sessionId;
     const jobId = fields?.jobId;
     sink.push({

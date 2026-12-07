@@ -66,6 +66,37 @@ describe("agentLogger", () => {
     expect(emitted?.message).not.toContain(token);
     expect(emitted?.message).toContain("***");
   });
+
+  // Ревью Task 5, round 1, finding #3: `fields` раньше маскировались только
+  // общими регексами (`maskSecrets` без `extra`) — точное значение секрета
+  // (не похожее ни на JWT, ни на `cgw_…`) в поле проходило как есть.
+  it("masks secrets exactly (not just by regex shape) in fields, not only in the message text", () => {
+    const secret = "my-exact-worker-secret-value";
+    const sink = LogSink.make([secret]);
+    const logger = agentLogger(sink);
+    Effect.runSync(
+      Effect.logInfo("secret in a field", { secretField: secret }).pipe(
+        Effect.provide(Logger.layer([logger])),
+      ),
+    );
+    const [emitted] = sink.take(1);
+    expect(JSON.stringify(emitted?.fields)).not.toContain(secret);
+    expect(emitted?.fields?.secretField).toBe("***");
+  });
+
+  it("agentLogger uses the current secret list — a secret added later via addSecret is masked in fields too", () => {
+    const secret = "seeded-later-secret-value";
+    const sink = LogSink.make();
+    const logger = agentLogger(sink);
+    sink.addSecret(secret);
+    Effect.runSync(
+      Effect.logInfo("secret added after construction", {
+        secretField: secret,
+      }).pipe(Effect.provide(Logger.layer([logger]))),
+    );
+    const [emitted] = sink.take(1);
+    expect(emitted?.fields?.secretField).toBe("***");
+  });
 });
 
 describe("LogSink buffer and rate limits", () => {
@@ -127,5 +158,22 @@ describe("LogSink buffer and rate limits", () => {
       source: "container",
       stream: "stdout",
     });
+  });
+
+  // Ревью Task 5, round 1, finding #2: `flushDropped` раньше чистил только
+  // счётчики отказов, но не состояние окна ограничителя скорости по ключу —
+  // оно росло неограниченно по числу уникальных ключей хвостов.
+  it("flushDropped forgets the per-key rate-limiter window, not just the drop counter", () => {
+    const sink = LogSink.make([], () => 0);
+    for (let i = 0; i < TAIL_RATE_PER_SOURCE; i++) {
+      sink.pushTailed("c1", line("container", `c1 ${i}`));
+    }
+    // Все 200 строк этого окна (той же "секунды") ушли — ни одна не выброшена.
+    sink.flushDropped("c1");
+    // Без забывания окна следующая строка в то же "время" была бы выброшена
+    // (счётчик окна уже на потолке) — с забыванием окно начинается заново.
+    sink.pushTailed("c1", line("container", "c1 after flush"));
+    const taken = sink.take(1000);
+    expect(taken.some((l) => l.message === "c1 after flush")).toBe(true);
   });
 });

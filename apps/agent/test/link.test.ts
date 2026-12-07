@@ -64,6 +64,10 @@ const server = {
   logs: [] as Array<AgentLogBatch>,
   /** Сколько следующих пачек `agent.logs` отклонить с AgentNotConnected. */
   rejectLogs: 0,
+  /** Сколько следующих вызовов `agent.logs` повесить навечно (никогда не отвечать) — тест прерывания в полёте. */
+  hangLogs: 0,
+  /** Сколько раз пришёл вызов `agent.logs` (считается до решения — отказ/зависание/успех). */
+  logsAttempts: 0,
   /**
    * Номер зарегистрированного соединения (0 — нет): как у AgentHub, коммит без
    * регистрации — AgentNotConnected.
@@ -119,6 +123,13 @@ const Handlers = AgentRpcs.toLayer(
         }),
       "agent.logs": (batch) =>
         Effect.suspend(() => {
+          server.logsAttempts++;
+          if (server.hangLogs > 0) {
+            server.hangLogs--;
+            // Никогда не отвечает — имитирует связь, которая обрывается
+            // прямо во время этого RPC-вызова (finding #1: прерывание в полёте).
+            return Effect.never;
+          }
           if (server.rejectLogs > 0) {
             server.rejectLogs--;
             return Effect.fail(new AgentNotConnected());
@@ -674,31 +685,41 @@ describe("OrchestratorLink", () => {
   );
 
   it(
-    "a batch rejected by the orchestrator is put back into the sink and resent",
+    "a batch rejected by the orchestrator is put back into the sink and resent, in order, with lines pushed during the retry window and no duplicates",
     () =>
       Effect.gen(function* () {
         const sink = LogSink.make();
-        sink.push({
+        const line = (message: string): LogLine => ({
           at: new Date(0).toISOString(),
           source: "agent",
           level: "Info",
-          message: "resend me",
+          message,
         });
+        // r1..r3 — в первой (отклонённой) попытке; r4/r5 — добавляются в sink
+        // уже во время 5-секундной паузы перед повтором (finding #5: должны
+        // уйти следом за r1..r3, в своём порядке, без дублей).
+        for (const m of ["r1", "r2", "r3"]) sink.push(line(m));
         const before = server.logs.length;
         server.rejectLogs = 1;
         yield* buildWithSink(sink);
+        // Первая попытка этого соединения отклонена — r1..r3 вернулись в sink.
+        yield* waitUntil(() => server.rejectLogs === 0, 8000);
+        for (const m of ["r4", "r5"]) sink.push(line(m));
         yield* waitUntil(
           () =>
             server.logs
               .slice(before)
-              .some((b) => b.lines.some((l) => l.message === "resend me")),
+              .flatMap((b) => b.lines)
+              .filter((l) => l.message.startsWith("r")).length === 5,
           8000,
         );
         const matches = server.logs
           .slice(before)
           .flatMap((b) => b.lines)
-          .filter((l) => l.message === "resend me");
-        expect(matches).toHaveLength(1);
+          .filter((l) => l.message.startsWith("r"))
+          .map((l) => l.message);
+        // Порядок сохранён, дублей нет.
+        expect(matches).toEqual(["r1", "r2", "r3", "r4", "r5"]);
       }).pipe(
         Effect.scoped,
         Effect.provideService(References.MinimumLogLevel, "None"),
@@ -786,6 +807,165 @@ describe("OrchestratorLink", () => {
       }).pipe(
         Effect.scoped,
         Effect.provideService(References.MinimumLogLevel, "None"),
+        Effect.runPromise,
+      ),
+    15_000,
+  );
+
+  it(
+    "an agent.logs call interrupted mid-flight (connection torn down while it hangs) puts the lines back, not lost",
+    () =>
+      Effect.gen(function* () {
+        const sink = LogSink.make();
+        const messages = ["h1", "h2", "h3"];
+        for (const message of messages) {
+          sink.push({
+            at: new Date(0).toISOString(),
+            source: "agent",
+            level: "Info",
+            message,
+          });
+        }
+        const beforeStreams = server.streams.length;
+        const beforeLogs = server.logs.length;
+        const beforeAttempts = server.logsAttempts;
+        // Следующий вызов agent.logs никогда не ответит — строки «застрянут»
+        // в полёте, пока соединение не оборвётся.
+        server.hangLogs = 1;
+        yield* buildWithSink(sink);
+        yield* waitUntil(() => server.streams.length > beforeStreams);
+        yield* waitUntil(() => server.logsAttempts > beforeAttempts);
+        // Обрыв соединения прямо во время зависшего RPC-вызова — take→send
+        // был атомарен относительно прерывания, строки должны вернуться в
+        // sink (putBack), а не потеряться.
+        yield* Queue.end(server.streams.at(-1)!);
+        yield* waitUntil(() => server.streams.length > beforeStreams + 1, 8000);
+        yield* waitUntil(
+          () =>
+            server.logs
+              .slice(beforeLogs)
+              .flatMap((b) => b.lines)
+              .filter((l) => messages.includes(l.message)).length ===
+            messages.length,
+          8000,
+        );
+        const matches = server.logs
+          .slice(beforeLogs)
+          .flatMap((b) => b.lines)
+          .filter((l) => messages.includes(l.message))
+          .map((l) => l.message);
+        expect(matches).toEqual(messages);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(References.MinimumLogLevel, "None"),
+        Effect.runPromise,
+      ),
+    15_000,
+  );
+
+  it(
+    "FlushLogs while sending is disabled (old orchestrator) sends nothing",
+    () =>
+      Effect.gen(function* () {
+        const oldRpcs = AgentRpcs.omit("agent.logs");
+        const oldServer = {
+          connects: [] as Array<AgentConnect>,
+          streams: [] as Array<Queue.Queue<AgentCommand, Cause.Done>>,
+          reports: [] as Array<AgentReport>,
+          logsAttempts: 0,
+        };
+        const oldHandlers = oldRpcs.toLayer(
+          Effect.succeed(
+            oldRpcs.of({
+              "agent.connect": (payload) =>
+                Stream.unwrap(
+                  Effect.gen(function* () {
+                    const queue = yield* Queue.unbounded<
+                      AgentCommand,
+                      Cause.Done
+                    >();
+                    oldServer.connects.push(payload);
+                    oldServer.streams.push(queue);
+                    return Stream.fromQueue(queue);
+                  }),
+                ),
+              "agent.report": (report) =>
+                Effect.sync(() => void oldServer.reports.push(report)),
+              "agent.profileCommit": () => Effect.succeed({ accepted: true }),
+            }),
+          ),
+        );
+        const oldProtocol = Layer.effect(
+          RpcServer.Protocol,
+          Effect.gen(function* () {
+            const { protocol, httpEffect } =
+              yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
+            const router = yield* HttpRouter.HttpRouter;
+            yield* router.add("GET", "/agent", httpEffect);
+            return protocol;
+          }),
+        );
+        const oldTestServer = HttpRouter.serve(
+          RpcServer.layer(oldRpcs).pipe(
+            Layer.provide(oldProtocol),
+            Layer.provide(oldHandlers),
+            Layer.provide(RpcSerialization.layerNdjson),
+          ),
+          { disableLogger: true, disableListenLog: true },
+        ).pipe(
+          Layer.provideMerge(
+            BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }),
+          ),
+        );
+        const oldContext = yield* Layer.build(oldTestServer);
+        const oldAddress = yield* HttpServer.HttpServer.useSync(
+          (s) => s.address,
+        ).pipe(Effect.provideContext(oldContext));
+        if (!("port" in oldAddress)) throw new Error("expected a TCP address");
+
+        const sink = LogSink.make();
+        sink.push({
+          at: new Date(0).toISOString(),
+          source: "agent",
+          level: "Info",
+          message: "should never reach the old orchestrator",
+        });
+        const warnings: Array<unknown> = [];
+        const capture = Logger.make(({ message }) => {
+          const text = JSON.stringify(message);
+          if (text.includes("Orchestrator does not accept logs"))
+            warnings.push(message);
+        });
+        yield* buildWithSink(sink, {
+          orchestratorUrl: `ws://127.0.0.1:${oldAddress.port}/agent`,
+        }).pipe(Effect.provide(Logger.layer([capture])));
+
+        yield* waitUntil(() => oldServer.streams.length === 1);
+        // Старый оркестратор не умеет agent.logs — первая же попытка отправки
+        // (фоновый shipLogs) выключает её для этого соединения.
+        yield* waitUntil(() => warnings.length === 1, 8000);
+        // Строка, добавленная уже после выключения отправки: shipTick её
+        // никогда не возьмёт (проверка `logsDisabled` раньше `sink.take`) —
+        // FlushLogs должен вести себя так же, а не всё равно пытаться послать.
+        sink.push({
+          at: new Date(0).toISOString(),
+          source: "agent",
+          level: "Info",
+          message: "after disable",
+        });
+        yield* Queue.offer(oldServer.streams[0]!, {
+          _tag: "FlushLogs",
+          flushId: "f-disabled",
+        });
+        // Даём время — если бы FlushLogs пытался отправить agent.logs,
+        // соединение бы оборвалось (старый RpcServer не знает этот RPC и
+        // падает дефектом, а не типизированной ошибкой).
+        yield* Effect.sleep(500);
+        yield* waitUntil(() => oldServer.streams.length === 1, 3000);
+        expect(sink.pending()).toBeGreaterThan(0);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(References.MinimumLogLevel, "Info"),
         Effect.runPromise,
       ),
     15_000,
