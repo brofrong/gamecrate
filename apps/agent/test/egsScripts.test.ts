@@ -237,7 +237,7 @@ describe("cg-egs-launch", () => {
 
     expect(existsSync(codeFile)).toBe(false);
 
-    const regPath = lines[1].split(" ").pop()!;
+    const regPath = lines[1]!.split(" ").pop()!;
     expect(readFileSync(regPath, "utf8")).toContain('"Default"="1920x1080"');
 
     expect(readFileSync(stageFile, "utf8")).toBe("loading");
@@ -254,7 +254,7 @@ describe("cg-egs-launch", () => {
     expect(env.STEAM_COMPAT_DATA_PATH).toBe(`${steamapps}/compatdata/1800000001`);
     expect(env.STEAM_COMPAT_CLIENT_INSTALL_PATH).toBe(`${home}/.local/share/Steam`);
     expect(env.STEAM_COMPAT_INSTALL_PATH).toBe(`${steamapps}/egs/${APP}`);
-    expect(existsSync(env.STEAM_COMPAT_DATA_PATH)).toBe(true);
+    expect(existsSync(env.STEAM_COMPAT_DATA_PATH!)).toBe(true);
     // Из JSON-плана launch-plan — слито поверх окружения, а не потеряно.
     expect(env.FOO).toBe("bar");
   });

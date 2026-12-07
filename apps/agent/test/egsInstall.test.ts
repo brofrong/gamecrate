@@ -8,13 +8,14 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentCommand, AgentReport } from "@cg/rpc";
+import { type AgentCommand, type AgentReport, epicInstallLoginReason } from "@cg/rpc";
 import { Context, Duration, Effect, Layer, Logger, Option, Queue, Redacted, References } from "effect";
 import { TestClock } from "effect/testing";
 import { AgentConfig, type AgentConfigValues } from "../src/config";
@@ -24,13 +25,37 @@ import {
   DockerError,
   type DockerClientShape,
 } from "../src/DockerClient";
-import { egsGameDir, egsInstallSpec, parseLegendaryLine } from "../src/egs/EgsGames";
+import {
+  EGS_CODE_DIR,
+  EGS_CODE_FILE,
+  egsGameDir,
+  egsInstallSpec,
+  parseLegendaryLine,
+} from "../src/egs/EgsGames";
 import { DiskSpaceError, FreeSpace } from "../src/DiskSpace";
+import { TRASH_DIR } from "../src/GameRemoval";
 import { Installer, type InstallerShape, installReasons } from "../src/Installer";
 import { PrefixTemplates, type TemplateOutcome } from "../src/PrefixTemplate";
 import { ProfileCommitter } from "../src/profile/ProfileCommitter";
 import { ProfileStore } from "../src/profile/ProfileStore";
 import { testConfig, unusedDocker } from "./fakes";
+
+/**
+ * Поля заголовка ustar (смещения как в `src/profile/codec.ts`): имя,
+ * права и владелец — для проверки, что код обмена кладётся файлом с
+ * ожидаемыми именем/правами/владельцем (Task 4 fix round 1, Finding 5).
+ */
+const decodeTarEntry = (tar: Uint8Array) => {
+  const decoder = new TextDecoder();
+  const field = (start: number, length: number) =>
+    decoder.decode(tar.subarray(start, start + length)).replace(/\0.*$/s, "");
+  return {
+    name: field(0, 100),
+    mode: Number.parseInt(field(100, 8), 8),
+    uid: Number.parseInt(field(108, 8), 8),
+    gid: Number.parseInt(field(116, 8), 8),
+  };
+};
 
 /** Фейковый dockerd для установщика EGS: контейнер только пишет в логи, остальное — записи вызовов. */
 const makeFake = () => {
@@ -50,8 +75,16 @@ const makeFake = () => {
     log: "",
     /** `logs`/`exec` отвечают 404/409 — контейнер исчез. */
     gone: false,
-    /** Код выхода не важен агенту (контракт Task 3), но инспектируем его отдельно. */
     running: true,
+    /** Код выхода контейнера, который отдаёт `docker.wait` (решает итог — Ruling K fix round 1). */
+    exitCode: 0,
+    /**
+     * Строка, которую `inspect` дописывает в `log` сам, в момент вызова —
+     * воспроизводит гонку `logs`/`inspect`: маркер появляется только между
+     * последним `logs` цикла и этим `inspect`, так что агент видит его лишь
+     * при повторном чтении после обнаружения вышедшего контейнера.
+     */
+    revealOnInspect: undefined as string | undefined,
   };
   const docker: DockerClientShape = {
     ...unusedDocker,
@@ -91,7 +124,16 @@ const makeFake = () => {
     inspect: (name) =>
       Effect.sync(() => {
         state.calls.push(`inspect ${name}`);
+        if (state.revealOnInspect !== undefined) {
+          state.log += state.revealOnInspect;
+          state.revealOnInspect = undefined;
+        }
         return state.gone ? undefined : { name, labels: {}, running: state.running };
+      }),
+    wait: (name) =>
+      Effect.sync(() => {
+        state.calls.push(`wait ${name}`);
+        return state.exitCode;
       }),
     listByLabel: () => Effect.succeed([]),
     listVolumes: () => Effect.succeed([]),
@@ -220,11 +262,13 @@ const awaitReports = (h: Harness, count: number) =>
   });
 
 describe("parseLegendaryLine", () => {
-  it("parses download size, progress, done and login-failed lines; ignores the rest", () => {
-    expect(parseLegendaryLine("Download size: 812.33 MiB")).toEqual({
-      _tag: "Size",
-      downloadBytes: Math.round(812.33 * 1024 * 1024),
-    });
+  it("parses real Legendary 0.21.1 log lines (name/level prefix, stderr) and our own stdout markers", () => {
+    // Настоящие строки Legendary 0.21.1: `[%(name)s] %(levelname)s: %(message)s`, в stderr.
+    expect(
+      parseLegendaryLine(
+        "[cli] INFO: Download size: 812.33 MiB (Compression savings: 45.1%)",
+      ),
+    ).toEqual({ _tag: "Size", downloadBytes: Math.round(812.33 * 1024 * 1024) });
     expect(parseLegendaryLine("Download size: 1.00 GiB")).toEqual({
       _tag: "Size",
       downloadBytes: 1024 * 1024 * 1024,
@@ -233,10 +277,16 @@ describe("parseLegendaryLine", () => {
       _tag: "Size",
       downloadBytes: 500 * 1024,
     });
-    expect(parseLegendaryLine("= Downloaded: 22.73 MiB, Written: 22.73 MiB")).toEqual({
-      _tag: "Progress",
-      downloadedBytes: Math.round(22.73 * 1024 * 1024),
-    });
+    // Прогресс — дефис, не `=` (тот у строки `Progress:`, которая агенту не нужна).
+    expect(
+      parseLegendaryLine("[DLManager] INFO:  - Downloaded: 22.73 MiB, Written: 40.01 MiB"),
+    ).toEqual({ _tag: "Progress", downloadedBytes: Math.round(22.73 * 1024 * 1024) });
+    expect(
+      parseLegendaryLine(
+        "[DLManager] INFO: = Progress: 12.34% (100/810), Running for 00:01:02, ETA: 00:07:10",
+      ),
+    ).toBeUndefined();
+    // Свои маркеры скрипта — в stdout, без префикса логгера.
     expect(parseLegendaryLine("CG-EGS-DONE version=1.0.3 size=104857600")).toEqual({
       _tag: "Done",
       version: "1.0.3",
@@ -287,15 +337,28 @@ describe("Installer install (EGS)", () => {
       }),
     ));
 
+  it("puts the exchange code as a 0400 file owned by uid/gid 1000", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        expect(h.fake.state.put).toHaveLength(1);
+        const { container, path, tar } = h.fake.state.put[0]!;
+        expect(container).toBe("cg-i-j1");
+        expect(path).toBe(EGS_CODE_DIR);
+        expect(decodeTarEntry(tar)).toEqual({ name: EGS_CODE_FILE, mode: 0o400, uid: 1000, gid: 1000 });
+      }),
+    ));
+
   it("reports progress and finishes with buildId, moves the game and writes app.json", () =>
     run((h) =>
       Effect.gen(function* () {
         yield* h.installer.install(install);
         yield* h.tick("0 seconds");
-        h.fake.state.log = "Download size: 100.00 MiB\n";
+        h.fake.state.log = "[cli] INFO: Download size: 100.00 MiB (Compression savings: 45.1%)\n";
         yield* h.tick("2 seconds");
         expect(yield* h.drain).toEqual([]);
-        h.fake.state.log += "= Downloaded: 50.00 MiB, Written: 50.00 MiB\n";
+        h.fake.state.log += "[DLManager] INFO:  - Downloaded: 50.00 MiB, Written: 50.00 MiB\n";
         yield* h.tick("2 seconds");
         expect(yield* h.drain).toEqual([
           {
@@ -310,8 +373,11 @@ describe("Installer install (EGS)", () => {
         mkdirSync(scratchApp, { recursive: true });
         writeFileSync(join(scratchApp, "game.bin"), "game");
         h.fake.state.log += "CG-EGS-DONE version=1.0.3 size=104857600\n";
+        // Скрипт печатает маркер и завершается — EXIT-ловушка разлогинивается
+        // и контейнер выходит (0); до этого момента итог не решается.
+        h.fake.state.running = false;
         yield* h.tick("2 seconds");
-        expect(yield* h.drain).toEqual([
+        expect(yield* awaitReports(h, 1)).toEqual([
           { _tag: "InstallFinished", jobId: "j1", sizeBytes: 104857600, buildId: "1.0.3" },
         ]);
         expect(h.installer.running()).toEqual([]);
@@ -325,12 +391,61 @@ describe("Installer install (EGS)", () => {
       }),
     ));
 
+  it("moves a leftover copy of the same game to the shared library trash and empties it", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        const config = testConfig({ libraryDir: h.fake.state.library });
+        const target = egsGameDir(config, "Hazelnut");
+        mkdirSync(target, { recursive: true });
+        writeFileSync(join(target, "old.bin"), "old");
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        const scratchApp = join(h.fake.state.installScratch, "egs-j1", "Hazelnut");
+        mkdirSync(scratchApp, { recursive: true });
+        writeFileSync(join(scratchApp, "game.bin"), "game");
+        h.fake.state.log = "CG-EGS-DONE version=1.0.3 size=104857600\n";
+        h.fake.state.running = false;
+        yield* h.tick("2 seconds");
+        expect(yield* awaitReports(h, 1)).toEqual([
+          { _tag: "InstallFinished", jobId: "j1", sizeBytes: 104857600, buildId: "1.0.3" },
+        ]);
+        expect(existsSync(join(target, "game.bin"))).toBe(true);
+        expect(existsSync(join(target, "old.bin"))).toBe(false);
+        // Корзина — `<libraryDir>/.trash` (не `steamapps/.trash`), и очищена
+        // после переноса, а не просто получила вторую копию.
+        expect(existsSync(join(h.fake.state.library, "steamapps", TRASH_DIR))).toBe(false);
+        const trash = join(h.fake.state.library, TRASH_DIR);
+        expect(existsSync(trash) ? readdirSync(trash) : []).toEqual([]);
+      }),
+    ));
+
+  it("a done marker that only appears in the final log read (after the container exits) still finishes the install", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        const scratchApp = join(h.fake.state.installScratch, "egs-j1", "Hazelnut");
+        mkdirSync(scratchApp, { recursive: true });
+        writeFileSync(join(scratchApp, "game.bin"), "game");
+        // Гонка logs/inspect: контейнер уже не работает, но лог ещё пуст —
+        // маркер появится только при повторном чтении после `inspect`.
+        h.fake.state.running = false;
+        h.fake.state.revealOnInspect = "CG-EGS-DONE version=1.0.3 size=104857600\n";
+        yield* h.tick("2 seconds");
+        expect(yield* awaitReports(h, 1)).toEqual([
+          { _tag: "InstallFinished", jobId: "j1", sizeBytes: 104857600, buildId: "1.0.3" },
+        ]);
+      }),
+    ));
+
   it("stalled download is interrupted once per window", () =>
     run((h) =>
       Effect.gen(function* () {
         yield* h.installer.install(install);
         yield* h.tick("0 seconds");
-        h.fake.state.log = "Download size: 100.00 MiB\n= Downloaded: 10.00 MiB, Written: 10.00 MiB\n";
+        h.fake.state.log =
+          "[cli] INFO: Download size: 100.00 MiB (Compression savings: 45.1%)\n" +
+          "[DLManager] INFO:  - Downloaded: 10.00 MiB, Written: 10.00 MiB\n";
         yield* h.tick("2 seconds");
         expect(yield* h.drain).toEqual([
           { _tag: "InstallProgress", jobId: "j1", bytesDownloaded: Math.round(10 * 1024 * 1024), bytesTotal: Math.round(100 * 1024 * 1024) },
@@ -346,26 +461,40 @@ describe("Installer install (EGS)", () => {
       }),
     ));
 
-  it("login failure (exit 3, CG-EGS-LOGIN-FAILED) fails with epicInstallLoginReason", () =>
+  it("login failure (exit 3) fails with epicInstallLoginReason, even without a CG-EGS-LOGIN-FAILED marker", () =>
     run((h) =>
       Effect.gen(function* () {
         yield* h.installer.install(install);
         yield* h.tick("0 seconds");
-        h.fake.state.log = "CG-EGS-LOGIN-FAILED\n";
+        // Контейнер вышел с кодом 3 (контракт `cg-egs-install` — отказ
+        // входа), но строка маркера в лог почему-то не попала: решает код
+        // выхода, не текст.
         h.fake.state.running = false;
+        h.fake.state.exitCode = 3;
         yield* h.tick("2 seconds");
-        expect(yield* awaitReports(h, 1)).toEqual([
-          failed("Не удалось войти в Epic Games — подключите Epic заново"),
-        ]);
+        expect(yield* awaitReports(h, 1)).toEqual([failed(epicInstallLoginReason)]);
       }),
     ));
 
-  it("installer exiting without a marker fails with the generic installer reason", () =>
+  it("installer exiting with a non-3/0 code fails with the generic installer reason", () =>
     run((h) =>
       Effect.gen(function* () {
         yield* h.installer.install(install);
         yield* h.tick("0 seconds");
         h.fake.state.running = false;
+        h.fake.state.exitCode = 1;
+        yield* h.tick("2 seconds");
+        expect(yield* awaitReports(h, 1)).toEqual([failed(installReasons.egsFailed)]);
+      }),
+    ));
+
+  it("installer exiting 0 without a Done marker fails with the generic installer reason", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        h.fake.state.running = false;
+        h.fake.state.exitCode = 0;
         yield* h.tick("2 seconds");
         expect(yield* awaitReports(h, 1)).toEqual([failed(installReasons.egsFailed)]);
       }),
@@ -379,6 +508,7 @@ describe("Installer install (EGS)", () => {
           yield* h.installer.install(install);
           yield* h.tick("0 seconds");
           h.fake.state.log = "CG-EGS-DONE version=1.0.3 size=10\n";
+          h.fake.state.running = false;
           const scratchApp = join(h.fake.state.installScratch, "egs-j1", "Hazelnut");
           mkdirSync(scratchApp, { recursive: true });
           yield* h.tick("2 seconds");
@@ -388,6 +518,90 @@ describe("Installer install (EGS)", () => {
       { logs },
     );
   });
+
+  it("exchange code never appears in agent logs, even when the install fails", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          h.fake.state.running = false;
+          h.fake.state.exitCode = 1;
+          yield* h.tick("2 seconds");
+          expect(yield* awaitReports(h, 1)).toEqual([failed(installReasons.egsFailed)]);
+          expect(logs.some((line) => line.text.includes("EXCH-SECRET"))).toBe(false);
+          for (const call of h.fake.state.calls) expect(call).not.toContain("EXCH-SECRET");
+        }),
+      { logs },
+    );
+  });
+});
+
+describe("Installer install (EGS) — update", () => {
+  const updateInstall: InstallGame = {
+    ...install,
+    jobId: "j2",
+    egs: { appName: "Hazelnut", exchangeCode: Redacted.make("EXCH-SECRET"), update: true },
+  };
+
+  const seedInstalled = (h: Harness) => {
+    const config = testConfig({ libraryDir: h.fake.state.library });
+    const dir = egsGameDir(config, "Hazelnut");
+    mkdirSync(join(dir, ".cg-egs"), { recursive: true });
+    writeFileSync(
+      join(dir, ".cg-egs", "app.json"),
+      JSON.stringify({ appId: 42, appName: "Hazelnut", version: "1.0.0" }),
+    );
+    writeFileSync(join(dir, "game.bin"), "game-v1");
+    return dir;
+  };
+
+  it("rejects an update when the game isn't installed, before touching Docker", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(updateInstall);
+        yield* h.tick("0 seconds");
+        expect(yield* h.drain).toEqual([failed(installReasons.egsGameMissing, "j2")]);
+        expect(h.fake.state.calls).toEqual([]);
+      }),
+    ));
+
+  it("rewrites app.json with the new version in place; no rename, no scratch dir", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        const dir = seedInstalled(h);
+        yield* h.installer.install(updateInstall);
+        yield* h.tick("0 seconds");
+        h.fake.state.log = "CG-EGS-DONE version=1.0.3 size=104857600\n";
+        h.fake.state.running = false;
+        yield* h.tick("2 seconds");
+        expect(yield* awaitReports(h, 1)).toEqual([
+          { _tag: "InstallFinished", jobId: "j2", sizeBytes: 104857600, buildId: "1.0.3" },
+        ]);
+        const appFile = JSON.parse(readFileSync(join(dir, ".cg-egs", "app.json"), "utf8"));
+        expect(appFile).toEqual({ appId: 42, appName: "Hazelnut", version: "1.0.3" });
+        // Игра не переносилась — тот же каталог, то же содержимое.
+        expect(readFileSync(join(dir, "game.bin"), "utf8")).toBe("game-v1");
+        expect(existsSync(join(h.fake.state.installScratch, "egs-j2"))).toBe(false);
+      }),
+    ));
+
+  it("a failed update leaves the existing game dir and its app.json untouched", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        const dir = seedInstalled(h);
+        yield* h.installer.install(updateInstall);
+        yield* h.tick("0 seconds");
+        h.fake.state.running = false;
+        h.fake.state.exitCode = 1;
+        yield* h.tick("2 seconds");
+        expect(yield* awaitReports(h, 1)).toEqual([failed(installReasons.egsFailed, "j2")]);
+        expect(readFileSync(join(dir, "game.bin"), "utf8")).toBe("game-v1");
+        const appFile = JSON.parse(readFileSync(join(dir, ".cg-egs", "app.json"), "utf8"));
+        expect(appFile).toEqual({ appId: 42, appName: "Hazelnut", version: "1.0.0" });
+      }),
+    ));
 });
 
 describe("Installer DeleteGame (EGS)", () => {

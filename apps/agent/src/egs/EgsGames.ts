@@ -9,6 +9,7 @@ import { Duration, Option } from "effect";
 import type { AgentConfigValues } from "../config";
 import type { ContainerSpec } from "../DockerClient";
 import { helperSpec } from "../Helper";
+import { INSTALL_LABEL } from "../Installer";
 
 /** Каталог EGS-игр библиотеки: `<LIBRARY_DIR>/steamapps/egs`. */
 export const egsGamesDir = (config: AgentConfigValues) =>
@@ -107,8 +108,15 @@ const UNIT_BYTES: Readonly<Record<string, number>> = {
 
 const SIZE_UNIT = "(KiB|MiB|GiB)";
 const SIZE_LINE = new RegExp(`Download size:\\s*([\\d.]+)\\s*${SIZE_UNIT}`);
+/**
+ * Строка хода загрузки — настоящий Legendary 0.21.1 пишет в stderr с
+ * префиксом логгера, напр. `[DLManager] INFO:  - Downloaded: 22.73 MiB,
+ * Written: 40.01 MiB` (дефис, не `=` — тот у строки `Progress:`, которая
+ * агенту не нужна). Регэксп не привязан к началу строки — префикс логгера
+ * (`[name] LEVEL: `) пропускается сам по себе.
+ */
 const PROGRESS_LINE = new RegExp(
-  `=\\s*Downloaded:\\s*([\\d.]+)\\s*${SIZE_UNIT}`,
+  `-\\s*Downloaded:\\s*([\\d.]+)\\s*${SIZE_UNIT}`,
 );
 const DONE_LINE = /^CG-EGS-DONE version=(\S+) size=(\d+)/;
 const LOGIN_FAILED_LINE = /^CG-EGS-LOGIN-FAILED/;
@@ -161,8 +169,6 @@ export const EGS_CODE_FILE = "exchange-code";
 const EGS_ENTRYPOINT = "/usr/local/bin/cg-egs-install";
 const EGS_SHM_BYTES = 2 * 1024 * 1024 * 1024;
 const EGS_TMPFS_DIR = "/run/cg-legendary";
-/** Метка контейнера-установщика EGS — та же `cg.install=<jobId>`, что у Steam (общий `reconcile`). */
-const EGS_INSTALL_LABEL = "cg.install";
 
 /**
  * Нет роста `downloadedBytes` столько — загрузка Legendary считается
@@ -210,6 +216,6 @@ export const egsInstallSpec = (
       : [`${egsScratchDir(config, job.jobId)}:/install`],
   }),
   network: config.sessionNetwork,
-  labels: { [EGS_INSTALL_LABEL]: job.jobId },
+  labels: { [INSTALL_LABEL]: job.jobId },
   shmSizeBytes: EGS_SHM_BYTES,
 });
