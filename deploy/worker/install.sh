@@ -147,6 +147,10 @@ is_ipv4() {
 if [ "${dry_run}" = 0 ] && [ "$(id -u)" != 0 ]; then
   fail "запускать от root: curl -fsSL ${ORCHESTRATOR_PUBLIC_URL}/agent/install.sh | sudo bash -s -- <код>"
 fi
+# cloud-init (runcmd облачного сервера) запускает установку без HOME — на сервере Selectel
+# `docker compose version` тогда не работает и проверка ниже падала с «нет плагина docker compose»
+# (2026-12-07). Установка идёт от root, его HOME — /root.
+export HOME="${HOME:-/root}"
 command -v docker >/dev/null 2>&1 ||
   fail "нет Docker — установите Docker Engine (https://docs.docker.com/engine/install/)"
 docker compose version >/dev/null 2>&1 ||
