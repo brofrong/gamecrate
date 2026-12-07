@@ -16,6 +16,7 @@ import {
   allowedDisplaySize,
   containerGoneReason,
   defaultSessionSettings,
+  type EgsLaunch,
   type GameEnd,
   OwnGamePackage,
   type ProfileRef,
@@ -33,6 +34,7 @@ import {
   Layer,
   Option,
   Queue,
+  Redacted,
   Ref,
   Result,
   Schema,
@@ -47,6 +49,11 @@ import {
   type DockerError,
   isGone,
 } from "./DockerClient";
+import {
+  EGS_CODE_DIR,
+  EGS_CODE_FILE,
+  EGS_LEGENDARY_TMPFS,
+} from "./egs/EgsGames";
 import { parseGpuProcesses, parseNvidiaSmi } from "./hostProbe";
 import { HELPER_LABEL } from "./Helper";
 import { isValidId } from "./ids";
@@ -67,6 +74,7 @@ import {
 } from "./Overlay";
 import { FreeSpace, hasFreeSpace } from "./DiskSpace";
 import { PrefixTemplates } from "./PrefixTemplate";
+import { singleFileTar } from "./profile/codec";
 import { restoreProfile, saveProfile } from "./profile/HomeProfile";
 import type { ProfileCommitter } from "./profile/ProfileCommitter";
 import type { ProfileStore } from "./profile/ProfileStore";
@@ -204,6 +212,12 @@ export type SessionCommand = Extract<
  */
 export const USER_LABEL = "cg.user";
 export const BASE_VERSION_LABEL = "cg.base-version";
+/**
+ * Метка контейнера EGS-игры (план «Epic Games Store»): код приложения EGS
+ * (`egs.appName`), по ней подхваченная после перезапуска агента сессия знает,
+ * что это EGS-игра, а не Steam.
+ */
+export const EGS_GAME_LABEL = "cg.egs";
 
 const formatBaseVersion = (version: number | null) =>
   version === null ? "" : String(version);
@@ -261,9 +275,12 @@ export const desktopSpec = (
   config: AgentConfigValues,
   {
     binds = [],
+    tmpfs = {},
     ...fields
   }: Pick<ContainerSpec, "name" | "env" | "labels" | "udpPorts" | "mounts"> & {
     readonly binds?: ReadonlyArray<string>;
+    /** Доп. tmpfs поверх `/dev/input` (EGS-игра — каталог состояния Legendary). */
+    readonly tmpfs?: ContainerSpec["tmpfs"];
   },
 ): ContainerSpec => ({
   ...fields,
@@ -284,7 +301,7 @@ export const desktopSpec = (
   securityOpt: ["no-new-privileges:true"],
   // Интерпозеру геймпадов Selkies нужен каталог /dev/input (файлов в нём нет);
   // entrypoint создаёт его через sudo-root, что при no-new-privileges невозможно.
-  tmpfs: { "/dev/input": "mode=1777,size=64k,nosuid,nodev,noexec" },
+  tmpfs: { "/dev/input": "mode=1777,size=64k,nosuid,nodev,noexec", ...tmpfs },
 });
 
 /**
@@ -316,6 +333,12 @@ const isDirectory = (path: string) => {
  * Своя игра (`command.ownGame`): пакет только для чтения в `OWN_GAME_MOUNT`,
  * `CG_GAME` — запускать его вместо Steam, метка `OWN_GAME_LABEL`; слои Steam
  * те же.
+ * EGS-игра (`command.egs`, план «Epic Games Store»): `CG_GAME` — запускать
+ * `cg-egs-launch` вместо Steam, `CG_EGS_APP`/`CG_EGS_ACCOUNT_ID` — какую игру
+ * и каким аккаунтом; tmpfs Legendary (`EGS_LEGENDARY_TMPFS`, как у
+ * установщика), метка `EGS_GAME_LABEL`. Доп. `binds` не нужны — игра и её
+ * префикс видны через те же overlay-слои `steamapps`, что у Steam-игры (код
+ * обмена кладёт `launch`, не сюда).
  */
 export const sessionSpec = (
   config: AgentConfigValues,
@@ -325,6 +348,7 @@ export const sessionSpec = (
   const { width, height } = allowedDisplaySize(command.display);
   const bitrateCapMbps = command.maxBitrateMbps ?? 40;
   const own = command.ownGame;
+  const egs = command.egs;
   return desktopSpec(config, {
     name: containerName(command.sessionId),
     env: {
@@ -338,6 +362,13 @@ export const sessionSpec = (
       DISPLAY_SIZEH: String(height),
       SELKIES_VIDEO_BITRATE: `${Math.min(10_000, bitrateCapMbps * 1000)},2000-${bitrateCapMbps * 1000}`,
       ...(own !== undefined ? { CG_GAME: OWN_GAME_RUN } : {}),
+      ...(egs !== undefined
+        ? {
+            CG_GAME: EGS_GAME_RUN,
+            CG_EGS_APP: egs.appName,
+            CG_EGS_ACCOUNT_ID: egs.accountId,
+          }
+        : {}),
     },
     labels: {
       "cg.session": command.sessionId,
@@ -346,6 +377,7 @@ export const sessionSpec = (
       [USER_LABEL]: command.userId,
       [BASE_VERSION_LABEL]: formatBaseVersion(command.profile?.version ?? null),
       ...(own !== undefined ? { [OWN_GAME_LABEL]: formatOwnGame(own) } : {}),
+      ...(egs !== undefined ? { [EGS_GAME_LABEL]: egs.appName } : {}),
     },
     udpPorts: [command.udpPort],
     mounts: mountsFor(sessionLayers(config, command.sessionId)),
@@ -357,6 +389,7 @@ export const sessionSpec = (
           }),
         }
       : {}),
+    ...(egs !== undefined ? { tmpfs: EGS_LEGENDARY_TMPFS } : {}),
   });
 };
 
@@ -373,6 +406,15 @@ const gamePattern = (appId: number) => `AppId=${appId}( |$)`;
  * `exec` в `run` — `/opt/cg-game/<бинарник>`, её конец ещё не записан).
  */
 const OWN_GAME_PATTERN = `cg-game-exit ${OWN_GAME_RUN}( |$)`;
+
+/** `CG_GAME` EGS-игры (план «Epic Games Store»): запускает Legendary через `cg-game-exit`. */
+const EGS_GAME_RUN = "/usr/local/bin/cg-egs-launch";
+
+/**
+ * Шаблон процесса EGS-игры для `pgrep -f` — обёртка `cg-game-exit` с
+ * `EGS_GAME_RUN` (как `OWN_GAME_PATTERN` у своей игры).
+ */
+const EGS_GAME_PATTERN = `cg-game-exit ${EGS_GAME_RUN}( |$)`;
 
 /** Команды внутри контейнера (`docker exec`, без shell). */
 export const commands = {
@@ -408,6 +450,12 @@ export const commands = {
   closeOwnGame: ["pkill", "-TERM", "-f", `^${OWN_GAME_MOUNT}/`],
   /** Своя игра: этап `computer`|`loading`|`visible` (контракт образа). */
   ownStage: ["/usr/local/bin/cg-session-stage", "--own"],
+  /** EGS-игра: жива обёртка `cg-game-exit` лаунчера Legendary. */
+  egsGame: ["pgrep", "-f", EGS_GAME_PATTERN],
+  /** EGS-игра: отзывает сессию Epic и завершает игру (contract Task 3). */
+  closeEgsGame: ["/usr/local/bin/cg-egs-close"],
+  /** EGS-игра: этап `computer`|`prepare`|`loading`|`visible` (контракт образа). */
+  egsStage: ["/usr/local/bin/cg-session-stage", "--egs"],
 } as const;
 
 /**
@@ -468,6 +516,12 @@ interface Session {
   readonly appId: number;
   /** Пакет своей игры (`StartSession.ownGame`, метка `cg.own-game`); нет — Steam-игра. */
   readonly ownGame: OwnGamePackage | undefined;
+  /**
+   * Игра Epic Games Store (`StartSession.egs`, метка `EGS_GAME_LABEL`; план
+   * «Epic Games Store»); нет — не EGS-игра. Код обмена сюда не попадает —
+   * он только в `launch` (секрет).
+   */
+  readonly egs: { readonly appName: string } | undefined;
   readonly slot: number;
   readonly name: string;
   readonly overlays: Overlays;
@@ -514,12 +568,15 @@ interface Session {
 }
 
 /** Контейнер, в котором выполняются проверки. */
-type Target = Pick<Session, "name" | "appId" | "ownGame">;
+type Target = Pick<Session, "name" | "appId" | "ownGame" | "egs">;
 
 /** Сессия своей игры (пакет в `/opt/cg-game`), а не Steam. */
 const isOwn = (target: Target) => target.ownGame !== undefined;
 
-/** Команды игры сессии: Steam-игра по `appId` или своя игра из пакета. */
+/** Сессия игры Epic Games Store (план «Epic Games Store»), а не Steam и не своя игра. */
+const isEgs = (target: Target) => target.egs !== undefined;
+
+/** Команды игры сессии: Steam-игра по `appId`, своя игра из пакета или EGS-игра через Legendary. */
 export const gameCommands = (target: Target) =>
   isOwn(target)
     ? {
@@ -527,11 +584,17 @@ export const gameCommands = (target: Target) =>
         closeGame: commands.closeOwnGame,
         stage: commands.ownStage,
       }
-    : {
-        game: commands.game(target.appId),
-        closeGame: commands.closeGame(target.appId),
-        stage: commands.stage(target.appId),
-      };
+    : isEgs(target)
+      ? {
+          game: commands.egsGame,
+          closeGame: commands.closeEgsGame,
+          stage: commands.egsStage,
+        }
+      : {
+          game: commands.game(target.appId),
+          closeGame: commands.closeGame(target.appId),
+          stage: commands.stage(target.appId),
+        };
 
 /**
  * Сессию нельзя продолжать: убрать контейнер со слоями и сообщить `Failed`
@@ -626,12 +689,12 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * Своя игра после SIGTERM: ждёт, пока обёртка `cg-game-exit` уйдёт (игра
-   * вышла и конец записан), не дольше `OWN_GAME_EXIT_TIMEOUT` — иначе
-   * предупреждение. Контейнера нет — ждать нечего; сбой проверки — опрос
+   * Своя игра или EGS-игра после SIGTERM: ждёт, пока обёртка `cg-game-exit`
+   * уйдёт (игра вышла и конец записан), не дольше `OWN_GAME_EXIT_TIMEOUT` —
+   * иначе предупреждение. Контейнера нет — ждать нечего; сбой проверки — опрос
    * продолжается.
    */
-  const awaitOwnGameExit = (session: Session) =>
+  const awaitGameExit = (session: Session) =>
     Effect.gen(function* () {
       while (
         yield* gameAlive(session).pipe(
@@ -647,7 +710,7 @@ const make = Effect.gen(function* () {
         duration: OWN_GAME_EXIT_TIMEOUT,
         orElse: () =>
           Effect.logWarning(
-            "Own game did not exit after SIGTERM, saving the profile anyway",
+            "Game did not exit after SIGTERM, saving the profile anyway",
             { sessionId: session.sessionId },
           ),
       }),
@@ -885,8 +948,8 @@ const make = Effect.gen(function* () {
           if (!alive) return;
         }
         // Игра идёт: база облака — на этот опрос. Прервано остановкой — базу снимет
-        // finish прямо перед SIGTERM. У своей игры облака нет.
-        if (alive && !isOwn(session))
+        // finish прямо перед SIGTERM. У своей игры и у EGS-игры облака нет.
+        if (alive && !isOwn(session) && !isEgs(session))
           session.cloudBaseline = yield* cloudCount(session);
         yield* Effect.sleep(GAME_POLL);
       }
@@ -954,7 +1017,8 @@ const make = Effect.gen(function* () {
                   );
                 return exitCode === 0 &&
                   (isScriptStage(stage) ||
-                    (isOwn(session) && stage === "computer"))
+                    ((isOwn(session) || isEgs(session)) &&
+                      stage === "computer"))
                   ? Effect.succeed(stage)
                   : Effect.fail(
                       new CheckFailed({
@@ -1218,8 +1282,9 @@ const make = Effect.gen(function* () {
         yield* finalMetrics(session);
         // StopSession посреди игры: база — прямо перед SIGTERM (всё выгруженное
         // во время игры уже в ней), затем закрыть игру штатно, тогда Steam выгрузит
-        // сохранения («AC Exit»).
-        if (!isOwn(session)) session.cloudBaseline = yield* cloudCount(session);
+        // сохранения («AC Exit»). У своей игры и у EGS-игры облака нет.
+        if (!isOwn(session) && !isEgs(session))
+          session.cloudBaseline = yield* cloudCount(session);
         yield* exec(session, gameCommands(session).closeGame).pipe(
           Effect.catchTag("DockerError", (error) =>
             Effect.logWarning("Closing the game failed", {
@@ -1228,8 +1293,9 @@ const make = Effect.gen(function* () {
             }),
           ),
         );
-        // Своя игра дописывает сохранения по SIGTERM: профиль — после её выхода.
-        if (isOwn(session)) yield* awaitOwnGameExit(session);
+        // Своя игра и EGS-игра дописывают сохранения по SIGTERM: профиль —
+        // после выхода обёртки `cg-game-exit`.
+        if (isOwn(session) || isEgs(session)) yield* awaitGameExit(session);
       }
       if (session.cloudBaseline !== undefined)
         cloudSynced = yield* waitCloud(session, session.cloudBaseline);
@@ -1241,8 +1307,8 @@ const make = Effect.gen(function* () {
         ...(session.seedPutAt !== undefined
           ? { steamLoginPutAt: session.seedPutAt }
           : {}),
-        // Своя игра шла без Steam: закрывать нечего, параметров запуска нет.
-        ...(isOwn(session)
+        // Своя игра и EGS-игра шли без Steam: закрывать нечего, параметров запуска нет.
+        ...(isOwn(session) || isEgs(session)
           ? { shutdownSteam: false }
           : {
               // Steam уже закрыт: обёртка игры не должна попасть в профиль.
@@ -1413,8 +1479,9 @@ const make = Effect.gen(function* () {
     });
 
   /**
-   * Новый контейнер: слои → create → профиль → шаги Steam (`prepareSteam`,
-   * только у Steam-игры) → start.
+   * Новый контейнер: слои → create → код обмена EGS (только у EGS-игры,
+   * секрет кладётся файлом, не в env/метки) → профиль → шаги Steam
+   * (`prepareSteam`, только у Steam-игры) → start.
    */
   const launch = (
     session: Session,
@@ -1422,6 +1489,7 @@ const make = Effect.gen(function* () {
     profile: ProfileRef | null,
     steamLogin: SteamLoginSeed | null,
     steamLoginResetAt: string | undefined,
+    egs: EgsLaunch | undefined,
   ) =>
     Effect.gen(function* () {
       const dockerStart = (cause: unknown) =>
@@ -1433,6 +1501,20 @@ const make = Effect.gen(function* () {
       );
       yield* docker.create(spec).pipe(Effect.mapError(dockerStart));
       session.created = true;
+      if (egs !== undefined) {
+        const mtime = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+        yield* docker
+          .putArchive(
+            session.name,
+            EGS_CODE_DIR,
+            singleFileTar(
+              EGS_CODE_FILE,
+              new TextEncoder().encode(Redacted.value(egs.exchangeCode)),
+              { uid: 1000, gid: 1000, mode: 0o400, mtime },
+            ),
+          )
+          .pipe(Effect.mapError(dockerStart));
+      }
       // Профиль, посев входа и старт — по одному монтированию volatile-слоёв.
       const from = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -1459,12 +1541,13 @@ const make = Effect.gen(function* () {
                 }),
             ),
           );
-          if (!isOwn(session))
+          if (!isOwn(session) && !isEgs(session))
             yield* prepareSteam(session, steamLogin, steamLoginResetAt);
           yield* docker.start(session.name).pipe(Effect.mapError(dockerStart));
-          // Своя игра: этап остаётся `computer`, пока нет обёртки игры
-          // (`cg-session-stage --own`).
-          if (!isOwn(session)) yield* reportStage(session, "steam");
+          // Своя игра и EGS-игра: этап остаётся `computer`, пока нет обёртки
+          // игры (`cg-session-stage --own`/`--egs`).
+          if (!isOwn(session) && !isEgs(session))
+            yield* reportStage(session, "steam");
           return from;
         }),
       );
@@ -1486,6 +1569,7 @@ const make = Effect.gen(function* () {
           readonly profile: ProfileRef | null;
           readonly steamLogin: SteamLoginSeed | null;
           readonly steamLoginResetAt: string | undefined;
+          readonly egs: EgsLaunch | undefined;
         }
       | undefined,
   ) =>
@@ -1497,6 +1581,7 @@ const make = Effect.gen(function* () {
           launchWith.profile,
           launchWith.steamLogin,
           launchWith.steamLoginResetAt,
+          launchWith.egs,
         );
       // Опрос этапов и наблюдение за посеянным входом идут параллельно
       // готовности и игре; scope закрывается (fiber прерван) до finish/fail —
@@ -1538,7 +1623,12 @@ const make = Effect.gen(function* () {
       Partial<
         Pick<
           Session,
-          "ownGame" | "created" | "phase" | "gameRunning" | "cloudBaseline"
+          | "ownGame"
+          | "egs"
+          | "created"
+          | "phase"
+          | "gameRunning"
+          | "cloudBaseline"
         >
       >,
   ) =>
@@ -1546,6 +1636,7 @@ const make = Effect.gen(function* () {
       const session: Session = {
         ...fields,
         ownGame: fields.ownGame,
+        egs: fields.egs,
         overlays: sessionLayers(config, fields.sessionId),
         streamUrl: streamUrlFor(fields.sessionId),
         created: fields.created ?? false,
@@ -1650,6 +1741,10 @@ const make = Effect.gen(function* () {
         baseVersion: command.profile?.version ?? null,
         appId: command.appId,
         ownGame: command.ownGame,
+        egs:
+          command.egs !== undefined
+            ? { appName: command.egs.appName }
+            : undefined,
         slot: command.slot,
         name: containerName(command.sessionId),
       });
@@ -1669,6 +1764,7 @@ const make = Effect.gen(function* () {
           profile: command.profile,
           steamLogin: command.steamLogin,
           steamLoginResetAt: command.steamLoginResetAt,
+          egs: command.egs,
         }),
         scope,
       );
@@ -1767,6 +1863,7 @@ const make = Effect.gen(function* () {
       const slot = Number(container.labels["cg.slot"]);
       const appId = Number(container.labels["cg.app"]);
       const ownGame = parseOwnGame(container.labels[OWN_GAME_LABEL]);
+      const egsAppName = container.labels[EGS_GAME_LABEL];
       if (!ownGame.ok) {
         yield* Effect.logWarning(
           "Session container has a broken own-game label",
@@ -1791,12 +1888,15 @@ const make = Effect.gen(function* () {
         name: container.name,
         appId,
         ownGame: ownGame.pkg,
+        egs: egsAppName !== undefined ? { appName: egsAppName } : undefined,
       };
       const gameRunning = yield* gameAlive(target).pipe(
         Effect.orElseSucceed(() => false),
       );
       const cloudBaseline =
-        gameRunning && !isOwn(target) ? yield* cloudCount(target) : undefined;
+        gameRunning && !isOwn(target) && !isEgs(target)
+          ? yield* cloudCount(target)
+          : undefined;
       // Пока шли проверки, сессию мог подхватить параллельный StopSession.
       if (sessions.has(sessionId)) return undefined;
       const session = yield* register({
@@ -1805,6 +1905,7 @@ const make = Effect.gen(function* () {
         baseVersion,
         appId,
         ownGame: ownGame.pkg,
+        egs: target.egs,
         slot,
         name: container.name,
         created: true,

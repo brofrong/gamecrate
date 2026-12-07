@@ -168,7 +168,15 @@ export const EGS_CODE_FILE = "exchange-code";
 
 const EGS_ENTRYPOINT = "/usr/local/bin/cg-egs-install";
 const EGS_SHM_BYTES = 2 * 1024 * 1024 * 1024;
-const EGS_TMPFS_DIR = "/run/cg-legendary";
+export const EGS_TMPFS_DIR = "/run/cg-legendary";
+
+/**
+ * tmpfs для Legendary (установщик и сессия EGS-игры, Task 5): каталог
+ * состояния/кэша Legendary, не нужен на диске.
+ */
+export const EGS_LEGENDARY_TMPFS: Readonly<Record<string, string>> = {
+  [EGS_TMPFS_DIR]: "mode=0700,uid=1000,size=64m",
+};
 
 /**
  * Нет роста `downloadedBytes` столько — загрузка Legendary считается
@@ -210,7 +218,7 @@ export const egsInstallSpec = (
       CG_EGS_APP: job.appName,
       CG_EGS_MODE: job.update ? "update" : "install",
     },
-    tmpfs: { [EGS_TMPFS_DIR]: "mode=0700,uid=1000,size=64m" },
+    tmpfs: EGS_LEGENDARY_TMPFS,
     binds: job.update
       ? [`${egsGameDir(config, job.appName)}:/install/${job.appName}`]
       : [`${egsScratchDir(config, job.jobId)}:/install`],

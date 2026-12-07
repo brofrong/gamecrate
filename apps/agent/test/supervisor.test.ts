@@ -3991,7 +3991,7 @@ describe("own game", () => {
           ]);
           expect(
             h.fake.state.logged.some((line) =>
-              line.includes("Own game did not exit after SIGTERM"),
+              line.includes("Game did not exit after SIGTERM"),
             ),
           ).toBe(true);
         }),
@@ -4069,6 +4069,7 @@ describe("own game", () => {
       name: "cg-session-s1",
       appId: 1794680,
       ownGame: undefined,
+      egs: undefined,
     });
     expect(steam.game).toEqual(["pgrep", "-f", "AppId=1794680( |$)"]);
     expect(steam.closeGame).toEqual([
@@ -4082,6 +4083,7 @@ describe("own game", () => {
       name: "cg-session-s1",
       appId: 1900000001,
       ownGame: { slug: "soh", version: "9.3.1-1" },
+      egs: undefined,
     });
     expect(own.game).toEqual([
       "pgrep",
