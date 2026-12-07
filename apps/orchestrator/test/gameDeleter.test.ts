@@ -39,6 +39,8 @@ const makeFakeHub = () => {
     subscribe: PubSub.subscribe(events),
     connect: () => Stream.die("fake hub"),
     report: () => Effect.die("fake hub"),
+    requestLogFlush: () => Effect.succeed("go" as const),
+    logsFlushed: () => {},
   };
   return { hub, infos, sent, state };
 };

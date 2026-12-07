@@ -11,6 +11,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import { AgentHub } from "./AgentHub";
 import { agentWebsocketUrl, OrchestratorConfig } from "./config";
+import { ingestAgentLogs } from "./logs/ingest";
 import * as SessionRepo from "./SessionRepo";
 import { SteamLoginSeeds } from "./SteamLoginSeeds";
 import { TunnelRoute } from "./Tunnels";
@@ -363,8 +364,10 @@ export const applyProfileCommit = (commit: ProfileCommit, workerId: string) =>
 
 /**
  * Хендлеры `agent.*`: делегируют AgentHub, соединение — по id WebSocket-клиента.
- * `agent.profileCommit` — `applyProfileCommit`; по соединению без
- * `agent.connect` — AgentNotConnected (агент повторит).
+ * `agent.profileCommit` — `applyProfileCommit`; `agent.logs` — `ingestAgentLogs`
+ * (воркер соединения, не из пачки), затем при `flushed` — `hub.logsFlushed`
+ * (закрывает ожидание `requestLogFlush`, если оно было). По соединению без
+ * `agent.connect` оба — AgentNotConnected (агент повторит).
  */
 export const AgentRpcHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
@@ -373,9 +376,16 @@ export const AgentRpcHandlers = AgentRpcs.toLayer(
     return AgentRpcs.of({
       "agent.connect": (payload, { client }) => hub.connect(client.id, payload),
       "agent.report": (report, { client }) => hub.report(client.id, report),
-      // Заглушка до Task 3 (приём и запись в таблицу логов) — чтобы
-      // `AgentRpcs` уже с `agent.logs` компилировался против хендлера.
-      "agent.logs": () => Effect.void,
+      "agent.logs": (batch, { client }) =>
+        Effect.gen(function* () {
+          const workerId = hub.workerOf(client.id);
+          if (workerId === undefined) return yield* new AgentNotConnected();
+          yield* ingestAgentLogs(workerId, batch, new Date()).pipe(
+            Effect.provideService(Db, db),
+          );
+          if (batch.flushed !== undefined)
+            hub.logsFlushed(client.id, batch.flushed);
+        }),
       "agent.profileCommit": (commit, { client }) =>
         Effect.gen(function* () {
           const workerId = hub.workerOf(client.id);

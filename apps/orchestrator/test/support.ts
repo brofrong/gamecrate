@@ -115,7 +115,10 @@ export const makeFakeHub = () => {
   const state: {
     dropSends: boolean;
     refuse: (workerId: string, command: AgentCommand) => boolean;
-  } = { dropSends: false, refuse: () => false };
+    /** Ответ `requestLogFlush` на следующий вызов (спека §«Загрузка облачного сервера»). */
+    flush: "wait" | "go";
+    flushed: Array<string>;
+  } = { dropSends: false, refuse: () => false, flush: "go", flushed: [] };
   const events = Effect.runSync(PubSub.unbounded<AgentHubEvent>());
   const hub: AgentHubShape = {
     send: (workerId, command) =>
@@ -138,6 +141,10 @@ export const makeFakeHub = () => {
     subscribe: PubSub.subscribe(events),
     connect: () => Stream.die("fake hub"),
     report: () => Effect.die("fake hub"),
+    requestLogFlush: () => Effect.succeed(state.flush),
+    logsFlushed: (_clientId, flushId) => {
+      state.flushed.push(flushId);
+    },
   };
   return { hub, infos, sent, state };
 };

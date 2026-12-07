@@ -786,6 +786,95 @@ describe("agent hub", () => {
     ));
 });
 
+/** Первая команда потока или `undefined`, если её не было за 200 мс. */
+const tryTakeCommand = (commands: Queue.Queue<AgentCommand>) =>
+  Queue.take(commands).pipe(
+    Effect.timeout(Duration.millis(200)),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
+
+describe("log flush before delete", () => {
+  it("sends FlushLogs once, waits, and goes after agent.logs with flushed", () =>
+    run(
+      Effect.gen(function* () {
+        const hub = yield* AgentHub;
+        yield* seeded("w-flush");
+        const events = yield* hub.subscribe;
+        const { client, commands } = yield* connectAgent({
+          ...hello("w-flush"),
+          capabilities: ["logs"],
+        });
+        yield* waitEvent(events, isTag("Connected", "w-flush"));
+
+        const now = new Date();
+        expect(yield* hub.requestLogFlush("w-flush", now)).toBe("wait");
+        expect(yield* hub.requestLogFlush("w-flush", now)).toBe("wait");
+
+        const command = yield* Queue.take(commands).pipe(
+          Effect.timeout(Duration.seconds(5)),
+        );
+        expect(command._tag).toBe("FlushLogs");
+        if (command._tag !== "FlushLogs") return;
+        // Второй вызов requestLogFlush не прислал вторую FlushLogs.
+        expect(yield* tryTakeCommand(commands)).toBeUndefined();
+
+        yield* client["agent.logs"]({ lines: [], flushed: command.flushId });
+        expect(yield* hub.requestLogFlush("w-flush", now)).toBe("go");
+      }),
+    ));
+
+  it("goes immediately for an old agent without capabilities", () =>
+    run(
+      Effect.gen(function* () {
+        const hub = yield* AgentHub;
+        yield* seeded("w-old");
+        const events = yield* hub.subscribe;
+        const { commands } = yield* connectAgent(hello("w-old"));
+        yield* waitEvent(events, isTag("Connected", "w-old"));
+
+        expect(yield* hub.requestLogFlush("w-old", new Date())).toBe("go");
+        expect(yield* tryTakeCommand(commands)).toBeUndefined();
+      }),
+    ));
+
+  it("goes after 30 s without ack", () =>
+    run(
+      Effect.gen(function* () {
+        const hub = yield* AgentHub;
+        yield* seeded("w-flush-timeout");
+        const events = yield* hub.subscribe;
+        yield* connectAgent({
+          ...hello("w-flush-timeout"),
+          capabilities: ["logs"],
+        });
+        yield* waitEvent(events, isTag("Connected", "w-flush-timeout"));
+
+        const now = new Date();
+        expect(yield* hub.requestLogFlush("w-flush-timeout", now)).toBe("wait");
+        expect(
+          yield* hub.requestLogFlush(
+            "w-flush-timeout",
+            new Date(now.getTime() + 30_000),
+          ),
+        ).toBe("go");
+      }),
+    ));
+
+  it("agent.logs before agent.connect fails with AgentNotConnected", () =>
+    run(
+      Effect.gen(function* () {
+        yield* seeded("w-logs-early");
+        const client = yield* agentClient(tokenOf("w-logs-early"));
+        const result = yield* client["agent.logs"]({ lines: [] }).pipe(
+          Effect.result,
+        );
+        expect(result._tag).toBe("Failure");
+        if (result._tag === "Failure")
+          expect(result.failure._tag).toBe("AgentNotConnected");
+      }),
+    ));
+});
+
 /** Минимальное окружение, с которым оркестратор стартует. */
 const baseEnv = {
   DATABASE_URL: "postgres://unused",
