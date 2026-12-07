@@ -63,9 +63,10 @@ function LaunchPage() {
   const [openedAt] = useState(() => Date.now());
 
   // Поток повторяет состояние раз в несколько секунд, StrictMode запускает эффекты
-  // дважды — `session.start` всё равно один раз за визит. После «Отменить» или ухода
-  // со страницы — ни запуска, ни перехода.
-  const started = useRef(false);
+  // дважды — `session.start` всё равно один раз за визит на каждый appId. TanStack
+  // переиспользует компонент при смене params — храним appId, а не флаг. После
+  // «Отменить» или ухода со страницы — ни запуска, ни перехода.
+  const startedAppId = useRef<number | null>(null);
   const left = useRef(false);
   useEffect(() => {
     left.current = false;
@@ -79,8 +80,8 @@ function LaunchPage() {
   const canStart = previous !== undefined && !waitingPrevious;
 
   useEffect(() => {
-    if (!canStart || started.current || left.current) return;
-    started.current = true;
+    if (!canStart || startedAppId.current === appId || left.current) return;
+    startedAppId.current = appId;
     void start(startSessionArgs(appId)).then((exit) => {
       if (left.current) return;
       if (Exit.isSuccess(exit)) {
@@ -94,7 +95,7 @@ function LaunchPage() {
       const tag = errorTag(exit.cause);
       reportStartError(tag);
       // Гостя `reportStartError` уже уводит на вход.
-      if (tag !== "Unauthorized") void navigate({ to: "/app" });
+      if (tag !== "Unauthorized") void navigate({ to: "/app", replace: true });
     });
   }, [canStart, start, appId, navigate]);
 
@@ -114,7 +115,7 @@ function LaunchPage() {
         nowServerMs={now}
         onCancel={() => {
           left.current = true;
-          void navigate({ to: "/app" });
+          void navigate({ to: "/app", replace: true });
         }}
         onReveal={undefined}
         waitingPrevious={waitingPrevious}

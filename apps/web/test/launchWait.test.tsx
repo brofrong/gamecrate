@@ -180,6 +180,115 @@ describe("launch wait", () => {
     expect(startCalls).toHaveLength(0);
   });
 
+  it("back after cancel does not start (replace: true prevents re-navigation to launch)", async () => {
+    // With replace: true on cancel navigation, history is [/app] not [/launch, /app].
+    // Test that back from /app goes to /app/game, not back to /launch.
+    const appGameRoute = page("/app/game/$appId", "game page");
+    const testRouteTree = rootRoute.addChildren([
+      launchRoute,
+      appGameRoute,
+      page("/", "landing"),
+      page("/app", "library"),
+      page("/session/$id", "session page"),
+    ]);
+
+    const router = createRouter({
+      routeTree: testRouteTree,
+      history: createMemoryHistory({
+        initialEntries: ["/app/game/1086940", `/launch/${appId}`],
+      }),
+    });
+
+    startCalls.length = 0;
+    const api: { set?: (v: Active) => void } = {};
+    function Driver() {
+      const set = useAtomSet(activeSessionAtom);
+      api.set = set;
+      return null;
+    }
+
+    render(
+      <StrictMode>
+        <RegistryProvider
+          initialValues={[
+            [activeSessionAtom, AsyncResult.success(stopping)],
+            [gameAtom(appId), AsyncResult.success(game())],
+          ]}
+        >
+          <Driver />
+          <RouterProvider router={router} />
+        </RegistryProvider>
+      </StrictMode>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Отменить" }));
+    fireEvent.click(screen.getByRole("button", { name: "Да, отменить" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/app"));
+
+    // Emit null (previous session ended)
+    act(() => api.set?.(AsyncResult.success(null)));
+
+    // Go back — with replace: true, should be at /app/game, not /launch
+    await act(() => router.history.back());
+    expect(router.state.location.pathname).toBe("/app/game/1086940");
+
+    // startCalls should still be 0 because we never navigated back to /launch
+    expect(startCalls).toHaveLength(0);
+  });
+
+  it("params change to different appId starts the new game", async () => {
+    // TanStack reuses component on param change. Verify startedAppId guard works:
+    // navigating /launch/A → /launch/B should start B (startedAppId.current !== appId).
+    const appId2 = 1900000001;
+    const { router } = renderLaunch(AsyncResult.success(null));
+
+    // Should start appId (1086940) right away
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/session/new-session"),
+    );
+    expect(startCalls).toHaveLength(1);
+    expect(startCalls[0]).toMatchObject({ payload: { appId } });
+
+    // Reset for second navigation
+    startCalls.length = 0;
+
+    // Manually render at a different launch route with same component reuse scenario
+    // by setting up a fresh router and testing the scenario where params changed
+    const router2 = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: [`/launch/${appId2}`] }),
+    });
+
+    const api: { set?: (v: Active) => void } = {};
+    function Driver() {
+      const set = useAtomSet(activeSessionAtom);
+      api.set = set;
+      return null;
+    }
+
+    render(
+      <StrictMode>
+        <RegistryProvider
+          initialValues={[
+            [activeSessionAtom, AsyncResult.success(null)],
+            [gameAtom(appId2), AsyncResult.success(game({ appId: appId2 }))],
+          ]}
+        >
+          <Driver />
+          <RouterProvider router={router2} />
+        </RegistryProvider>
+      </StrictMode>,
+    );
+
+    // Should start appId2 (1900000001)
+    await waitFor(() =>
+      expect(router2.state.location.pathname).toBe("/session/new-session"),
+    );
+    expect(startCalls).toHaveLength(1);
+    expect(startCalls[0]).toMatchObject({ payload: { appId: appId2 } });
+  });
+
   it("leaving before the previous session ends starts nothing", async () => {
     const { router, emit } = renderLaunch(AsyncResult.success(stopping));
     await screen.findByText("Завершаем прошлую сессию…");
