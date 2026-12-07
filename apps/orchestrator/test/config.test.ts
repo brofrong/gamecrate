@@ -105,6 +105,15 @@ describe("orchestratorConfig — Selectel", () => {
     expect(Option.isNone(config.selectel)).toBe(true);
   });
 
+  it("docker compose plugin path defaults to /opt/cg-bin/docker-compose", async () => {
+    const defaulted = await Effect.runPromise(parse(base));
+    expect(defaulted.dockerComposeBin).toBe("/opt/cg-bin/docker-compose");
+    const overridden = await Effect.runPromise(
+      parse({ ...base, DOCKER_COMPOSE_BIN: "/tmp/dc" }),
+    );
+    expect(overridden.dockerComposeBin).toBe("/tmp/dc");
+  });
+
   it("selectel region defaults to ru-6 and can be overridden", async () => {
     const defaulted = await Effect.runPromise(parse(base));
     expect(defaulted.selectelRegion).toBe("ru-6");

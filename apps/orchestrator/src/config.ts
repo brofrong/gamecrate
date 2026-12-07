@@ -219,6 +219,14 @@ const orchestratorEnv = Config.all({
   cloudInstallTagEnv: Config.option(Config.String("CLOUD_INSTALL_TAG")),
   /** Учётные данные Selectel (пароль/токен) или `None`, если облако не настроено. */
   selectel: selectelOrNone,
+  /**
+   * Бинарник плагина `docker compose`, который оркестратор отдаёт по `GET /agent/docker-compose`
+   * (кладёт в образ deploy/Dockerfile). Облачный сервер ставит плагин отсюда: репозитории Docker и
+   * NVIDIA из Selectel недоступны (2026-12-07), а install.sh без плагина не работает.
+   */
+  dockerComposeBin: Config.String("DOCKER_COMPOSE_BIN").pipe(
+    Config.withDefault("/opt/cg-bin/docker-compose"),
+  ),
   /** Регион Selectel (пул GPU `ru-6a`/`ru-7b` — спека «Selectel facts»). По умолчанию `ru-6`. */
   selectelRegion: Config.String("SELECTEL_REGION").pipe(
     Config.withDefault("ru-6"),

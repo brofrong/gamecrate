@@ -229,17 +229,19 @@ describe("userData", () => {
     expect(text).toContain("> /dev/ttyS0");
   });
 
-  it("installs the docker compose plugin before install.sh when the image lacks it", () => {
+  it("installs the docker compose plugin from the main server before install.sh when the image lacks it", () => {
     const text = userData({
       publicUrl: "https://game.example.ru",
       code: "ABCD2345",
       publicIp: "198.51.100.7",
     });
     const plugin = text.indexOf(
-      "docker compose version >/dev/null 2>&1 || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-compose-plugin; }",
+      "docker compose version >/dev/null 2>&1 || { mkdir -p /usr/local/lib/docker/cli-plugins && curl -fsSL --retry 3 https://game.example.ru/agent/docker-compose -o /usr/local/lib/docker/cli-plugins/docker-compose && chmod +x /usr/local/lib/docker/cli-plugins/docker-compose; }",
     );
     expect(plugin).toBeGreaterThan(-1);
     expect(plugin).toBeLessThan(text.indexOf("/agent/install.sh"));
+    // Репозитории Docker/NVIDIA из Selectel недоступны (2026-12-07) — apt не зовём.
+    expect(text).not.toContain("apt-get");
   });
 });
 

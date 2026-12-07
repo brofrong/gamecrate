@@ -246,6 +246,44 @@ const WorkerFileRoutes = Layer.effectDiscard(
 );
 
 /**
+ * `GET /agent/docker-compose` — бинарник плагина compose как есть, без
+ * авторизации (это публичный релиз Docker): облачный сервер ставит его до
+ * install.sh (`cloud/userData.ts`), потому что download.docker.com из
+ * Selectel недоступен. Путь — `dockerComposeBin` (в образе его кладёт
+ * deploy/Dockerfile). Нет файла — 500, как у остальных файлов установки.
+ */
+const DockerComposeRoute = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const router = yield* HttpRouter.HttpRouter;
+    const config = yield* OrchestratorConfig;
+    yield* router.add(
+      "GET",
+      "/agent/docker-compose",
+      Effect.gen(function* () {
+        const bytes = yield* Effect.tryPromise(() =>
+          Bun.file(config.dockerComposeBin).bytes(),
+        );
+        return HttpServerResponse.uint8Array(bytes, {
+          contentType: "application/octet-stream",
+          headers: { "cache-control": "no-store" },
+        });
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logError("Docker compose plugin is unavailable", {
+            path: config.dockerComposeBin,
+            error: String(error),
+          }).pipe(
+            Effect.as(
+              HttpServerResponse.text("Файл недоступен", { status: 500 }),
+            ),
+          ),
+        ),
+      ),
+    );
+  }),
+);
+
+/**
  * Коммит профиля (`SessionRepo.commitProfile`), затем — если его как раз
  * приняли и он был посеян (`steamLoginSeeded`) — `SteamLoginSeeds.clear`:
  * профиль пользователя уже хранит вход, сеять его снова незачем. С меткой
@@ -360,6 +398,7 @@ export const HttpApp = Layer.mergeAll(
   HealthRoute,
   AgentHttpRoutes,
   WorkerFileRoutes,
+  DockerComposeRoute,
   AgentRpcRoute,
   TunnelRoute,
 );
