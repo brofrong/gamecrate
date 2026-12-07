@@ -1,5 +1,30 @@
 # check=skip=SecretsUsedInArgOrEnv
 # (SELKIES_ENABLE_BASIC_AUTH=false — не секрет, а выключатель)
+#
+# EGS (план «Epic Games Store», 2026-12-07): версии Legendary и GE-Proton — общий ARG для стадии
+# сборки GE-Proton (ge-proton-builder, сразу ниже) и основного образа (ARG должен быть объявлен
+# до первого FROM, где он нужен — поэтому здесь, а не рядом с NV_VER).
+ARG GE_PROTON=GE-Proton11-17
+ARG LEGENDARY=0.21.1
+
+# GE-Proton собирается отдельной стадией, не в основном образе: архив релиза — ~600 МБ, и слой с
+# ним и распакованными файлами остался бы в истории образа навсегда, даже после `rm` архива внутри
+# того же RUN. В основной образ (COPY --from=ge-proton-builder ниже) попадает только готовый
+# /opt/ge-proton — без .tar.gz и без промежуточного слоя распаковки.
+#
+# Имя файла релиза — с суффиксом архитектуры (${GE_PROTON}-x86_64.tar.gz, не просто ${GE_PROTON} —
+# как в версии GitHub-релиза); верхний каталог архива — тоже с этим суффиксом, поэтому снимается
+# один уровень вслепую (--strip-components=1), а не подставляется по шаблону версии.
+FROM debian:bookworm-slim AS ge-proton-builder
+ARG GE_PROTON
+ADD --checksum=sha256:2ea856b78585da26858095001c2f41daae4b418c024d26aa752e7b260fe94c78 \
+    https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_PROTON}/${GE_PROTON}-x86_64.tar.gz \
+    /tmp/ge-proton.tar.gz
+RUN mkdir -p /opt/ge-proton \
+    && tar xzf /tmp/ge-proton.tar.gz --strip-components=1 -C /opt/ge-proton \
+    && rm /tmp/ge-proton.tar.gz \
+    && test -x /opt/ge-proton/proton && test -f /opt/ge-proton/version
+#
 # Образ сессии — киоск: Selkies 2.0 base (WebRTC + NVENC, Wayland zero-copy, без рабочего стола) +
 # вложенный композитор labwc + Steam; игра стартует сама (cg-launch из автостарта labwc).
 # Собирается на воркере под версию драйвера хоста: deploy/build-session-image.sh [хост] [суффикс] →
@@ -27,11 +52,11 @@
 # «Результаты» → «Проба киоска».
 FROM ghcr.io/selkies-project/selkies/base@sha256:191428b47ee11e6670547a5012a2a939c1b4df257a0a5293c226ab337c8a4723
 ARG NV_VER=550.163.01
-# EGS (второй магазин, план 2026-12-07): Legendary — консольный клиент Epic Games Store, GE-Proton
-# — отдельная (не стимовская) поставка того же набора патчей Wine, нужна Legendary для запуска
-# Windows-игр без графического лаунчера Epic. См. раздел ниже, перед «Каталоги дома заранее».
-ARG GE_PROTON=GE-Proton11-17
-ARG LEGENDARY=0.21.1
+# EGS: GE_PROTON/LEGENDARY объявлены общим ARG до первого FROM (см. начало файла) — здесь просто
+# переобъявляем без значения, чтобы Dockerfile сделал ARG видимым инструкциям этой стадии (он не
+# наследуется в стадию автоматически без повторного ARG).
+ARG GE_PROTON
+ARG LEGENDARY
 USER root
 
 # Steam из репозитория Valve (steam-launcher, как в selkies-egl-desktop:26.04): Debian
@@ -138,24 +163,17 @@ RUN install -d -o 1000 -g 1000 \
       /home/ubuntu/.steam
 
 # EGS: Legendary (клиент командной строки Epic — вход по коду обмена, установка, запуск) и
-# GE-Proton (Wine-прослойка для запуска Windows-игр без Steam). Обе загрузки закреплены контрольной
-# суммой релиза (ADD --checksum), как NVIDIA-библиотеки выше. Контракт путей и переменных —
-# images/session/cg-egs-launch (там же cg-egs-install, cg-egs-close, cg-egs-meta).
+# GE-Proton (Wine-прослойка, которой Legendary запускает Windows-игры без Steam). Контракт путей
+# и переменных — images/session/cg-egs-launch (там же cg-egs-install, cg-egs-close, cg-egs-meta).
 #
-# Имя файла релиза GE-Proton — с суффиксом архитектуры (${GE_PROTON}-x86_64.tar.gz), не как в ARG;
-# верхний каталог архива — тоже с этим суффиксом, поэтому снимается один уровень вслепую
-# (--strip-components=1), а не подставляется по шаблону версии.
-ADD --checksum=sha256:2ea856b78585da26858095001c2f41daae4b418c024d26aa752e7b260fe94c78 \
-    https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_PROTON}/${GE_PROTON}-x86_64.tar.gz \
-    /tmp/ge-proton.tar.gz
-RUN mkdir -p /opt/ge-proton \
-    && tar xzf /tmp/ge-proton.tar.gz --strip-components=1 -C /opt/ge-proton \
-    && rm /tmp/ge-proton.tar.gz \
-    && test -x /opt/ge-proton/proton && test -f /opt/ge-proton/version
+# GE-Proton уже собран стадией ge-proton-builder в начале файла (см. комментарий там) — здесь
+# только забираем готовый каталог, без .tar.gz и слоя распаковки.
+COPY --from=ge-proton-builder /opt/ge-proton /opt/ge-proton
 
 # derrod/legendary переехал на legendary-gl/legendary (GitHub отдаёт на старый адрес 301, но ADD
 # редиректы не читает — ссылка сразу на новый репозиторий). Готовый бинарник Linux x64 — без
-# Python и его пакетов в образе.
+# Python и его пакетов в образе. Контрольная сумма релиза закреплена (ADD --checksum), как
+# NVIDIA-библиотеки выше и GE-Proton в своей стадии.
 ADD --chmod=0755 --checksum=sha256:dbed33bbe96031e65858233e4badf0a1d401bb6cb0cc995d1237cf3a0c826a45 \
     https://github.com/legendary-gl/legendary/releases/download/${LEGENDARY}/legendary_linux_x64 \
     /usr/local/bin/legendary

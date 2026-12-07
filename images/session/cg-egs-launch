@@ -8,24 +8,43 @@
 # повторный запуск требует нового кода от агента). LEGENDARY_CONFIG_PATH даёт агент (tmpfs, пуст при
 # каждом старте контейнера): Legendary в нём ничего не знает об игре, поэтому перед входом
 # `cg-egs-meta launch-config` переносит в него состояние, сохранённое при установке
-# (<игра>/.cg-egs/{installed.json,metadata.json}) — иначе Legendary считал бы игру неустановленной
-# и полез бы в каталог Epic за метаданными при каждом запуске.
+# (<игра>/.cg-egs/{installed.json,metadata.json,manifests/}) — иначе Legendary считал бы игру
+# неустановленной и полез бы в каталог Epic за метаданными при каждом запуске.
+#
+# Legendary 0.21.1 не годится как источник кода выхода нигде в этом скрипте (проверено по
+# исходнику legendary/cli.py): неуспешный `auth` только пишет в свой лог и выходит 0, поэтому успех
+# входа узнаём по `user.json` в LEGENDARY_CONFIG_PATH (пишется только при успехе), а не по "$?".
+# Пустой код обмена (контейнер поднялся раньше, чем агент успел его положить, или код уже
+# использован раньше) — отдельная проверка до вызова `auth`: `auth --token ""` у настоящего
+# Legendary уходит в интерактивный вход, которого в контейнере никто не пройдёт.
+#
+# `legendary launch <app> --json` тоже не ждёт игру (сам процесс запускает в фоне и выходит 0) — он
+# только печатает JSON с готовым планом запуска (game_directory/game_executable/game_parameters/
+# egl_parameters/environment/working_directory). `cg-egs-meta launch-plan` разбирает этот JSON и
+# кладёт в plan_dir готовый argv/env/cwd для Proton — запускаем Proton САМИ, в этом же процессе
+# (не через `legendary launch --wrapper`, как раньше): так cg-session-stage --egs видит окно игры
+# как потомка обёртки cg-game-exit, и код выхода скрипта — это код выхода самой игры.
 #
 # Виртуальный рабочий стол Wine (HKCU\Software\Wine\Explorer\Desktop=Default,
 # …\Desktops\Default=<ширина>x<высота>) — без него часть 32-битных игр виснет на старте (спайк):
-# так Proton даёт Wine собственное окно вместо реального окна композитора.
+# так Proton даёт Wine собственное окно вместо реального окна композитора. Неудача этого шага —
+# не фатальна (не все игры его требуют), только предупреждение в stderr.
 #
-# Выход 3 — вход по коду обмена не прошёл (код истёк, пока контейнер поднимался, или уже был
-# использован): без Proton и без загрузки, сессия сразу кончается понятной ошибкой, а не висит в
-# «prepare». Иначе — код выхода игры (как в cg-game-exit, через `exit $?` последней команды).
+# Выход 3 — вход по коду обмена не прошёл (пустой код или неуспешный auth): без Proton и без
+# загрузки, сессия сразу кончается понятной ошибкой, а не висит в «prepare». Иначе — код выхода
+# самой игры.
 #
-# trap EXIT всегда отзывает сессию Epic (cg-egs-meta logout): код обмена одноразовый, токен входа
-# не должен висеть активным после выхода игры, отказа входа или сигнала остановки контейнера.
+# trap EXIT всегда отзывает сессию Epic (cg-egs-meta logout) ПОСЛЕ выхода игры (или раньше, если
+# вход не прошёл): код обмена одноразовый, токен входа не должен висеть активным после выхода игры,
+# отказа входа или сигнала остановки контейнера. Тот же trap удаляет временный plan_dir.
 #
-# CG_EGS_LEGENDARY/CG_EGS_PROTON/CG_EGS_CONFIG/CG_EGS_CODE_FILE/CG_EGS_STAGE_FILE/CG_EGS_STEAMAPPS —
-# подмены для тестов (фейковые legendary/proton на PATH вместо настоящих, временные каталоги вместо
-# системных).
+# CG_EGS_LEGENDARY/CG_EGS_PROTON/CG_EGS_CONFIG/CG_EGS_CODE_FILE/CG_EGS_STAGE_FILE/CG_EGS_STEAMAPPS/
+# CG_EGS_META/CG_EGS_PLAN_DIR — подмены для тестов (фейковые legendary/proton на PATH вместо
+# настоящих, временные каталоги вместо системных).
 set -u
+
+: "${CG_EGS_APP:?}"
+: "${CG_APP_ID:?}"
 
 code_file="${CG_EGS_CODE_FILE:-/var/lib/cg-egs/exchange-code}"
 stage_file="${CG_EGS_STAGE_FILE:-/tmp/cg-egs-stage}"
@@ -35,17 +54,24 @@ meta="${CG_EGS_META:-cg-egs-meta}"
 config="${CG_EGS_CONFIG:-${LEGENDARY_CONFIG_PATH:-/run/cg-legendary}}"
 export LEGENDARY_CONFIG_PATH="${config}"
 
-app="${CG_EGS_APP:-}"
-app_id="${CG_APP_ID:-}"
+app="${CG_EGS_APP}"
+app_id="${CG_APP_ID}"
 steamapps="${CG_EGS_STEAMAPPS:-${HOME}/.local/share/Steam/steamapps}"
 game="${steamapps}/egs/${app}"
+plan_dir="${CG_EGS_PLAN_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/cg-egs-plan.XXXXXX")}"
 
-# shellcheck disable=SC2329 # вызывается только из trap, shellcheck это не всегда распознаёт
-on_exit() { "${meta}" logout "${config}" >/dev/null 2>&1; }
+# shellcheck disable=SC2329 # вызывается через trap, не напрямую
+on_exit() {
+  "${meta}" logout "${config}" >/dev/null 2>&1
+  rm -rf "${plan_dir}"
+}
 trap on_exit EXIT
 
 printf '%s' prepare >"${stage_file}"
-"${meta}" launch-config "${game}" "${config}"
+if ! "${meta}" launch-config "${game}" "${config}"; then
+  echo "[cg-egs-launch] launch-config failed" >&2
+  exit 1
+fi
 
 # Те же переменные Proton, что у Steam-игр (SessionSupervisor.ts), но путь компата — свой: нет
 # общего appid Steam, под который Legendary мог бы его завести сам. GAMEID=umu-0/STORE=egs — так
@@ -55,13 +81,21 @@ export STEAM_COMPAT_CLIENT_INSTALL_PATH="${HOME}/.local/share/Steam"
 export STEAM_COMPAT_INSTALL_PATH="${game}"
 export GAMEID=umu-0
 export STORE=egs
+mkdir -p "${STEAM_COMPAT_DATA_PATH}"
 
 code=""
 if [ -f "${code_file}" ]; then
   code=$(cat "${code_file}")
   rm -f "${code_file}"
 fi
-if ! "${legendary}" auth --token "${code}"; then
+if [ -z "${code}" ]; then
+  echo "[cg-egs-launch] exchange code is empty" >&2
+  exit 3
+fi
+# "$?" здесь не проверяем: у Legendary 0.21.1 неуспешный auth всё равно выходит 0 (см. комментарий
+# выше) — успех узнаём по тому, записан ли user.json.
+"${legendary}" auth --token "${code}" >/dev/null 2>&1
+if [ ! -s "${config}/user.json" ]; then
   echo "[cg-egs-launch] legendary auth failed" >&2
   exit 3
 fi
@@ -74,9 +108,27 @@ cat >"${reg}" <<REG
 [HKEY_CURRENT_USER\Software\Wine\Explorer\Desktops]
 "Default"="${DISPLAY_SIZEW:-1920}x${DISPLAY_SIZEH:-1080}"
 REG
-"${proton}/proton" waitforexitandrun regedit /S "${reg}"
+if ! "${proton}/proton" waitforexitandrun regedit /S "${reg}"; then
+  echo "[cg-egs-launch] virtual desktop regedit failed, continuing without it" >&2
+fi
 
 printf '%s' loading >"${stage_file}"
-"${legendary}" launch "${app}" --no-wine --skip-version-check \
-  --wrapper "${proton}/proton waitforexitandrun"
+"${legendary}" launch "${app}" --json --skip-version-check >"${plan_dir}/launch.json"
+if ! "${meta}" launch-plan "${plan_dir}/launch.json" "${proton}/proton" "${plan_dir}"; then
+  echo "[cg-egs-launch] cannot build the launch plan from legendary --json" >&2
+  exit 1
+fi
+
+while IFS= read -r -d '' kv; do
+  # shellcheck disable=SC2163 # так и задумано: kv сама по себе "ИМЯ=значение"
+  export "${kv}"
+done <"${plan_dir}/env"
+
+argv=()
+while IFS= read -r -d '' arg; do
+  argv+=("${arg}")
+done <"${plan_dir}/argv"
+
+cd "$(cat "${plan_dir}/cwd")" || exit 1
+"${argv[@]}"
 exit $?

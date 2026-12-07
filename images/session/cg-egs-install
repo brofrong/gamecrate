@@ -6,21 +6,35 @@
 # CG_EGS_MODE=install — первая установка (--base-path/--game-folder заводят новый каталог под
 # именем приложения); CG_EGS_MODE=update — обновление уже установленной игры: `legendary update`
 # сам найдёт её в LEGENDARY_CONFIG_PATH/installed.json, но контейнер каждый раз начинает с пустого
-# tmpfs-конфига (его даёт агент), поэтому перед update восстанавливаем эту запись из
-# /install/<app>/.cg-egs (её туда положил предыдущий `cg-egs-meta save`), иначе Legendary считал бы
-# игру неустановленной и полез бы ставить её с нуля.
+# tmpfs-конфига (его даёт агент), поэтому перед update восстанавливаем эту запись (и манифест — без
+# него update перекачает игру с нуля вместо докачки разницы) из /install/<app>/.cg-egs (её туда
+# положил предыдущий `cg-egs-meta save`).
+#
+# Legendary 0.21.1 почти всегда выходит 0 (проверено по исходнику legendary/cli.py): неуспешный
+# `auth` только пишет в лог; прерванная/неуспешная загрузка или обновление (включая SIGINT от
+# watchdog-а агента через `pkill -INT -f "legendary (install|update)"` на зависшей докачке) — тоже
+# код 0. Поэтому этот скрипт не смотрит на "$?" ни для auth, ни для install/update — везде судит по
+# наблюдаемому состоянию через cg-egs-meta: вход — по user.json (пишется только при успехе), а
+# install/update — по installed-version (запись в installed.json + отсутствие файла возобновления
+# tmp/<app>.resume; для update — вдобавок версия должна смениться либо Legendary должен сказать,
+# что всё уже актуально).
+#
+# Пустой код обмена — отдельная проверка до вызова auth: `auth --token ""` у настоящего Legendary
+# уходит в интерактивный вход, которого в контейнере никто не пройдёт.
 #
 # Строка `CG-EGS-LOGIN-FAILED` (вход по коду не прошёл) и `CG-EGS-DONE version=<в> size=<б>` (успех)
 # — их по stdout разбирает агент (Task 4); между ними возможны строки прогресса Legendary
-# (`Download size: …`, `Downloaded: …`) — этот скрипт их не трогает, просто не глушит stdout.
+# (`Download size: …`, `Downloaded: …`) — этот скрипт их не глушит, "tee" в temp-файл нужен только
+# для последующего поиска фразы «up to date» в режиме update, на экран идёт тот же поток как есть.
 #
-# До CG_EGS_ATTEMPTS (3) попыток install/update: зависшую загрузку агент обрывает снаружи
-# (`pkill -INT -f "legendary (install|update)"`), скрипт видит её как обычный неуспешный выход и
-# переходит к следующей попытке — повторный проход возьмёт файл возобновления Legendary (он в том
-# же LEGENDARY_CONFIG_PATH) и продолжит докачку, а не начнёт с нуля.
+# До CG_EGS_ATTEMPTS (3) попыток install/update: признак неуспеха (см. выше) — переход к следующей
+# попытке; повторный проход возьмёт файл возобновления Legendary (он в том же LEGENDARY_CONFIG_PATH)
+# и продолжит докачку, а не начнёт с нуля.
 #
 # trap EXIT — как в cg-egs-launch: код обмена одноразовый, сессию Epic отзываем при любом исходе.
 set -u
+
+: "${CG_EGS_APP:?}"
 
 code_file="${CG_EGS_CODE_FILE:-/var/lib/cg-egs/exchange-code}"
 legendary="${CG_EGS_LEGENDARY:-legendary}"
@@ -29,7 +43,7 @@ config="${CG_EGS_CONFIG:-${LEGENDARY_CONFIG_PATH:-/run/cg-legendary}}"
 export LEGENDARY_CONFIG_PATH="${config}"
 
 install_dir="${CG_EGS_INSTALL_DIR:-/install}"
-app="${CG_EGS_APP:-}"
+app="${CG_EGS_APP}"
 mode="${CG_EGS_MODE:-install}"
 attempts="${CG_EGS_ATTEMPTS:-3}"
 
@@ -41,13 +55,27 @@ if [ -f "${code_file}" ]; then
   code=$(cat "${code_file}")
   rm -f "${code_file}"
 fi
-if ! "${legendary}" auth --token "${code}"; then
+if [ -z "${code}" ]; then
+  echo "CG-EGS-LOGIN-FAILED"
+  exit 3
+fi
+# "$?" здесь не проверяем — см. комментарий в начале файла: успех узнаём по user.json.
+"${legendary}" auth --token "${code}" >/dev/null 2>&1
+if [ ! -s "${config}/user.json" ]; then
   echo "CG-EGS-LOGIN-FAILED"
   exit 3
 fi
 
 if [ "${mode}" = update ]; then
-  "${meta}" launch-config "${install_dir}/${app}" "${config}"
+  if ! "${meta}" launch-config "${install_dir}/${app}" "${config}"; then
+    echo "[cg-egs-install] launch-config failed" >&2
+    exit 1
+  fi
+fi
+
+version_before=""
+if [ "${mode}" = update ]; then
+  version_before=$("${meta}" installed-version "${config}" "${app}" 2>/dev/null) || true
 fi
 
 run_legendary() {
@@ -61,10 +89,23 @@ run_legendary() {
 
 ok=1
 for ((attempt = 1; attempt <= attempts; attempt++)); do
-  if run_legendary; then
-    ok=0
-    break
+  out_file=$(mktemp "${TMPDIR:-/tmp}/cg-egs-legendary.XXXXXX")
+  run_legendary 2>&1 | tee "${out_file}"
+
+  version_after=$("${meta}" installed-version "${config}" "${app}" 2>/dev/null)
+  state_ok=$?
+  if [ "${mode}" = update ]; then
+    # Точную фразу Legendary 0.21.1 про «уже всё актуально» мы не проверяли по исходнику (в отличие
+    # от остального в этом раунде правок) — это разумное, но непроверенное предположение, см. отчёт.
+    if [ "${state_ok}" -eq 0 ] \
+      && { [ "${version_after}" != "${version_before}" ] || grep -qiE 'up.to.date' "${out_file}"; }; then
+      ok=0
+    fi
+  else
+    [ "${state_ok}" -eq 0 ] && ok=0
   fi
+  rm -f "${out_file}"
+  [ "${ok}" -eq 0 ] && break
   echo "[cg-egs-install] attempt ${attempt}/${attempts} failed" >&2
 done
 
