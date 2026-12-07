@@ -392,6 +392,8 @@ export interface FakeServer {
   metadata: Readonly<Record<string, string>>;
   volumeIds: ReadonlyArray<string>;
   request: CreateServerRequest;
+  /** Текст, который вернёт `consoleOutput` (пусто по умолчанию, тест пишет через `setConsole`). */
+  console: string;
 }
 
 /** Методы `Selectel`, у которых фейк умеет подменять ответ ошибкой. */
@@ -498,6 +500,7 @@ export const makeFakeSelectel = () => {
           metadata: request.metadata,
           volumeIds: [volumeId],
           request,
+          console: "",
         });
         return { id };
       }),
@@ -572,6 +575,8 @@ export const makeFakeSelectel = () => {
     floatingIpQuota: () => call("floatingIpQuota", [], () => state.quota),
     ensureInfra: (tag) => call("ensureInfra", [tag], () => fakeInfra),
     tokenExpiresAt: () => call("tokenExpiresAt", [], () => state.tokenExpiresAt),
+    consoleOutput: (id) =>
+      call("consoleOutput", [id], () => servers.get(id)?.console ?? ""),
   };
 
   return {
@@ -589,6 +594,12 @@ export const makeFakeSelectel = () => {
       if (server === undefined) throw new Error(`fake selectel: нет сервера ${id}`);
       server.status = status;
       server.fault = fault;
+    },
+    /** Текст консоли, который вернёт `consoleOutput`. */
+    setConsole: (id: string, text: string) => {
+      const server = servers.get(id);
+      if (server === undefined) throw new Error(`fake selectel: нет сервера ${id}`);
+      server.console = text;
     },
     /** Вызовы метода `method` в порядке поступления (аргументы). */
     callsOf: (method: FakeSelectelMethod) =>

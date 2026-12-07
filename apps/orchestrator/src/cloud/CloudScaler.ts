@@ -50,6 +50,7 @@ import {
   waitingInQueue,
 } from "../Scheduler";
 import { holdsSlot } from "../SessionRepo";
+import { captureBootConsole } from "./bootConsole";
 import {
   type CloudRow,
   contained,
@@ -334,6 +335,8 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             .from(workers)
             .where(eq(workers.id, row.workerId!));
           if (hasSteamClient(worker?.versions ?? null)) {
+            if (row.osServerId !== null)
+              yield* captureBootConsole(row.name, row.osServerId, now);
             yield* db
               .update(cloudServers)
               .set({ state: "ready", readyAt: now })
@@ -344,6 +347,14 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             ctx.status.pausedUntil = null;
             ctx.status.error = null;
             ctx.status.errorKind = null;
+            const bootSeconds = Math.round(
+              (now.getTime() - (row.activeAt ?? row.createdAt).getTime()) / 1000,
+            );
+            yield* Effect.logInfo("Cloud server ready", {
+              name: row.name,
+              workerId: row.workerId,
+              bootSeconds,
+            });
             return;
           }
         }
@@ -436,6 +447,7 @@ const advance = (ctx: TickContext, row: CloudRow) =>
 export const tick = (
   now: Date,
   startedAt: Date,
+  memo: Set<string> = new Set(),
 ): Effect.Effect<void, never, Db | AgentHub | Selectel | OrchestratorConfig> =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -463,6 +475,7 @@ export const tick = (
         error: paused ? stored.error : null,
         errorKind: paused ? stored.errorKind : null,
       },
+      memo,
     };
     const { status } = ctx;
 
@@ -588,15 +601,32 @@ export const tick = (
             row.workerId !== null &&
             connected.has(row.workerId),
         });
+      const waiting = yield* waitingDemand(now, settings.classId);
+      const free = yield* freeSlots();
       const decision = planScale({
         settings,
         now,
         paused:
           status.pausedUntil !== null && new Date(status.pausedUntil) > now,
-        waiting: yield* waitingDemand(now, settings.classId),
-        freeSlots: yield* freeSlots(),
+        waiting,
+        freeSlots: free,
         servers,
       });
+
+      // Решение скейлера в лог (2026-12-07: простой sel-dd65ee разбирали без
+      // логов решения) — только когда он что-то делает, иначе цикл раз в 5 с
+      // писал бы одну и ту же «ничего не делаю» строку постоянно.
+      if (decision.create > 0 || decision.drain.length > 0)
+        yield* Effect.logInfo("Cloud scale decision", {
+          create: decision.create,
+          drain: decision.drain,
+          waiting,
+          freeSlots: free,
+          live: live.length,
+          spare: settings.enabled ? settings.spareSlots : 0,
+          min: settings.enabled ? settings.minServers : 0,
+          max: settings.maxServers,
+        });
 
       // 5. Создание, по одному; первая ошибка Selectel — пауза и стоп.
       // То же правило, что у планировщика (`cloudCanCreate`).
@@ -700,12 +730,16 @@ export const layer: Layer.Layer<
     // после перезагрузки оркестратора метки последнего контакта агента не обновляются
     // до переподключения, но мы не падаем на здоровых серверах из-за долгого рестарта.
     const startedAt = yield* DateTime.nowAsDate;
+    // «Консоль уже читали в этом тике» — живёт здесь же, одна на фоновый
+    // фибер, не на тик: сбрасывать не нужно, строка консоли читается раз за
+    // всё удаление (prepareDelete, cloudRows.ts).
+    const memo = new Set<string>();
     // Счётчик живёт в этом фоновом фибере (не модуле), так что у каждого
     // построения слоя — свой отсчёт раз в RECONCILE_EVERY тиков.
     let ticksSinceReconcile = 0;
     const step = Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
-      yield* tick(now, startedAt);
+      yield* tick(now, startedAt, memo);
       ticksSinceReconcile += 1;
       if (ticksSinceReconcile < RECONCILE_EVERY) return;
       ticksSinceReconcile = 0;

@@ -6,7 +6,7 @@
 // объекты в нём напрямую через реальные методы `Selectel` (как это делал бы
 // упавший на середине `createServer`/`createFloatingIp` оркестратор).
 import { describe, expect, it } from "bun:test";
-import { cloudServers, Db, workerCredentials } from "@cg/db";
+import { cloudServers, Db, logs, workerCredentials } from "@cg/db";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import * as CloudScaler from "../src/cloud/CloudScaler";
@@ -34,11 +34,15 @@ const TAG = "game.example.ru";
 const T0 = new Date("2026-12-02T10:00:00.000Z");
 
 const runReconcile = <A, E>(
-  body: (sel: FakeSelectel) => Effect.Effect<A, E, Env | Selectel | OrchestratorConfig>,
+  body: (
+    sel: FakeSelectel,
+  ) => Effect.Effect<A, E, Env | Selectel | OrchestratorConfig>,
 ) => {
   const sel = makeFakeSelectel();
   return run(() =>
-    body(sel).pipe(Effect.provide(Layer.merge(sel.layer, TestOrchestratorConfig))),
+    body(sel).pipe(
+      Effect.provide(Layer.merge(sel.layer, TestOrchestratorConfig)),
+    ),
   );
 };
 
@@ -73,7 +77,9 @@ describe("reconcile", () => {
         yield* reconcile(T0, TAG);
         expect(sel.state.servers.has(server.id)).toBe(false);
         expect(sel.state.volumes.has(volumeId)).toBe(true);
-        expect(sel.state.volumes.get(volumeId)!.metadata["cg-managed"]).toBe(TAG);
+        expect(sel.state.volumes.get(volumeId)!.metadata["cg-managed"]).toBe(
+          TAG,
+        );
 
         // Проход 2: теперь помеченный свободный диск виден и удаляется.
         yield* reconcile(at(T0, 60), TAG);
@@ -95,7 +101,9 @@ describe("reconcile", () => {
         // Nova ещё не исполнила его — сервер и диск («in-use») целы.
         yield* reconcile(T0, TAG);
         expect(sel.state.servers.has(server.id)).toBe(true);
-        expect(sel.state.volumes.get(volumeId)!.metadata["cg-managed"]).toBe(TAG);
+        expect(sel.state.volumes.get(volumeId)!.metadata["cg-managed"]).toBe(
+          TAG,
+        );
         expect(sel.state.volumes.get(volumeId)!.status).toBe("in-use");
 
         // Nova наконец удалила сервер и отвязала диск (у фейка нет таймера,
@@ -115,7 +123,10 @@ describe("reconcile", () => {
       Effect.gen(function* () {
         const selectel = yield* Selectel;
         const server = yield* selectel.createServer(
-          orderReq({ "cg-managed": "other-tag", "cg-server": crypto.randomUUID() }),
+          orderReq({
+            "cg-managed": "other-tag",
+            "cg-server": crypto.randomUUID(),
+          }),
         );
         const volumeId = sel.state.servers.get(server.id)!.volumeIds[0]!;
 
@@ -157,14 +168,20 @@ describe("reconcile", () => {
 
         // Моложе 2 мин (90 с) — сверка ничего не трогает.
         yield* reconcile(T0, TAG);
-        let [row] = yield* db.select().from(cloudServers).where(eq(cloudServers.id, rowId));
+        let [row] = yield* db
+          .select()
+          .from(cloudServers)
+          .where(eq(cloudServers.id, rowId));
         expect(row!.osServerId).toBeNull();
         expect(row!.state).toBe("creating");
         expect(sel.state.servers.has(server.id)).toBe(true);
 
         // Старше 2 мин (121 с) — усыновляет сервер, найденный по `cg-server`.
         yield* reconcile(at(T0, 31), TAG);
-        [row] = yield* db.select().from(cloudServers).where(eq(cloudServers.id, rowId));
+        [row] = yield* db
+          .select()
+          .from(cloudServers)
+          .where(eq(cloudServers.id, rowId));
         expect(row!.osServerId).toBe(server.id);
         expect(row!.state).toBe("creating");
         expect(sel.state.servers.has(server.id)).toBe(true);
@@ -184,7 +201,10 @@ describe("reconcile", () => {
         const db = yield* Db;
         const selectel = yield* Selectel;
         yield* seedWorker("sel-gone", { token: "tok-sel-gone" });
-        const fip = yield* selectel.createFloatingIp(fakeInfra.externalNetworkId, TAG);
+        const fip = yield* selectel.createFloatingIp(
+          fakeInfra.externalNetworkId,
+          TAG,
+        );
         yield* db.insert(cloudServers).values({
           name: "sel-gone",
           workerId: "sel-gone",
@@ -239,11 +259,15 @@ describe("reconcile", () => {
         yield* selectel.deleteServer(server.id);
 
         // Повисший IP: заказан, ни к одному серверу не привязан.
-        const fip = yield* selectel.createFloatingIp(fakeInfra.externalNetworkId, TAG);
+        const fip = yield* selectel.createFloatingIp(
+          fakeInfra.externalNetworkId,
+          TAG,
+        );
 
         // Контрольный диск: тоже с нашей меткой, но ещё подключён — не трогаем.
         const busyServer = yield* selectel.createServer(orderReq({}));
-        const busyVolumeId = sel.state.servers.get(busyServer.id)!.volumeIds[0]!;
+        const busyVolumeId = sel.state.servers.get(busyServer.id)!
+          .volumeIds[0]!;
         yield* selectel.tagVolume(busyVolumeId, { "cg-managed": TAG });
 
         yield* reconcile(T0, TAG);
@@ -311,7 +335,10 @@ describe("reconcile", () => {
       Effect.gen(function* () {
         const db = yield* Db;
         const selectel = yield* Selectel;
-        const fip = yield* selectel.createFloatingIp(fakeInfra.externalNetworkId, TAG);
+        const fip = yield* selectel.createFloatingIp(
+          fakeInfra.externalNetworkId,
+          TAG,
+        );
         yield* db.insert(cloudServers).values({
           name: "sel-ordering",
           state: "creating",
@@ -372,7 +399,11 @@ describe("reconcile", () => {
       Effect.gen(function* () {
         sel.fail(
           "listServers",
-          new SelectelError({ kind: "notConfigured", message: "нет учётных данных", status: null }),
+          new SelectelError({
+            kind: "notConfigured",
+            message: "нет учётных данных",
+            status: null,
+          }),
         );
 
         // Не падает и не кидает — фоновый цикл иначе писал бы это в лог
@@ -380,6 +411,30 @@ describe("reconcile", () => {
         yield* reconcile(T0, TAG);
 
         expect(sel.callsOf("listServers")).toHaveLength(1);
+      }),
+    ));
+
+  it("orphan server console is captured before delete", () =>
+    runReconcile((sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const selectel = yield* Selectel;
+        const req = orderReq({
+          "cg-managed": TAG,
+          "cg-server": crypto.randomUUID(),
+        });
+        const server = yield* selectel.createServer(req);
+        sel.setConsole(server.id, "10:15:02 + docker pull image\n");
+
+        yield* reconcile(T0, TAG);
+
+        const rows = yield* db
+          .select()
+          .from(logs)
+          .where(eq(logs.cloudServer, req.name));
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.message).toBe("+ docker pull image");
+        expect(sel.state.servers.has(server.id)).toBe(false);
       }),
     ));
 });

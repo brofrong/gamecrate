@@ -56,7 +56,10 @@ const respondText = (
   headers: Record<string, string> = {},
 ) =>
   Effect.succeed(
-    HttpClientResponse.fromWeb(request, new Response(text, { status, headers })),
+    HttpClientResponse.fromWeb(
+      request,
+      new Response(text, { status, headers }),
+    ),
   );
 
 const run = <A, E>(
@@ -152,7 +155,11 @@ describe("Selectel", () => {
       });
     });
 
-    const result = await run(program, Option.some(tokenCredentials("tok")), client);
+    const result = await run(
+      program,
+      Option.some(tokenCredentials("tok")),
+      client,
+    );
     expect(result).toEqual({ id: "srv-1" });
 
     const serverRequest = requests.find(
@@ -230,17 +237,30 @@ describe("Selectel", () => {
           { token: { expires_at: farFuture } },
           { "X-Subject-Token": "tok" },
         );
-      if (url.pathname === "/network/v2.0/floatingips" && request.method === "POST")
-        return respondText(request, 403, "Quota exceeded for resources: ['floatingip']");
+      if (
+        url.pathname === "/network/v2.0/floatingips" &&
+        request.method === "POST"
+      )
+        return respondText(
+          request,
+          403,
+          "Quota exceeded for resources: ['floatingip']",
+        );
       throw new Error(`unexpected request ${request.method} ${request.url}`);
     });
 
     const program = Effect.gen(function* () {
       const selectel = yield* Selectel;
-      return yield* Effect.flip(selectel.createFloatingIp("ext-net", "install-1"));
+      return yield* Effect.flip(
+        selectel.createFloatingIp("ext-net", "install-1"),
+      );
     });
 
-    const error = await run(program, Option.some(tokenCredentials("tok")), client);
+    const error = await run(
+      program,
+      Option.some(tokenCredentials("tok")),
+      client,
+    );
     expect(error).toBeInstanceOf(SelectelError);
     expect((error as SelectelError).kind).toBe("quota");
   });
@@ -258,33 +278,47 @@ describe("Selectel", () => {
           { token: { expires_at: farFuture } },
           { "X-Subject-Token": "tok" },
         );
-      if (url.pathname === "/network/v2.0/floatingips" && request.method === "POST")
+      if (
+        url.pathname === "/network/v2.0/floatingips" &&
+        request.method === "POST"
+      )
         return respondJson(request, 201, {
           floatingip: { id: "fip-1", floating_ip_address: "1.2.3.4" },
         });
       if (
-        url.pathname === "/network/v2.0/floatingips/fip-1/tags/cg-managed%3Dinstall-1" &&
+        url.pathname ===
+          "/network/v2.0/floatingips/fip-1/tags/cg-managed%3Dinstall-1" &&
         request.method === "PUT"
       )
         return respondText(request, 500, "tag service unavailable");
-      if (url.pathname === "/network/v2.0/floatingips/fip-1" && request.method === "DELETE")
+      if (
+        url.pathname === "/network/v2.0/floatingips/fip-1" &&
+        request.method === "DELETE"
+      )
         return respondText(request, 204, "");
       throw new Error(`unexpected request ${request.method} ${request.url}`);
     });
 
     const program = Effect.gen(function* () {
       const selectel = yield* Selectel;
-      return yield* Effect.flip(selectel.createFloatingIp("ext-net", "install-1"));
+      return yield* Effect.flip(
+        selectel.createFloatingIp("ext-net", "install-1"),
+      );
     });
 
-    const error = await run(program, Option.some(tokenCredentials("tok")), client);
+    const error = await run(
+      program,
+      Option.some(tokenCredentials("tok")),
+      client,
+    );
     expect(error).toBeInstanceOf(SelectelError);
     expect((error as SelectelError).status).toBe(500);
     // Созданный, но непомеченный (из-за ошибки PUT tags) IP лучшим усилием удалён — иначе он
     // платится, но невидим для очистки по тегу `cg-managed`.
     expect(
       requests.some(
-        (r) => r.method === "DELETE" && r.path === "/network/v2.0/floatingips/fip-1",
+        (r) =>
+          r.method === "DELETE" && r.path === "/network/v2.0/floatingips/fip-1",
       ),
     ).toBe(true);
   });
@@ -306,7 +340,8 @@ describe("Selectel", () => {
       "security-groups": "security_group",
     };
     let nextId = 1;
-    const requests: Array<{ method: string; path: string; search: string }> = [];
+    const requests: Array<{ method: string; path: string; search: string }> =
+      [];
 
     const client = HttpClient.make((request) => {
       const url = new URL(request.url);
@@ -321,19 +356,28 @@ describe("Selectel", () => {
           { "X-Subject-Token": "tok" },
         );
 
-      if (path === "/network/v2.0/networks" && url.searchParams.has("router:external"))
+      if (
+        path === "/network/v2.0/networks" &&
+        url.searchParams.has("router:external")
+      )
         return respondJson(request, 200, { networks: [{ id: "ext-net" }] });
 
-      const resourceMatch = /^\/network\/v2\.0\/(networks|subnets|routers|security-groups)$/.exec(
-        path,
-      );
+      const resourceMatch =
+        /^\/network\/v2\.0\/(networks|subnets|routers|security-groups)$/.exec(
+          path,
+        );
       if (resourceMatch !== null) {
         const resource = resourceMatch[1]!;
         if (request.method === "GET") {
           const tagFilter = url.searchParams.get("tags");
-          const found = store[resource]!.filter((r) => r.tags.includes(tagFilter ?? ""));
-          const key = resource === "security-groups" ? "security_groups" : resource;
-          return respondJson(request, 200, { [key]: found.map((r) => ({ id: r.id })) });
+          const found = store[resource]!.filter((r) =>
+            r.tags.includes(tagFilter ?? ""),
+          );
+          const key =
+            resource === "security-groups" ? "security_groups" : resource;
+          return respondJson(request, 200, {
+            [key]: found.map((r) => ({ id: r.id })),
+          });
         }
         if (request.method === "POST") {
           const id = `${resource}-${nextId++}`;
@@ -347,18 +391,33 @@ describe("Selectel", () => {
           path,
         );
       if (tagPutMatch !== null && request.method === "PUT") {
-        const [, resource, id, rawTag] = tagPutMatch as unknown as [string, string, string, string];
-        store[resource]!.find((r) => r.id === id)?.tags.push(decodeURIComponent(rawTag));
+        const [, resource, id, rawTag] = tagPutMatch as unknown as [
+          string,
+          string,
+          string,
+          string,
+        ];
+        store[resource]!.find((r) => r.id === id)?.tags.push(
+          decodeURIComponent(rawTag),
+        );
         return respondJson(request, 201, {});
       }
 
-      if (/^\/network\/v2\.0\/routers\/[^/]+\/add_router_interface$/.test(path) && request.method === "PUT")
+      if (
+        /^\/network\/v2\.0\/routers\/[^/]+\/add_router_interface$/.test(path) &&
+        request.method === "PUT"
+      )
         return respondJson(request, 200, {});
 
-      if (path === "/network/v2.0/security-group-rules" && request.method === "POST")
+      if (
+        path === "/network/v2.0/security-group-rules" &&
+        request.method === "POST"
+      )
         return respondJson(request, 201, {});
 
-      throw new Error(`unexpected request ${request.method} ${request.url}${request.method === "GET" ? "" : ""}`);
+      throw new Error(
+        `unexpected request ${request.method} ${request.url}${request.method === "GET" ? "" : ""}`,
+      );
     });
 
     const ensureOnce = () =>
@@ -414,7 +473,9 @@ describe("Selectel", () => {
     });
     const configured = Effect.map(Selectel, (s) => s.configured);
     expect(await run(configured, Option.none(), client)).toBe(false);
-    expect(await run(configured, Option.some(tokenCredentials("tok")), client)).toBe(true);
+    expect(
+      await run(configured, Option.some(tokenCredentials("tok")), client),
+    ).toBe(true);
   });
 
   // Final review, Important 4: зависшее соединение не должно держать фибер облака.
@@ -434,7 +495,9 @@ describe("Selectel", () => {
     const { early, error } = await Effect.runPromise(
       Effect.gen(function* () {
         const selectel = yield* Selectel;
-        const fiber = yield* Effect.forkChild(Effect.flip(selectel.getServer("s1")));
+        const fiber = yield* Effect.forkChild(
+          Effect.flip(selectel.getServer("s1")),
+        );
         yield* TestClock.adjust("44 seconds");
         const early = fiber.pollUnsafe();
         yield* TestClock.adjust("1 seconds");
@@ -468,10 +531,16 @@ describe("Selectel", () => {
               { token: { expires_at: farFuture } },
               { "X-Subject-Token": "tok" },
             )
-          : respondText(request, 401, "The request you have made requires authentication.");
+          : respondText(
+              request,
+              401,
+              "The request you have made requires authentication.",
+            );
       }
       if (url.pathname === "/compute/v2.1/servers/s1")
-        return respondJson(request, 200, { server: { id: "s1", name: "s1", status: "ACTIVE" } });
+        return respondJson(request, 200, {
+          server: { id: "s1", name: "s1", status: "ACTIVE" },
+        });
       throw new Error(`unexpected request ${request.method} ${request.url}`);
     });
 
@@ -514,5 +583,47 @@ describe("Selectel", () => {
     );
 
     expect(calls).toEqual([1, 1, 1, 2, 2, 3, 4, 5, 5, 6]);
+  });
+
+  it("consoleOutput posts os-getConsoleOutput and 404 returns empty", async () => {
+    const requests: Array<{ method: string; path: string; body: unknown }> = [];
+
+    const client = HttpClient.make((request) => {
+      const url = new URL(request.url);
+      const body = bodyOf(request);
+      requests.push({ method: request.method, path: url.pathname, body });
+      if (url.pathname === "/identity/v3/auth/tokens")
+        return respondJson(
+          request,
+          200,
+          { token: { expires_at: farFuture } },
+          { "X-Subject-Token": "tok" },
+        );
+      if (url.pathname === "/compute/v2.1/servers/srv-1/action")
+        return respondJson(request, 200, { output: "10:15:02 hello\n" });
+      if (url.pathname === "/compute/v2.1/servers/srv-gone/action")
+        return respondText(request, 404, "Not found");
+      throw new Error(`unexpected request ${request.method} ${request.url}`);
+    });
+
+    const program = Effect.gen(function* () {
+      const selectel = yield* Selectel;
+      const output = yield* selectel.consoleOutput("srv-1");
+      const missing = yield* selectel.consoleOutput("srv-gone");
+      return { output, missing };
+    });
+
+    const result = await run(
+      program,
+      Option.some(tokenCredentials("tok")),
+      client,
+    );
+    expect(result).toEqual({ output: "10:15:02 hello\n", missing: "" });
+
+    const actionRequest = requests.find(
+      (r) => r.path === "/compute/v2.1/servers/srv-1/action",
+    );
+    expect(actionRequest!.method).toBe("POST");
+    expect(actionRequest!.body).toEqual({ "os-getConsoleOutput": {} });
   });
 });
