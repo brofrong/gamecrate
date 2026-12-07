@@ -15,9 +15,8 @@
 // рендерит — чистый побочный эффект.
 //
 // Сессия стала терминальной (вышел из игры, простой, лимит, таймаут очереди, «Закончить
-// игру») — heartbeat прекращается и `activeSessionAtom` перезапрашивается: атом подписан
-// здесь всё время, без перезапроса `/app` и страницы игры показывали бы мёртвую сессию
-// (`ActiveSessionPanel`, `cardAction` → `blocked` у остальных игр).
+// игру») — heartbeat прекращается; `activeSessionAtom` — живой поток `session.watchActive`,
+// сервер сам пришлёт по нему `null` или новую сессию, ручной перезапрос не нужен.
 //
 // Только для вошедшего (`meAtom` успешен): гостю `session.active` не нужен.
 //
@@ -30,7 +29,7 @@ import {
   type SessionState,
   type SessionView,
 } from "@cg/rpc";
-import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef } from "react";
@@ -132,12 +131,6 @@ function QueueWatcherActive({ sessionId }: { sessionId: string }) {
   const terminal = view !== undefined && isTerminalSessionState(view.state);
   useQueueHeartbeat(sessionId, !terminal);
   const left = useLeftQueue(view?.state);
-
-  // Сессия закончилась — `session.active` перезапрашивается (вернёт null или уже новую).
-  const refreshActive = useAtomRefresh(activeSessionAtom);
-  useEffect(() => {
-    if (terminal) refreshActive();
-  }, [terminal, refreshActive]);
 
   useDesktopStatusMirror(view);
 

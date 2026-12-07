@@ -128,6 +128,10 @@ export function MyGamesPage() {
   const reloadLibrary = useAtomRefresh(libraryAtom);
   const recent = useAtomValue(recentAtom);
   const reloadRecent = useAtomRefresh(recentAtom);
+  // `activeSessionAtom` — живой поток, сам обновляется; перезапрос нужен только
+  // здесь, в «Повторить» на `ServerUnreachable`: если он упал с `Unauthorized`
+  // (сессия истекла, пока страница была открыта), поток сам не повторится —
+  // `reloadActive` форсирует новую подписку, как и `reloadLibrary`/`reloadRecent`.
   const reloadActive = useAtomRefresh(activeSessionAtom);
   const plan = useAtomValue(accountPlanAtom);
   const summary = useAtomValue(timeSummaryAtom(currentMonth(new Date())));
