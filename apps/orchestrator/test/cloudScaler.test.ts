@@ -226,6 +226,20 @@ describe("userData", () => {
       "curl -fsSL https://game.example.ru/agent/install.sh | bash -s -- ABCD2345 --public-ip 198.51.100.7",
     );
     expect(text).toContain("/var/log/cg-install.log");
+    expect(text).toContain("> /dev/ttyS0");
+  });
+
+  it("installs the docker compose plugin before install.sh when the image lacks it", () => {
+    const text = userData({
+      publicUrl: "https://game.example.ru",
+      code: "ABCD2345",
+      publicIp: "198.51.100.7",
+    });
+    const plugin = text.indexOf(
+      "docker compose version >/dev/null 2>&1 || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-compose-plugin; }",
+    );
+    expect(plugin).toBeGreaterThan(-1);
+    expect(plugin).toBeLessThan(text.indexOf("/agent/install.sh"));
   });
 });
 

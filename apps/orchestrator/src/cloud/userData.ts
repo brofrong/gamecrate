@@ -9,10 +9,24 @@
 const yamlQuoted = (text: string): string => `'${text.replaceAll("'", "''")}'`;
 
 /**
- * `#cloud-config` с одной командой `runcmd`: скачать и выполнить
- * `<publicUrl>/agent/install.sh` с кодом и `--public-ip`, весь вывод — в
- * `/var/log/cg-install.log` (разбор сбоя загрузки по ssh). cloud-init
- * выполняет `runcmd` от root, `sudo` не нужен.
+ * Плагин `docker compose`, если его нет: в GPU-образе Selectel стоят только
+ * docker-ce и docker-ce-cli, а install.sh без плагина отказывается ставить
+ * (проверено на сервере 2026-12-07). Пакет — из репозитория Docker, через
+ * который в образе поставлен docker-ce. Образы, собранные после этого,
+ * содержат плагин сами (deploy/selectel/build-image.sh), и команда ничего
+ * не делает.
+ */
+const composePlugin =
+  "docker compose version >/dev/null 2>&1 || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-compose-plugin; }";
+
+/**
+ * `#cloud-config` с одной командой `runcmd`: поставить плагин compose, если
+ * его нет, затем скачать и выполнить `<publicUrl>/agent/install.sh` с кодом
+ * и `--public-ip`. Весь вывод — в `/var/log/cg-install.log` и на
+ * последовательную консоль (`/dev/ttyS0`): входящий доступ к новому серверу
+ * работает не всегда, а консоль читается через API Selectel
+ * (`os-getConsoleOutput`). install.sh не печатает токены и пароли.
+ * cloud-init выполняет `runcmd` от root, `sudo` не нужен.
  */
 export const userData = (opts: {
   readonly publicUrl: string;
@@ -23,7 +37,7 @@ export const userData = (opts: {
   return [
     "#cloud-config",
     "runcmd:",
-    `  - ${yamlQuoted(`${install} >> /var/log/cg-install.log 2>&1`)}`,
+    `  - ${yamlQuoted(`{ ${composePlugin}; ${install}; } 2>&1 | tee -a /var/log/cg-install.log > /dev/ttyS0`)}`,
     "",
   ].join("\n");
 };
