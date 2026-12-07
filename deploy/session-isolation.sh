@@ -362,8 +362,12 @@ persist_rules() {
       'iptables-persistent iptables-persistent/autosave_v6 boolean false' |
       debconf-set-selections
     # --no-remove: если пакет потребует удалить другой (ufw конфликтует с iptables-persistent),
-    # apt откажется, а не снесёт файрвол хоста.
-    if ! DEBIAN_FRONTEND=noninteractive apt-get update -qq ||
+    # apt откажется, а не снесёт файрвол хоста. Короткий таймаут без повторов в update:
+    # сторонние репозитории в образе (Docker, NVIDIA) из Selectel не открываются, и apt ждал
+    # их ~1,5 мин на каждом новом сервере (2026-12-07); их сбой apt пропускает с
+    # предупреждением, а пакет берётся из репозитория Ubuntu.
+    if ! DEBIAN_FRONTEND=noninteractive apt-get update -qq \
+      -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=0 ||
       ! DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-remove iptables-persistent; then
       echo "ОШИБКА: не удалось поставить iptables-persistent (конфликт с ufw или нет сети?) —" >&2
       echo "правила действуют до перезагрузки; сохраните их на перезагрузку сами и повторите" >&2
