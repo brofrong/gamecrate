@@ -31,7 +31,7 @@ import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Logger, References } from "effect";
 import * as CloudScaler from "../src/cloud/CloudScaler";
 import { type Selectel, SelectelError } from "../src/cloud/Selectel";
-import { userData } from "../src/cloud/userData";
+import { stampLines, userData } from "../src/cloud/userData";
 import type { OrchestratorConfig } from "../src/config";
 import {
   at,
@@ -227,6 +227,14 @@ describe("userData", () => {
     );
     expect(text).toContain("/var/log/cg-install.log");
     expect(text).toContain("> /dev/ttyS0");
+  });
+
+  it("stamps every install log line with the UTC time before the console and the log file", async () => {
+    const text = userData({ publicUrl: "https://game.example.ru", code: "ABCD2345", publicIp: "198.51.100.7" });
+    expect(text).toContain(`2>&1 | ${stampLines.replaceAll("'", "''")} | tee -a /var/log/cg-install.log`);
+    const proc = Bun.spawn(["sh", "-c", `printf '%s\\n%s' 'one \\t%s' two | ${stampLines}`], { stdout: "pipe" });
+    const out = await new Response(proc.stdout).text();
+    expect(out).toMatch(/^\d\d:\d\d:\d\d one \\t%s\n\d\d:\d\d:\d\d two\n$/);
   });
 
   it("installs the docker compose plugin from the Selectel mirror, then Yandex, then the main server, before install.sh", () => {
@@ -522,6 +530,27 @@ describe("CloudScaler.tick", () => {
         expect(sel.state.volumes.size).toBe(0);
         expect(sel.state.fips.size).toBe(0);
         expect((yield* credentialsOf(ready.workerId!)).revokedAt).not.toBeNull();
+      }),
+    ));
+
+  it("disabled cloud still drains an idle ready server in the window, then deletes it", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        // 2026-12-07: облако выключили при живом сервере — он не должен простаивать за деньги.
+        const settings = yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        yield* saveCloudSettings({ ...settings, enabled: false });
+
+        yield* CloudScaler.tick(at(T0, 60), T0);
+        expect((yield* onlyRow()).state).toBe("ready");
+
+        yield* CloudScaler.tick(W, T0);
+        expect((yield* onlyRow()).state).toBe("draining");
+        expect((yield* workerRow(ready.workerId!)).draining).toBe(true);
+
+        yield* CloudScaler.tick(at(W, 5), T0);
+        expect((yield* onlyRow()).state).toBe("deleted");
+        expect(sel.callsOf("deleteServer")).toEqual([[ready.osServerId]]);
       }),
     ));
 

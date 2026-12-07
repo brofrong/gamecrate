@@ -636,6 +636,16 @@ export const tick = (
                   .update(workers)
                   .set({ draining: true })
                   .where(eq(workers.id, row.workerId));
+              // В логе — чтобы было видно, когда и почему сервер ушёл (2026-12-07:
+              // простой sel-dd65ee разбирали без логов решения).
+              yield* Effect.logInfo("Cloud server drained", {
+                name: row.name,
+                reason:
+                  row.deleteRequestedAt !== null
+                    ? "delete requested"
+                    : "idle in delete window",
+                enabled: settings.enabled,
+              });
             }),
           ),
         );
