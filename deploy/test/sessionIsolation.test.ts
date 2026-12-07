@@ -304,6 +304,12 @@ if [ "$1" = install ]; then printf '#!/usr/bin/env bash\\n%s\\n' '${persistent}'
       );
       expect(install).toBeGreaterThan(debconf);
       expect(lines[install]).toContain("DEBIAN_FRONTEND=noninteractive");
+      // Недоступный сторонний репозиторий (Docker/NVIDIA из Selectel) не держит
+      // apt-get update минутами: короткий таймаут, без повторов.
+      const update = lines.find((l) => l.startsWith("apt-get update"));
+      expect(update).toContain("-o Acquire::http::Timeout=10");
+      expect(update).toContain("-o Acquire::https::Timeout=10");
+      expect(update).toContain("-o Acquire::Retries=0");
       expect(lines.indexOf("netfilter-persistent save")).toBeGreaterThan(
         install,
       );
