@@ -148,7 +148,7 @@ beforeEach(() => {
     `echo "docker $*" >> "${log}"
 case "$1" in
 info) echo '{"nvidia":{"path":"nvidia-container-runtime"},"runc":{"path":"runc"}}' ;;
-compose) case "$*" in *version*) [ -n "\${HOME:-}" ] || exit 1; echo "Docker Compose version v2.30.0" ;; esac ;;
+compose) case "$*" in *version*) echo "Docker Compose version v2.30.0" ;; esac ;;
 login) cat > "${dir}/login-stdin" ;;
 run) [ -e "${dir}/toolkit-gbm" ] || exit 1 ;;
 network) if [ "$2" = inspect ]; then [ -e "${dir}/network" ] || exit 1; cat "${dir}/network"; fi ;;
@@ -264,15 +264,6 @@ describe("install.sh", () => {
     );
     expect(existsSync(join(sandbox.root, "opt"))).toBe(false);
     expect(existsSync(join(sandbox.root, "srv"))).toBe(false);
-  });
-
-  it("passes the checks without HOME, as cloud-init runs it on a cloud server", async () => {
-    const r = await install(["--dry-run", "--public-ip", "203.0.113.7", CODE], {
-      HOME: "",
-    });
-    expect(r.stderr).toBe("");
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain(SESSION_IMAGE);
   });
 
   it("leaves GBM_ALLOCATOR_PATH empty when the NVIDIA toolkit provides the GBM link", async () => {

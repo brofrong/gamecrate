@@ -31,7 +31,8 @@
 #    сервера — уборка не потеряет том), затем сервер с этого тома (delete_on_termination=false —
 #    том переживает удаление сервера, из него и делается образ).
 # 2. По ssh (root или ubuntu + sudo): проверка версии драйвера NVIDIA (должна совпасть с DRIVER
-#    ниже — иначе cg-session для другого драйвера не заработает), docker login реестра,
+#    ниже — иначе cg-session для другого драйвера не заработает), плагин docker compose (в
+#    базовом образе его нет, а install.sh без него не ставит), docker login реестра,
 #    docker pull cg-app:<тег> и cg-session:595.91.07-<тег> (переменная DRIVER ниже), docker logout.
 # 3. Каталоги владельца uid 1000 и временный /opt/cloud-gaming/.env с путями install.sh
 #    (deploy/worker/install.sh, /srv/cloud-gaming/...), затем сборка шаблона клиента Steam
@@ -579,6 +580,14 @@ actual_driver="$(r "$R nvidia-smi --query-gpu=driver_version --format=csv,nohead
   head -1 | tr -d '[:space:]' || true)"
 [ "$actual_driver" = "$DRIVER" ] ||
   die "базовый образ даёт драйвер NVIDIA «${actual_driver:-нет nvidia-smi}», а в скрипте DRIVER=${DRIVER} (несовместимо с cg-session:${DRIVER}-<тег>) — смените --base-image или переменную DRIVER"
+
+# В GPU-образе Selectel стоят только docker-ce и docker-ce-cli, без плагина compose, а install.sh
+# без него отказывается ставить (2026-12-07). Пакет — из репозитория Docker, через который в
+# образе поставлен docker-ce.
+log "плагин docker compose (таймаут 5 мин)"
+r "$R timeout 300 sh -c 'docker compose version >/dev/null 2>&1 || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-compose-plugin; }' >/dev/null" &&
+  r "$R docker compose version" >/dev/null 2>&1 ||
+  die "не удалось поставить docker-compose-plugin — без него install.sh на облачном сервере не запустится"
 
 APP_IMAGE="$REGISTRY/cg-app:$tag"
 SESSION_IMAGE="$REGISTRY/cg-session:$DRIVER-$tag"
