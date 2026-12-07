@@ -229,19 +229,27 @@ describe("userData", () => {
     expect(text).toContain("> /dev/ttyS0");
   });
 
-  it("installs the docker compose plugin from the main server before install.sh when the image lacks it", () => {
-    const text = userData({
-      publicUrl: "https://game.example.ru",
-      code: "ABCD2345",
-      publicIp: "198.51.100.7",
-    });
-    const plugin = text.indexOf(
-      "docker compose version >/dev/null 2>&1 || { mkdir -p /usr/local/lib/docker/cli-plugins && curl -fsSL --retry 3 https://game.example.ru/agent/docker-compose -o /usr/local/lib/docker/cli-plugins/docker-compose && chmod +x /usr/local/lib/docker/cli-plugins/docker-compose; }",
-    );
-    expect(plugin).toBeGreaterThan(-1);
-    expect(plugin).toBeLessThan(text.indexOf("/agent/install.sh"));
-    // Репозитории Docker/NVIDIA из Selectel недоступны (2026-12-07) — apt не зовём.
+  it("installs the docker compose plugin from the Selectel mirror, then Yandex, then the main server, before install.sh", () => {
+    const text = userData({ publicUrl: "https://game.example.ru", code: "ABCD2345", publicIp: "198.51.100.7" });
+    const deb = "dists/noble/pool/stable/amd64/docker-compose-plugin_5.8.1-1~ubuntu.24.04~noble_amd64.deb";
+    const guard = text.indexOf("docker compose version >/dev/null 2>&1 ||");
+    const selectel = text.indexOf(`https://mirror.selectel.ru/3rd-party/docker/${deb}`);
+    const yandex = text.indexOf(`https://mirror.yandex.ru/mirrors/docker/${deb}`);
+    const main = text.indexOf("https://game.example.ru/agent/docker-compose");
+    const install = text.indexOf("/agent/install.sh");
+    expect(guard).toBeGreaterThan(-1);
+    expect(selectel).toBeGreaterThan(guard);
+    expect(yandex).toBeGreaterThan(selectel);
+    expect(main).toBeGreaterThan(yandex);
+    expect(install).toBeGreaterThan(main);
+    // Пакет с зеркала проверяется по SHA256 из Packages репозитория Docker.
+    expect(text).toContain("9929835b00e60dadf2e8e7b843c2cd3fc3920cc3ea7148db4d1f15c9287eae10");
+    expect(text).toContain("sha256sum -c");
+    // Бинарник достаётся из .deb без dpkg -i (на свежей Ubuntu dpkg держат
+    // автообновления) и без apt (репозитории Docker/NVIDIA из Selectel недоступны).
+    expect(text).toContain("dpkg-deb --fsys-tarfile");
     expect(text).not.toContain("apt-get");
+    expect(text).not.toContain("dpkg -i");
   });
 });
 
