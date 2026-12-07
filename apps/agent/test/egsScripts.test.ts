@@ -134,11 +134,10 @@ exit 0
 // (так проверяются переменные компата и слитое environment из launch --json). Вызов на самой игре —
 // с кодом FAKE_GAME_EXIT, чтобы проверить, что этот код долетает до выхода всего скрипта.
 //
-// Вызов на regedit (виртуальный рабочий стол) имитирует настоящий Wine: сам всегда exit 0, но
-// по умолчанию "принимает" .reg-файл — пишет "Desktop"="Default" в
-// "${STEAM_COMPAT_DATA_PATH}/pfx/user.reg" (ровно то, что проверяет вызывающий скрипт вместо кода
-// выхода). FAKE_REGEDIT_SILENT_FAIL=1 — молчаливый отказ настоящего Wine на .reg без заголовка
-// "Windows Registry Editor Version 5.00" (всё равно exit 0, но user.reg не трогает). FAKE_REG_COPY —
+// Вызов на regedit (виртуальный рабочий стол) — exit FAKE_REGEDIT_EXIT (по умолчанию 0, успех).
+// Проверки содержимого user.reg здесь больше нет (раунд 1 правки): на живом сервере wineserver
+// сбрасывает реестр на диск лениво, уже после того, как waitforexitandrun возвращает управление —
+// проверка файла сразу после регистрировала бы отказ даже при полном успехе. FAKE_REG_COPY —
 // копия .reg-файла в сторону ДО того, как вызывающий скрипт удалит временный файл после запуска.
 const writeFakeProton = (proton: string) => {
   mkdirSync(proton, { recursive: true });
@@ -149,11 +148,7 @@ echo "$*" >> "\${LOG:?}"
 [ -n "\${FAKE_ENV_FILE:-}" ] && env > "\${FAKE_ENV_FILE}"
 if [ "\${2:-}" = "regedit" ]; then
   [ -n "\${FAKE_REG_COPY:-}" ] && cp "$4" "\${FAKE_REG_COPY}" 2>/dev/null
-  if [ "\${FAKE_REGEDIT_SILENT_FAIL:-0}" != "1" ]; then
-    mkdir -p "\${STEAM_COMPAT_DATA_PATH:?}/pfx"
-    printf '"Desktop"="Default"\\n' > "\${STEAM_COMPAT_DATA_PATH}/pfx/user.reg"
-  fi
-  exit 0
+  exit "\${FAKE_REGEDIT_EXIT:-0}"
 fi
 exit "\${FAKE_GAME_EXIT:-0}"
 `,
@@ -261,8 +256,8 @@ describe("cg-egs-launch", () => {
     expect(readFileSync(stageFile, "utf8")).toBe("loading");
   });
 
-  it("warns and still launches the game when Wine silently rejects the virtual desktop .reg", () => {
-    const result = launch({ FAKE_REGEDIT_SILENT_FAIL: "1" });
+  it("warns and still launches the game when regedit exits non-zero", () => {
+    const result = launch({ FAKE_REGEDIT_EXIT: "1" });
     expect(result.exitCode).toBe(0);
     expect(result.stderr.toString()).toContain(
       "[cg-egs-launch] virtual desktop regedit failed, continuing without it",

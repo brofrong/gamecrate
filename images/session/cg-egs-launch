@@ -31,10 +31,13 @@
 # не фатальна (не все игры его требуют), только предупреждение в stderr.
 #
 # Первая строка .reg-файла — ровно "Windows Registry Editor Version 5.00" (живая проверка на
-# brofrong): без неё `regedit /S` молча отвергает весь файл, но всё равно выходит 0 — поэтому код
-# выхода regedit сам по себе не признак успеха, после вызова дополнительно проверяем, появилась ли
-# строка "Desktop"="Default" в "${STEAM_COMPAT_DATA_PATH}/pfx/user.reg". Временный .reg удаляется
-# сразу после вызова regedit, не остаётся в /tmp.
+# brofrong): без неё `regedit /S` молча отвергает весь файл (но всё равно выходит 0) — с ней
+# принимает. Проверки user.reg ПОСЛЕ regedit нет и не будет: `waitforexitandrun` ждёт выхода
+# ПРЕДЫДУЩЕГО wineserver перед запуском regedit, а не самого regedit — тот возвращается раньше,
+# чем живой wineserver успевает сбросить реестр в user.reg на диск (раунд 1 правки, живая проверка
+# на brofrong: ключи были на месте и окно «Wine Desktop» было, а проверка файла всё равно считала
+# это отказом). Поэтому предупреждение теперь только при ненулевом коде выхода самого regedit.
+# Временный .reg удаляется сразу после вызова regedit, не остаётся в /tmp.
 #
 # Выход 3 — вход по коду обмена не прошёл (пустой код или неуспешный auth): без Proton и без
 # загрузки, сессия сразу кончается понятной ошибкой, а не висит в «prepare». Иначе — код выхода
@@ -116,16 +119,10 @@ Windows Registry Editor Version 5.00
 [HKEY_CURRENT_USER\Software\Wine\Explorer\Desktops]
 "Default"="${DISPLAY_SIZEW:-1920}x${DISPLAY_SIZEH:-1080}"
 REG
-desktop_ok=1
-"${proton}/proton" waitforexitandrun regedit /S "${reg}" || desktop_ok=0
-rm -f "${reg}"
-if [ "${desktop_ok}" = 1 ] &&
-  ! grep -qF '"Desktop"="Default"' "${STEAM_COMPAT_DATA_PATH}/pfx/user.reg" 2>/dev/null; then
-  desktop_ok=0
-fi
-if [ "${desktop_ok}" = 0 ]; then
+if ! "${proton}/proton" waitforexitandrun regedit /S "${reg}"; then
   echo "[cg-egs-launch] virtual desktop regedit failed, continuing without it" >&2
 fi
+rm -f "${reg}"
 
 printf '%s' loading >"${stage_file}"
 "${legendary}" launch "${app}" --json --skip-version-check >"${plan_dir}/launch.json"
