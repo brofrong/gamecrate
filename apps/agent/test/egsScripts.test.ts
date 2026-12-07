@@ -131,9 +131,15 @@ exit 0
   );
 
 // Фейковый proton: дописывает argv в журнал; если задан FAKE_ENV_FILE — дампит туда своё окружение
-// (так проверяются переменные компата и слитое environment из launch --json). Вызов на regedit
-// (виртуальный рабочий стол) всегда успешен; вызов на самой игре — с кодом FAKE_GAME_EXIT, чтобы
-// проверить, что этот код долетает до выхода всего скрипта.
+// (так проверяются переменные компата и слитое environment из launch --json). Вызов на самой игре —
+// с кодом FAKE_GAME_EXIT, чтобы проверить, что этот код долетает до выхода всего скрипта.
+//
+// Вызов на regedit (виртуальный рабочий стол) имитирует настоящий Wine: сам всегда exit 0, но
+// по умолчанию "принимает" .reg-файл — пишет "Desktop"="Default" в
+// "${STEAM_COMPAT_DATA_PATH}/pfx/user.reg" (ровно то, что проверяет вызывающий скрипт вместо кода
+// выхода). FAKE_REGEDIT_SILENT_FAIL=1 — молчаливый отказ настоящего Wine на .reg без заголовка
+// "Windows Registry Editor Version 5.00" (всё равно exit 0, но user.reg не трогает). FAKE_REG_COPY —
+// копия .reg-файла в сторону ДО того, как вызывающий скрипт удалит временный файл после запуска.
 const writeFakeProton = (proton: string) => {
   mkdirSync(proton, { recursive: true });
   writeExecutable(
@@ -142,6 +148,11 @@ const writeFakeProton = (proton: string) => {
 echo "$*" >> "\${LOG:?}"
 [ -n "\${FAKE_ENV_FILE:-}" ] && env > "\${FAKE_ENV_FILE}"
 if [ "\${2:-}" = "regedit" ]; then
+  [ -n "\${FAKE_REG_COPY:-}" ] && cp "$4" "\${FAKE_REG_COPY}" 2>/dev/null
+  if [ "\${FAKE_REGEDIT_SILENT_FAIL:-0}" != "1" ]; then
+    mkdir -p "\${STEAM_COMPAT_DATA_PATH:?}/pfx"
+    printf '"Desktop"="Default"\\n' > "\${STEAM_COMPAT_DATA_PATH}/pfx/user.reg"
+  fi
   exit 0
 fi
 exit "\${FAKE_GAME_EXIT:-0}"
@@ -226,7 +237,8 @@ const launch = (env: Record<string, string>) =>
 
 describe("cg-egs-launch", () => {
   it("auth with code, removes code file, sets virtual desktop, then runs the game via the launch plan", () => {
-    const result = launch({});
+    const regCopy = join(dir, "reg-copy");
+    const result = launch({ FAKE_REG_COPY: regCopy });
     expect(result.exitCode).toBe(0);
 
     const lines = journal();
@@ -237,10 +249,27 @@ describe("cg-egs-launch", () => {
 
     expect(existsSync(codeFile)).toBe(false);
 
+    // Заголовок — первая строка файла, иначе `regedit /S` молча его отвергает (см. ниже).
+    const regContent = readFileSync(regCopy, "utf8");
+    expect(regContent.split("\n")[0]).toBe("Windows Registry Editor Version 5.00");
+    expect(regContent).toContain('"Default"="1920x1080"');
+
+    // Временный .reg удалён после запуска regedit, не оставлен в /tmp.
     const regPath = lines[1]!.split(" ").pop()!;
-    expect(readFileSync(regPath, "utf8")).toContain('"Default"="1920x1080"');
+    expect(existsSync(regPath)).toBe(false);
 
     expect(readFileSync(stageFile, "utf8")).toBe("loading");
+  });
+
+  it("warns and still launches the game when Wine silently rejects the virtual desktop .reg", () => {
+    const result = launch({ FAKE_REGEDIT_SILENT_FAIL: "1" });
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.toString()).toContain(
+      "[cg-egs-launch] virtual desktop regedit failed, continuing without it",
+    );
+
+    const lines = journal();
+    expect(lines[3]).toBe(`waitforexitandrun ${game}/Game.exe --arg1 -epicapp=X`);
   });
 
   it("merges legendary's --json environment with the compat variables before running the game", () => {

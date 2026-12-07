@@ -30,6 +30,12 @@
 # так Proton даёт Wine собственное окно вместо реального окна композитора. Неудача этого шага —
 # не фатальна (не все игры его требуют), только предупреждение в stderr.
 #
+# Первая строка .reg-файла — ровно "Windows Registry Editor Version 5.00" (живая проверка на
+# brofrong): без неё `regedit /S` молча отвергает весь файл, но всё равно выходит 0 — поэтому код
+# выхода regedit сам по себе не признак успеха, после вызова дополнительно проверяем, появилась ли
+# строка "Desktop"="Default" в "${STEAM_COMPAT_DATA_PATH}/pfx/user.reg". Временный .reg удаляется
+# сразу после вызова regedit, не остаётся в /tmp.
+#
 # Выход 3 — вход по коду обмена не прошёл (пустой код или неуспешный auth): без Proton и без
 # загрузки, сессия сразу кончается понятной ошибкой, а не висит в «prepare». Иначе — код выхода
 # самой игры.
@@ -102,13 +108,22 @@ fi
 
 reg=$(mktemp "${TMPDIR:-/tmp}/cg-egs-desktop.XXXXXX")
 cat >"${reg}" <<REG
+Windows Registry Editor Version 5.00
+
 [HKEY_CURRENT_USER\Software\Wine\Explorer]
 "Desktop"="Default"
 
 [HKEY_CURRENT_USER\Software\Wine\Explorer\Desktops]
 "Default"="${DISPLAY_SIZEW:-1920}x${DISPLAY_SIZEH:-1080}"
 REG
-if ! "${proton}/proton" waitforexitandrun regedit /S "${reg}"; then
+desktop_ok=1
+"${proton}/proton" waitforexitandrun regedit /S "${reg}" || desktop_ok=0
+rm -f "${reg}"
+if [ "${desktop_ok}" = 1 ] &&
+  ! grep -qF '"Desktop"="Default"' "${STEAM_COMPAT_DATA_PATH}/pfx/user.reg" 2>/dev/null; then
+  desktop_ok=0
+fi
+if [ "${desktop_ok}" = 0 ]; then
   echo "[cg-egs-launch] virtual desktop regedit failed, continuing without it" >&2
 fi
 

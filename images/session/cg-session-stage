@@ -42,7 +42,16 @@
 # (вход Legendary и виртуальный рабочий стол Wine до запуска самой игры), узнать про него по
 # процессам нечем, поэтому источник — файл этапа `cg-egs-launch` (CG_EGS_STAGE_FILE, по умолчанию
 # /tmp/cg-egs-stage; его пишет сам cg-egs-launch):
-#   visible  — у потомка обёртки есть видимое окно ≥ 64×64 (как у своей игры);
+#   visible  — у потомка обёртки есть видимое окно ≥ 64×64 (как у своей игры) ИЛИ у любого процесса
+#              из ${proc_root} (не обязательно потомка обёртки — живая проверка на brofrong
+#              показала, что процессы Wine/Proton переподвешиваются к pid 1, не висят под обёрткой)
+#              есть такое окно, а STEAM_COMPAT_DATA_PATH в его environ оканчивается ровно на
+#              /compatdata/<CG_APP_ID> (точное совпадение суффикса, не по префиксу номера — иначе
+#              …/compatdata/18000000011 ошибочно подошёл бы под CG_APP_ID=1800000001), и его comm —
+#              не explorer.exe (окно «Wine Desktop» виртуального стола принадлежит explorer.exe,
+#              занимает весь экран и появляется раньше, чем игра что-то нарисовала). CG_APP_ID пуст
+#              или не число — эта проверка по /proc пропускается, остаётся только поиск по
+#              потомкам;
 #   prepare | loading — обёртка жива, окна ещё нет: содержимое файла этапа, если это одно из этих
 #              двух слов, иначе (файла нет, он пуст или устарел) — prepare;
 #   computer — иначе: обёртки нет (контейнер только стартует, Legendary ещё не запущен).
@@ -113,6 +122,57 @@ descendant_window_visible() {
   return 1
 }
 
+# Значение STEAM_COMPAT_DATA_PATH из environ процесса pid, пустая строка — нет такой переменной
+# или окружение не прочитать (процесс уже умер между сканированием каталога и чтением файла —
+# пропускаем молча, не падаем).
+compat_data_path_of() {
+  local pid="$1" var value=""
+  [ -r "${proc_root}/${pid}/environ" ] || { printf ''; return 0; }
+  while IFS= read -r -d '' var; do
+    case "${var}" in
+      STEAM_COMPAT_DATA_PATH=*) value="${var#STEAM_COMPAT_DATA_PATH=}" ;;
+    esac
+  done <"${proc_root}/${pid}/environ"
+  printf '%s' "${value}"
+}
+
+# Видимое окно ≥ 64×64 у процесса из ${proc_root}, который не обязательно потомок обёртки (см.
+# комментарий к контракту --egs выше): ищем по STEAM_COMPAT_DATA_PATH в его environ, точный суффикс
+# /compatdata/<app_id>, и по comm — explorer.exe (окно «Wine Desktop») не считается игрой. app_id
+# пуст или не число — поиск пропускаем, не отличить префикс этой игры от чужого.
+prefix_window_visible() {
+  local app_id="$1"
+  case "${app_id}" in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+  local suffix="/compatdata/${app_id}"
+
+  local pid_dir pid value comm win
+  for pid_dir in "${proc_root}"/*/; do
+    pid=$(basename "${pid_dir}")
+    case "${pid}" in
+      '' | *[!0-9]*) continue ;;
+    esac
+
+    value=$(compat_data_path_of "${pid}")
+    case "${value}" in
+      *"${suffix}") ;;
+      *) continue ;;
+    esac
+
+    comm=""
+    [ -r "${proc_root}/${pid}/comm" ] && comm=$(cat "${proc_root}/${pid}/comm" 2>/dev/null)
+    [ "${comm}" = "explorer.exe" ] && continue
+
+    use_x11_env_of "${pid}" || continue
+    for win in $(timeout "${x11_timeout_sec}" xdotool search --onlyvisible --pid \
+      "${pid}" 2>/dev/null); do
+      window_big_enough "${win}" && return 0
+    done
+  done
+  return 1
+}
+
 if [ "${1:-}" = "--own" ]; then
   wrapper_pattern='cg-game-exit /opt/cg-game/run( |$)'
   wrapper_pid=$(pgrep -f "${wrapper_pattern}" | head -1)
@@ -134,6 +194,10 @@ if [ "${1:-}" = "--egs" ]; then
   wrapper_pid=$(pgrep -f "${wrapper_pattern}" | head -1)
 
   if use_x11_env_of "${wrapper_pid}" && descendant_window_visible "${wrapper_pid}"; then
+    echo visible
+    exit 0
+  fi
+  if prefix_window_visible "${CG_APP_ID:-}"; then
     echo visible
     exit 0
   fi

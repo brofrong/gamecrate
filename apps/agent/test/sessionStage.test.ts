@@ -28,6 +28,8 @@ const REAPER_PID = "500";
 const CLIENT_PID = "600";
 const WRAPPER_PID = "800";
 const EGS_WRAPPER_PID = "900";
+const EGS_APP_ID = "1800000001";
+const COMPAT_BASE = "/home/ubuntu/.local/share/Steam/steamapps";
 
 let dir: string;
 let bin: string;
@@ -108,7 +110,19 @@ const addEgsWrapper = () =>
 
 const setEgsStage = (content: string) => writeFileSync(egsStageFile, content);
 
-const stage = (appId: string = APP_ID) => {
+// Процесс дерева Wine-префикса игры, НЕ потомок обёртки (ppid 1, как на живой проверке на
+// brofrong): в его environ — STEAM_COMPAT_DATA_PATH на префикс конкретной игры, в /proc/<pid>/comm —
+// имя исполняемого файла (сравнение с "explorer.exe" — именно по comm).
+const setPrefixProcess = (pid: string, appId: string, comm: string) => {
+  mkdirSync(join(procDir, pid), { recursive: true });
+  writeFileSync(
+    join(procDir, pid, "environ"),
+    `STEAM_COMPAT_DATA_PATH=${COMPAT_BASE}/compatdata/${appId}\0DISPLAY=:0\0XAUTHORITY=${home}/.Xauthority\0`,
+  );
+  writeFileSync(join(procDir, pid, "comm"), `${comm}\n`);
+};
+
+const stage = (appId: string = APP_ID, extraEnv: Record<string, string> = {}) => {
   const result = Bun.spawnSync(["bash", script, appId], {
     env: {
       PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
@@ -118,6 +132,7 @@ const stage = (appId: string = APP_ID) => {
       CG_STAGE_PROC: procDir,
       CG_EGS_STAGE_FILE: egsStageFile,
       HOME: home,
+      ...extraEnv,
     },
   });
   return { stdout: result.stdout.toString().trim(), exitCode: result.exitCode };
@@ -398,5 +413,35 @@ describe("cg-session-stage", () => {
     setWindowsByPid("901", ["999"]);
     setGeometry("999", 1920, 1080);
     expect(stage("--egs")).toEqual({ stdout: "visible", exitCode: 0 });
+  });
+
+  it("egs stage: visible when a prefix process (not a descendant) has a big window", () => {
+    // Живая проверка на brofrong: окно игры принадлежит процессу с ppid 1 (переподвешен к init,
+    // не к обёртке cg-game-exit) — находим его по STEAM_COMPAT_DATA_PATH в environ, а не по дереву.
+    setPrefixProcess("950", EGS_APP_ID, "Limbo.exe");
+    setWindowsByPid("950", ["999"]);
+    setGeometry("999", 1920, 1080);
+    expect(stage("--egs", { CG_APP_ID: EGS_APP_ID })).toEqual({ stdout: "visible", exitCode: 0 });
+  });
+
+  it("egs stage: Wine Desktop of explorer.exe alone is not visible", () => {
+    addEgsWrapper();
+    setEgsStage("loading");
+    // Окно «Wine Desktop» виртуального стола — у explorer.exe, занимает весь экран раньше, чем
+    // игра что-то нарисовала: не должно считаться признаком visible.
+    setPrefixProcess("951", EGS_APP_ID, "explorer.exe");
+    setWindowsByPid("951", ["998"]);
+    setGeometry("998", 1920, 1080);
+    expect(stage("--egs", { CG_APP_ID: EGS_APP_ID })).toEqual({ stdout: "loading", exitCode: 0 });
+  });
+
+  it("egs stage: another app's prefix does not count", () => {
+    addEgsWrapper();
+    setEgsStage("loading");
+    // compatdata/18000000011 не должен совпасть с CG_APP_ID=1800000001 по префиксу номера.
+    setPrefixProcess("952", `${EGS_APP_ID}1`, "Limbo.exe");
+    setWindowsByPid("952", ["997"]);
+    setGeometry("997", 1920, 1080);
+    expect(stage("--egs", { CG_APP_ID: EGS_APP_ID })).toEqual({ stdout: "loading", exitCode: 0 });
   });
 });
