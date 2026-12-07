@@ -258,6 +258,44 @@ describe("agent protocol", () => {
     ).toThrow();
   });
 
+  it("AgentConnect без capabilities декодируется (старый агент)", () => {
+    const base = {
+      token: "cgw_test",
+      workerId: "w1",
+      publicIp: "203.0.113.7",
+      slots: 1,
+      udpPortBase: 59000,
+      running: [],
+      roles: ["worker"],
+      installs: [],
+    } as const;
+    const decoded = Schema.decodeUnknownSync(AgentConnect)(base);
+    expect(decoded.capabilities).toBeUndefined();
+    expect(Schema.encodeSync(AgentConnect)(decoded)).toEqual(base);
+  });
+
+  it('AgentConnect с capabilities ["logs"] декодируется', () => {
+    const withCaps = {
+      token: "cgw_test",
+      workerId: "w1",
+      publicIp: "203.0.113.7",
+      slots: 1,
+      udpPortBase: 59000,
+      running: [],
+      roles: ["worker"],
+      installs: [],
+      capabilities: ["logs"],
+    } as const;
+    const decoded = Schema.decodeUnknownSync(AgentConnect)(withCaps);
+    expect(decoded.capabilities).toEqual(["logs"]);
+    expect(Schema.encodeSync(AgentConnect)(decoded)).toEqual(withCaps);
+  });
+
+  it("AgentCommand FlushLogs round-trips", () => {
+    const command = { _tag: "FlushLogs", flushId: "flush-1" } as const;
+    expect(Schema.decodeUnknownSync(AgentCommand)(command)).toEqual(command);
+  });
+
   it("ProfileCommit requires steamLoginSeeded", () => {
     const payload = {
       userId: "u1",

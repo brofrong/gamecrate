@@ -373,6 +373,9 @@ export const AgentRpcHandlers = AgentRpcs.toLayer(
     return AgentRpcs.of({
       "agent.connect": (payload, { client }) => hub.connect(client.id, payload),
       "agent.report": (report, { client }) => hub.report(client.id, report),
+      // Заглушка до Task 3 (приём и запись в таблицу логов) — чтобы
+      // `AgentRpcs` уже с `agent.logs` компилировался против хендлера.
+      "agent.logs": () => Effect.void,
       "agent.profileCommit": (commit, { client }) =>
         Effect.gen(function* () {
           const workerId = hub.workerOf(client.id);
