@@ -2,10 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
   type AgentCommand,
   type AgentConnect,
+  type AgentLogBatch,
   AgentNotConnected,
   type AgentReport,
   AgentRpcs,
   AgentUnauthorized,
+  LOG_BATCH_MAX_LINES,
+  LOGS_CAPABILITY,
+  type LogLine,
   type ProfileCommit,
   type WorkerHardware,
   type WorkerStats,
@@ -35,6 +39,7 @@ import {
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import { AgentConfig, type AgentConfigValues } from "../src/config";
 import { Installer, type InstallerShape } from "../src/Installer";
+import { LogSink, type LogSinkShape } from "../src/logs/LogSink";
 import * as OrchestratorLink from "../src/OrchestratorLink";
 import { ProfileCommitter } from "../src/profile/ProfileCommitter";
 import {
@@ -56,6 +61,9 @@ const server = {
   /** Сколько следующих отчётов отклонить с AgentNotConnected. */
   rejectReports: 0,
   commits: [] as Array<ProfileCommit>,
+  logs: [] as Array<AgentLogBatch>,
+  /** Сколько следующих пачек `agent.logs` отклонить с AgentNotConnected. */
+  rejectLogs: 0,
   /**
    * Номер зарегистрированного соединения (0 — нет): как у AgentHub, коммит без
    * регистрации — AgentNotConnected.
@@ -109,6 +117,15 @@ const Handlers = AgentRpcs.toLayer(
           server.commits.push(payload);
           return Effect.succeed({ accepted: payload.baseVersion === 4 });
         }),
+      "agent.logs": (batch) =>
+        Effect.suspend(() => {
+          if (server.rejectLogs > 0) {
+            server.rejectLogs--;
+            return Effect.fail(new AgentNotConnected());
+          }
+          server.logs.push(batch);
+          return Effect.void;
+        }),
     }),
   ),
 );
@@ -158,7 +175,8 @@ beforeAll(async () => {
 });
 afterAll(() => runtime.dispose());
 
-const config = (): AgentConfigValues =>
+/** `patch` переопределяет поля (например, `orchestratorUrl` на другой тестовый сервер). */
+const config = (patch: Partial<AgentConfigValues> = {}): AgentConfigValues =>
   testConfig({
     orchestratorUrl: `ws://127.0.0.1:${port}/agent`,
     workerToken: Redacted.make(token),
@@ -166,6 +184,7 @@ const config = (): AgentConfigValues =>
     sessionImage: "cg-session:test",
     gbmAllocatorPath: Option.none(),
     roles: ["worker", "gamestore"],
+    ...patch,
   });
 
 const hardware: WorkerHardware = {
@@ -232,6 +251,49 @@ const waitUntil = (condition: () => boolean, ms = 5000) =>
       if (Date.now() > deadline) throw new Error("condition not met in time");
       await Bun.sleep(10);
     }
+  });
+
+/**
+ * Минимальный `OrchestratorLink` для тестов логов: сессии и установки не
+ * участвуют, нужны только соединение (с `server`, если `configPatch` не
+ * переопределяет адрес) и данный `sink`. Строится в скоупе вызывающего теста
+ * (сам тест оборачивается `Effect.scoped`) — слой живёт до конца теста.
+ */
+const buildWithSink = (
+  sink: LogSinkShape,
+  configPatch: Partial<AgentConfigValues> = {},
+) =>
+  Effect.gen(function* () {
+    const sessionReports = yield* Queue.unbounded<AgentReport>();
+    const installReports = yield* Queue.unbounded<AgentReport>();
+    const monitorReports = yield* Queue.unbounded<AgentReport>();
+    const supervisor: SessionSupervisorShape = {
+      handle: () => Effect.void,
+      snapshot: Effect.succeed([]),
+      reports: sessionReports,
+      hasStream: () => false,
+    };
+    const installer: InstallerShape = {
+      install: () => Effect.void,
+      cancel: () => Effect.void,
+      deleteGame: () => Effect.void,
+      running: () => [],
+      reports: installReports,
+    };
+    yield* Layer.build(
+      OrchestratorLink.layer.pipe(
+        Layer.provide(Layer.succeed(SessionSupervisor, supervisor)),
+        Layer.provide(Layer.succeed(TunnelClient, { open: () => Effect.void })),
+        Layer.provide(Layer.succeed(Installer, installer)),
+        Layer.provide(
+          Layer.succeed(WorkerMonitor, fakeMonitor(monitorReports)),
+        ),
+        Layer.provide(ProfileCommitter.layer),
+        Layer.provide(Layer.succeed(LogSink, sink)),
+        Layer.provide(Layer.succeed(AgentConfig, config(configPatch))),
+      ),
+    );
+    return { monitorReports };
   });
 
 describe("OrchestratorLink", () => {
@@ -325,6 +387,7 @@ describe("OrchestratorLink", () => {
               Layer.succeed(WorkerMonitor, fakeMonitor(monitorReports)),
             ),
             Layer.provide(Layer.succeed(ProfileCommitter, committer)),
+            Layer.provide(Layer.succeed(LogSink, LogSink.make())),
             Layer.provide(Layer.succeed(AgentConfig, config())),
           ),
         );
@@ -353,6 +416,7 @@ describe("OrchestratorLink", () => {
           // Снимок железа и версий воркера — для админки.
           hardware,
           versions,
+          capabilities: [LOGS_CAPABILITY],
         });
 
         expect(yield* Fiber.join(early)).toBe(true);
@@ -541,6 +605,7 @@ describe("OrchestratorLink", () => {
             Layer.succeed(WorkerMonitor, fakeMonitor(monitorReports)),
           ),
           Layer.provide(ProfileCommitter.layer),
+          Layer.provide(Layer.succeed(LogSink, LogSink.make())),
           Layer.provide(Layer.succeed(AgentConfig, config())),
         ),
       );
@@ -573,4 +638,252 @@ describe("OrchestratorLink", () => {
       Effect.runPromise,
     );
   }, 15_000);
+
+  it(
+    "ships buffered lines to agent.logs in batches of at most LOG_BATCH_MAX_LINES",
+    () =>
+      Effect.gen(function* () {
+        const sink = LogSink.make();
+        const total = 1200;
+        for (let i = 0; i < total; i++) {
+          sink.push({
+            at: new Date(0).toISOString(),
+            source: "agent",
+            level: "Info",
+            message: `line ${i}`,
+          });
+        }
+        const before = server.logs.length;
+        yield* buildWithSink(sink);
+        yield* waitUntil(
+          () =>
+            server.logs.slice(before).reduce((n, b) => n + b.lines.length, 0) >=
+            total,
+          8000,
+        );
+        const batches = server.logs.slice(before);
+        for (const batch of batches)
+          expect(batch.lines.length).toBeLessThanOrEqual(LOG_BATCH_MAX_LINES);
+        expect(batches.reduce((n, b) => n + b.lines.length, 0)).toBe(total);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(References.MinimumLogLevel, "None"),
+        Effect.runPromise,
+      ),
+    15_000,
+  );
+
+  it(
+    "a batch rejected by the orchestrator is put back into the sink and resent",
+    () =>
+      Effect.gen(function* () {
+        const sink = LogSink.make();
+        sink.push({
+          at: new Date(0).toISOString(),
+          source: "agent",
+          level: "Info",
+          message: "resend me",
+        });
+        const before = server.logs.length;
+        server.rejectLogs = 1;
+        yield* buildWithSink(sink);
+        yield* waitUntil(
+          () =>
+            server.logs
+              .slice(before)
+              .some((b) => b.lines.some((l) => l.message === "resend me")),
+          8000,
+        );
+        const matches = server.logs
+          .slice(before)
+          .flatMap((b) => b.lines)
+          .filter((l) => l.message === "resend me");
+        expect(matches).toHaveLength(1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(References.MinimumLogLevel, "None"),
+        Effect.runPromise,
+      ),
+    15_000,
+  );
+
+  it(
+    "FlushLogs drains the sink; the last batch (possibly empty) carries flushed",
+    () =>
+      Effect.gen(function* () {
+        const sink = LogSink.make();
+        const total = 50;
+        for (let i = 0; i < total; i++) {
+          sink.push({
+            at: new Date(0).toISOString(),
+            source: "agent",
+            level: "Info",
+            message: `flush ${i}`,
+          });
+        }
+        const beforeStreams = server.streams.length;
+        const beforeLogs = server.logs.length;
+        yield* buildWithSink(sink);
+        yield* waitUntil(() => server.streams.length > beforeStreams);
+        yield* Queue.offer(server.streams.at(-1)!, {
+          _tag: "FlushLogs",
+          flushId: "f1",
+        });
+        yield* waitUntil(
+          () => server.logs.slice(beforeLogs).some((b) => b.flushed === "f1"),
+          8000,
+        );
+        const batches = server.logs.slice(beforeLogs);
+        expect(batches.reduce((n, b) => n + b.lines.length, 0)).toBe(total);
+        expect(batches.at(-1)!.flushed).toBe("f1");
+        expect(sink.pending()).toBe(0);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(References.MinimumLogLevel, "None"),
+        Effect.runPromise,
+      ),
+    15_000,
+  );
+
+  it(
+    "a line held for retry after a rejected batch survives a reconnect, delivered exactly once",
+    () =>
+      Effect.gen(function* () {
+        const sink = LogSink.make();
+        sink.push({
+          at: new Date(0).toISOString(),
+          source: "agent",
+          level: "Info",
+          message: "line crossing a reconnect",
+        });
+        const beforeStreams = server.streams.length;
+        const beforeLogs = server.logs.length;
+        server.rejectLogs = 1;
+        yield* buildWithSink(sink);
+        yield* waitUntil(() => server.streams.length > beforeStreams);
+        // Первая попытка на этом соединении отклонена оркестратором (строка
+        // вернулась в sink через putBack).
+        yield* waitUntil(() => server.rejectLogs === 0);
+        yield* Effect.sleep(50);
+        // Переподключение раньше, чем кончится 5-секундная пауза перед
+        // повтором, — строка не должна потеряться.
+        yield* Queue.end(server.streams.at(-1)!);
+        yield* waitUntil(() => server.streams.length > beforeStreams + 1, 8000);
+        yield* waitUntil(
+          () =>
+            server.logs
+              .slice(beforeLogs)
+              .some((b) =>
+                b.lines.some((l) => l.message === "line crossing a reconnect"),
+              ),
+          8000,
+        );
+        const matches = server.logs
+          .slice(beforeLogs)
+          .flatMap((b) => b.lines)
+          .filter((l) => l.message === "line crossing a reconnect");
+        expect(matches).toHaveLength(1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(References.MinimumLogLevel, "None"),
+        Effect.runPromise,
+      ),
+    15_000,
+  );
+
+  it(
+    "old orchestrator without agent.logs: reports keep flowing, logs disabled after exactly one warning",
+    () =>
+      Effect.gen(function* () {
+        const oldRpcs = AgentRpcs.omit("agent.logs");
+        const oldServer = {
+          connects: [] as Array<AgentConnect>,
+          streams: [] as Array<Queue.Queue<AgentCommand, Cause.Done>>,
+          reports: [] as Array<AgentReport>,
+        };
+        const oldHandlers = oldRpcs.toLayer(
+          Effect.succeed(
+            oldRpcs.of({
+              "agent.connect": (payload) =>
+                Stream.unwrap(
+                  Effect.gen(function* () {
+                    const queue = yield* Queue.unbounded<
+                      AgentCommand,
+                      Cause.Done
+                    >();
+                    oldServer.connects.push(payload);
+                    oldServer.streams.push(queue);
+                    return Stream.fromQueue(queue);
+                  }),
+                ),
+              "agent.report": (report) =>
+                Effect.sync(() => void oldServer.reports.push(report)),
+              "agent.profileCommit": () => Effect.succeed({ accepted: true }),
+            }),
+          ),
+        );
+        const oldProtocol = Layer.effect(
+          RpcServer.Protocol,
+          Effect.gen(function* () {
+            const { protocol, httpEffect } =
+              yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
+            const router = yield* HttpRouter.HttpRouter;
+            yield* router.add("GET", "/agent", httpEffect);
+            return protocol;
+          }),
+        );
+        const oldTestServer = HttpRouter.serve(
+          RpcServer.layer(oldRpcs).pipe(
+            Layer.provide(oldProtocol),
+            Layer.provide(oldHandlers),
+            Layer.provide(RpcSerialization.layerNdjson),
+          ),
+          { disableLogger: true, disableListenLog: true },
+        ).pipe(
+          Layer.provideMerge(
+            BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }),
+          ),
+        );
+        const oldContext = yield* Layer.build(oldTestServer);
+        const oldAddress = yield* HttpServer.HttpServer.useSync(
+          (s) => s.address,
+        ).pipe(Effect.provideContext(oldContext));
+        if (!("port" in oldAddress)) throw new Error("expected a TCP address");
+
+        const sink = LogSink.make();
+        sink.push({
+          at: new Date(0).toISOString(),
+          source: "agent",
+          level: "Info",
+          message: "should never reach the old orchestrator",
+        });
+        const warnings: Array<unknown> = [];
+        const capture = Logger.make(({ message }) => {
+          const text = JSON.stringify(message);
+          if (text.includes("Orchestrator does not accept logs"))
+            warnings.push(message);
+        });
+
+        const { monitorReports } = yield* buildWithSink(sink, {
+          orchestratorUrl: `ws://127.0.0.1:${oldAddress.port}/agent`,
+        }).pipe(Effect.provide(Logger.layer([capture])));
+
+        yield* waitUntil(() => oldServer.connects.length === 1);
+        // Старый оркестратор принял agent.connect и работает как обычно —
+        // отсутствие agent.logs не должно задевать отчёты.
+        yield* Queue.offer(monitorReports, { _tag: "WorkerStats", stats });
+        yield* waitUntil(() => oldServer.reports.length === 1);
+        expect(oldServer.reports[0]).toEqual({ _tag: "WorkerStats", stats });
+
+        yield* waitUntil(() => warnings.length === 1);
+        // Дальше отправка выключена — вторых попыток (и предупреждений) нет.
+        yield* Effect.sleep(1100);
+        expect(warnings.length).toBe(1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(References.MinimumLogLevel, "Info"),
+        Effect.runPromise,
+      ),
+    15_000,
+  );
 });

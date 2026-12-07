@@ -10,6 +10,7 @@ import { Layer } from "effect";
 import { AgentConfig } from "./config";
 import { DockerClient } from "./DockerClient";
 import { Installer } from "./Installer";
+import { LogSink, loggerLayer } from "./logs/LogSink";
 import * as OrchestratorLink from "./OrchestratorLink";
 import { prefixTemplatesLayer } from "./PrefixTemplate";
 import { ProfileCommitter } from "./profile/ProfileCommitter";
@@ -34,6 +35,11 @@ const Agent = OrchestratorLink.layer.pipe(
   Layer.provide(DockerClient.layer),
   // Железо, версии и загрузка воркера для админки.
   Layer.provide(WorkerMonitor.layer),
+  // Логи всех слоёв выше (включая fiber'ы, запущенные при их сборке) — в
+  // буфер для отправки оркестратору: ставится сразу после AgentConfig, до
+  // всего остального.
+  Layer.provide(loggerLayer),
+  Layer.provideMerge(LogSink.layer),
   Layer.provideMerge(AgentConfig.layer),
 );
 

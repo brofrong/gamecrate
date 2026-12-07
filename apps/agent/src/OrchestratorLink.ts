@@ -15,6 +15,9 @@ import {
   type AgentConnect,
   type AgentReport,
   AgentRpcs,
+  LOG_BATCH_MAX_LINES,
+  LOGS_CAPABILITY,
+  type LogLine,
 } from "@cg/rpc";
 import { BunSocket } from "@effect/platform-bun";
 import {
@@ -28,11 +31,13 @@ import {
   Option,
   Queue,
   Redacted,
+  Semaphore,
   Stream,
 } from "effect";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { AgentConfig } from "./config";
 import { Installer } from "./Installer";
+import { LogSink } from "./logs/LogSink";
 import { ProfileCommitter } from "./profile/ProfileCommitter";
 import { SessionSupervisor } from "./SessionSupervisor";
 import { TunnelClient } from "./TunnelClient";
@@ -72,6 +77,15 @@ export const isUnauthorized = (exit: Exit.Exit<unknown, unknown>): boolean =>
       (error as { readonly _tag?: unknown })._tag === "AgentUnauthorized",
   );
 
+/**
+ * Старый оркестратор не знает RPC `agent.logs` — его `RpcServer` падает
+ * дефектом с этим текстом (неизвестный тег запроса), а не типизированной
+ * ошибкой `AgentNotConnected`: отличить «агент логи не умеет слать» от
+ * «отвалилась связь» можно только по тексту причины.
+ */
+export const isUnknownRpc = (cause: Cause.Cause<unknown>): boolean =>
+  Cause.pretty(cause).includes("Unknown request tag");
+
 export const run = Effect.gen(function* () {
   const config = yield* AgentConfig;
   const supervisor = yield* SessionSupervisor;
@@ -79,6 +93,7 @@ export const run = Effect.gen(function* () {
   const committer = yield* ProfileCommitter;
   const monitor = yield* WorkerMonitor;
   const tunnels = yield* TunnelClient;
+  const sink = yield* LogSink;
   /**
    * Каналы тоннелей — в scope слоя, а не соединения: WebSocket стрима живёт
    * всю игру и не должен рваться из-за переподключения команд.
@@ -138,6 +153,7 @@ export const run = Effect.gen(function* () {
       installs: installer.running(),
       hardware,
       versions,
+      capabilities: [LOGS_CAPABILITY],
     };
     yield* Effect.logInfo("Connecting to orchestrator", {
       url: config.orchestratorUrl,
@@ -145,6 +161,68 @@ export const run = Effect.gen(function* () {
       roles: payload.roles,
       installs: payload.installs,
     });
+
+    /**
+     * Отправка логов (`agent.logs`) — отдельный RPC от отчётов (спека:
+     * пачки строк не должны стоять в одной очереди с отчётами и задерживать
+     * их). `sendLock` не даёт фоновому циклу `shipLogs` и команде `FlushLogs`
+     * слать пачки одновременно — иначе они могли бы перемешаться на одном
+     * WebSocket, и последняя пачка с `flushed` перестала бы быть последней.
+     */
+    const sendLock = yield* Semaphore.make(1);
+    /** Старый оркестратор не умеет `agent.logs` — отправка выключена до переподключения. */
+    let logsDisabled = false;
+
+    const trySend = (lines: ReadonlyArray<LogLine>, flushed?: string) =>
+      Effect.exit(
+        client["agent.logs"]({
+          lines,
+          ...(flushed !== undefined && { flushed }),
+        }),
+      ).pipe(
+        Effect.flatMap((exit) => {
+          if (Exit.isSuccess(exit)) return Effect.void;
+          if (isUnknownRpc(exit.cause)) {
+            logsDisabled = true;
+            return Effect.logWarning(
+              "Orchestrator does not accept logs, sending disabled until reconnect",
+            );
+          }
+          sink.putBack(lines);
+          return Effect.sleep(Duration.seconds(5));
+        }),
+      );
+
+    /** Один тик: пачка не больше `LOG_BATCH_MAX_LINES`, пустую не шлём. */
+    const shipTick = Effect.suspend(() => {
+      if (logsDisabled) return Effect.void;
+      const lines = sink.take(LOG_BATCH_MAX_LINES);
+      return lines.length === 0 ? Effect.void : trySend(lines);
+    }).pipe(sendLock.withPermit);
+
+    /**
+     * Раз в 1 с или сразу же, если накопилась целая пачка. Ошибки тика
+     * поглощаются (не только трезво обработанные в `trySend`, но и любой
+     * неожиданный дефект) — доставка логов не должна прерывать соединение.
+     */
+    const shipLogs = Effect.gen(function* () {
+      while (true) {
+        yield* shipTick.pipe(Effect.catchCause(() => Effect.void));
+        if (!logsDisabled && sink.pending() >= LOG_BATCH_MAX_LINES) continue;
+        yield* Effect.sleep(Duration.seconds(1));
+      }
+    });
+
+    /** `FlushLogs`: досылает всё накопленное, последняя (возможно пустая) пачка — с `flushed`. */
+    const flushLogs = (flushId: string) =>
+      Effect.gen(function* () {
+        while (!logsDisabled) {
+          const lines = sink.take(LOG_BATCH_MAX_LINES);
+          const last = sink.pending() === 0;
+          yield* trySend(lines, last ? flushId : undefined);
+          if (last) return;
+        }
+      }).pipe(sendLock.withPermit);
 
     const route = (command: AgentCommand) => {
       switch (command._tag) {
@@ -158,6 +236,8 @@ export const run = Effect.gen(function* () {
           return FiberSet.run(tunnelFibers, tunnels.open(command)).pipe(
             Effect.asVoid,
           );
+        case "FlushLogs":
+          return flushLogs(command.flushId);
         default:
           return supervisor.handle(command);
       }
@@ -174,11 +254,17 @@ export const run = Effect.gen(function* () {
                 ? command.sessionId
                 : "jobId" in command
                   ? command.jobId
-                  : command.appId,
+                  : "flushId" in command
+                    ? command.flushId
+                    : command.appId,
           },
         ).pipe(Effect.andThen(route(command))),
       ),
     );
+
+    // Доставка логов живёт весь скоуп соединения, но не входит в raceFirst —
+    // ошибка или зависание отправки не должно рвать соединение с командами.
+    yield* Effect.forkScoped(shipLogs);
 
     /**
      * Первый принятый отчёт соединения — признак, что оркестратор принял
@@ -246,4 +332,5 @@ export const layer: Layer.Layer<
   | ProfileCommitter
   | WorkerMonitor
   | TunnelClient
+  | LogSink
 > = Layer.effectDiscard(run.pipe(Effect.forkScoped));
