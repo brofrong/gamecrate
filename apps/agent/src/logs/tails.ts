@@ -11,7 +11,7 @@
 import { open as openAsync, stat as statAsync } from "node:fs/promises";
 import { join } from "node:path";
 import type { LogLine } from "@cg/rpc";
-import { Duration, Effect, Fiber, Option, Scope, Stream } from "effect";
+import { Cause, Duration, Effect, Fiber, Option, Scope, Stream } from "effect";
 import {
   compareDockerTs,
   DockerClient,
@@ -38,9 +38,58 @@ export const TAIL_FINISH_TIMEOUT: Duration.Input = Duration.seconds(10);
 export interface FileTailState {
   readonly offset: number;
   readonly partial: string;
+  /** Неполный хвост многобайтового UTF-8 символа на границе чтения — ждёт следующего чтения, не декодируется как есть. Нет хвоста — не задано. */
+  readonly pendingBytes?: Uint8Array;
 }
 
 const noTail: FileTailState = { offset: 0, partial: "" };
+
+/**
+ * `FileTailState` с `pendingBytes` — только когда он есть: при
+ * `exactOptionalPropertyTypes` само присутствие ключа со значением
+ * `undefined` не соответствует необязательному полю (его нужно не задавать
+ * вовсе, а не задавать `undefined`).
+ */
+const tailState = (
+  offset: number,
+  partial: string,
+  pendingBytes: Uint8Array | undefined,
+): FileTailState =>
+  pendingBytes === undefined
+    ? { offset, partial }
+    : { offset, partial, pendingBytes };
+
+/**
+ * Сколько байт в конце `buf` — неполный хвост многобайтового UTF-8 символа
+ * (0, если конец валиден: ASCII-байт или завершённая многобайтовая
+ * последовательность). Решает Issue #3: `toString("utf8")` на обрезанном
+ * хвосте превращает его в U+FFFD, а `offset` при этом утекает за эти байты —
+ * символ теряется навсегда, даже когда файл дописывает его следующим опросом.
+ */
+const incompleteUtf8TailLength = (buf: Uint8Array): number => {
+  if (buf.length === 0) return 0;
+  let i = buf.length - 1;
+  let continuations = 0;
+  // Байты-продолжения — 0b10xxxxxx; у UTF-8 их максимум 3 (4-байтовый символ).
+  while (i >= 0 && continuations < 3 && (buf[i]! & 0xc0) === 0x80) {
+    i--;
+    continuations++;
+  }
+  if (i < 0) return 0;
+  const lead = buf[i]!;
+  const expected =
+    (lead & 0x80) === 0x00
+      ? 1
+      : (lead & 0xe0) === 0xc0
+        ? 2
+        : (lead & 0xf0) === 0xe0
+          ? 3
+          : (lead & 0xf8) === 0xf0
+            ? 4
+            : 1;
+  const have = buf.length - i;
+  return have < expected ? have : 0;
+};
 
 const statSafe = (
   path: string,
@@ -76,22 +125,42 @@ export const readNew = (
     const restarted = info.size < state.offset;
     const offset = restarted ? 0 : state.offset;
     const partial = restarted ? "" : state.partial;
-    if (info.size <= offset) return { lines: [], state: { offset, partial } };
+    const pendingBytes = restarted
+      ? undefined
+      : (state.pendingBytes ?? undefined);
+    if (info.size <= offset)
+      return { lines: [], state: tailState(offset, partial, pendingBytes) };
     try {
       const handle = await openAsync(path, "r");
       try {
         const length = info.size - offset;
         const buffer = Buffer.alloc(length);
         await handle.read(buffer, 0, length, offset);
-        const text = partial + buffer.toString("utf8");
+        const withPending =
+          pendingBytes === undefined || pendingBytes.length === 0
+            ? buffer
+            : Buffer.concat([pendingBytes, buffer]);
+        const holdBack = incompleteUtf8TailLength(withPending);
+        const decodable =
+          holdBack === 0
+            ? withPending
+            : withPending.subarray(0, withPending.length - holdBack);
+        const nextPending =
+          holdBack === 0
+            ? undefined
+            : withPending.subarray(withPending.length - holdBack);
+        const text = partial + decodable.toString("utf8");
         const parts = text.split("\n");
         const tail = parts.pop() ?? "";
-        return { lines: parts, state: { offset: info.size, partial: tail } };
+        return {
+          lines: parts,
+          state: tailState(info.size, tail, nextPending),
+        };
       } finally {
         await handle.close();
       }
     } catch {
-      return { lines: [], state: { offset, partial } };
+      return { lines: [], state: tailState(offset, partial, pendingBytes) };
     }
   });
 
@@ -133,6 +202,26 @@ const metaFields = (
     ? { installJobId: meta.installJobId }
     : {}),
 });
+
+/**
+ * Исход неудачной настройки хвостов (`startTails`): чистое прерывание
+ * (вызывающий фибер — `lifecycle`/`download` в `Installer.ts` или
+ * `SessionSupervisor.ts` — отменён, пока настройка ещё шла) — не глушить и
+ * отдать `Cause` дальше: иначе отмена установки/сессии сама тихо
+ * потеряется (ревью Task 6, Issue #2). Настоящие ошибки/дефекты —
+ * best-effort: журналирование — не то, ради чего можно уронить установку
+ * или сессию.
+ */
+export const recoverFromSetupFailure = (
+  cause: Cause.Cause<never>,
+  container: string,
+): Effect.Effect<TailHandle> =>
+  Cause.hasInterruptsOnly(cause)
+    ? Effect.failCause(cause)
+    : Effect.logWarning("Starting tails failed", {
+        container,
+        error: String(cause),
+      }).pipe(Effect.as({ finish: Effect.void }));
 
 /** Хвосты файлов Steam контейнера и его вывода в `LogSink`, пока не позвали `finish`. */
 export const startTails = (
@@ -249,7 +338,6 @@ export const startTails = (
             state,
           );
           for (const text of lines) yield* pushFileLine(file, text);
-          sink.flushDropped(fileKey(file));
         }
         const sinceAfterLast =
           lastContainerAt !== undefined
@@ -269,7 +357,6 @@ export const startTails = (
             Stream.runForEach(pushContainerLine),
             Effect.ignore,
           );
-        sink.flushDropped(outKey);
       }).pipe(
         Effect.timeoutOrElse({
           duration: TAIL_FINISH_TIMEOUT,
@@ -284,15 +371,22 @@ export const startTails = (
             error: String(cause),
           }),
         ),
+        // `flushDropped` на каждый ключ — всегда, а не только если тело выше
+        // успело дойти до конца: таймаут/ошибка посередине иначе оставляли бы
+        // пропущенным `flushDropped` для необработанных ключей, а с ним —
+        // висящее состояние ограничителя скорости по ним (Issue #4).
+        Effect.ensuring(
+          Effect.sync(() => {
+            for (const file of spec.files) sink.flushDropped(fileKey(file));
+            sink.flushDropped(outKey);
+          }),
+        ),
       );
     });
 
     return { finish };
   }).pipe(
     Effect.catchCause((cause) =>
-      Effect.logWarning("Starting tails failed", {
-        container: spec.container,
-        error: String(cause),
-      }).pipe(Effect.as({ finish: Effect.void })),
+      recoverFromSetupFailure(cause, spec.container),
     ),
   );

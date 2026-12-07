@@ -1282,6 +1282,40 @@ describe("Installer", () => {
       }),
     ));
 
+  it("cancelling right after the container starts still completes and leaves no tail fiber running (Issue #2)", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          // Контейнер стартовал, хвосты журналов пошли в опрос — отмена
+          // приходит почти сразу после.
+          yield* h.tick("0 seconds");
+          yield* h.installer.cancel("j1");
+          yield* h.tick("2 seconds");
+          expect(yield* h.drain).toEqual([failed(installReasons.cancelled)]);
+          sink.take(100);
+
+          // Слои удалены отменой (`cleanup`), но файл журнала дописывается
+          // заново тем же путём — как если бы форкнутый fiber опроса всё
+          // ещё жил и опрашивал каталог Steam. С правильным скоупом (на
+          // отдельную установку, а не на весь сервис `Installer`) эти
+          // fiber остановлены вместе с отменой и такую строку никто не
+          // читает.
+          write(clientUpperOf(h.fake, "j1"), {
+            "logs/content_log.txt": "after cancel\n",
+          });
+          yield* h.tick("5 seconds");
+
+          const steamLines = sink
+            .take(100)
+            .filter((line) => line.source === "steam");
+          expect(steamLines).toEqual([]);
+        }),
+      { logSink: sink },
+    );
+  });
+
   it("profile that cannot be restored fails before the installer starts", () =>
     run((h) =>
       Effect.gen(function* () {

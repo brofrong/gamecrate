@@ -30,6 +30,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Layer,
   Option,
   Queue,
@@ -516,6 +517,12 @@ interface Session {
   readonly stopRequested: Deferred.Deferred<void>;
   /** Хвосты журналов Steam и вывода контейнера (Task 6); `undefined` — ещё не начаты. */
   tails: TailHandle | undefined;
+  /**
+   * Собственный скоуп сессии: форкнутые в него хвосты журналов закрываются
+   * вместе с ним на любом исходе (успех/ошибка/отмена), а не живут до
+   * закрытия общего скоупа сервиса (ревью Task 6, Issue #2).
+   */
+  readonly scope: Scope.Closeable;
 }
 
 /** Контейнер, в котором выполняются проверки. */
@@ -1119,11 +1126,10 @@ const make = Effect.gen(function* () {
           Effect.andThen(docker.remove(session.name)),
           Effect.andThen(cleanup(session.overlays).pipe(withServices)),
         )
-      : docker
-          .stop(session.name, STOP_TIMEOUT_SEC)
-          .pipe(
-            Effect.andThen(keepStopped(session.sessionId, session.overlays)),
-          )
+      : (session.tails?.finish ?? Effect.void).pipe(
+          Effect.andThen(docker.stop(session.name, STOP_TIMEOUT_SEC)),
+          Effect.andThen(keepStopped(session.sessionId, session.overlays)),
+        )
     ).pipe(
       Effect.as(true),
       Effect.catchTag(["DockerError", "OverlayError"], (error) =>
@@ -1190,7 +1196,13 @@ const make = Effect.gen(function* () {
       }
       if (done && protonUsed)
         yield* Effect.forkIn(templates.ensure(session.appId), scope);
-    });
+    }).pipe(
+      // Закрыть собственный скоуп сессии на любом исходе — форкнутые в него
+      // хвосты журналов останавливаются вместе с ним (ревью Task 6, Issue
+      // #2), в т.ч. на пути adoptSaved, который вызывает settle напрямую,
+      // минуя lifecycle.
+      Effect.ensuring(Scope.close(session.scope, Exit.void)),
+    );
 
   /** Метка `profile-saved`; не записалась — только предупреждение. */
   const markProfileSaved = (sessionId: string) =>
@@ -1490,7 +1502,7 @@ const make = Effect.gen(function* () {
         fromNow: false,
       }).pipe(
         Effect.provideService(DockerClient, docker),
-        Effect.provideService(Scope.Scope, scope),
+        Effect.provideService(Scope.Scope, session.scope),
       );
       // Пароль контейнера — секрет: маскируется в отданных строках, пока сервис есть.
       const sink = yield* Effect.serviceOption(LogSink);
@@ -1550,7 +1562,14 @@ const make = Effect.gen(function* () {
         }),
       );
       yield* finish(session);
-    }).pipe(Effect.catchTag("Abort", (abort) => fail(session, abort)));
+    }).pipe(
+      Effect.catchTag("Abort", (abort) => fail(session, abort)),
+      // Подстраховка на случай прерывания самого fiber lifecycle снаружи,
+      // минуя finish/fail/settle: скоуп сессии (и форкнутые в него хвосты)
+      // всё равно закроется (ревью Task 6, Issue #2). `Scope.close` на уже
+      // закрытом скоупе безопасен (повторный вызов — no-op).
+      Effect.ensuring(Scope.close(session.scope, Exit.void)),
+    );
 
   const register = (
     fields: Pick<
@@ -1582,6 +1601,7 @@ const make = Effect.gen(function* () {
         metrics: undefined,
         stopRequested: yield* Deferred.make<void>(),
         tails: undefined,
+        scope: yield* Scope.make(),
       };
       sessions.set(session.sessionId, session);
       return session;
@@ -1854,7 +1874,7 @@ const make = Effect.gen(function* () {
         fromNow: true,
       }).pipe(
         Effect.provideService(DockerClient, docker),
-        Effect.provideService(Scope.Scope, scope),
+        Effect.provideService(Scope.Scope, session.scope),
       );
       yield* Effect.forkIn(lifecycle(session, undefined), scope);
       return session;

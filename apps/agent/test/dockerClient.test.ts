@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Stream } from "effect";
 import {
+  compareDockerTs,
   type ContainerSpec,
   DockerClient,
   type DockerClientShape,
@@ -270,6 +271,40 @@ describe("DockerClient", () => {
     expect(recorded[0]?.path).toBe(
       "/v1.47/containers/cg-session-s1/logs?stdout=1&stderr=1&timestamps=1",
     );
+  });
+
+  it("logLines decodes a multi-byte UTF-8 character split across two frames", async () => {
+    const line = "2026-12-07T10:00:00.100000000Z привет\n";
+    const bytes = new TextEncoder().encode(line);
+    // Разрезаем кадр внутри первого многобайтового символа («п» = 0xD0 0xBF):
+    // первый кадр кончается на 0xD0, второй начинается с 0xBF.
+    const splitAt = bytes.indexOf(0xd0) + 1;
+    const frameBytes = (stream: 1 | 2, payload: Uint8Array) => {
+      const header = new Uint8Array(8);
+      header[0] = stream;
+      new DataView(header.buffer).setUint32(4, payload.length);
+      return Buffer.concat([header, payload]);
+    };
+    respond = () =>
+      new Response(
+        Buffer.concat([
+          frameBytes(1, bytes.subarray(0, splitAt)),
+          frameBytes(1, bytes.subarray(splitAt)),
+        ]),
+        { status: 200 },
+      );
+    const lines = await run(
+      docker
+        .logLines("cg-session-s1", { follow: false })
+        .pipe(Stream.runCollect),
+    );
+    expect(lines).toEqual([
+      {
+        stream: "stdout",
+        at: "2026-12-07T10:00:00.100000000Z",
+        text: "привет",
+      },
+    ]);
   });
 
   it("logLines on missing container is empty", async () => {
@@ -625,5 +660,16 @@ describe("DockerClient", () => {
     expect(recorded.map((r) => `${r.method} ${r.path}`)).toEqual([
       "GET /v1.47/containers/cg-session-s1/top",
     ]);
+  });
+
+  it("compareDockerTs compares numerically, not by string, when fractional digit counts differ", () => {
+    // ".5Z" (1 знак) короче ".123456789Z" (9 знаков) как строка больше,
+    // но как момент времени раньше: 05.5 = 05.500000000 < 05.123456789 неверно —
+    // на самом деле 05.5 > 05.123456789, проверяем именно числовое сравнение.
+    const earlier = "2026-12-07T10:00:05.123456789Z";
+    const later = "2026-12-07T10:00:05.5Z";
+    expect(compareDockerTs(earlier, later)).toBeLessThan(0);
+    expect(compareDockerTs(later, earlier)).toBeGreaterThan(0);
+    expect(compareDockerTs(earlier, earlier)).toBe(0);
   });
 });

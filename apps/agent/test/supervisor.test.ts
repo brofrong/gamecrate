@@ -2152,6 +2152,57 @@ describe("SessionSupervisor", () => {
     );
   });
 
+  it("profile-unsaved session (stop, not remove) still flushes tails before docker stop (Issue #2, cleanupOnce stop gap)", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* startReady(h);
+          const logsDir = join(
+            h.fake.state.scratch,
+            "s1",
+            "client",
+            "upper",
+            "logs",
+          );
+          mkdirSync(logsDir, { recursive: true });
+          writeFileSync(
+            join(logsDir, "content_log.txt"),
+            "late steam line before stop\n",
+          );
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
+          yield* until(h, () =>
+            h.fake.state.calls.includes("stop cg-session-s1 15"),
+          );
+          yield* h.drain;
+
+          // Профиль не сохранён (commit отклонён) — settle идёт в режиме
+          // "stop", не "remove". До фикса cleanupOnce только останавливал
+          // контейнер в этом режиме, не дожидаясь хвостов: вызова `logLines`
+          // (дочитка вывода контейнера перед остановкой) не было вовсе.
+          const calls = h.fake.state.calls;
+          const stopAt = calls.indexOf("stop cg-session-s1 15");
+          const logLinesAt = calls.indexOf(
+            "logLines cg-session-s1 follow=false",
+          );
+          expect(stopAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeLessThan(stopAt);
+
+          const steamLines = sink
+            .take(100)
+            .filter((line) => line.source === "steam");
+          expect(steamLines.map((line) => line.message)).toContain(
+            "late steam line before stop",
+          );
+        }),
+      (fake) => {
+        fake.state.commit = "reject";
+      },
+      { logSink: sink },
+    );
+  });
+
   it("session password is masked in shipped lines", () => {
     const sink = LogSink.make();
     return run(

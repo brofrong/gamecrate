@@ -16,14 +16,21 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { droppedMessage } from "@cg/rpc";
-import { Duration, Effect, Stream } from "effect";
+import { Cause, Duration, Effect, Exit, Fiber, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import {
   DockerClient,
   type DockerClientShape,
   type DockerLogLine,
 } from "../src/DockerClient";
-import { LogSink } from "../src/logs/LogSink";
-import { initialOffset, readNew, startTails } from "../src/logs/tails";
+import { LogSink, type LogSinkShape } from "../src/logs/LogSink";
+import {
+  initialOffset,
+  readNew,
+  recoverFromSetupFailure,
+  startTails,
+  TAIL_FINISH_TIMEOUT,
+} from "../src/logs/tails";
 import type { Overlays } from "../src/Overlay";
 import { unusedDocker } from "./fakes";
 
@@ -79,6 +86,32 @@ describe("readNew", () => {
       const second = await Effect.runPromise(readNew(path, first.state));
       expect(second.lines).toEqual(["line three (no newline)", "line four"]);
       expect(second.state.partial).toBe("");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("holds back an incomplete trailing UTF-8 byte sequence until the next read completes it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cg-tails-"));
+    try {
+      const path = join(dir, "content_log.txt");
+      const cyr = Buffer.from("привет", "utf8");
+      // Файл кончается на первый байт многобайтового символа «п» (0xD0 0xBF).
+      writeFileSync(
+        path,
+        Buffer.concat([Buffer.from("line1\n"), cyr.subarray(0, 1)]),
+      );
+      const first = await Effect.runPromise(
+        readNew(path, { offset: 0, partial: "" }),
+      );
+      expect(first.lines).toEqual(["line1"]);
+      // Обрезанный байт не должен быть декодирован как есть (U+FFFD и т. п.).
+      expect(first.state.partial).toBe("");
+
+      appendFileSync(path, cyr.subarray(1));
+      appendFileSync(path, "\n");
+      const second = await Effect.runPromise(readNew(path, first.state));
+      expect(second.lines).toEqual(["привет"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -274,6 +307,88 @@ describe("startTails", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("finish flushes dropped markers for every key even when the final read times out", async () => {
+    const { root, overlays } = prepOverlays();
+    try {
+      const baseSink = LogSink.make();
+      const flushedKeys: Array<string> = [];
+      const sink: LogSinkShape = {
+        ...baseSink,
+        flushDropped: (key) => {
+          flushedKeys.push(key);
+          baseSink.flushDropped(key);
+        },
+      };
+      const docker: DockerClientShape = {
+        ...unusedDocker,
+        // И follow, и финальное (не follow) чтение в `finish` зависают —
+        // финальное чтение контейнера само никогда не кончится, сработает
+        // `TAIL_FINISH_TIMEOUT`.
+        logLines: () => Stream.never,
+      };
+
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const handle = yield* startTails({
+              container: "cg-session-s1",
+              overlays,
+              files: ["content_log"],
+              meta: { sessionId: "s1" },
+              fromNow: false,
+            });
+            const finishFiber = yield* handle.finish.pipe(Effect.forkChild);
+            yield* TestClock.adjust(
+              Duration.sum(
+                Duration.fromInputUnsafe(TAIL_FINISH_TIMEOUT),
+                Duration.seconds(1),
+              ),
+            );
+            for (let i = 0; i < 300; i++) yield* Effect.yieldNow;
+            yield* Fiber.join(finishFiber);
+          }),
+        ).pipe(
+          Effect.provideService(DockerClient, docker),
+          Effect.provideService(LogSink, sink),
+          Effect.provide(TestClock.layer()),
+        ),
+      );
+
+      // Таймаут наступил внутри цикла по файлам либо на финальном чтении
+      // контейнера — в любом случае оба ключа должны получить flushDropped,
+      // а не только тот, что был обработан до таймаута (Issue #4).
+      expect(flushedKeys).toContain("cg-session-s1:content_log");
+      expect(flushedKeys).toContain("cg-session-s1:out");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Гонку «прервать вызывающий фибер ровно во время настройки startTails»
+  // надёжно не воссоздать через реальные таймеры/микротаски чтения файлов
+  // (окно — доли миллисекунды: либо интерпретатор прерывает фибер раньше,
+  // чем он успел стартовать вовсе, либо настройка уже вся прошла). Поэтому
+  // здесь напрямую проверяется та же функция восстановления, которой
+  // `startTails` оборачивает свою настройку (`recoverFromSetupFailure`):
+  // чистое прерывание должно дойти до вызывающего, а не быть проглочено.
+  describe("recoverFromSetupFailure", () => {
+    it("propagates a pure interruption instead of swallowing it (Issue #2)", async () => {
+      const exit = await Effect.runPromiseExit(
+        recoverFromSetupFailure(Cause.interrupt(0), "cg-session-s1"),
+      );
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(
+        true,
+      );
+    });
+
+    it("recovers a real failure/defect into a no-op handle (best-effort)", async () => {
+      const exit = await Effect.runPromiseExit(
+        recoverFromSetupFailure(Cause.die("boom"), "cg-session-s1"),
+      );
+      expect(Exit.isSuccess(exit)).toBe(true);
+    });
   });
 
   it("no LogSink service → finish is a no-op", async () => {

@@ -355,15 +355,23 @@ const parseLogLine = (
       };
 };
 
-/** Накопленное между вызовами `demuxStep`: недочитанный хвост кадра и недописанная строка на поток. */
+/**
+ * Накопленное между вызовами `demuxStep`: недочитанный хвост кадра,
+ * недописанная строка на поток и свой `TextDecoder` на поток — кадр может
+ * разрезать многобайтовый UTF-8 символ посередине, декодер должен копить его
+ * байты между вызовами (`{ stream: true }`), а не терять их.
+ */
 interface DemuxState {
   readonly buffer: Uint8Array;
   readonly partial: Readonly<Record<StreamNo, string>>;
+  readonly decoders: Readonly<Record<StreamNo, TextDecoder>>;
 }
-const emptyDemuxState: DemuxState = {
+/** Фабрика начального состояния: свежие декодеры на каждую подписку, чтобы параллельные потоки логов не делили декодер. */
+const emptyDemuxState = (): DemuxState => ({
   buffer: new Uint8Array(0),
   partial: { 1: "", 2: "" },
-};
+  decoders: { 1: new TextDecoder(), 2: new TextDecoder() },
+});
 
 const concatBytes = (a: Uint8Array, b: Uint8Array): Uint8Array => {
   if (a.length === 0) return b;
@@ -372,8 +380,6 @@ const concatBytes = (a: Uint8Array, b: Uint8Array): Uint8Array => {
   out.set(b, a.length);
   return out;
 };
-
-const lineDecoder = new TextDecoder();
 
 /** Хвост на поток разбить по `\n`: завершённые строки — разобрать, последний (возможно пустой) кусок — новый partial. */
 const splitLines = (
@@ -418,7 +424,9 @@ export const demuxStep = (
     const size = view.getUint32(offset + 4);
     if (offset + 8 + size > buffer.length) break;
     const payload = buffer.subarray(offset + 8, offset + 8 + size);
-    const text = lineDecoder.decode(payload);
+    // `{ stream: true }` — хвост многобайтового символа на границе кадра
+    // остаётся в декодере до следующего вызова, а не превращается в U+FFFD.
+    const text = state.decoders[streamByte].decode(payload, { stream: true });
     if (streamByte === 1) {
       const [tail, newLines] = splitLines(1, partial1, text);
       partial1 = tail;
@@ -431,17 +439,23 @@ export const demuxStep = (
     offset += 8 + size;
   }
   return [
-    { buffer: buffer.subarray(offset), partial: { 1: partial1, 2: partial2 } },
+    {
+      buffer: buffer.subarray(offset),
+      partial: { 1: partial1, 2: partial2 },
+      decoders: state.decoders,
+    },
     lines,
   ];
 };
 
-/** `onHalt` для `Stream.mapAccum`: конец потока — отдать недописанные строки как есть. */
+/** `onHalt` для `Stream.mapAccum`: конец потока — сбросить декодеры (на случай незавершённого символа) и отдать недописанные строки как есть. */
 const flushDemuxPartial = (state: DemuxState): ReadonlyArray<DockerLogLine> => {
   const lines: Array<DockerLogLine> = [];
-  const l1 = parseLogLine(1, state.partial[1]);
+  const final1 = state.partial[1] + state.decoders[1].decode();
+  const final2 = state.partial[2] + state.decoders[2].decode();
+  const l1 = parseLogLine(1, final1);
   if (l1 !== undefined) lines.push(l1);
-  const l2 = parseLogLine(2, state.partial[2]);
+  const l2 = parseLogLine(2, final2);
   if (l2 !== undefined) lines.push(l2);
   return lines;
 };
@@ -758,7 +772,7 @@ export const make = (socketPath: string): DockerClientShape => {
                 message: cause instanceof Error ? cause.message : String(cause),
               }),
           }).pipe(
-            Stream.mapAccum(() => emptyDemuxState, demuxStep, {
+            Stream.mapAccum(emptyDemuxState, demuxStep, {
               onHalt: flushDemuxPartial,
             }),
           );

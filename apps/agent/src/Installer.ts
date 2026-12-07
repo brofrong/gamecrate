@@ -33,6 +33,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Layer,
   Option,
   Queue,
@@ -384,6 +385,14 @@ interface Job {
   loginResetAt: string | undefined;
   /** Хвосты журналов Steam контейнера (Task 6); `undefined` — ещё не начаты. */
   tails: TailHandle | undefined;
+  /**
+   * Свой скоуп на эту установку (не общий сервисный `scope`): форкнутые в
+   * нём fiber хвостов (`startTails`) закрываются вместе с установкой на
+   * любом исходе — успех, ошибка, отмена, завершение агента, — а не только
+   * когда сервис `Installer` целиком останавливается (ревью Task 6,
+   * Issue #2).
+   */
+  readonly scope: Scope.Closeable;
 }
 
 type Services = AgentConfig | DockerClient | ProfileStore | ProfileCommitter;
@@ -704,7 +713,7 @@ const make = Effect.gen(function* () {
         fromNow: false,
       }).pipe(
         Effect.provideService(DockerClient, docker),
-        Effect.provideService(Scope.Scope, scope),
+        Effect.provideService(Scope.Scope, job.scope),
       );
       yield* emit({ _tag: "InstallStage", jobId: job.jobId, stage: "login" });
       yield* waitForSteamLogon(job, logOffset);
@@ -870,6 +879,12 @@ const make = Effect.gen(function* () {
           if (current === job) current = undefined;
         }),
       ),
+      // Подстраховка на любой исход `lifecycle` (в т. ч. прямое прерывание
+      // этого fiber — например, при завершении агента): скоуп установки
+      // закрывается всегда, fiber хвостов, форкнутые в нём, не остаются
+      // висеть, даже если `fail`/`finish` выше по какой-то причине не
+      // позвали `job.tails.finish` сами (Issue #2).
+      Effect.ensuring(Scope.close(job.scope, Exit.void)),
     );
 
   const install = (command: InstallGame) =>
@@ -920,6 +935,7 @@ const make = Effect.gen(function* () {
         seedPutAt: undefined,
         loginResetAt: undefined,
         tails: undefined,
+        scope: yield* Scope.make(),
       };
       current = job;
       yield* Effect.logInfo("InstallGame accepted", {
