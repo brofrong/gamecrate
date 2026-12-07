@@ -22,7 +22,7 @@ const ALLOWED_SOURCES: ReadonlySet<string> = new Set([
   "container",
 ]);
 
-/** Имя облачного сервера по шаблону скейлера (`sel-<6 hex>`, `cloud/*`). */
+/** Имя облачного сервера по шаблону скейлера (`sel-<6 hex>`). */
 const CLOUD_SERVER_NAME_RE = /^sel-[0-9a-f]{6}$/;
 
 /**

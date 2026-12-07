@@ -229,7 +229,17 @@ const make = Effect.gen(function* () {
         byClient.delete(previous.clientId);
       byWorker.set(workerId, connection);
       byClient.set(connection.clientId, workerId);
-      if (previous !== undefined) yield* Queue.end(previous.commands);
+      if (previous !== undefined) {
+        yield* Queue.end(previous.commands);
+        // Вытесненное соединение не получит отправленную по нему FlushLogs
+        // (поток команд завершается, агент его не дочитает) — запись по
+        // старому ожиданию снимается, чтобы следующий `requestLogFlush`
+        // отправил её заново по новому (текущему) соединению, а не ждал до
+        // LOG_FLUSH_TIMEOUT отправленную в никуда команду. `unregister`
+        // старого соединения сюда не доберётся: `isCurrent` уже `false`
+        // (его место в `byWorker` занято новым).
+        pendingFlushes.delete(workerId);
+      }
     });
 
   /** Соединение закрыто: если оно ещё текущее — воркер отключён. */

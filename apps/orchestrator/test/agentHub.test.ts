@@ -873,6 +873,65 @@ describe("log flush before delete", () => {
           expect(result.failure._tag).toBe("AgentNotConnected");
       }),
     ));
+
+  it("resends FlushLogs on the connection that replaced an evicted one", () =>
+    run(
+      Effect.gen(function* () {
+        const hub = yield* AgentHub;
+        yield* seeded("w-flush-evict");
+        const events = yield* hub.subscribe;
+        const withLogs = {
+          ...hello("w-flush-evict"),
+          capabilities: ["logs"],
+        };
+
+        const first = yield* connectAgent(withLogs);
+        yield* waitEvent(events, isTag("Connected", "w-flush-evict"));
+
+        const now = new Date();
+        expect(yield* hub.requestLogFlush("w-flush-evict", now)).toBe("wait");
+        const firstFlush = yield* Queue.take(first.commands).pipe(
+          Effect.timeout(Duration.seconds(5)),
+        );
+        expect(firstFlush._tag).toBe("FlushLogs");
+
+        // Агент переподключается новым WebSocket-клиентом раньше, чем
+        // закрылось старое соединение (та же гонка, что в «newest connection
+        // stays current…»): второй agent.connect вытесняет первый, пока его
+        // FlushLogs ещё не подтверждена.
+        const second = yield* connectAgent(withLogs);
+        yield* waitEvent(events, isTag("Connected", "w-flush-evict"));
+
+        // Запись по вытесненному соединению снята — следующий вызов шлёт
+        // свежую FlushLogs по текущему (второму) соединению, а не ждёт до
+        // LOG_FLUSH_TIMEOUT команду, уехавшую в закрытый поток.
+        expect(yield* hub.requestLogFlush("w-flush-evict", now)).toBe("wait");
+        const secondFlush = yield* Queue.take(second.commands).pipe(
+          Effect.timeout(Duration.seconds(5)),
+        );
+        expect(secondFlush._tag).toBe("FlushLogs");
+        if (firstFlush._tag !== "FlushLogs" || secondFlush._tag !== "FlushLogs")
+          return;
+        expect(secondFlush.flushId).not.toBe(firstFlush.flushId);
+
+        // Старый клиент вытеснен: agent.logs с него (хоть со старым, хоть с
+        // новым flushId) не подтверждает ничего — его clientId уже не ведёт
+        // к воркеру, поэтому хендлер отвечает AgentNotConnected.
+        const staleAck = yield* first.client["agent.logs"]({
+          lines: [],
+          flushed: firstFlush.flushId,
+        }).pipe(Effect.result);
+        expect(staleAck._tag).toBe("Failure");
+        if (staleAck._tag === "Failure")
+          expect(staleAck.failure._tag).toBe("AgentNotConnected");
+
+        yield* second.client["agent.logs"]({
+          lines: [],
+          flushed: secondFlush.flushId,
+        });
+        expect(yield* hub.requestLogFlush("w-flush-evict", now)).toBe("go");
+      }),
+    ));
 });
 
 /** Минимальное окружение, с которым оркестратор стартует. */
