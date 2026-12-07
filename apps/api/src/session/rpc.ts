@@ -71,6 +71,43 @@ const watch = (
     }),
   );
 
+/**
+ * `sameView`, но для `session.watchActive`, где представления может не быть:
+ * `null` равен только `null`, иначе сравниваются через `sameView`.
+ */
+const sameActiveView = (a: SessionView | null, b: SessionView | null) =>
+  a === null || b === null ? a === b : sameView(a, b);
+
+/**
+ * Поток активной сессии пользователя: подписка на `session_changed`
+ * оформляется до чтения текущего состояния (изменение между ними не
+ * теряется), дальше — перечитывание по уведомлению о своей сессии
+ * (`SessionRepo.isOwnSession`, чужие уведомления игнорируются) и по таймеру;
+ * одинаковые подряд не повторяются; поток не завершается — своя сессия может
+ * закончиться и начаться снова.
+ */
+const watchActive = (
+  userId: string,
+): Stream.Stream<SessionView | null, never, Db | SessionEvents> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const events = yield* SessionEvents;
+      const subscription = yield* events.subscribe;
+      const read = SessionRepo.activeView(userId);
+      const initial = yield* read;
+      const triggers = Stream.merge(
+        Stream.fromSubscription(subscription).pipe(
+          Stream.filterEffect((id) => SessionRepo.isOwnSession(userId, id)),
+        ),
+        Stream.tick(watchRefresh).pipe(Stream.drop(1)),
+      );
+      return Stream.concat(
+        Stream.succeed(initial),
+        Stream.mapEffect(triggers, () => read),
+      ).pipe(Stream.changesWith(sameActiveView));
+    }),
+  );
+
 export const SessionRpcHandlers = SessionRpcs.toLayer(
   Effect.gen(function* () {
     const events = yield* SessionEvents;
@@ -87,6 +124,12 @@ export const SessionRpcHandlers = SessionRpcs.toLayer(
         }),
       "session.active": () =>
         CurrentUser.use((current) => SessionRepo.activeView(current.id)),
+      "session.watchActive": () =>
+        Stream.unwrap(
+          CurrentUser.use((current) =>
+            Effect.succeed(watchActive(current.id)),
+          ),
+        ).pipe(Stream.provideService(SessionEvents, events)),
       "session.watch": ({ sessionId }) =>
         Stream.unwrap(
           CurrentUser.use((current) =>

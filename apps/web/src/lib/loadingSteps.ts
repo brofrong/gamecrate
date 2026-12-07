@@ -1,5 +1,6 @@
-// Экран загрузки до появления игры (спека 2026-10-27-loading-screen §2, §4.4): список
-// этапов, общая полоска и когда экран показывать. Этапы приходят от агента
+// Экран загрузки до появления игры (спека 2026-10-27-loading-screen §2, §4.4): группы
+// этапов «Сервер / Установка игры / Запуск игры» (спека 2026-12-07-session-live п. 5),
+// общая полоска и когда экран показывать. Этапы приходят от агента
 // (`SessionView.stage`/`installStage`), сайт их не угадывает — по времени только
 // ползёт полоска внутри текущего этапа. Время этапов, их нормы и когда предложить
 // «Показать экран» — по серверным отметкам `SessionView.timing` (спека
@@ -84,39 +85,69 @@ export const installSteps: ReadonlyArray<readonly [InstallStage, string]> = [
 ];
 
 /**
- * Доля общей полоски на установку, если она была. Полоска одна на установку и
- * запуск: пока идёт установка, её строки заполняют `[0, INSTALL_SHARE)`; после
- * неё строка «Игра установлена» занимает тот же отрезок, и запуск продолжает с
- * того места, где кончилась установка, — полоска не отъезжает назад.
+ * Отрезки общей полоски по группам: «Сервер» — `[0, SERVER_END]`, «Установка игры»
+ * (если она в составе) — `[SERVER_END, INSTALL_END]`, «Запуск игры» — остаток до 1.
+ * Полоска одна на всю загрузку: после установки запуск продолжает с того места,
+ * где она кончилась, — полоска не отъезжает назад.
  */
-const INSTALL_SHARE = 0.5;
+const SERVER_END = 0.1;
+const INSTALL_END = 0.55;
 
-/** `n` строк поровну на отрезке `[from, to]`: `n + 1` границ. */
-const evenBounds = (n: number, from: number, to: number) =>
-  Array.from({ length: n + 1 }, (_, i) => from + ((to - from) * i) / n);
+export type LoadingGroupKey = "server" | "install" | "launch";
 
 /**
- * Строки списка, индекс текущей, доля внутри текущей — `fraction(msInStage,
- * nowServerMs)` — и `bounds`: где на общей полоске начинается и кончается каждая
- * строка.
- * - `queued` — «Ждём свободный сервер», дальше этапы запуска (после установки
- *   перед ними «Игра установлена»);
- * - `installing` — только этапы установки (с этапами запуска список вышел бы
- *   в девять строк), на полоске — `[0, INSTALL_SHARE]`;
- * - дальше — этапы запуска, а после установки перед ними одна строка
- *   «Игра установлена» на месте этапов установки.
+ * Группа экрана загрузки (спека 2026-12-07-session-live п. 5): «Сервер», «Установка
+ * игры», «Запуск игры». Состав виден с первой секунды; `steps` — подэтапы группы
+ * (их отдаём у всех групп, свёрнутость — дело экрана).
  */
-function plan(
+export type LoadingGroup = {
+  readonly key: LoadingGroupKey;
+  readonly label: string;
+  readonly status: StepStatus;
+  readonly steps: ReadonlyArray<LoadingStep>;
+};
+
+export type LoadingOptions = {
+  /** Ждём, пока закончится прошлая сессия игрока: первый подэтап «Сервера». */
+  readonly waitingPrevious?: boolean;
+};
+
+/** Подэтап группы: подпись и этап для времени (у строк очереди — null). */
+type Row = { readonly label: string; readonly stage: Timed | null };
+
+/**
+ * Группа с её отрезком полоски `[from, to]`; у текущей — индекс текущего подэтапа
+ * `current` и доля внутри него `fraction(msInStage, nowServerMs)`.
+ */
+type GroupPlan = {
+  readonly key: LoadingGroupKey;
+  readonly label: string;
+  readonly status: StepStatus;
+  readonly rows: ReadonlyArray<Row>;
+  readonly current: number;
+  readonly fraction: (msInStage: number, nowServerMs?: number) => number;
+  readonly from: number;
+  readonly to: number;
+};
+
+const still = () => 0;
+
+/**
+ * Группы экрана загрузки:
+ * - «Сервер» — всегда: строка очереди (`queueLine`, до снимка планировщика —
+ *   «Ждём свободный сервер»), при `waitingPrevious` перед ней «Завершаем прошлую
+ *   сессию…». Сделана, как только сессия не `queued` или установка уже была.
+ * - «Установка игры» — если установка была, есть или ожидается (`installExpected` —
+ *   только подсказка: начатая без неё установка тоже появится перед запуском).
+ * - «Запуск игры» — всегда; после установки сессия снова ждёт сервер (так устроен
+ *   оркестратор) — это её первый подэтап «Ждём свободный сервер», категории назад
+ *   не возвращаются.
+ */
+function groupPlans(
   view: SessionView,
   nowServerMs?: number,
-): {
-  labels: ReadonlyArray<string>;
-  /** Этап каждой строки (у «Ждём свободный сервер» и «Игра установлена» — null). */
-  stages: ReadonlyArray<Timed | null>;
-  current: number;
-  fraction: (msInStage: number, nowServerMs?: number) => number;
-  bounds: ReadonlyArray<number>;
-} {
+  options?: LoadingOptions,
+): ReadonlyArray<GroupPlan> {
   const creep = (ms: number, stageMs: number) =>
     1 - Math.exp(-Math.max(0, ms) / stageMs);
   // Есть отметка этапа и «сейчас» сервера — по ним и норме этапа (как у таймера
@@ -136,123 +167,167 @@ function plan(
         stageNormMs(timing, stage.kind, stage.stage) ?? stageMs,
       );
     };
-  const steps = launchStepsOf(view);
-  const launchLabels = steps.map(([, label]) => label);
-  const launchStages = steps.map(([stage]): Timed => ({
-    kind: "launch",
-    stage,
-  }));
-  // После установки — строка «Игра установлена» на её отрезке полоски.
-  const prefix = view.hadInstall ? ["Игра установлена"] : [];
-  const prefixStages = view.hadInstall ? [null] : [];
-  const from = view.hadInstall ? INSTALL_SHARE : 0;
-  const prefixBounds = view.hadInstall ? [0] : [];
+  const queued = view.state === "queued";
+  // Место в очереди приходит не сразу (снимок планировщика) — до него строка прежняя.
+  const queueLabel =
+    view.queue === null
+      ? "Ждём свободный сервер"
+      : queueLine(
+          view.queue,
+          nowServerMs === undefined ? new Date() : new Date(nowServerMs),
+        );
+  const queueRow: Row = { label: queueLabel, stage: null };
 
-  if (view.state === "queued") {
-    // Сколько ждать сервер, не знаем — внутри очереди полоска стоит в начале
-    // строки (после установки сессия ждёт сервер ещё раз — на `INSTALL_SHARE`).
-    // Место в очереди приходит не сразу (снимок планировщика) — до него строка
-    // прежняя.
-    const queueLabel =
-      view.queue === null
-        ? "Ждём свободный сервер"
-        : queueLine(
-            view.queue,
-            nowServerMs === undefined ? new Date() : new Date(nowServerMs),
-          );
-    return {
-      labels: [...prefix, queueLabel, ...launchLabels],
-      // В очереди времени этапов не показываем.
-      stages: [],
-      current: prefix.length,
-      fraction: () => 0,
-      bounds: [
-        ...prefixBounds,
-        ...evenBounds(launchLabels.length + 1, from, 1),
-      ],
-    };
-  }
+  // Сколько ждать сервер, не знаем — внутри очереди полоска стоит в начале строки.
+  const server: GroupPlan = {
+    key: "server",
+    label: "Сервер",
+    status: queued && !view.hadInstall ? "now" : "done",
+    rows: options?.waitingPrevious
+      ? [{ label: "Завершаем прошлую сессию…", stage: null }, queueRow]
+      : [queueRow],
+    current: 0,
+    fraction: still,
+    from: 0,
+    to: SERVER_END,
+  };
 
-  if (view.state === "installing") {
-    // Этап ещё не пришёл — установщик только создаётся.
-    const stage = view.installStage ?? "preparing";
-    const percent = view.installPercent ?? 0;
-    return {
-      labels: installSteps.map(([key, label]) =>
-        key === "downloading" && stage === "downloading"
+  const withInstall =
+    view.hadInstall || view.installExpected || view.state === "installing";
+  // Этап ещё не пришёл — установщик только создаётся.
+  const installStage = view.installStage ?? "preparing";
+  const percent = view.installPercent ?? 0;
+  const installing = view.state === "installing";
+  const install: GroupPlan = {
+    key: "install",
+    label: "Установка игры",
+    status: installing ? "now" : view.hadInstall ? "done" : "next",
+    rows: installSteps.map(([stage, label]) => ({
+      label:
+        installing && stage === "downloading" && installStage === "downloading"
           ? `${label} · ${percent} %`
           : label,
-      ),
-      stages: installSteps.map(([stage]): Timed => ({
-        kind: "install",
-        stage,
-      })),
-      current: installSteps.findIndex(([key]) => key === stage),
-      fraction:
-        stage === "downloading"
-          ? () => percent / 100
-          : timed({ kind: "install", stage }, STAGE_MS.install[stage]),
-      bounds: evenBounds(installSteps.length, 0, INSTALL_SHARE),
-    };
-  }
-
-  const bounds = [...prefixBounds, ...evenBounds(launchLabels.length, from, 1)];
-  const stage = view.stage ?? "computer";
-  if (stage === "visible") {
-    return {
-      labels: [...prefix, ...launchLabels],
-      stages: [...prefixStages, ...launchStages],
-      current: prefix.length + launchLabels.length,
-      fraction: () => 0,
-      bounds,
-    };
-  }
-  return {
-    labels: [...prefix, ...launchLabels],
-    stages: [...prefixStages, ...launchStages],
-    current: prefix.length + steps.findIndex(([key]) => key === stage),
-    fraction: timed({ kind: "launch", stage }, STAGE_MS.launch[stage]),
-    bounds,
+      stage: { kind: "install", stage },
+    })),
+    current: installSteps.findIndex(([key]) => key === installStage),
+    fraction:
+      installStage === "downloading"
+        ? () => percent / 100
+        : timed(
+            { kind: "install", stage: installStage },
+            STAGE_MS.install[installStage],
+          ),
+    from: SERVER_END,
+    to: INSTALL_END,
   };
+
+  const steps = launchStepsOf(view);
+  const launchRows: ReadonlyArray<Row> = [
+    ...(view.hadInstall ? [queueRow] : []),
+    ...steps.map(([stage, label]): Row => ({
+      label,
+      stage: { kind: "launch", stage },
+    })),
+  ];
+  const launchFrom = withInstall ? INSTALL_END : SERVER_END;
+  const stage = view.stage ?? "computer";
+  const launchBase = {
+    key: "launch",
+    label: "Запуск игры",
+    rows: launchRows,
+    from: launchFrom,
+    to: 1,
+  } as const;
+  const launch: GroupPlan =
+    installing || (queued && !view.hadInstall)
+      ? { ...launchBase, status: "next", current: 0, fraction: still }
+      : queued
+        ? { ...launchBase, status: "now", current: 0, fraction: still }
+        : stage === "visible"
+          ? {
+              ...launchBase,
+              status: "done",
+              current: launchRows.length,
+              fraction: still,
+            }
+          : {
+              ...launchBase,
+              status: "now",
+              current:
+                (view.hadInstall ? 1 : 0) +
+                steps.findIndex(([key]) => key === stage),
+              fraction: timed(
+                { kind: "launch", stage },
+                STAGE_MS.launch[stage],
+              ),
+            };
+
+  return withInstall ? [server, install, launch] : [server, launch];
+}
+
+/** Статус подэтапа `i` в группе `group`. */
+const rowStatus = (group: GroupPlan, i: number): StepStatus =>
+  group.status !== "now"
+    ? group.status
+    : i < group.current
+      ? "done"
+      : i === group.current
+        ? "now"
+        : "next";
+
+/**
+ * Подэтап со временем: с `nowServerMs` («сейчас» сервера) и `view.timing` у
+ * сделанного — сколько занял («Готовим компьютер · 0:08»), у текущего — норма и
+ * сколько идёт («Запускаем Steam · обычно ~30 с · 0:12»; у скачивания вместо нормы
+ * процент). Этап без отметки (агент его пропустил, ещё не пришёл) и строки
+ * очереди — без времени.
+ */
+function stepOf(
+  view: SessionView,
+  { label, stage }: Row,
+  status: StepStatus,
+  nowServerMs?: number,
+): LoadingStep {
+  const timing = view.timing;
+  if (timing === null || nowServerMs === undefined || !stage) {
+    return { label, status };
+  }
+  const mark = markOf(timing, stage);
+  if (status === "done") {
+    return mark?.endedAt
+      ? {
+          label: `${label} · ${formatElapsed(Date.parse(mark.endedAt) - Date.parse(mark.startedAt))}`,
+          status,
+        }
+      : { label, status };
+  }
+  if (status === "next") return { label, status };
+  const norm = stageNormMs(timing, stage.kind, stage.stage);
+  const parts = [
+    label,
+    ...(norm === null ? [] : [`обычно ${formatNorm(norm)}`]),
+    ...(mark ? [formatElapsed(msIn(mark, nowServerMs))] : []),
+  ];
+  return { label: parts.join(" · "), status };
 }
 
 /**
- * Строки экрана загрузки: сделанные, текущая, будущие. С `nowServerMs` («сейчас»
- * сервера) и `view.timing` — со временем: у сделанной — сколько заняла
- * («Готовим компьютер · 0:08»), у текущей — норма и сколько идёт («Запускаем
- * Steam · обычно ~30 с · 0:12»; у скачивания вместо нормы процент). Этап без
- * отметки (агент его пропустил, ещё не пришёл) — без времени.
+ * Группы экрана загрузки (`groupPlans`) с подэтапами: у текущей группы — сделанные,
+ * текущий, будущие; у сделанной — все сделаны, у будущей — все впереди.
  */
-export function loadingSteps(
+export function loadingGroups(
   view: SessionView,
   nowServerMs?: number,
-): ReadonlyArray<LoadingStep> {
-  const { labels, stages, current } = plan(view, nowServerMs);
-  const timing = nowServerMs === undefined ? null : view.timing;
-  return labels.map((label, i) => {
-    const status = i < current ? "done" : i === current ? "now" : "next";
-    const stage = stages[i];
-    if (timing === null || nowServerMs === undefined || !stage) {
-      return { label, status };
-    }
-    const mark = markOf(timing, stage);
-    if (status === "done") {
-      return mark?.endedAt
-        ? {
-            label: `${label} · ${formatElapsed(Date.parse(mark.endedAt) - Date.parse(mark.startedAt))}`,
-            status,
-          }
-        : { label, status };
-    }
-    if (status === "next") return { label, status };
-    const norm = stageNormMs(timing, stage.kind, stage.stage);
-    const parts = [
-      label,
-      ...(norm === null ? [] : [`обычно ${formatNorm(norm)}`]),
-      ...(mark ? [formatElapsed(msIn(mark, nowServerMs))] : []),
-    ];
-    return { label: parts.join(" · "), status };
-  });
+  options?: LoadingOptions,
+): ReadonlyArray<LoadingGroup> {
+  return groupPlans(view, nowServerMs, options).map((group) => ({
+    key: group.key,
+    label: group.label,
+    status: group.status,
+    steps: group.rows.map((row, i) =>
+      stepOf(view, row, rowStatus(group, i), nowServerMs),
+    ),
+  }));
 }
 
 /**
@@ -370,25 +445,29 @@ export function revealDue(view: SessionView, nowServerMs: number): boolean {
 }
 
 /**
- * Общая полоска, 0..1: начало текущей строки плюс доля её отрезка, не больше
+ * Общая полоска, 0..1: у текущей группы её отрезок делится поровну между
+ * подэтапами — начало текущего подэтапа плюс доля его отрезка, не больше
  * `STAGE_CAP`. Внутри этапа по времени: есть отметка этапа в `view.timing` и
  * `nowServerMs` — `1 − exp(−(nowServerMs − startedAt) / stageNormMs)`, без
- * отметки — `1 − exp(−msInStage / STAGE_MS)`; скачивание — по `installPercent`.
+ * отметки — `1 − exp(−msInStage / STAGE_MS)`; скачивание — по `installPercent`;
+ * в очереди — начало подэтапа. Текущей группы нет (окно игры уже видно) — 1.
  */
 export function loadingProgress(
   view: SessionView,
   msInStage: number,
   nowServerMs?: number,
+  options?: LoadingOptions,
 ): number {
-  const { labels, current, fraction, bounds } = plan(view, nowServerMs);
-  if (current >= labels.length) return 1;
-  const from = bounds[current] ?? 0;
-  const to = bounds[current + 1] ?? 1;
+  const group = groupPlans(view, nowServerMs, options).find(
+    (g) => g.status === "now",
+  );
+  if (!group) return 1;
+  const share = (group.to - group.from) / group.rows.length;
   const inStage = Math.min(
     STAGE_CAP,
-    Math.max(0, fraction(msInStage, nowServerMs)),
+    Math.max(0, group.fraction(msInStage, nowServerMs)),
   );
-  return from + (to - from) * inStage;
+  return group.from + share * (group.current + inStage);
 }
 
 /** Состояния, где трансляции ещё нет вовсе: экран загрузки — единственное, что показать. */

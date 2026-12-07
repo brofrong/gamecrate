@@ -1,4 +1,4 @@
-// Статические версии логотипа из компонента `Logo`: SVG-лок-апы, SVG-знак, фавиконка и
+// Статические версии логотипа из компонента `Logo`: SVG-лок-апы, SVG-знак (фавиконка тоже знак), и
 // PNG-иконки (apple-touch-icon 180, icon-512). Запуск: `bun run brand-assets`.
 // Шрифт в автономных SVG — `Inter` по имени (CSS-переменной там нет); PNG рендерятся
 // только из знака (без текста), поэтому шрифты resvg не нужны.
@@ -51,7 +51,7 @@ const files: Record<string, string | Uint8Array> = {
   "logo-full.svg": standalone({ progress: 0 }),
   "logo-full-light.svg": standalone({ progress: 0, light: true }),
   "logo-mark.svg": mark,
-  "favicon.svg": standalone({ progress: 0, iconOnly: true }),
+  "favicon.svg": mark,
   "apple-touch-icon.png": png(squareIcon(mark, 180)),
   "icon-512.png": png(squareIcon(mark, 512)),
 };
