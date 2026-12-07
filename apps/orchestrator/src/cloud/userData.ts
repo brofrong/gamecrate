@@ -55,9 +55,18 @@ const composePlugin = (publicUrl: string): string => {
 };
 
 /**
+ * Фильтр `sh` для лога установки: время UTC перед каждой строкой. В консоли сервера
+ * меток времени нет (после старта cloud-init — только текст), а без них не понять, на
+ * что уходят минуты подъёма (2026-12-07: гадали по логам главного). Последняя строка
+ * без перевода строки тоже не теряется; `printf`, а не `echo`: `echo` в dash раскрыл бы `\\` в строках.
+ */
+export const stampLines = `while IFS= read -r l || [ -n "$l" ]; do printf '%s %s\\n' "$(date -u +%T)" "$l"; done`;
+
+/**
  * `#cloud-config` с одной командой `runcmd`: поставить плагин compose, если
  * его нет (`composePlugin`), затем скачать и выполнить `<publicUrl>/agent/install.sh` с кодом
- * и `--public-ip`. Весь вывод — в `/var/log/cg-install.log` и на
+ * и `--public-ip`. Весь вывод, с временем UTC в начале строк (`stampLines`), — в
+ * `/var/log/cg-install.log` и на
  * последовательную консоль (`/dev/ttyS0`): входящий доступ к новому серверу
  * работает не всегда, а консоль читается через API Selectel
  * (`os-getConsoleOutput`). install.sh не печатает токены и пароли.
@@ -72,7 +81,7 @@ export const userData = (opts: {
   return [
     "#cloud-config",
     "runcmd:",
-    `  - ${yamlQuoted(`{ ${composePlugin(opts.publicUrl)}; ${install}; } 2>&1 | tee -a /var/log/cg-install.log > /dev/ttyS0`)}`,
+    `  - ${yamlQuoted(`{ ${composePlugin(opts.publicUrl)}; ${install}; } 2>&1 | ${stampLines} | tee -a /var/log/cg-install.log > /dev/ttyS0`)}`,
     "",
   ].join("\n");
 };
