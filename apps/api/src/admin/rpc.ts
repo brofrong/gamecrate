@@ -16,6 +16,7 @@ import {
 } from "./cloud";
 import { deleteGame, listGames, setPublished } from "./games";
 import { cancelInstall, listInstalls } from "./installs";
+import { adminLogsList } from "./logs";
 import {
   createRegion,
   deleteRegion,
@@ -182,4 +183,5 @@ export const AdminRpcHandlers = AdminRpcs.toLayer({
       const now = yield* DateTime.nowAsDate;
       return yield* deleteCloudServer(id, now);
     }),
+  "admin.logs.list": (query) => adminLogsList(query),
 });
