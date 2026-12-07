@@ -23,7 +23,12 @@ import { HttpApp } from "../src/http";
 import { Tunnels } from "../src/Tunnels";
 import { WorkerAuth } from "../src/WorkerAuth";
 import { SteamLoginSeedsTest } from "./seedKey";
-import { seedWorker, TestOrchestratorConfig, testProfileKey } from "./support";
+import {
+  seedWorker,
+  TestOrchestratorConfig,
+  testDockerComposeBin,
+  testProfileKey,
+} from "./support";
 
 const SPB_TOKEN = "cgw_spb-1-test-token";
 const MSK_TOKEN = "cgw_msk-1-test-token";
@@ -456,6 +461,21 @@ describe("worker install files", () => {
           );
         }
         expect((yield* http(getRequest("/agent/deploy.sh"))).status).toBe(404);
+      }),
+    ));
+
+  it("serves the docker compose plugin binary as is, without auth", () =>
+    run((http) =>
+      Effect.gen(function* () {
+        const response = yield* http(getRequest("/agent/docker-compose"));
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toStartWith(
+          "application/octet-stream",
+        );
+        const body = yield* Effect.promise(() => response.text());
+        expect(body).toBe(
+          yield* Effect.promise(() => Bun.file(testDockerComposeBin).text()),
+        );
       }),
     ));
 });

@@ -34,6 +34,12 @@ COPY . .
 # они запускаются прямо из исходников через bun).
 RUN bun run build
 
+# Плагин `docker compose` (статический бинарник из официального образа Docker): оркестратор
+# отдаёт его облачным серверам по GET /agent/docker-compose (DOCKER_COMPOSE_BIN,
+# apps/orchestrator/src/config.ts) — в GPU-образе Selectel плагина нет, а download.docker.com
+# оттуда недоступен (2026-12-07).
+COPY --from=docker/compose-bin:v5.7.2 /docker-compose /opt/cg-bin/docker-compose
+
 # CG_COMMIT и CG_VERSION зашивает CI (.gitlab-ci.yml, джоба build-app) на сборке по тегу:
 # --build-arg CG_COMMIT=$CI_COMMIT_SHORT_SHA --build-arg CG_VERSION=$CI_COMMIT_TAG. Как ENV они
 # становятся умолчанием для cg-api/cg-orchestrator/cg-agent (apps/*/src/config.ts), которое видно

@@ -1,0 +1,3 @@
+#!/bin/sh
+# fake docker compose plugin for tests
+echo "Docker Compose version test"

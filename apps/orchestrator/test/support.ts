@@ -1,6 +1,7 @@
 // Общие помощники тестов оркестратора: фейковый хаб, окружение `run`,
 // фикстуры БД (пользователи, воркеры, сессии), тестовый конфиг и сравнение
 // через JSON.
+import { fileURLToPath } from "node:url";
 import { expect } from "bun:test";
 import {
   Db,
@@ -56,6 +57,11 @@ export const testProfileKey = Buffer.alloc(32, 2).toString("base64");
 /** `RELAY_SECRET` тестового конфига (заголовок `x-cg-relay-secret` к relay). */
 export const testRelaySecret = "test-relay-secret-test-relay-secret-0001";
 
+/** Подделка бинарника плагина compose для `GET /agent/docker-compose`. */
+export const testDockerComposeBin = fileURLToPath(
+  new URL("./fixtures/fake-docker-compose", import.meta.url),
+);
+
 /** Конфиг оркестратора для тестов HTTP: все секреты — заметные строки-метки. */
 export const TestOrchestratorConfig = Layer.succeed(OrchestratorConfig, {
   port: 0,
@@ -78,6 +84,7 @@ export const TestOrchestratorConfig = Layer.succeed(OrchestratorConfig, {
   cloudInstallTag: "game.example.ru",
   selectel: Option.none(),
   selectelRegion: "ru-6",
+  dockerComposeBin: testDockerComposeBin,
 });
 
 /**
