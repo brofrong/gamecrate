@@ -429,6 +429,26 @@ export const ownView = (
     return row === undefined ? undefined : yield* toView(row);
   }).pipe(Effect.orDie);
 
+/**
+ * Принадлежит ли сессия пользователю (в любом состоянии, в т. ч. уже
+ * терминальном) — чтобы `session.watchActive` отличал свои уведомления
+ * `SessionEvents` от чужих. Формат id неверный — заведомо `false`, БД не
+ * спрашиваем.
+ */
+export const isOwnSession = (
+  userId: string,
+  sessionId: string,
+): Effect.Effect<boolean, never, Db> =>
+  Effect.gen(function* () {
+    if (!isSessionId(sessionId)) return false;
+    const db = yield* Db;
+    const [row] = yield* db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)));
+    return row !== undefined;
+  }).pipe(Effect.orDie);
+
 /** Пользователь заблокирован администратором (`admin.users.setBlocked`). */
 const isBlocked = (userId: string) =>
   Effect.gen(function* () {

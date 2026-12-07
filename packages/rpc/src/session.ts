@@ -257,6 +257,9 @@ const SessionId = Schema.Struct({ sessionId: Schema.String });
  * - `session.watch` — поток: сразу текущее представление, затем при каждом
  *   изменении (и не реже чем раз в 5 с, пока меняется `playedSeconds`);
  *   завершается после терминального состояния. Чужая/нет — `SessionNotFound`.
+ * - `session.watchActive` — поток активной сессии пользователя (как
+ *   `session.active`, но живой): сразу текущее представление или `null`,
+ *   затем при каждом изменении (и не реже чем раз в 5 с); не завершается.
  * - `session.heartbeat` — клиент жив; `inputAgeMs` — мс с последнего ввода
  *   пользователя (часы клиента не нужны). `queueOnly` — клиент ещё только
  *   ждёт в очереди (вкладка открыта, но не играет): обновляется только
@@ -272,6 +275,10 @@ export const SessionRpcs = RpcGroup.make(
     error: Schema.Union([GameNotOwned, AccessDenied, NoServer, NoMinutes]),
   }),
   Rpc.make("session.active", { success: Schema.NullOr(SessionView) }),
+  Rpc.make("session.watchActive", {
+    success: Schema.NullOr(SessionView),
+    stream: true,
+  }),
   Rpc.make("session.watch", {
     payload: SessionId,
     success: SessionView,

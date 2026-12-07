@@ -32,6 +32,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Ref,
   type Scope,
   Stream,
 } from "effect";
@@ -307,6 +308,57 @@ describe("session rpc", () => {
       ["failed", true],
     ]);
     expect(list.at(-1)?.failReason).toBe("Сервер с игрой перестал отвечать");
+  });
+
+  it("watchActive emits null, the session after start, and null after it ends", async () => {
+    const views = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const rpc = yield* client;
+        const first = yield* Deferred.make<void>();
+        const fiber = yield* rpc["session.watchActive"]().pipe(
+          Stream.tap(() => Deferred.succeed(first, undefined)),
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(first);
+        const { id } = yield* rpc["session.start"]({ appId: 10 });
+        yield* Effect.sleep("300 millis");
+        yield* setSession(id, { state: "ended", endedAt: new Date() });
+        return yield* Fiber.join(fiber).pipe(Effect.timeout("5 seconds"));
+      }),
+    );
+    const list = Array.from(views);
+    expect(list.map((v) => v?.state ?? null)).toEqual([null, "queued", null]);
+  });
+
+  it("watchActive ignores another user's sessions", async () => {
+    const views = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const rpc = yield* client;
+        const collected = yield* Ref.make<Array<SessionView | null>>([]);
+        const first = yield* Deferred.make<void>();
+        const fiber = yield* rpc["session.watchActive"]().pipe(
+          Stream.tap((view) =>
+            Ref.update(collected, (list) => [...list, view]).pipe(
+              Effect.andThen(Deferred.succeed(first, undefined)),
+            ),
+          ),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(first);
+        auth.current = bob;
+        yield* rpc["session.start"]({ appId: 10 });
+        auth.current = alice;
+        yield* Effect.sleep("300 millis");
+        yield* Fiber.interrupt(fiber);
+        return yield* Ref.get(collected);
+      }),
+    );
+    expect(views.map((v) => v?.state ?? null)).toEqual([null]);
   });
 
   it("watch of an ended session emits it once and completes", async () => {
