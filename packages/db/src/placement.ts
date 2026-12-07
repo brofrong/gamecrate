@@ -9,10 +9,28 @@ import {
   type WorkerStats,
   type WorkerVersions,
 } from "@cg/rpc";
-import { and, arrayContains, desc, eq, gte, inArray, or } from "drizzle-orm";
+import {
+  and,
+  arrayContains,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  or,
+} from "drizzle-orm";
 import { Effect } from "effect";
+import { loadCloudSettings, loadCloudStatus } from "./cloud";
+import { cloudCanCreate } from "./cloudGate";
 import { Db } from "./Db";
-import { gameRequirements, ownGames, workerClasses, workers } from "./schema";
+import {
+  cloudServers,
+  gameRequirements,
+  LIVE_CLOUD_STATES,
+  ownGames,
+  workerClasses,
+  workers,
+} from "./schema";
 
 /** Минимумы железа игры на слот (спека §1.2); `0` — «не важно». */
 export type Requirements = {
@@ -202,6 +220,91 @@ export const eligibleWorkers = (
 export const WORKER_RECENT_MS = 10 * 60 * 1000;
 
 /**
+ * Подойдёт ли игре `appId` для пользователя `userId` облачный сервер класса
+ * `classId` (итоговое ревью, Important 6): класс среди допустимых
+ * пользователю (`allowedClasses`), а если у игры есть строка
+ * `game_requirements` и уже есть готовый облачный сервер с известным
+ * железом — железо подходит (`fitsRequirements`; у всех облачных серверов
+ * один flavor). Железа ещё нет (ни одного готового облачного сервера) или у
+ * игры нет требований — `true`: судить не по чему. Общая проверка для
+ * `cloudCanServe` (кнопка «Играть») и спроса облака в оркестраторе
+ * (`waitingDemand`) — чтобы игрок не встал в очередь, под которую облако не
+ * вырастет.
+ */
+export const cloudFitsGame = (
+  userId: string,
+  appId: number,
+  classId: string,
+): Effect.Effect<boolean, never, Db> =>
+  Effect.gen(function* () {
+    const allowed = yield* allowedClasses(userId);
+    if (!allowed.some((c) => c.id === classId)) return false;
+    const db = yield* Db;
+    const [req] = yield* db
+      .select({
+        minVramBytes: gameRequirements.minVramBytes,
+        minRamBytes: gameRequirements.minRamBytes,
+        minCpuThreads: gameRequirements.minCpuThreads,
+      })
+      .from(gameRequirements)
+      .where(eq(gameRequirements.appId, appId));
+    if (req === undefined) return true;
+    const [cloudWorker] = yield* db
+      .select({ hardware: workers.hardware, slots: workers.slots })
+      .from(cloudServers)
+      .innerJoin(workers, eq(cloudServers.workerId, workers.id))
+      .where(and(eq(cloudServers.state, "ready"), isNotNull(workers.hardware)))
+      .limit(1);
+    return (
+      cloudWorker === undefined ||
+      fitsRequirements(cloudWorker.hardware, cloudWorker.slots, req)
+    );
+  }).pipe(Effect.orDie);
+
+/**
+ * Может ли облако дать место Steam-игре (спека «Автомасштабирование», решение
+ * владельца 2026-12-07: «нет сервера — игрок всё равно жмёт „Играть“, встаёт
+ * в очередь и ждёт, пока сервер поднимется»). Да, если облачный сервер
+ * подойдёт игре (`cloudFitsGame`) и при этом либо уже поднимается
+ * (`requested`/`creating`/`booting`), либо облако может создать новый
+ * (`cloudCanCreate`; учётные данные api не видит — их отсутствие оркестратор
+ * пишет в статус как `notConfigured`) и живых облачных серверов меньше
+ * максимума. Готовые облачные серверы здесь не в счёт — подключённый
+ * подходящий сервер `gameAvailable` находит и без облака. Свои игры — нет:
+ * облако под них не поднимают.
+ */
+export const cloudCanServe = (
+  userId: string,
+  appId: number,
+  now: Date,
+): Effect.Effect<boolean, never, Db> =>
+  Effect.gen(function* () {
+    if (isOwnAppId(appId)) return false;
+    const settings = yield* loadCloudSettings;
+    if (settings.classId === null) return false;
+    const db = yield* Db;
+    const live = yield* db
+      .select({ state: cloudServers.state })
+      .from(cloudServers)
+      .where(inArray(cloudServers.state, [...LIVE_CLOUD_STATES]));
+    const starting = live.some(
+      (s) =>
+        s.state === "requested" ||
+        s.state === "creating" ||
+        s.state === "booting",
+    );
+    if (!starting) {
+      const status = yield* loadCloudStatus;
+      if (
+        !cloudCanCreate(settings, status, true, now) ||
+        live.length >= settings.maxServers
+      )
+        return false;
+    }
+    return yield* cloudFitsGame(userId, appId, settings.classId);
+  }).pipe(Effect.orDie);
+
+/**
  * Доступна ли игра пользователю прямо сейчас (спека §3): среди воркеров с
  * ролью `worker` (планировщик размещает сессии только на них; агент с одной
  * ролью `gamestore` игру не запустит), которые подключены или были на связи
@@ -210,7 +313,9 @@ export const WORKER_RECENT_MS = 10 * 60 * 1000;
  * этим полям, не зная о текущей сетевой подключённости), есть хотя бы один,
  * который годится игре для пользователя (`eligibleWorkers`, §2.1–§2.3, для
  * Steam-игры — с собранным клиентом Steam; без проверки свободного слота — «все подходящие заняты» не значит «недоступна»,
- * это забота планировщика).
+ * это забота планировщика). Такого нет — игра всё равно доступна, если место
+ * может дать облако (`cloudCanServe`): игрок встанет в очередь и дождётся
+ * облачного сервера.
  */
 export const gameAvailable = (
   userId: string,
@@ -232,11 +337,11 @@ export const gameAvailable = (
           ),
         ),
       );
-    if (recent.length === 0) return false;
     const eligible = yield* eligibleWorkers(userId, appId, {
       workerIds: recent.map((w) => w.id),
     });
-    return eligible.length > 0;
+    if (eligible.length > 0) return true;
+    return yield* cloudCanServe(userId, appId, now);
   }).pipe(Effect.orDie);
 
 /**

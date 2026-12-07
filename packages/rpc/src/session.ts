@@ -103,12 +103,21 @@ export type SessionTiming = typeof SessionTiming.Type;
  * попасть эта сессия (`sessions.queue_cloud_since`); `null` — облако не поднимает сервер
  * для этой сессии (своя игра, облако выключено или свободных серверов и так хватает) —
  * тогда строка очереди обычная, по `position`/`total`/`etaMinutes`.
+ * `cloudStage` — этап этого облачного сервера (решение владельца 2026-12-07: игрок
+ * видит, что сервер поднимается, и на каком он этапе): `ordering` — Selectel выделяет
+ * машину и готовит её диск (`requested`/`creating`), `booting` — машина загружается и
+ * подключается к нам (`booting`); `null` — вместе с `cloudStartingSince` или когда
+ * поднимающегося сервера уже нет.
  */
+export const CloudStage = Schema.Literals(["ordering", "booting"]);
+export type CloudStage = typeof CloudStage.Type;
+
 export const SessionQueue = Schema.Struct({
   position: Schema.Int,
   total: Schema.Int,
   etaMinutes: Schema.NullOr(Schema.Int),
   cloudStartingSince: Schema.NullOr(Schema.String),
+  cloudStage: Schema.NullOr(CloudStage),
 });
 export type SessionQueue = typeof SessionQueue.Type;
 

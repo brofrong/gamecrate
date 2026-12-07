@@ -1,6 +1,7 @@
 // Сессии пользователя в БД для `session.*` и прокси стрима: создание,
 // представление `SessionView`, heartbeat и запрос остановки.
 import {
+  cloudServers,
   Db,
   gameAvailable,
   games,
@@ -19,6 +20,7 @@ import {
   userGames,
 } from "@cg/db";
 import {
+  type CloudStage,
   isOwnAppId,
   isSessionId,
   type SessionLimitView,
@@ -32,6 +34,7 @@ import {
   and,
   asc,
   eq,
+  inArray,
   isNotNull,
   isNull,
   max,
@@ -272,16 +275,41 @@ const timingOf = (row: SessionWithGame, now: Date) =>
  * отчётом, `queueTotal`/`queueEtaMinutes` защищаемся запасным значением
  * просто на случай рассинхрона, а не ломаем вид отсутствующим числом).
  * `cloudStartingSince` — тем же отчётом (`queue_cloud_since`), в ISO 8601.
+ * `cloudStage` — этап самого раннего поднимающегося облачного сервера (тот же,
+ * от которого оркестратор считает `queue_cloud_since`), только когда
+ * `cloudStartingSince` задан.
  */
-const queueOf = (row: SessionWithGame): SessionQueue | null => {
-  if (row.state !== "queued" || row.queuePosition === null) return null;
-  return {
-    position: row.queuePosition,
-    total: row.queueTotal ?? row.queuePosition,
-    etaMinutes: row.queueEtaMinutes,
-    cloudStartingSince: row.queueCloudSince?.toISOString() ?? null,
-  };
-};
+const queueOf = (row: SessionWithGame) =>
+  Effect.gen(function* () {
+    if (row.state !== "queued" || row.queuePosition === null) return null;
+    const cloudStage =
+      row.queueCloudSince === null ? null : yield* startingCloudStage;
+    return {
+      position: row.queuePosition,
+      total: row.queueTotal ?? row.queuePosition,
+      etaMinutes: row.queueEtaMinutes,
+      cloudStartingSince: row.queueCloudSince?.toISOString() ?? null,
+      cloudStage,
+    } satisfies SessionQueue;
+  });
+
+/**
+ * Этап самого раннего ещё не готового облачного сервера: `requested`/`creating`
+ * — `ordering`, `booting` — `booting`; такого сервера нет — `null`.
+ */
+const startingCloudStage: Effect.Effect<CloudStage | null, never, Db> =
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const [server] = yield* db
+      .select({ state: cloudServers.state })
+      .from(cloudServers)
+      .where(inArray(cloudServers.state, ["requested", "creating", "booting"]))
+      .orderBy(asc(cloudServers.createdAt))
+      .limit(1)
+      .pipe(Effect.orDie);
+    if (server === undefined) return null;
+    return server.state === "booting" ? "booting" : "ordering";
+  });
 
 /**
  * `SessionView.limit`: только в `playing`/`idle_warning`, когда у тарифа
@@ -339,7 +367,7 @@ const toView = (row: SessionWithGame) =>
       previousPlayedAt:
         (yield* previousPlayedAt(row.userId, row.id))?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
-      queue: queueOf(row),
+      queue: yield* queueOf(row),
       limit: yield* limitOf(row, now),
     } satisfies SessionView;
   });

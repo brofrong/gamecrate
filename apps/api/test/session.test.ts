@@ -1,6 +1,7 @@
 // RPC `session.*` на временной БД: запуск, наблюдение, heartbeat, остановка, игровое время.
 import { describe, expect, it } from "bun:test";
 import {
+  cloudServers,
   Db,
   games,
   installJobs,
@@ -1112,8 +1113,49 @@ describe("SessionView.queue и SessionView.limit", () => {
       total: 5,
       etaMinutes: 10,
       cloudStartingSince: null,
+      cloudStage: null,
     });
     expect(result.starting?.queue).toBeNull();
+  });
+
+  it("queue carries the stage of the earliest starting cloud server", async () => {
+    const since = new Date("2026-12-07T05:42:46.000Z");
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const db = yield* Db;
+        const rpc = yield* client;
+        const { id } = yield* rpc["session.start"]({ appId: 10 });
+        yield* setSession(id, {
+          queuePosition: 1,
+          queueTotal: 1,
+          queueEtaMinutes: null,
+          queueCloudSince: since,
+        });
+        yield* db.insert(cloudServers).values({
+          name: "sel-1",
+          state: "creating",
+          imageId: "img",
+          flavorId: "3101",
+          createdAt: since,
+        });
+        const ordering = yield* rpc["session.active"]();
+        yield* db
+          .update(cloudServers)
+          .set({ state: "booting" })
+          .where(eq(cloudServers.name, "sel-1"));
+        const booting = yield* rpc["session.active"]();
+        return { ordering, booting };
+      }),
+    );
+    expect(result.ordering?.queue).toEqual({
+      position: 1,
+      total: 1,
+      etaMinutes: null,
+      cloudStartingSince: since.toISOString(),
+      cloudStage: "ordering",
+    });
+    expect(result.booting?.queue?.cloudStage).toBe("booting");
   });
 
   it("limit carries a deadline while playing/idle_warning with a limited tariff, null otherwise", async () => {

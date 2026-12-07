@@ -452,6 +452,7 @@ describe("QueueWatcher in the desktop app", () => {
           total: 5,
           etaMinutes: 4,
           cloudStartingSince: null,
+          cloudStage: null,
         },
       }),
     );
@@ -463,6 +464,7 @@ describe("QueueWatcher in the desktop app", () => {
             total: 5,
             etaMinutes: 3,
             cloudStartingSince: null,
+            cloudStage: null,
           },
         }),
       ),

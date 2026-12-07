@@ -12,16 +12,15 @@
 // Selectel занятость проверяется ещё раз.
 import {
   activeReservation,
-  allowedClasses,
   cloudServers,
   Db,
-  fitsRequirements,
-  gameRequirements,
   hasSteamClient,
   LIVE_CLOUD_STATES,
+  cloudCanCreate,
+  cloudFitsGame,
   loadCloudSettings,
   loadCloudStatus,
-  type Requirements,
+  missingConfig,
   saveCloudStatus,
   sessions,
   workerBusy,
@@ -51,7 +50,6 @@ import {
   waitingInQueue,
 } from "../Scheduler";
 import { holdsSlot } from "../SessionRepo";
-import { cloudCanCreate, missingConfig } from "./cloudGate";
 import {
   type CloudRow,
   contained,
@@ -88,8 +86,9 @@ export const RECONCILE_EVERY = 12;
  * `game_requirements` и уже есть готовый облачный сервер с известным
  * железом — железо должно подходить (`fitsRequirements`). Железа ещё нет
  * (ни одного готового облачного сервера) или у игры нет требований —
- * сессия в счёт: судить не по чему. `classId = null` — не фильтруем (облако
- * без класса сервер всё равно не создаст, `missingConfig`).
+ * сессия в счёт: судить не по чему (`cloudFitsGame`, `@cg/db`).
+ * `classId = null` — не фильтруем (облако без класса сервер всё равно не
+ * создаст, `missingConfig`).
  */
 export const waitingDemand = (
   now: Date,
@@ -115,45 +114,16 @@ export const waitingDemand = (
       );
     if (classId === null || candidates.length === 0) return candidates.length;
 
-    // Железо готового облачного сервера (у всех облачных один flavor).
-    const [cloudWorker] = yield* db
-      .select({ hardware: workers.hardware, slots: workers.slots })
-      .from(cloudServers)
-      .innerJoin(workers, eq(cloudServers.workerId, workers.id))
-      .where(and(eq(cloudServers.state, "ready"), isNotNull(workers.hardware)))
-      .limit(1);
-
-    const classAllowed = new Map<string, boolean>();
-    const requirements = new Map<number, Requirements | null>();
+    const fits = new Map<string, boolean>();
     let n = 0;
     for (const session of candidates) {
-      let allowed = classAllowed.get(session.userId);
-      if (allowed === undefined) {
-        const classes = yield* allowedClasses(session.userId);
-        allowed = classes.some((c) => c.id === classId);
-        classAllowed.set(session.userId, allowed);
+      const key = `${session.userId}:${session.appId}`;
+      let ok = fits.get(key);
+      if (ok === undefined) {
+        ok = yield* cloudFitsGame(session.userId, session.appId, classId);
+        fits.set(key, ok);
       }
-      if (!allowed) continue;
-      let req = requirements.get(session.appId);
-      if (req === undefined) {
-        const [row] = yield* db
-          .select({
-            minVramBytes: gameRequirements.minVramBytes,
-            minRamBytes: gameRequirements.minRamBytes,
-            minCpuThreads: gameRequirements.minCpuThreads,
-          })
-          .from(gameRequirements)
-          .where(eq(gameRequirements.appId, session.appId));
-        req = row ?? null;
-        requirements.set(session.appId, req);
-      }
-      if (
-        req !== null &&
-        cloudWorker !== undefined &&
-        !fitsRequirements(cloudWorker.hardware, cloudWorker.slots, req)
-      )
-        continue;
-      n += 1;
+      if (ok) n += 1;
     }
     return n;
   }).pipe(Effect.orDie);
