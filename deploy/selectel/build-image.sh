@@ -715,8 +715,11 @@ done
 log "том доступен — делаем образ"
 
 IMAGE_NAME="cg-worker-${tag}-${DRIVER}"
+# raw, не qcow2: из qcow2 Cinder при каждом создании сервера скачивает и
+# конвертирует образ (том 200 ГБ — ~7 мин, сервер не успевал за activeTimeout),
+# из raw клонирует за секунды, как штатные образы Selectel (проверено 2026-12-07).
 upload_body="$(jq -n --arg n "$IMAGE_NAME" \
-  '{"os-volume_upload_image":{image_name:$n,disk_format:"qcow2",container_format:"bare"}}')"
+  '{"os-volume_upload_image":{image_name:$n,disk_format:"raw",container_format:"bare"}}')"
 image_id="$(api POST "volume/v3/volumes/$vol/action" "$upload_body" |
   jq -r '.["os-volume_upload_image"].image_id // ""')"
 [ -n "$image_id" ] || die "Selectel не вернул id образа"
