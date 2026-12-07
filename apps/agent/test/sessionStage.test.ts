@@ -287,6 +287,33 @@ describe("cg-session-stage", () => {
     expect(stage()).toEqual({ stdout: "visible", exitCode: 0 });
   });
 
+  it("64-bit client: takes the reaper itself, not launch-client quoting its command line", () => {
+    // steamrt64 запускает игру через steam-runtime-launch-client: у него меньший pid, и его
+    // командная строка содержит `… reaper SteamLaunch AppId=<appid> …` внутри `sh -c`, но
+    // детей у него нет — игра живёт под службой запуска.
+    addProcess(
+      "450",
+      "steam-runtime-launch-client --alongside-steam --forward-fd=152 -- " +
+        "/home/ubuntu/.local/share/Steam/steamrt64/pv-runtime/steam-runtime-steamrt/bin/steam-runtime-supervisor " +
+        "--terminate-when-signaled -- /bin/sh -c /usr/local/bin/cg-game-exit " +
+        "/home/ubuntu/.local/share/Steam/steamrt64/steam-launch-wrapper -- " +
+        `/home/ubuntu/.local/share/Steam/steamrt64/reaper SteamLaunch AppId=${APP_ID} -- x`,
+    );
+    addProcess(
+      REAPER_PID,
+      `/home/ubuntu/.local/share/Steam/steamrt64/reaper SteamLaunch AppId=${APP_ID} -- x`,
+    );
+    addProcess(
+      CLIENT_PID,
+      `/home/ubuntu/.local/share/Steam/steamrt64/steam -srt-logger-opened -silent -applaunch ${APP_ID}`,
+    );
+    setClientEnviron(CLIENT_PID);
+    setChildren(REAPER_PID, ["501"]);
+    setWindowsByPid("501", ["999"]);
+    setGeometry("999", 1920, 1080);
+    expect(stage()).toEqual({ stdout: "visible", exitCode: 0 });
+  });
+
   it("ignores windows smaller than 64x64", () => {
     addReaper();
     addClient();

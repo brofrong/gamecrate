@@ -126,8 +126,11 @@ case "${app_id}" in
 esac
 
 # Шаблон reaper — как gamePattern в SessionSupervisor.ts: якорь `( |$)`, чтобы AppId=10 не
-# совпадал с AppId=105.
-reaper_pattern="AppId=${app_id}( |\$)"
+# совпадал с AppId=105. Плюс начало строки `^<путь>/reaper `: 64-битный клиент (steamrt64)
+# запускает игру через steam-runtime-launch-client, чья командная строка содержит всю строку
+# запуска (`… reaper SteamLaunch AppId=<appid> …`) внутри `sh -c`, а pid у него меньше. Детей у
+# него нет (игра — под службой запуска), и окно игры по потомкам не находилось бы никогда.
+reaper_pattern="^[^ ]*/reaper .*AppId=${app_id}( |\$)"
 reaper_pid=$(pgrep -f "${reaper_pattern}" | head -1)
 
 # Клиент Steam — как в cg-steam-shutdown (не steam-runtime, не steamwebhelper).
