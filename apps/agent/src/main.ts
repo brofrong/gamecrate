@@ -6,11 +6,12 @@
 // сеть/5xx/401 агент пережидает повтором, неверные данные ответа — ошибка при
 // старте. Неверный формат PROFILE_KEY — тоже ошибка при старте (слой ProfileStore).
 import { BunRuntime } from "@effect/platform-bun";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { AgentConfig } from "./config";
 import { DockerClient } from "./DockerClient";
 import { Installer } from "./Installer";
 import { LogSink, loggerLayer } from "./logs/LogSink";
+import { shipPreviousRun } from "./logs/previousRun";
 import * as OrchestratorLink from "./OrchestratorLink";
 import { prefixTemplatesLayer } from "./PrefixTemplate";
 import { ProfileCommitter } from "./profile/ProfileCommitter";
@@ -18,6 +19,17 @@ import { ProfileStore } from "./profile/ProfileStore";
 import { SessionSupervisor } from "./SessionSupervisor";
 import { TunnelClient } from "./TunnelClient";
 import { WorkerMonitor } from "./WorkerMonitor";
+
+// Момент старта процесса — до сборки слоёв: граница «прошлый запуск / этот
+// запуск» для хвоста Docker-журнала `cg-agent` (Task 7).
+const startedAt = new Date();
+
+// Хвост прошлого запуска агента (Task 7) — фоном, своим фибером в скоупе
+// слоя: не задерживает подключение к оркестратору, нуждается в DockerClient
+// (ниже) и LogSink (ещё ниже), поэтому ставится раньше обоих.
+const previousRunLayer = Layer.effectDiscard(
+  shipPreviousRun(startedAt).pipe(Effect.forkScoped),
+);
 
 const Agent = OrchestratorLink.layer.pipe(
   // Каналы тоннеля стрима к Selkies сессий (нужен тот же супервизор).
@@ -32,6 +44,7 @@ const Agent = OrchestratorLink.layer.pipe(
   // Один ProfileCommitter на супервизор, установщик и соединение с оркестратором.
   Layer.provideMerge(ProfileCommitter.layer),
   Layer.provide(ProfileStore.layer),
+  Layer.provide(previousRunLayer),
   Layer.provide(DockerClient.layer),
   // Железо, версии и загрузка воркера для админки.
   Layer.provide(WorkerMonitor.layer),
