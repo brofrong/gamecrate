@@ -34,13 +34,7 @@ const managedTag = (installTag: string): string => `cg-managed=${installTag}`;
 export class SelectelError extends Schema.TaggedError<SelectelError>()(
   "SelectelError",
   {
-    kind: Schema.Literals([
-      "auth",
-      "quota",
-      "capacity",
-      "notConfigured",
-      "api",
-    ]),
+    kind: Schema.Literals(["auth", "quota", "capacity", "notConfigured", "api"]),
     message: Schema.String,
     status: Schema.NullOr(Schema.Int),
   },
@@ -136,10 +130,7 @@ interface SelectelShape {
   readonly getServer: (
     id: string,
   ) => Effect.Effect<Option.Option<ServerInfo>, SelectelError>;
-  readonly listServers: () => Effect.Effect<
-    ReadonlyArray<ServerInfo>,
-    SelectelError
-  >;
+  readonly listServers: () => Effect.Effect<ReadonlyArray<ServerInfo>, SelectelError>;
   readonly deleteServer: (id: string) => Effect.Effect<void, SelectelError>;
   readonly tagVolume: (
     id: string,
@@ -162,9 +153,7 @@ interface SelectelShape {
   >;
   readonly deleteFloatingIp: (id: string) => Effect.Effect<void, SelectelError>;
   readonly floatingIpQuota: () => Effect.Effect<number, SelectelError>;
-  readonly ensureInfra: (
-    tag: string,
-  ) => Effect.Effect<CloudInfra, SelectelError>;
+  readonly ensureInfra: (tag: string) => Effect.Effect<CloudInfra, SelectelError>;
   readonly tokenExpiresAt: () => Effect.Effect<Date | null, SelectelError>;
   /**
    * Консоль сервера (`os-getConsoleOutput`, Nova) — то же, что видно в веб-консоли
@@ -173,9 +162,7 @@ interface SelectelShape {
    * пустая строка, не ошибка: читать консоль перед окончательным удалением можно и
    * после того, как Nova начала его удалять.
    */
-  readonly consoleOutput: (
-    osServerId: string,
-  ) => Effect.Effect<string, SelectelError>;
+  readonly consoleOutput: (osServerId: string) => Effect.Effect<string, SelectelError>;
 }
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
@@ -187,9 +174,7 @@ const buildRequest = (
   body: unknown,
 ): HttpClientRequest.HttpClientRequest => {
   const base = HttpClientRequest.make(method)(url, { headers });
-  return body === undefined
-    ? base
-    : HttpClientRequest.bodyJsonUnsafe(base, body);
+  return body === undefined ? base : HttpClientRequest.bodyJsonUnsafe(base, body);
 };
 
 interface RawResponse {
@@ -219,11 +204,7 @@ const sendOnce = (
   client.execute(buildRequest(method, url, headers, body)).pipe(
     Effect.flatMap((response) =>
       response.text.pipe(
-        Effect.map((text) => ({
-          status: response.status,
-          text,
-          headers: response.headers,
-        })),
+        Effect.map((text) => ({ status: response.status, text, headers: response.headers })),
       ),
     ),
     Effect.timeout(`${REQUEST_TIMEOUT_SECONDS} seconds`),
@@ -246,12 +227,12 @@ interface TokenState {
 
 const TOKEN_EXPIRY_MARGIN_MS = 5 * 60 * 1000;
 
-const parseTokenBody = (text: string): { expiresAt: Date } | undefined => {
+const parseTokenBody = (
+  text: string,
+): { expiresAt: Date } | undefined => {
   const body = parseJsonSafe(text) as { token?: { expires_at?: string } };
   const expiresAtRaw = body.token?.expires_at;
-  return expiresAtRaw === undefined
-    ? undefined
-    : { expiresAt: new Date(expiresAtRaw) };
+  return expiresAtRaw === undefined ? undefined : { expiresAt: new Date(expiresAtRaw) };
 };
 
 /** Keystone: `POST auth/tokens` (домен — accountId, scope — проект), токен — `X-Subject-Token`. */
@@ -274,26 +255,14 @@ const passwordAuth = (
       scope: { project: { id: credentials.projectId } },
     },
   };
-  return sendOnce(
-    client,
-    "POST",
-    identityUrl("auth/tokens"),
-    {},
-    authBody,
-  ).pipe(
+  return sendOnce(client, "POST", identityUrl("auth/tokens"), {}, authBody).pipe(
     Effect.flatMap((response) => {
-      if (response.status >= 400)
-        return Effect.fail(classify(response.status, response.text));
+      if (response.status >= 400) return Effect.fail(classify(response.status, response.text));
       const subjectToken = response.headers["x-subject-token"];
       const parsed = parseTokenBody(response.text);
       if (subjectToken === undefined || parsed === undefined)
-        return Effect.fail(
-          apiError(response.status, "Selectel: Keystone не вернул токен"),
-        );
-      return Effect.succeed({
-        token: subjectToken,
-        expiresAt: parsed.expiresAt,
-      });
+        return Effect.fail(apiError(response.status, "Selectel: Keystone не вернул токен"));
+      return Effect.succeed({ token: subjectToken, expiresAt: parsed.expiresAt });
     }),
   );
 };
@@ -311,13 +280,10 @@ const probeToken = (
     undefined,
   ).pipe(
     Effect.flatMap((response) => {
-      if (response.status >= 400)
-        return Effect.fail(classify(response.status, response.text));
+      if (response.status >= 400) return Effect.fail(classify(response.status, response.text));
       const parsed = parseTokenBody(response.text);
       if (parsed === undefined)
-        return Effect.fail(
-          apiError(response.status, "Selectel: Keystone не вернул срок токена"),
-        );
+        return Effect.fail(apiError(response.status, "Selectel: Keystone не вернул срок токена"));
       return Effect.succeed({ token, expiresAt: parsed.expiresAt });
     }),
   );
@@ -441,8 +407,7 @@ const notConfiguredShape: SelectelShape = {
   consoleOutput: () => Effect.fail(notConfiguredError()),
 };
 
-const toBase64 = (text: string): string =>
-  Buffer.from(text, "utf8").toString("base64");
+const toBase64 = (text: string): string => Buffer.from(text, "utf8").toString("base64");
 
 /** Правила входа группы безопасности серверов облака: UDP-порты Selkies и ICMP. */
 const securityGroupRules: ReadonlyArray<Record<string, unknown>> = [
@@ -458,11 +423,7 @@ const makeConfigured = (
   const auth = makeAuthenticator(client, credentials);
   const projectId = credentials.projectId;
 
-  const req = <T>(
-    method: Method,
-    path: string,
-    body?: unknown,
-  ): Effect.Effect<T, SelectelError> =>
+  const req = <T>(method: Method, path: string, body?: unknown): Effect.Effect<T, SelectelError> =>
     execAuthed(client, auth, method, apiUrl(region, path), body).pipe(
       Effect.flatMap((response) =>
         response.status >= 400
@@ -472,37 +433,20 @@ const makeConfigured = (
     );
 
   /** Удаление: 404 — успех (как требует задача), другие ошибки — наружу. */
-  const reqAllowMissing = (
-    method: Method,
-    path: string,
-  ): Effect.Effect<void, SelectelError> =>
+  const reqAllowMissing = (method: Method, path: string): Effect.Effect<void, SelectelError> =>
     req(method, path).pipe(
       Effect.asVoid,
-      Effect.catch((error) =>
-        error.status === 404 ? Effect.void : Effect.fail(error),
-      ),
+      Effect.catch((error) => (error.status === 404 ? Effect.void : Effect.fail(error))),
     );
 
-  const reqOption = <T>(
-    method: Method,
-    path: string,
-  ): Effect.Effect<Option.Option<T>, SelectelError> =>
+  const reqOption = <T>(method: Method, path: string): Effect.Effect<Option.Option<T>, SelectelError> =>
     req<T>(method, path).pipe(
       Effect.map(Option.some),
-      Effect.catch((error) =>
-        error.status === 404
-          ? Effect.succeed(Option.none<T>())
-          : Effect.fail(error),
-      ),
+      Effect.catch((error) => (error.status === 404 ? Effect.succeed(Option.none<T>()) : Effect.fail(error))),
     );
 
-  const putTag = (
-    resourcePath: string,
-    tag: string,
-  ): Effect.Effect<void, SelectelError> =>
-    req("PUT", `${resourcePath}/tags/${encodeURIComponent(tag)}`).pipe(
-      Effect.asVoid,
-    );
+  const putTag = (resourcePath: string, tag: string): Effect.Effect<void, SelectelError> =>
+    req("PUT", `${resourcePath}/tags/${encodeURIComponent(tag)}`).pipe(Effect.asVoid);
 
   /**
    * Создание платного объекта и его последующая обработка (тег, доп. шаги) — два отдельных
@@ -540,9 +484,7 @@ const makeConfigured = (
           subnet_id: subnetId,
         }).pipe(
           Effect.catch(() => Effect.void),
-          Effect.flatMap(() =>
-            req("DELETE", `network/v2.0/routers/${routerId}`),
-          ),
+          Effect.flatMap(() => req("DELETE", `network/v2.0/routers/${routerId}`)),
           Effect.catch(() => Effect.void),
           Effect.flatMap(() => Effect.fail(error)),
         ),
@@ -561,23 +503,14 @@ const makeConfigured = (
       Effect.flatMap(({ floatingip }) =>
         withCleanupOnFailure(
           `network/v2.0/floatingips/${floatingip.id}`,
-          putTag(
-            `network/v2.0/floatingips/${floatingip.id}`,
-            managedTag(tag),
-          ).pipe(
-            Effect.as({
-              id: floatingip.id,
-              address: floatingip.floating_ip_address,
-            }),
+          putTag(`network/v2.0/floatingips/${floatingip.id}`, managedTag(tag)).pipe(
+            Effect.as({ id: floatingip.id, address: floatingip.floating_ip_address }),
           ),
         ),
       ),
     );
 
-  const associateFloatingIp = (
-    fipId: string,
-    serverId: string,
-  ): Effect.Effect<void, SelectelError> =>
+  const associateFloatingIp = (fipId: string, serverId: string): Effect.Effect<void, SelectelError> =>
     req<{ ports: ReadonlyArray<{ id: string }> }>(
       "GET",
       `network/v2.0/ports?device_id=${encodeURIComponent(serverId)}`,
@@ -585,12 +518,12 @@ const makeConfigured = (
       Effect.flatMap(({ ports }) => {
         const port = ports[0];
         if (port === undefined)
-          return Effect.fail(
-            apiError(null, `Selectel: у сервера ${serverId} нет порта`),
-          );
-        return req("PUT", `network/v2.0/floatingips/${fipId}`, {
-          floatingip: { port_id: port.id },
-        });
+          return Effect.fail(apiError(null, `Selectel: у сервера ${serverId} нет порта`));
+        return req(
+          "PUT",
+          `network/v2.0/floatingips/${fipId}`,
+          { floatingip: { port_id: port.id } },
+        );
       }),
       Effect.asVoid,
     );
@@ -627,9 +560,7 @@ const makeConfigured = (
     readonly status: string;
     readonly metadata?: Record<string, string>;
     readonly fault?: { readonly message?: string } | null;
-    readonly "os-extended-volumes:volumes_attached"?: ReadonlyArray<{
-      readonly id: string;
-    }>;
+    readonly "os-extended-volumes:volumes_attached"?: ReadonlyArray<{ readonly id: string }>;
   }
 
   const toServerInfo = (server: NovaServerJson): ServerInfo => ({
@@ -637,28 +568,19 @@ const makeConfigured = (
     name: server.name,
     status: server.status,
     metadata: server.metadata ?? {},
-    volumeIds: (server["os-extended-volumes:volumes_attached"] ?? []).map(
-      (volume) => volume.id,
-    ),
+    volumeIds: (server["os-extended-volumes:volumes_attached"] ?? []).map((volume) => volume.id),
     fault: server.fault?.message ?? null,
   });
 
-  const getServer = (
-    id: string,
-  ): Effect.Effect<Option.Option<ServerInfo>, SelectelError> =>
-    reqOption<{ server: NovaServerJson }>(
-      "GET",
-      `compute/v2.1/servers/${id}`,
-    ).pipe(Effect.map(Option.map(({ server }) => toServerInfo(server))));
+  const getServer = (id: string): Effect.Effect<Option.Option<ServerInfo>, SelectelError> =>
+    reqOption<{ server: NovaServerJson }>("GET", `compute/v2.1/servers/${id}`).pipe(
+      Effect.map(Option.map(({ server }) => toServerInfo(server))),
+    );
 
-  const listServers = (): Effect.Effect<
-    ReadonlyArray<ServerInfo>,
-    SelectelError
-  > =>
-    req<{ servers: ReadonlyArray<NovaServerJson> }>(
-      "GET",
-      "compute/v2.1/servers/detail",
-    ).pipe(Effect.map(({ servers }) => servers.map(toServerInfo)));
+  const listServers = (): Effect.Effect<ReadonlyArray<ServerInfo>, SelectelError> =>
+    req<{ servers: ReadonlyArray<NovaServerJson> }>("GET", "compute/v2.1/servers/detail").pipe(
+      Effect.map(({ servers }) => servers.map(toServerInfo)),
+    );
 
   const deleteServer = (id: string): Effect.Effect<void, SelectelError> =>
     reqAllowMissing("DELETE", `compute/v2.1/servers/${id}`);
@@ -667,31 +589,17 @@ const makeConfigured = (
     id: string,
     metadata: Readonly<Record<string, string>>,
   ): Effect.Effect<void, SelectelError> =>
-    req("PUT", `volume/v3/volumes/${id}/metadata`, { metadata }).pipe(
-      Effect.asVoid,
-    );
+    req("PUT", `volume/v3/volumes/${id}/metadata`, { metadata }).pipe(Effect.asVoid);
 
   const listVolumes = (): Effect.Effect<
-    ReadonlyArray<{
-      id: string;
-      status: string;
-      metadata: Readonly<Record<string, string>>;
-    }>,
+    ReadonlyArray<{ id: string; status: string; metadata: Readonly<Record<string, string>> }>,
     SelectelError
   > =>
     req<{
-      volumes: ReadonlyArray<{
-        id: string;
-        status: string;
-        metadata?: Record<string, string>;
-      }>;
+      volumes: ReadonlyArray<{ id: string; status: string; metadata?: Record<string, string> }>;
     }>("GET", "volume/v3/volumes/detail").pipe(
       Effect.map(({ volumes }) =>
-        volumes.map((volume) => ({
-          id: volume.id,
-          status: volume.status,
-          metadata: volume.metadata ?? {},
-        })),
+        volumes.map((volume) => ({ id: volume.id, status: volume.status, metadata: volume.metadata ?? {} })),
       ),
     );
 
@@ -710,10 +618,7 @@ const makeConfigured = (
         floating_ip_address: string;
         port_id: string | null;
       }>;
-    }>(
-      "GET",
-      `network/v2.0/floatingips?tags=${encodeURIComponent(managedTag(tag))}`,
-    ).pipe(
+    }>("GET", `network/v2.0/floatingips?tags=${encodeURIComponent(managedTag(tag))}`).pipe(
       Effect.map(({ floatingips }) =>
         floatingips.map((entry) => ({
           id: entry.id,
@@ -727,10 +632,9 @@ const makeConfigured = (
     reqAllowMissing("DELETE", `network/v2.0/floatingips/${id}`);
 
   const floatingIpQuota = (): Effect.Effect<number, SelectelError> =>
-    req<{ quota: { floatingip: number } }>(
-      "GET",
-      `network/v2.0/quotas/${projectId}`,
-    ).pipe(Effect.map(({ quota }) => quota.floatingip));
+    req<{ quota: { floatingip: number } }>("GET", `network/v2.0/quotas/${projectId}`).pipe(
+      Effect.map(({ quota }) => quota.floatingip),
+    );
 
   const tokenExpiresAt = (): Effect.Effect<Date | null, SelectelError> =>
     Effect.sync(() => auth.expiresAt());
@@ -740,9 +644,7 @@ const makeConfigured = (
       "os-getConsoleOutput": {},
     }).pipe(
       Effect.map((body) => body.output),
-      Effect.catch((error) =>
-        error.status === 404 ? Effect.succeed("") : Effect.fail(error),
-      ),
+      Effect.catch((error) => (error.status === 404 ? Effect.succeed("") : Effect.fail(error))),
     );
 
   const findExternalNetwork = (): Effect.Effect<string, SelectelError> =>
@@ -753,12 +655,7 @@ const makeConfigured = (
       Effect.flatMap(({ networks }) => {
         const network = networks[0];
         return network === undefined
-          ? Effect.fail(
-              apiError(
-                null,
-                "Selectel: внешняя сеть (router:external=true) не найдена",
-              ),
-            )
+          ? Effect.fail(apiError(null, "Selectel: внешняя сеть (router:external=true) не найдена"))
           : Effect.succeed(network.id);
       }),
     );
@@ -771,30 +668,22 @@ const makeConfigured = (
       Effect.flatMap(({ networks }) => {
         const existing = networks[0];
         if (existing !== undefined) return Effect.succeed(existing.id);
-        return req<{ network: { id: string } }>(
-          "POST",
-          "network/v2.0/networks",
-          {
-            network: { name: `cg-${tag}` },
-          },
-        ).pipe(
+        return req<{ network: { id: string } }>("POST", "network/v2.0/networks", {
+          network: { name: `cg-${tag}` },
+        }).pipe(
           Effect.flatMap(({ network }) =>
             withCleanupOnFailure(
               `network/v2.0/networks/${network.id}`,
-              putTag(
-                `network/v2.0/networks/${network.id}`,
-                managedTag(tag),
-              ).pipe(Effect.as(network.id)),
+              putTag(`network/v2.0/networks/${network.id}`, managedTag(tag)).pipe(
+                Effect.as(network.id),
+              ),
             ),
           ),
         );
       }),
     );
 
-  const ensureSubnet = (
-    tag: string,
-    networkId: string,
-  ): Effect.Effect<string, SelectelError> =>
+  const ensureSubnet = (tag: string, networkId: string): Effect.Effect<string, SelectelError> =>
     req<{ subnets: ReadonlyArray<{ id: string }> }>(
       "GET",
       `network/v2.0/subnets?tags=${encodeURIComponent(managedTag(tag))}`,
@@ -836,27 +725,19 @@ const makeConfigured = (
         const existing = routers[0];
         if (existing !== undefined) return Effect.succeed(existing.id);
         return req<{ router: { id: string } }>("POST", "network/v2.0/routers", {
-          router: {
-            name: `cg-${tag}`,
-            external_gateway_info: { network_id: externalNetworkId },
-          },
+          router: { name: `cg-${tag}`, external_gateway_info: { network_id: externalNetworkId } },
         }).pipe(
           Effect.flatMap(({ router }) =>
             withRouterCleanupOnFailure(
               router.id,
               subnetId,
-              req(
-                "PUT",
-                `network/v2.0/routers/${router.id}/add_router_interface`,
-                {
-                  subnet_id: subnetId,
-                },
-              ).pipe(
+              req("PUT", `network/v2.0/routers/${router.id}/add_router_interface`, {
+                subnet_id: subnetId,
+              }).pipe(
                 Effect.flatMap(() =>
-                  putTag(
-                    `network/v2.0/routers/${router.id}`,
-                    managedTag(tag),
-                  ).pipe(Effect.as(router.id)),
+                  putTag(`network/v2.0/routers/${router.id}`, managedTag(tag)).pipe(
+                    Effect.as(router.id),
+                  ),
                 ),
               ),
             ),
@@ -865,9 +746,7 @@ const makeConfigured = (
       }),
     );
 
-  const ensureSecurityGroup = (
-    tag: string,
-  ): Effect.Effect<string, SelectelError> =>
+  const ensureSecurityGroup = (tag: string): Effect.Effect<string, SelectelError> =>
     req<{ security_groups: ReadonlyArray<{ id: string }> }>(
       "GET",
       `network/v2.0/security-groups?tags=${encodeURIComponent(managedTag(tag))}`,
@@ -875,16 +754,9 @@ const makeConfigured = (
       Effect.flatMap(({ security_groups: groups }) => {
         const existing = groups[0];
         if (existing !== undefined) return Effect.succeed(existing.id);
-        return req<{ security_group: { id: string } }>(
-          "POST",
-          "network/v2.0/security-groups",
-          {
-            security_group: {
-              name: `cg-${tag}`,
-              description: "GameCrate cloud autoscale",
-            },
-          },
-        ).pipe(
+        return req<{ security_group: { id: string } }>("POST", "network/v2.0/security-groups", {
+          security_group: { name: `cg-${tag}`, description: "GameCrate cloud autoscale" },
+        }).pipe(
           Effect.flatMap(({ security_group }) =>
             withCleanupOnFailure(
               `network/v2.0/security-groups/${security_group.id}`,
@@ -903,10 +775,9 @@ const makeConfigured = (
                 { discard: true },
               ).pipe(
                 Effect.flatMap(() =>
-                  putTag(
-                    `network/v2.0/security-groups/${security_group.id}`,
-                    managedTag(tag),
-                  ).pipe(Effect.as(security_group.id)),
+                  putTag(`network/v2.0/security-groups/${security_group.id}`, managedTag(tag)).pipe(
+                    Effect.as(security_group.id),
+                  ),
                 ),
               ),
             ),
@@ -922,13 +793,7 @@ const makeConfigured = (
       const subnetId = yield* ensureSubnet(tag, networkId);
       const routerId = yield* ensureRouter(tag, externalNetworkId, subnetId);
       const securityGroupId = yield* ensureSecurityGroup(tag);
-      return {
-        networkId,
-        subnetId,
-        routerId,
-        securityGroupId,
-        externalNetworkId,
-      };
+      return { networkId, subnetId, routerId, securityGroupId, externalNetworkId };
     });
 
   return {

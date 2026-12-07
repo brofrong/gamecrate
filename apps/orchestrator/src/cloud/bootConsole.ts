@@ -6,12 +6,18 @@
 // отметками времени `HH:MM:SS`. Читается с начала при каждом опросе —
 // `insertBootLines` (Task 2) сам отсекает уже сохранённые строки.
 import { Db, insertBootLines } from "@cg/db";
+import { maskSecrets, truncateLine } from "@cg/rpc";
 import { Effect } from "effect";
 import { stripVTControlCharacters } from "node:util";
 import { Selectel, SelectelError } from "./Selectel";
 
-/** Строка консоли, которую `userData`/`stampLines` ставит перед каждой строкой лога. */
-const STAMPED_LINE = /^(\d\d):(\d\d):(\d\d) (.*)$/;
+/**
+ * Строка консоли, которую `userData`/`stampLines` ставит перед каждой строкой
+ * лога. Время проверяется диапазоном (00–23:00–59:00–59) — строка, где цифры
+ * есть, но это не время (например, искажённая консоль), не штамп, идёт как
+ * обычная строка целиком.
+ */
+const STAMPED_LINE = /^([01]\d|2[0-3]):([0-5]\d):([0-5]\d) (.*)$/;
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -69,9 +75,17 @@ export const parseConsole = (
 /**
  * Читает консоль облачного сервера `osServerId` и сохраняет её строки за
  * `name` (`cloudServer`/`workerId` строки лога — имя сервера, не воркера:
- * воркер может ещё не существовать, если агент не подключился). Ошибка
- * Selectel (сервер уже удалён между проверкой и чтением, сбой API) —
- * предупреждение в лог, чтение следующего раза попробует снова; не падает.
+ * воркер может ещё не существовать, если агент не подключился). Каждая
+ * строка маскируется и обрезается тем же путём, что и строки с агента
+ * (`maskSecrets` + `truncateLine`, `ingest.ts`) — консоль несёт вывод
+ * `install.sh`, где может мелькнуть токен воркера или пароль из `userData`.
+ *
+ * Не падает и не кидает дефект ни при каком сбое — ни Selectel (сервер уже
+ * удалён между проверкой и чтением, сбой API), ни хранения (`insertBootLines`
+ * сам превращает ошибку БД в дефект, `Effect.orDie`): каждый вызывающий код
+ * (`prepareDelete`, `advance` booting→ready, сверка сирот) должен считать эту
+ * функцию безопасной и не оборачивать её сам. Оба случая — предупреждение в
+ * лог, следующее чтение (если до него дойдёт) попробует снова.
  */
 export const captureBootConsole = (
   name: string,
@@ -81,13 +95,23 @@ export const captureBootConsole = (
   Effect.gen(function* () {
     const selectel = yield* Selectel;
     const text = yield* selectel.consoleOutput(osServerId);
-    yield* insertBootLines(name, parseConsole(text, now));
+    const lines = parseConsole(text, now).map((line) => ({
+      at: line.at,
+      message: truncateLine(maskSecrets(line.message)),
+    }));
+    yield* insertBootLines(name, lines);
   }).pipe(
     Effect.catch((error: SelectelError) =>
       Effect.logWarning("Cloud console read failed", {
         name,
         kind: error.kind,
         message: error.message,
+      }),
+    ),
+    Effect.catchDefect((defect) =>
+      Effect.logWarning("Cloud console store failed", {
+        name,
+        error: String(defect),
       }),
     ),
   );

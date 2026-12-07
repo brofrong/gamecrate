@@ -70,6 +70,12 @@ describe("parseConsole", () => {
     const result = parseConsole("g�rbled\n", readAt);
     expect(result).toEqual([{ at: readAt, message: "g�rbled" }]);
   });
+
+  it("treats out-of-range digits as a plain line, not a stamp", () => {
+    const readAt = new Date("2026-12-07T10:20:00.000Z");
+    const result = parseConsole("99:99:99 x\n", readAt);
+    expect(result).toEqual([{ at: readAt, message: "99:99:99 x" }]);
+  });
 });
 
 describe("captureBootConsole", () => {
@@ -130,6 +136,33 @@ describe("captureBootConsole", () => {
           kind: "api",
           message: "сервер пропал",
         });
+      }),
+    ));
+
+  it("masks secrets in console lines before storing them", () =>
+    runBoot((sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const server = yield* (yield* Selectel).createServer(
+          orderReq("sel-secret1"),
+        );
+        sel.setConsole(
+          server.id,
+          "10:00:00 enroll token=cgw_abcdefghijklmnopqrstuvwx ok\n",
+        );
+
+        yield* captureBootConsole(
+          "sel-secret1",
+          server.id,
+          new Date("2026-12-07T10:05:00.000Z"),
+        );
+
+        const rows = yield* db
+          .select()
+          .from(logs)
+          .where(eq(logs.cloudServer, "sel-secret1"));
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.message).toBe("enroll token=*** ok");
       }),
     ));
 });
