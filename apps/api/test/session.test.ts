@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import {
   cloudServers,
   Db,
+  gamestoreApps,
   games,
   installJobs,
   installStageMarks,
@@ -454,6 +455,26 @@ describe("session rpc", () => {
     );
   });
 
+  it("view reports stopRequested after session.stop while still playing", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const rpc = yield* client;
+        const { id } = yield* rpc["session.start"]({ appId: 10 });
+        yield* setSession(id, { state: "playing" });
+        const before = yield* rpc["session.active"]();
+        yield* rpc["session.stop"]({ sessionId: id });
+        const after = yield* rpc["session.active"]();
+        return { before, after };
+      }),
+    );
+    expect(result.before?.stopRequested).toBe(false);
+    expect(result.after).toMatchObject({
+      stopRequested: true,
+      state: "playing",
+    });
+  });
+
   it("playedSeconds sums only billable segments", async () => {
     const view = await run(
       Effect.gen(function* () {
@@ -708,6 +729,41 @@ describe("session rpc", () => {
       installStage: null,
       hadInstall: true,
     });
+  });
+
+  it("installExpected is true while queued for a game that is installed nowhere", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const db = yield* Db;
+        const rpc = yield* client;
+        const { id } = yield* rpc["session.start"]({ appId: 10 });
+        const queuedMissing = yield* rpc["session.active"]();
+        yield* db.insert(gamestoreApps).values({
+          workerId: "w1",
+          appId: 10,
+          sizeBytes: 100,
+          buildId: "1",
+        });
+        const queuedReady = yield* rpc["session.active"]();
+        yield* setSession(id, { state: "starting" });
+        const starting = yield* rpc["session.active"]();
+        const jobId = crypto.randomUUID();
+        yield* db.insert(installJobs).values({
+          id: jobId,
+          appId: 10,
+          userId: alice.id,
+          state: "queued",
+        });
+        yield* setSession(id, { state: "queued", installJobId: jobId });
+        const queuedWithJob = yield* rpc["session.active"]();
+        return { queuedMissing, queuedReady, starting, queuedWithJob };
+      }),
+    );
+    expect(result.queuedMissing?.installExpected).toBe(true);
+    expect(result.queuedReady?.installExpected).toBe(false);
+    expect(result.starting?.installExpected).toBe(false);
+    expect(result.queuedWithJob?.installExpected).toBe(false);
   });
 
   it("watch view carries timing with server marks", async () => {

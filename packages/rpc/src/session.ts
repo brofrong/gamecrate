@@ -25,6 +25,15 @@ export const isTerminalSessionState = (state: SessionState): boolean =>
   state === "ended" || state === "failed";
 
 /**
+ * Сессия доигрывает последний отрезок перед остановкой: пользователь (или
+ * админ) попросил остановить (`stopRequested`, состояние может быть ещё
+ * `playing`/`idle_warning`/…), или оркестратор уже останавливает её
+ * (`state === "stopping"`).
+ */
+export const isFinishing = (view: SessionView): boolean =>
+  view.stopRequested || view.state === "stopping";
+
+/**
  * Этап запуска уже установленной игры до появления её окна (экран загрузки,
  * спека §2 «Этапы»): `computer` — готовим компьютер (контейнер создаётся и
  * стартует, профиль восстанавливается), `steam` — запускаем Steam (контейнер
@@ -153,6 +162,14 @@ export type SessionLimitView = typeof SessionLimitView.Type;
  *   уже посчитал позицию (`sessions.queue_position`); иначе null.
  * - `limit` — срок, когда сессию пора останавливать по лимиту тарифа (спека §3), только в
  *   `playing`/`idle_warning`; иначе null (в т. ч. когда у тарифа лимитов вовсе нет).
+ * - `stopRequested` — у сессии есть `stop_requested_at`: остановку попросили
+ *   (игрок или админ), но она может быть ещё активна (например, `playing`) —
+ *   оркестратор остановит её своим тиком. См. `isFinishing`.
+ * - `installExpected` — сессия `queued`, у неё ещё нет своей задачи установки
+ *   (`installJobId === null`) и облачный статус игры (`CloudRepo.cloudStatuses`)
+ *   не `Ready` — почти наверняка перед запуском придётся ставить игру (экран
+ *   загрузки может сразу показать шаг установки); иначе `false` (в т. ч. всегда
+ *   для своих игр — их облачный статус всегда `Ready`).
  */
 export const SessionView = Schema.Struct({
   id: Schema.String,
@@ -174,6 +191,8 @@ export const SessionView = Schema.Struct({
   createdAt: Schema.String,
   queue: Schema.NullOr(SessionQueue),
   limit: Schema.NullOr(SessionLimitView),
+  stopRequested: Schema.Boolean,
+  installExpected: Schema.Boolean,
 });
 export type SessionView = typeof SessionView.Type;
 

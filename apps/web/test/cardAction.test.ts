@@ -21,6 +21,8 @@ const session: SessionView = {
   createdAt: "2026-10-23T00:00:00.000Z",
   queue: null,
   limit: null,
+  stopRequested: false,
+  installExpected: false,
 };
 
 const basePlay: LibraryPlay = {

@@ -27,6 +27,8 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}): SessionVie
   createdAt: "2026-11-16T10:00:00.000Z",
   queue: null,
   limit: null,
+  stopRequested: false,
+  installExpected: false,
   ...patch,
 });
 

@@ -45,6 +45,7 @@ import {
 } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { loadSessionSettings } from "../admin/settings";
+import * as CloudRepo from "../library/CloudRepo";
 import * as StageNorms from "./StageNorms";
 
 // Состояния в `@cg/db` и `@cg/rpc` — один и тот же список строк.
@@ -95,6 +96,7 @@ const sessionWithGame = {
   queueEtaMinutes: sessions.queueEtaMinutes,
   queueCloudSince: sessions.queueCloudSince,
   limitGraceUntil: sessions.limitGraceUntil,
+  stopRequestedAt: sessions.stopRequestedAt,
 };
 
 type SessionWithGame = {
@@ -117,6 +119,7 @@ type SessionWithGame = {
   readonly queueEtaMinutes: number | null;
   readonly queueCloudSince: Date | null;
   readonly limitGraceUntil: Date | null;
+  readonly stopRequestedAt: Date | null;
 };
 
 /** Сессии с названием игры, отобранные по `where`. */
@@ -335,6 +338,22 @@ const limitOf = (row: SessionWithGame, now: Date) =>
     } satisfies SessionLimitView;
   });
 
+/**
+ * `SessionView.installExpected`: только в `queued` без своей задачи установки
+ * (`installJobId === null` — пока задачи нет, оркестратор решит на своём
+ * тике), когда облачный статус игры (`CloudRepo.cloudStatuses`) не `Ready` —
+ * почти наверняка перед запуском придётся ставить игру. Своя игра всегда
+ * `Ready` → `false`. Запрос к `cloudStatuses` делается только для `queued` —
+ * в остальных состояниях он не нужен (`toView` синхронно читает строку в
+ * других случаях).
+ */
+const installExpectedOf = (row: SessionWithGame) =>
+  Effect.gen(function* () {
+    if (row.state !== "queued" || row.installJobId !== null) return false;
+    const statuses = yield* CloudRepo.cloudStatuses([row.appId]);
+    return CloudRepo.cloudStatusOf(statuses, row.appId)._tag !== "Ready";
+  });
+
 /** `SessionView` из строки: игровое время и (в `idle_warning`) срок автозакрытия. */
 const toView = (row: SessionWithGame) =>
   Effect.gen(function* () {
@@ -369,6 +388,8 @@ const toView = (row: SessionWithGame) =>
       createdAt: row.createdAt.toISOString(),
       queue: yield* queueOf(row),
       limit: yield* limitOf(row, now),
+      stopRequested: row.stopRequestedAt !== null,
+      installExpected: yield* installExpectedOf(row),
     } satisfies SessionView;
   });
 
