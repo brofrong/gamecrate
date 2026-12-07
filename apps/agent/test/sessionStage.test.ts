@@ -27,6 +27,7 @@ const APP_ID = "1966900";
 const REAPER_PID = "500";
 const CLIENT_PID = "600";
 const WRAPPER_PID = "800";
+const EGS_WRAPPER_PID = "900";
 
 let dir: string;
 let bin: string;
@@ -35,6 +36,7 @@ let xdotoolDir: string;
 let xwininfoDir: string;
 let procDir: string;
 let home: string;
+let egsStageFile: string;
 let processes: string[];
 
 const writeExecutable = (path: string, content: string) => {
@@ -99,6 +101,13 @@ const addReaper = () =>
 const addWrapper = () =>
   addProcess(WRAPPER_PID, "/usr/local/bin/cg-game-exit /opt/cg-game/run");
 
+// Обёртка EGS-игры (план «Epic Games Store»): `cg-game-exit` запускает `cg-egs-launch`, у неё
+// есть промежуточный этап prepare/loading — файл этапа (см. ниже setEgsStage).
+const addEgsWrapper = () =>
+  addProcess(EGS_WRAPPER_PID, "/usr/local/bin/cg-game-exit /usr/local/bin/cg-egs-launch");
+
+const setEgsStage = (content: string) => writeFileSync(egsStageFile, content);
+
 const stage = (appId: string = APP_ID) => {
   const result = Bun.spawnSync(["bash", script, appId], {
     env: {
@@ -107,6 +116,7 @@ const stage = (appId: string = APP_ID) => {
       FAKE_XDOTOOL_DIR: xdotoolDir,
       FAKE_XWININFO_DIR: xwininfoDir,
       CG_STAGE_PROC: procDir,
+      CG_EGS_STAGE_FILE: egsStageFile,
       HOME: home,
     },
   });
@@ -121,6 +131,7 @@ beforeEach(() => {
   xwininfoDir = join(dir, "xwininfo");
   procDir = join(dir, "proc");
   home = join(dir, "home");
+  egsStageFile = join(dir, "egs-stage");
   processes = [];
   mkdirSync(bin);
   mkdirSync(pgrepDir);
@@ -357,5 +368,35 @@ describe("cg-session-stage", () => {
     setWindowsByPid("801", ["999"]);
     setGeometry("999", 1920, 1080);
     expect(stage("--own")).toEqual({ stdout: "visible", exitCode: 0 });
+  });
+
+  it("egs stage without wrapper prints computer", () => {
+    expect(stage("--egs")).toEqual({ stdout: "computer", exitCode: 0 });
+  });
+
+  it("egs stage: prepare/loading by the stage file while wrapper runs", () => {
+    addEgsWrapper();
+    // Файла этапа ещё нет (cg-egs-launch его ещё не создал) — считаем prepare.
+    expect(stage("--egs")).toEqual({ stdout: "prepare", exitCode: 0 });
+
+    setEgsStage("loading");
+    expect(stage("--egs")).toEqual({ stdout: "loading", exitCode: 0 });
+
+    setEgsStage("prepare");
+    expect(stage("--egs")).toEqual({ stdout: "prepare", exitCode: 0 });
+
+    // Устаревшее/неизвестное содержимое — тоже prepare, а не падение.
+    setEgsStage("garbage");
+    expect(stage("--egs")).toEqual({ stdout: "prepare", exitCode: 0 });
+  });
+
+  it("egs stage: visible with a big window regardless of the stage file", () => {
+    addEgsWrapper();
+    setEgsStage("loading");
+    setChildren(EGS_WRAPPER_PID, ["901"]);
+    setClientEnviron(EGS_WRAPPER_PID);
+    setWindowsByPid("901", ["999"]);
+    setGeometry("999", 1920, 1080);
+    expect(stage("--egs")).toEqual({ stdout: "visible", exitCode: 0 });
   });
 });

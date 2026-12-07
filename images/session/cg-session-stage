@@ -2,6 +2,7 @@
 # Этап запуска игры в сессии. Печатает одно слово и выходит с 0:
 #   $1 — число (appid)  — Steam-игра: steam | login | prepare | loading | visible
 #   $1 = --own          — своя игра (план «свои игры»): computer | loading | visible
+#   $1 = --egs          — EGS-игра (план «Epic Games Store»): computer | prepare | loading | visible
 # $1 не число и не --own — exit 2. Агент зовёт `docker exec <container> cg-session-stage <appid>`
 # (или `cg-session-stage --own`) раз в 2 с (план «экран загрузки», §4.1) и показывает этап на сайте.
 #
@@ -34,6 +35,17 @@
 #   computer — иначе: обёртки нет (контейнер только стартует).
 # Шаблон обёртки, как AppId=<appid> выше, собирается внутри скрипта (как reaper_pattern), чтобы
 # argv скрипта (`--own`) с ним не совпал буквально.
+#
+# EGS-игра — тоже без Steam и reaper, но запускается `cg-launch` через ту же обёртку `cg-game-exit`,
+# что своя игра, другим путём — `cg-game-exit /usr/local/bin/cg-egs-launch` (CG_GAME=cg-egs-launch,
+# план «Epic Games Store»): у неё, в отличие от своей игры, есть промежуточный этап `prepare`
+# (вход Legendary и виртуальный рабочий стол Wine до запуска самой игры), узнать про него по
+# процессам нечем, поэтому источник — файл этапа `cg-egs-launch` (CG_EGS_STAGE_FILE, по умолчанию
+# /tmp/cg-egs-stage; его пишет сам cg-egs-launch):
+#   visible  — у потомка обёртки есть видимое окно ≥ 64×64 (как у своей игры);
+#   prepare | loading — обёртка жива, окна ещё нет: содержимое файла этапа, если это одно из этих
+#              двух слов, иначе (файла нет, он пуст или устарел) — prepare;
+#   computer — иначе: обёртки нет (контейнер только стартует, Legendary ещё не запущен).
 #
 # CG_STAGE_PROC — другой корень вместо /proc (тесты). HOME — из окружения (его задаёт агент/тест).
 #
@@ -111,6 +123,28 @@ if [ "${1:-}" = "--own" ]; then
   fi
   if [ -n "${wrapper_pid}" ]; then
     echo loading
+    exit 0
+  fi
+  echo computer
+  exit 0
+fi
+
+if [ "${1:-}" = "--egs" ]; then
+  wrapper_pattern='cg-game-exit /usr/local/bin/cg-egs-launch( |$)'
+  wrapper_pid=$(pgrep -f "${wrapper_pattern}" | head -1)
+
+  if use_x11_env_of "${wrapper_pid}" && descendant_window_visible "${wrapper_pid}"; then
+    echo visible
+    exit 0
+  fi
+  if [ -n "${wrapper_pid}" ]; then
+    stage_file="${CG_EGS_STAGE_FILE:-/tmp/cg-egs-stage}"
+    content=""
+    [ -r "${stage_file}" ] && content=$(cat "${stage_file}" 2>/dev/null)
+    case "${content}" in
+      prepare | loading) echo "${content}" ;;
+      *) echo prepare ;;
+    esac
     exit 0
   fi
   echo computer

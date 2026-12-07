@@ -1,0 +1,82 @@
+#!/bin/bash
+# Запуск EGS-игры: CG_GAME=/usr/local/bin/cg-egs-launch, его зовёт автостарт labwc через
+# cg-game-exit (cg-launch, план «свои игры») — Steam тут не участвует, своя ветка в cg-launch не
+# нужна.
+#
+# Код обмена Epic — файл /var/lib/cg-egs/exchange-code (CG_EGS_CODE_FILE — другой путь, тесты):
+# кладёт агент перед стартом контейнера, этот скрипт читает и сразу удаляет (использован один раз —
+# повторный запуск требует нового кода от агента). LEGENDARY_CONFIG_PATH даёт агент (tmpfs, пуст при
+# каждом старте контейнера): Legendary в нём ничего не знает об игре, поэтому перед входом
+# `cg-egs-meta launch-config` переносит в него состояние, сохранённое при установке
+# (<игра>/.cg-egs/{installed.json,metadata.json}) — иначе Legendary считал бы игру неустановленной
+# и полез бы в каталог Epic за метаданными при каждом запуске.
+#
+# Виртуальный рабочий стол Wine (HKCU\Software\Wine\Explorer\Desktop=Default,
+# …\Desktops\Default=<ширина>x<высота>) — без него часть 32-битных игр виснет на старте (спайк):
+# так Proton даёт Wine собственное окно вместо реального окна композитора.
+#
+# Выход 3 — вход по коду обмена не прошёл (код истёк, пока контейнер поднимался, или уже был
+# использован): без Proton и без загрузки, сессия сразу кончается понятной ошибкой, а не висит в
+# «prepare». Иначе — код выхода игры (как в cg-game-exit, через `exit $?` последней команды).
+#
+# trap EXIT всегда отзывает сессию Epic (cg-egs-meta logout): код обмена одноразовый, токен входа
+# не должен висеть активным после выхода игры, отказа входа или сигнала остановки контейнера.
+#
+# CG_EGS_LEGENDARY/CG_EGS_PROTON/CG_EGS_CONFIG/CG_EGS_CODE_FILE/CG_EGS_STAGE_FILE/CG_EGS_STEAMAPPS —
+# подмены для тестов (фейковые legendary/proton на PATH вместо настоящих, временные каталоги вместо
+# системных).
+set -u
+
+code_file="${CG_EGS_CODE_FILE:-/var/lib/cg-egs/exchange-code}"
+stage_file="${CG_EGS_STAGE_FILE:-/tmp/cg-egs-stage}"
+legendary="${CG_EGS_LEGENDARY:-legendary}"
+proton="${CG_EGS_PROTON:-/opt/ge-proton}"
+meta="${CG_EGS_META:-cg-egs-meta}"
+config="${CG_EGS_CONFIG:-${LEGENDARY_CONFIG_PATH:-/run/cg-legendary}}"
+export LEGENDARY_CONFIG_PATH="${config}"
+
+app="${CG_EGS_APP:-}"
+app_id="${CG_APP_ID:-}"
+steamapps="${CG_EGS_STEAMAPPS:-${HOME}/.local/share/Steam/steamapps}"
+game="${steamapps}/egs/${app}"
+
+# shellcheck disable=SC2329 # вызывается только из trap, shellcheck это не всегда распознаёт
+on_exit() { "${meta}" logout "${config}" >/dev/null 2>&1; }
+trap on_exit EXIT
+
+printf '%s' prepare >"${stage_file}"
+"${meta}" launch-config "${game}" "${config}"
+
+# Те же переменные Proton, что у Steam-игр (SessionSupervisor.ts), но путь компата — свой: нет
+# общего appid Steam, под который Legendary мог бы его завести сам. GAMEID=umu-0/STORE=egs — так
+# protonfixes внутри GE-Proton подбирает фиксы по базе umu, без этого — по умолчанию (как в спайке).
+export STEAM_COMPAT_DATA_PATH="${steamapps}/compatdata/${app_id}"
+export STEAM_COMPAT_CLIENT_INSTALL_PATH="${HOME}/.local/share/Steam"
+export STEAM_COMPAT_INSTALL_PATH="${game}"
+export GAMEID=umu-0
+export STORE=egs
+
+code=""
+if [ -f "${code_file}" ]; then
+  code=$(cat "${code_file}")
+  rm -f "${code_file}"
+fi
+if ! "${legendary}" auth --token "${code}"; then
+  echo "[cg-egs-launch] legendary auth failed" >&2
+  exit 3
+fi
+
+reg=$(mktemp "${TMPDIR:-/tmp}/cg-egs-desktop.XXXXXX")
+cat >"${reg}" <<REG
+[HKEY_CURRENT_USER\Software\Wine\Explorer]
+"Desktop"="Default"
+
+[HKEY_CURRENT_USER\Software\Wine\Explorer\Desktops]
+"Default"="${DISPLAY_SIZEW:-1920}x${DISPLAY_SIZEH:-1080}"
+REG
+"${proton}/proton" waitforexitandrun regedit /S "${reg}"
+
+printf '%s' loading >"${stage_file}"
+"${legendary}" launch "${app}" --no-wine --skip-version-check \
+  --wrapper "${proton}/proton waitforexitandrun"
+exit $?

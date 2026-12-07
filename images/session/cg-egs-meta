@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+# Мост между собственным хранением игры (<игра>/.cg-egs/{installed.json,metadata.json} — один
+# флет-файл-запись на игру, переживает контейнер в overlay-томе steamapps) и форматом каталога
+# настроек Legendary (LEGENDARY_CONFIG_PATH/installed.json — словарь по app_name,
+# LEGENDARY_CONFIG_PATH/metadata/<app>.json): контейнер сессии и установщика каждый раз стартует с
+# пустым tmpfs-каталогом настроек (его даёт агент), и без переноса Legendary считал бы игру
+# неустановленной и лез бы в каталог Epic за метаданными на каждый запуск/обновление.
+#
+#   launch-config <gameDir> <configDir>  — перед запуском (cg-egs-launch) и перед обновлением
+#     (cg-egs-install, режим update): переносит сохранённые <gameDir>/.cg-egs/{installed.json,
+#     metadata.json} в каталог настроек Legendary, подставляя актуальный install_path (игра могла
+#     переехать после установки — агент переносит её каталог в библиотеку). Нет сохранённых файлов
+#     (первая установка ещё не прошла) — минимальная запись по имени каталога игры, этого достаточно
+#     Legendary, чтобы не считать игру неустановленной.
+#   save <configDir> <app> <destDir>     — после успешной установки/обновления (cg-egs-install):
+#     обратное преобразование, плюс печатает в stdout "version=<…> size=<…>" — из них вызывающий
+#     скрипт собирает строку CG-EGS-DONE.
+#   logout <configDir>                   — отзывает сессию Epic (cg-egs-launch и cg-egs-install по
+#     trap EXIT): берёт access_token из user.json Legendary и убивает его на сервере Epic, чтобы
+#     токен одноразового кода не висел активным после выхода/отказа. Нет user.json (входа не было)
+#     или сетевая ошибка — тихо выходит 0: это не критично для контейнера, который сейчас всё равно
+#     останавливается, и trap EXIT не должен сам становиться причиной ненулевого выхода.
+import json
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+LOGOUT_URL = (
+    "https://account-public-service-prod.ol.epicgames.com/account/api/oauth/sessions/kill/{token}"
+)
+LOGOUT_TIMEOUT_SEC = 10
+
+
+def read_json(path: Path, default=None):
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return default
+
+
+def write_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+
+def cmd_launch_config(game_dir: str, config_dir: str) -> int:
+    game = Path(game_dir)
+    config = Path(config_dir)
+    record = read_json(game / ".cg-egs" / "installed.json")
+    metadata = read_json(game / ".cg-egs" / "metadata.json", default={})
+    if record is None:
+        record = {"app_name": game.name, "title": game.name, "version": "0", "install_size": 0}
+    app_name = record.get("app_name", game.name)
+    record = {**record, "app_name": app_name, "install_path": str(game), "is_installed": True}
+    installed = read_json(config / "installed.json", default={})
+    installed[app_name] = record
+    write_json(config / "installed.json", installed)
+    write_json(config / "metadata" / f"{app_name}.json", metadata)
+    return 0
+
+
+def cmd_save(config_dir: str, app: str, dest_dir: str) -> int:
+    config = Path(config_dir)
+    dest = Path(dest_dir)
+    installed = read_json(config / "installed.json", default={})
+    record = installed.get(app)
+    if record is None:
+        print(f"[cg-egs-meta] {app} is not in {config / 'installed.json'}", file=sys.stderr)
+        return 1
+    metadata = read_json(config / "metadata" / f"{app}.json", default={})
+    write_json(dest / "installed.json", record)
+    write_json(dest / "metadata.json", metadata)
+    print(f"version={record.get('version', '0')} size={record.get('install_size', 0)}")
+    return 0
+
+
+def cmd_logout(config_dir: str) -> int:
+    user = read_json(Path(config_dir) / "user.json")
+    token = user.get("access_token") if user else None
+    if not token:
+        return 0
+    request = urllib.request.Request(
+        LOGOUT_URL.format(token=token),
+        method="DELETE",
+        headers={"Authorization": f"bearer {token}"},
+    )
+    try:
+        urllib.request.urlopen(request, timeout=LOGOUT_TIMEOUT_SEC)
+    except (urllib.error.URLError, OSError):
+        pass
+    return 0
+
+
+def usage() -> int:
+    print("usage: cg-egs-meta launch-config <gameDir> <configDir>", file=sys.stderr)
+    print("       cg-egs-meta save <configDir> <app> <destDir>", file=sys.stderr)
+    print("       cg-egs-meta logout <configDir>", file=sys.stderr)
+    return 2
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[0] == "launch-config":
+        return cmd_launch_config(argv[1], argv[2])
+    if len(argv) == 4 and argv[0] == "save":
+        return cmd_save(argv[1], argv[2], argv[3])
+    if len(argv) == 2 and argv[0] == "logout":
+        return cmd_logout(argv[1])
+    return usage()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

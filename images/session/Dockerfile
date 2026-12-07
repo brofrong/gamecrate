@@ -27,6 +27,11 @@
 # «Результаты» → «Проба киоска».
 FROM ghcr.io/selkies-project/selkies/base@sha256:191428b47ee11e6670547a5012a2a939c1b4df257a0a5293c226ab337c8a4723
 ARG NV_VER=550.163.01
+# EGS (второй магазин, план 2026-12-07): Legendary — консольный клиент Epic Games Store, GE-Proton
+# — отдельная (не стимовская) поставка того же набора патчей Wine, нужна Legendary для запуска
+# Windows-игр без графического лаунчера Epic. См. раздел ниже, перед «Каталоги дома заранее».
+ARG GE_PROTON=GE-Proton11-17
+ARG LEGENDARY=0.21.1
 USER root
 
 # Steam из репозитория Valve (steam-launcher, как в selkies-egl-desktop:26.04): Debian
@@ -131,6 +136,36 @@ RUN install -d -o 1000 -g 1000 \
       /home/ubuntu/.local/share/Steam \
       /home/ubuntu/.local/share/Steam/steamapps \
       /home/ubuntu/.steam
+
+# EGS: Legendary (клиент командной строки Epic — вход по коду обмена, установка, запуск) и
+# GE-Proton (Wine-прослойка для запуска Windows-игр без Steam). Обе загрузки закреплены контрольной
+# суммой релиза (ADD --checksum), как NVIDIA-библиотеки выше. Контракт путей и переменных —
+# images/session/cg-egs-launch (там же cg-egs-install, cg-egs-close, cg-egs-meta).
+#
+# Имя файла релиза GE-Proton — с суффиксом архитектуры (${GE_PROTON}-x86_64.tar.gz), не как в ARG;
+# верхний каталог архива — тоже с этим суффиксом, поэтому снимается один уровень вслепую
+# (--strip-components=1), а не подставляется по шаблону версии.
+ADD --checksum=sha256:2ea856b78585da26858095001c2f41daae4b418c024d26aa752e7b260fe94c78 \
+    https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_PROTON}/${GE_PROTON}-x86_64.tar.gz \
+    /tmp/ge-proton.tar.gz
+RUN mkdir -p /opt/ge-proton \
+    && tar xzf /tmp/ge-proton.tar.gz --strip-components=1 -C /opt/ge-proton \
+    && rm /tmp/ge-proton.tar.gz \
+    && test -x /opt/ge-proton/proton && test -f /opt/ge-proton/version
+
+# derrod/legendary переехал на legendary-gl/legendary (GitHub отдаёт на старый адрес 301, но ADD
+# редиректы не читает — ссылка сразу на новый репозиторий). Готовый бинарник Linux x64 — без
+# Python и его пакетов в образе.
+ADD --chmod=0755 --checksum=sha256:dbed33bbe96031e65858233e4badf0a1d401bb6cb0cc995d1237cf3a0c826a45 \
+    https://github.com/legendary-gl/legendary/releases/download/${LEGENDARY}/legendary_linux_x64 \
+    /usr/local/bin/legendary
+
+# Код обмена Epic (кладёт агент перед стартом) и состояние Legendary между launch-config/save —
+# отдельный каталог, не домашний: в снимок профиля (cg-profile-pack) не входит, токенов после
+# logout в нём не остаётся.
+RUN install -d -o 1000 -g 1000 -m 0700 /var/lib/cg-egs
+
+COPY --chmod=0755 cg-egs-launch cg-egs-install cg-egs-close cg-egs-meta /usr/local/bin/
 
 # PATH с тем же хвостом, что у selkies-egl-desktop:26.04 (в base его нет).
 ENV PATH="${PATH}:/usr/local/games:/usr/games"

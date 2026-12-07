@@ -1,0 +1,76 @@
+#!/bin/bash
+# Entrypoint контейнера-установщика EGS-игры (агент: роль gamestore, образ cg-session с CG_EGS_MODE
+# вместо CG_MODE=install — отдельная ветка, Steam не трогается). База установки — /install (бинд
+# агента; его же в install-режиме переносит в библиотеку Task 4, этот скрипт о переносе не знает).
+#
+# CG_EGS_MODE=install — первая установка (--base-path/--game-folder заводят новый каталог под
+# именем приложения); CG_EGS_MODE=update — обновление уже установленной игры: `legendary update`
+# сам найдёт её в LEGENDARY_CONFIG_PATH/installed.json, но контейнер каждый раз начинает с пустого
+# tmpfs-конфига (его даёт агент), поэтому перед update восстанавливаем эту запись из
+# /install/<app>/.cg-egs (её туда положил предыдущий `cg-egs-meta save`), иначе Legendary считал бы
+# игру неустановленной и полез бы ставить её с нуля.
+#
+# Строка `CG-EGS-LOGIN-FAILED` (вход по коду не прошёл) и `CG-EGS-DONE version=<в> size=<б>` (успех)
+# — их по stdout разбирает агент (Task 4); между ними возможны строки прогресса Legendary
+# (`Download size: …`, `Downloaded: …`) — этот скрипт их не трогает, просто не глушит stdout.
+#
+# До CG_EGS_ATTEMPTS (3) попыток install/update: зависшую загрузку агент обрывает снаружи
+# (`pkill -INT -f "legendary (install|update)"`), скрипт видит её как обычный неуспешный выход и
+# переходит к следующей попытке — повторный проход возьмёт файл возобновления Legendary (он в том
+# же LEGENDARY_CONFIG_PATH) и продолжит докачку, а не начнёт с нуля.
+#
+# trap EXIT — как в cg-egs-launch: код обмена одноразовый, сессию Epic отзываем при любом исходе.
+set -u
+
+code_file="${CG_EGS_CODE_FILE:-/var/lib/cg-egs/exchange-code}"
+legendary="${CG_EGS_LEGENDARY:-legendary}"
+meta="${CG_EGS_META:-cg-egs-meta}"
+config="${CG_EGS_CONFIG:-${LEGENDARY_CONFIG_PATH:-/run/cg-legendary}}"
+export LEGENDARY_CONFIG_PATH="${config}"
+
+install_dir="${CG_EGS_INSTALL_DIR:-/install}"
+app="${CG_EGS_APP:-}"
+mode="${CG_EGS_MODE:-install}"
+attempts="${CG_EGS_ATTEMPTS:-3}"
+
+on_exit() { "${meta}" logout "${config}" >/dev/null 2>&1; }
+trap on_exit EXIT
+
+code=""
+if [ -f "${code_file}" ]; then
+  code=$(cat "${code_file}")
+  rm -f "${code_file}"
+fi
+if ! "${legendary}" auth --token "${code}"; then
+  echo "CG-EGS-LOGIN-FAILED"
+  exit 3
+fi
+
+if [ "${mode}" = update ]; then
+  "${meta}" launch-config "${install_dir}/${app}" "${config}"
+fi
+
+run_legendary() {
+  if [ "${mode}" = update ]; then
+    "${legendary}" update "${app}" -y --max-shared-memory 1024 --max-workers 8
+  else
+    "${legendary}" install "${app}" --base-path "${install_dir}" --game-folder "${app}" \
+      --skip-sdl -y --max-shared-memory 1024 --max-workers 8
+  fi
+}
+
+ok=1
+for ((attempt = 1; attempt <= attempts; attempt++)); do
+  if run_legendary; then
+    ok=0
+    break
+  fi
+  echo "[cg-egs-install] attempt ${attempt}/${attempts} failed" >&2
+done
+
+if [ "${ok}" -ne 0 ]; then
+  exit 1
+fi
+
+info=$("${meta}" save "${config}" "${app}" "${install_dir}/${app}/.cg-egs") || exit 1
+echo "CG-EGS-DONE ${info}"
