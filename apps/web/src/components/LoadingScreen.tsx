@@ -1,9 +1,9 @@
 // Экран загрузки до появления игры (спека 2026-10-27-loading-screen §2, макет B): размытый
-// арт игры на фоне, слева обложка, справа название, этапы списком и общая полоска.
+// арт игры на фоне, слева обложка, справа название, группы этапов и общая полоска.
 // Лежит поверх трансляции в `Player` — та подключается под ним и не пересоздаётся.
 import { isOwnAppId, type SessionView } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Bell, Check, Monitor } from "lucide-react";
+import { ArrowLeft, Bell, Check, ChevronRight, Monitor } from "lucide-react";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -19,9 +19,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { coverUrl, heroUrl } from "@/lib/gameHero";
 import {
+  type LoadingGroup,
   type LoadingStep,
+  loadingGroups,
   loadingProgress,
-  loadingSteps,
   loadingTotal,
   stageOverdue,
 } from "@/lib/loadingSteps";
@@ -88,6 +89,56 @@ function StepDot({ status }: { status: LoadingStep["status"] }) {
 }
 
 /**
+ * Группа экрана загрузки: у текущей — спиннер, подпись жирным, метка «сейчас» и
+ * раскрытые подэтапы; у сделанной — галочка, у будущей — пустой кружок и `›`, обе
+ * свёрнуты.
+ */
+function GroupItem({ group }: { group: LoadingGroup }) {
+  return (
+    <li className="flex flex-col gap-3">
+      <div
+        className={cn(
+          "flex items-center gap-3",
+          group.status === "now" && "font-semibold",
+          group.status === "next" && "text-brand-text/60",
+        )}
+      >
+        <StepDot status={group.status} />
+        <span className="flex-1">{group.label}</span>
+        {group.status === "now" && (
+          <span className="rounded-full bg-brand-cyan/15 px-2 py-0.5 text-xs font-medium text-brand-cyan">
+            сейчас
+          </span>
+        )}
+        {group.status === "next" && (
+          <ChevronRight aria-hidden className="size-4 text-brand-text/40" />
+        )}
+      </div>
+      {group.status === "now" && (
+        <ol className="flex flex-col gap-3 pl-8">
+          {group.steps.map((step) => (
+            <li
+              // Ключ без процента: строка скачивания не пересоздаётся на каждом
+              // проценте — спиннер не дёргается.
+              key={step.label.split(" · ")[0]}
+              aria-current={step.status === "now" ? "step" : undefined}
+              className={cn(
+                "flex items-center gap-3",
+                step.status === "now" && "font-semibold",
+                step.status === "next" && "text-brand-text/60",
+              )}
+            >
+              <StepDot status={step.status} />
+              {step.label}
+            </li>
+          ))}
+        </ol>
+      )}
+    </li>
+  );
+}
+
+/**
  * Кнопка «Сообщить, когда подойдёт очередь» (спека §5 просит сайт самому спросить
  * разрешение при входе в очередь — отступление записано в итоге плана задачи 11:
  * Safari и другие браузеры разрешают запрос `Notification` только по нажатию, не
@@ -125,6 +176,7 @@ export function LoadingScreen({
   onCancel,
   onReveal,
   higherTariffExists = false,
+  waitingPrevious = false,
 }: {
   view: SessionView;
   /** Сколько мс клиент видит текущий этап — для полоски, если у этапа нет отметки в `timing`. */
@@ -147,13 +199,20 @@ export function LoadingScreen({
    * ссылкой на страницу тарифов, пока сессия `queued`.
    */
   higherTariffExists?: boolean;
+  /**
+   * Ждём, пока закончится прошлая сессия игрока (`view` — синтетическая `queued`):
+   * первый подэтап «Сервера» — «Завершаем прошлую сессию…».
+   */
+  waitingPrevious?: boolean;
 }) {
   // Картинки нет (или CDN не ответил) — остаётся тёмный фон бренда, без значка битой картинки.
   const [backdropOk, setBackdropOk] = useState(true);
   const [coverOk, setCoverOk] = useState(true);
-  const steps = loadingSteps(view, nowServerMs);
+  const groups = loadingGroups(view, nowServerMs, { waitingPrevious });
   const total = loadingTotal(view, nowServerMs);
-  const progress = loadingProgress(view, msInStage, nowServerMs);
+  const progress = loadingProgress(view, msInStage, nowServerMs, {
+    waitingPrevious,
+  });
   // На «Входим в аккаунт» — подсказка про QR (без `timing` — как раньше, весь
   // `starting`; у своей игры входа в Steam нет — и подсказки); на остальных — если
   // этап идёт дольше 2× нормы.
@@ -228,21 +287,8 @@ export function LoadingScreen({
               <p className="text-sm text-brand-text/60 tabular-nums">{total}</p>
             )}
             <ol className="flex flex-col gap-3">
-              {steps.map((step) => (
-                <li
-                  // Ключ без процента: строка скачивания не пересоздаётся на каждом
-                  // проценте — спиннер не дёргается.
-                  key={step.label.split(" · ")[0]}
-                  aria-current={step.status === "now" ? "step" : undefined}
-                  className={cn(
-                    "flex items-center gap-3",
-                    step.status === "now" && "font-semibold",
-                    step.status === "next" && "text-brand-text/60",
-                  )}
-                >
-                  <StepDot status={step.status} />
-                  {step.label}
-                </li>
+              {groups.map((group) => (
+                <GroupItem key={group.key} group={group} />
               ))}
             </ol>
             <div

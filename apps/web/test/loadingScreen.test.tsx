@@ -1,7 +1,15 @@
 // Экран загрузки до появления игры (спека 2026-10-27-loading-screen §2): этапы
 // списком, общая полоска, «Отменить», запасной фон вместо битой картинки; время
 // этапов и «Показать экран» при 2× нормы (спека 2026-10-29-launch-timers, часть 2).
-import { afterEach, describe, expect, it, jest, mock, setSystemTime } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  jest,
+  mock,
+  setSystemTime,
+} from "bun:test";
 import type {
   InstallStage,
   SessionStage,
@@ -10,14 +18,23 @@ import type {
   SessionView,
   StageTiming,
 } from "@cg/rpc";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
+import { LoadingScreen } from "../src/components/LoadingScreen";
 import { Player } from "../src/components/Player";
 import {
   formatElapsed,
   formatNorm,
+  type LoadingGroupKey,
+  type LoadingStep,
+  loadingGroups,
   loadingProgress,
-  loadingSteps,
   revealDue,
   stageNormMs,
 } from "../src/lib/loadingSteps";
@@ -68,9 +85,30 @@ const launch = [
   "Загружаем игру",
 ];
 
+/** Ключи и статусы групп экрана загрузки. */
+const shape = (
+  v: SessionView,
+  options?: { readonly waitingPrevious?: boolean },
+) =>
+  loadingGroups(v, undefined, options).map(({ key, status }) => [key, status]);
+
+/** Подэтапы группы `key`. */
+const stepsOf = (
+  v: SessionView,
+  key: LoadingGroupKey,
+  nowServerMs?: number,
+  options?: { readonly waitingPrevious?: boolean },
+): ReadonlyArray<LoadingStep> =>
+  loadingGroups(v, nowServerMs, options).find((g) => g.key === key)?.steps ??
+  [];
+
 describe("loading screen", () => {
   it("steps for a launch at prepare", () => {
-    expect(loadingSteps(view("starting", { stage: "prepare" }))).toEqual([
+    expect(shape(view("starting", { stage: "prepare" }))).toEqual([
+      ["server", "done"],
+      ["launch", "now"],
+    ]);
+    expect(stepsOf(view("starting", { stage: "prepare" }), "launch")).toEqual([
       { label: "Готовим компьютер", status: "done" },
       { label: "Запускаем Steam", status: "done" },
       { label: "Входим в аккаунт", status: "done" },
@@ -78,34 +116,77 @@ describe("loading screen", () => {
       { label: "Загружаем игру", status: "next" },
     ]);
     // `playing` до появления окна — те же этапы.
-    expect(loadingSteps(view("playing", { stage: "loading" })).at(-1)).toEqual({
-      label: "Загружаем игру",
-      status: "now",
-    });
+    expect(
+      stepsOf(view("playing", { stage: "loading" }), "launch").at(-1),
+    ).toEqual({ label: "Загружаем игру", status: "now" });
     // Этап ещё не пришёл — первый.
-    expect(loadingSteps(view("starting"))[0]).toEqual({
+    expect(stepsOf(view("starting"), "launch")[0]).toEqual({
       label: "Готовим компьютер",
       status: "now",
     });
+    // Окно игры появилось — все группы сделаны.
+    expect(shape(view("playing", { stage: "visible" }))).toEqual([
+      ["server", "done"],
+      ["launch", "done"],
+    ]);
   });
 
-  it("queued shows Ждём свободный сервер as the current step", () => {
-    expect(loadingSteps(view("queued"))).toEqual([
-      { label: "Ждём свободный сервер", status: "now" },
-      ...launch.map((label) => ({ label, status: "next" as const })),
+  it("queued without install: Сервер now, Запуск игры next", () => {
+    const groups = loadingGroups(view("queued"));
+    expect(
+      groups.map(({ key, label, status }) => [key, label, status]),
+    ).toEqual([
+      ["server", "Сервер", "now"],
+      ["launch", "Запуск игры", "next"],
     ]);
+    expect(stepsOf(view("queued"), "server")).toEqual([
+      { label: "Ждём свободный сервер", status: "now" },
+    ]);
+    expect(stepsOf(view("queued"), "launch")).toEqual(
+      launch.map((label) => ({ label, status: "next" as const })),
+    );
     renderPlayer(view("queued"));
     expect(screen.getByText("Ждём свободный сервер")).toBeTruthy();
     expect(screen.getByText("20 Minutes Till Dawn")).toBeTruthy();
   });
 
-  it("install steps show the percent and collapse to Игра установлена after install", () => {
+  it("queued with installExpected shows all three categories from the start", () => {
+    const queued = view("queued", { installExpected: true });
+    expect(shape(queued)).toEqual([
+      ["server", "now"],
+      ["install", "next"],
+      ["launch", "next"],
+    ]);
+    expect(loadingGroups(queued).map((g) => g.label)).toEqual([
+      "Сервер",
+      "Установка игры",
+      "Запуск игры",
+    ]);
+    // Подэтапы есть у всех групп — свёрнутость решает экран.
+    expect(stepsOf(queued, "install").map((s) => s.label)).toEqual([
+      "Готовим установщик",
+      "Входим в Steam",
+      "Steam готовит загрузку",
+      "Скачиваем игру",
+      "Переносим игру в библиотеку",
+    ]);
+    expect(stepsOf(queued, "install").every((s) => s.status === "next")).toBe(
+      true,
+    );
+  });
+
+  it("installing: Сервер done, Установка игры now with the percent", () => {
     const installing = view("installing", {
       installStage: "downloading",
       installPercent: 42,
       hadInstall: true,
     });
-    expect(loadingSteps(installing)).toEqual([
+    expect(shape(installing)).toEqual([
+      ["server", "done"],
+      ["install", "now"],
+      ["launch", "next"],
+    ]);
+    expect(stepsOf(installing, "install")).toEqual([
       { label: "Готовим установщик", status: "done" },
       { label: "Входим в Steam", status: "done" },
       { label: "Steam готовит загрузку", status: "done" },
@@ -117,17 +198,99 @@ describe("loading screen", () => {
     expect(
       screen.getByText("Время установки не входит в игровое"),
     ).toBeTruthy();
+  });
 
-    expect(
-      loadingSteps(view("starting", { stage: "steam", hadInstall: true })),
-    ).toEqual([
-      { label: "Игра установлена", status: "done" },
+  it("after install: Запуск игры starts with Ждём свободный сервер", () => {
+    const queued = view("queued", { hadInstall: true });
+    expect(shape(queued)).toEqual([
+      ["server", "done"],
+      ["install", "done"],
+      ["launch", "now"],
+    ]);
+    expect(stepsOf(queued, "launch")).toEqual([
+      { label: "Ждём свободный сервер", status: "now" },
+      ...launch.map((label) => ({ label, status: "next" as const })),
+    ]);
+    expect(stepsOf(queued, "install").every((s) => s.status === "done")).toBe(
+      true,
+    );
+
+    const starting = view("starting", { stage: "steam", hadInstall: true });
+    expect(shape(starting)).toEqual([
+      ["server", "done"],
+      ["install", "done"],
+      ["launch", "now"],
+    ]);
+    expect(stepsOf(starting, "launch")).toEqual([
+      { label: "Ждём свободный сервер", status: "done" },
       { label: "Готовим компьютер", status: "done" },
       { label: "Запускаем Steam", status: "now" },
       { label: "Входим в аккаунт", status: "next" },
       { label: "Готовим игру", status: "next" },
       { label: "Загружаем игру", status: "next" },
     ]);
+  });
+
+  it("waitingPrevious puts Завершаем прошлую сессию… first in Сервер", () => {
+    const waiting = { waitingPrevious: true };
+    expect(stepsOf(view("queued"), "server", undefined, waiting)).toEqual([
+      { label: "Завершаем прошлую сессию…", status: "now" },
+      { label: "Ждём свободный сервер", status: "next" },
+    ]);
+    expect(shape(view("queued"), waiting)).toEqual([
+      ["server", "now"],
+      ["launch", "next"],
+    ]);
+    // Экран: проп необязательный, работает с синтетическим `queued` без очереди.
+    render(
+      <LoadingScreen
+        view={view("queued")}
+        msInStage={0}
+        nowServerMs={Date.now()}
+        onCancel={noop}
+        onReveal={undefined}
+        waitingPrevious
+      />,
+    );
+    expect(screen.getByText("Завершаем прошлую сессию…")).toBeTruthy();
+  });
+
+  it("install the server did not predict still appears before Запуск игры", () => {
+    const installing = view("installing", {
+      installStage: "login",
+      installExpected: false,
+    });
+    expect(shape(installing)).toEqual([
+      ["server", "done"],
+      ["install", "now"],
+      ["launch", "next"],
+    ]);
+  });
+
+  it("only the current category is expanded and marked сейчас", () => {
+    renderPlayer(
+      view("installing", {
+        installStage: "downloading",
+        installPercent: 42,
+        hadInstall: true,
+      }),
+    );
+    for (const label of ["Сервер", "Установка игры", "Запуск игры"]) {
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+    // Текущая группа раскрыта, с меткой «сейчас».
+    expect(screen.getByText("Скачиваем игру · 42 %")).toBeTruthy();
+    expect(screen.getByText("Готовим установщик")).toBeTruthy();
+    expect(screen.getAllByText("сейчас")).toHaveLength(1);
+    expect(
+      screen
+        .getByText("Скачиваем игру · 42 %")
+        .closest("li")
+        ?.getAttribute("aria-current"),
+    ).toBe("step");
+    // `next` («Запуск игры») и `done` («Сервер») свёрнуты.
+    expect(screen.queryByText("Запускаем Steam")).toBeNull();
+    expect(screen.queryByText("Ждём свободный сервер")).toBeNull();
   });
 
   it("progress never reaches the next stage before it starts", () => {
@@ -195,7 +358,7 @@ describe("loading screen", () => {
       installStage: "library",
       installPercent: 0,
     });
-    expect(loadingSteps(library)).toEqual([
+    expect(stepsOf(library, "install")).toEqual([
       { label: "Готовим установщик", status: "done" },
       { label: "Входим в Steam", status: "done" },
       { label: "Steam готовит загрузку", status: "now" },
@@ -244,12 +407,39 @@ describe("loading screen", () => {
         loadingProgress(next, 0),
       );
     }
-    // В очереди после установки «Игра установлена» остаётся.
-    expect(loadingSteps(view("queued", { hadInstall: true }))).toEqual([
-      { label: "Игра установлена", status: "done" },
-      { label: "Ждём свободный сервер", status: "now" },
-      ...launch.map((label) => ({ label, status: "next" as const })),
-    ]);
+    // Границы групп: «Сервер» до 0,1, «Установка игры» до 0,55, дальше «Запуск игры».
+    expect(loadingProgress(view("queued", { installExpected: true }), 0)).toBe(
+      0,
+    );
+    expect(
+      loadingProgress(view("installing", { hadInstall: true }), 0),
+    ).toBeCloseTo(0.1);
+    expect(
+      loadingProgress(view("queued", { hadInstall: true }), 0),
+    ).toBeCloseTo(0.55);
+    expect(loadingProgress(view("playing", { stage: "visible" }), 0)).toBe(1);
+  });
+
+  it("bar does not slide back when installExpected was false and install started", () => {
+    const forever = 10 ** 9;
+    const path: ReadonlyArray<SessionView> = [
+      view("queued", { installExpected: false }),
+      view("installing", { installStage: "preparing", hadInstall: true }),
+      view("installing", { installStage: "moving", hadInstall: true }),
+      view("queued", { hadInstall: true }),
+      view("starting", { stage: "computer", hadInstall: true }),
+    ];
+    for (const [i, v] of path.entries()) {
+      const next = path[i + 1];
+      if (next === undefined) break;
+      expect(loadingProgress(v, forever)).toBeLessThanOrEqual(
+        loadingProgress(next, 0),
+      );
+    }
+    // Без установки запуск начинается сразу после «Сервера».
+    expect(loadingProgress(view("starting", { stage: "computer" }), 0)).toBe(
+      0.1,
+    );
   });
 
   it("cancel asks for confirmation before calling onExit", async () => {
@@ -351,7 +541,9 @@ describe("loading screen: queue upsell", () => {
     );
 
     expect(
-      await screen.findByText("Вы 1-й в очереди · ждут 2 человека · оцениваем…"),
+      await screen.findByText(
+        "Вы 1-й в очереди · ждут 2 человека · оцениваем…",
+      ),
     ).toBeTruthy();
     const link = screen.getByRole("link", {
       name: "В тарифе выше очередь короче",
@@ -371,9 +563,7 @@ describe("loading screen: queue upsell", () => {
         },
       }),
     );
-    expect(
-      screen.queryByText("В тарифе выше очередь короче"),
-    ).toBeNull();
+    expect(screen.queryByText("В тарифе выше очередь короче")).toBeNull();
   });
 });
 
@@ -389,8 +579,7 @@ describe("loading screen: notify when the queue clears", () => {
       static requestPermission = requestPermission;
       constructor(public title: string) {}
     }
-    (globalThis as { Notification?: unknown }).Notification =
-      FakeNotification;
+    (globalThis as { Notification?: unknown }).Notification = FakeNotification;
     return { requestPermission };
   };
 
@@ -519,7 +708,7 @@ describe("loading screen timers", () => {
   });
 
   it("steps show done durations and the current stage's norm and elapsed", () => {
-    expect(loadingSteps(atSteam(12_300), T)).toEqual([
+    expect(stepsOf(atSteam(12_300), "launch", T)).toEqual([
       { label: "Готовим компьютер · 0:08", status: "done" },
       { label: "Запускаем Steam · обычно ~30 с · 0:12", status: "now" },
       { label: "Входим в аккаунт", status: "next" },
@@ -531,12 +720,12 @@ describe("loading screen timers", () => {
       stage: "prepare",
       timing: timing({ launch: [mark("prepare", -5_000, null, 98_000)] }),
     });
-    expect(loadingSteps(prepare, T)[3]).toEqual({
+    expect(stepsOf(prepare, "launch", T)[3]).toEqual({
       label: "Готовим игру · обычно ~1:40 · 0:05",
       status: "now",
     });
     // Пропущенный агентом этап — без времени.
-    expect(loadingSteps(prepare, T)[0]).toEqual({
+    expect(stepsOf(prepare, "launch", T)[0]).toEqual({
       label: "Готовим компьютер",
       status: "done",
     });
@@ -763,23 +952,26 @@ describe("own game loading screen", () => {
     });
 
   it("own game loading screen has two steps and no Steam QR hint", () => {
-    expect(loadingSteps(own("starting", { stage: "computer" }))).toEqual([
+    expect(stepsOf(own("starting", { stage: "computer" }), "launch")).toEqual([
       { label: "Готовим компьютер", status: "now" },
       { label: "Запускаем игру", status: "next" },
     ]);
-    expect(loadingSteps(own("playing", { stage: "loading" }))).toEqual([
+    expect(stepsOf(own("playing", { stage: "loading" }), "launch")).toEqual([
       { label: "Готовим компьютер", status: "done" },
       { label: "Запускаем игру", status: "now" },
     ]);
-    expect(loadingSteps(own("queued"))).toEqual([
-      { label: "Ждём свободный сервер", status: "now" },
+    expect(shape(own("queued"))).toEqual([
+      ["server", "now"],
+      ["launch", "next"],
+    ]);
+    expect(stepsOf(own("queued"), "launch")).toEqual([
       { label: "Готовим компьютер", status: "next" },
       { label: "Запускаем игру", status: "next" },
     ]);
-    // Полоска: «Запускаем игру» — вторая половина.
+    // Полоска: «Запускаем игру» — вторая половина отрезка запуска [0,1; 1].
     expect(
       loadingProgress(own("playing", { stage: "loading" }), 0),
-    ).toBeCloseTo(0.5);
+    ).toBeCloseTo(0.55);
 
     // Без `timing` у Steam-игры в `starting` подсказка про QR есть всегда — у своей нет.
     renderPlayer(own("starting", { stage: "computer", streamReady: true }));
