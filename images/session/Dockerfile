@@ -105,6 +105,15 @@ COPY --chmod=0755 cg-session-stage /usr/local/bin/
 # Steam зовёт её через LaunchOptions, которые агент пишет в localconfig.vdf перед стартом.
 COPY --chmod=0755 cg-game-exit /usr/local/bin/
 
+# 64-битный клиент Steam (steamrt64) живёт под fakechroot (proot-bwrap) и запускает игру через
+# `steam-runtime-launch-client` поиском по PATH=/usr/bin:/bin вызовом execvpe. Его libfakechroot не
+# перехватывает (только execv/execve/execvp/posix_spawn*), и ядро ищет программу в настоящем корне
+# контейнера: без этой ссылки игра закрывается сразу после старта — «Failed to execute process: 2»
+# в logs/console-linux.txt (проверено на Megabonk, Selectel, клиент 1794536281). Ссылка висит,
+# пока клиент не установлен, — это безвредно; 32-битный клиент её не использует.
+RUN ln -s /home/ubuntu/.local/share/Steam/steamrt64/pv-runtime/steam-runtime-steamrt/pressure-vessel/bin/steam-runtime-launch-client \
+        /usr/bin/steam-runtime-launch-client
+
 # Заглушка NetworkManager: без неё Steam перед каждым входом ждёт сеть 20 с (README.md). Служба
 # s6 от ubuntu — как службы базового образа (их каталоги тоже принадлежат ubuntu). Системная шина
 # — служба dbus базового образа.
