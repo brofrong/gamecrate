@@ -693,6 +693,14 @@ elif ! curl -fsSL --max-time 300 https://steamcdn-a.akamaihd.net/client/installe
   tar xz -C "$steamcmd_dir"; then
   echo "ПРЕДУПРЕЖДЕНИЕ: steamcmd не скачался — образ без рантаймов Steam" >&2
   runtimes_ok=0
+# Первый запуск свежего steamcmd обновляет сам себя, и app_update в том же запуске падает с
+# «Missing configuration» (exit 8; сборка v0.1.8-rc.21, повторено в чистом ubuntu:24.04) —
+# поэтому сначала отдельный запуск `+quit`, установка уже вторым.
+elif ! HOME="$steamcmd_dir" timeout 600 "$steamcmd_dir/steamcmd.sh" +quit </dev/null \
+  >"$steamcmd_dir/bootstrap.log" 2>&1; then
+  echo "ПРЕДУПРЕЖДЕНИЕ: steamcmd не обновился за 10 мин — образ без рантаймов Steam" >&2
+  tail -5 "$steamcmd_dir/bootstrap.log" >&2 || true
+  runtimes_ok=0
 elif ! HOME="$steamcmd_dir" timeout 1800 "$steamcmd_dir/steamcmd.sh" +force_install_dir "$stage" \
   +login anonymous "${updates[@]}" +quit </dev/null >"$steamcmd_dir/run.log" 2>&1; then
   echo "ПРЕДУПРЕЖДЕНИЕ: steamcmd упал или не успел за 30 мин — образ без рантаймов Steam:" >&2
