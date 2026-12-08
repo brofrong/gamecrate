@@ -14,6 +14,7 @@ import { Exit } from "effect";
 import * as React from "react";
 import { LogsRow } from "@/components/admin/LogsRow";
 import {
+  capLines,
   LOG_LEVELS,
   LOG_SOURCES,
   LOGS_FOLLOW_INTERVAL_MS,
@@ -360,7 +361,7 @@ export function LogsTab() {
         : null;
       setState((prev) => ({
         ...prev,
-        lines: mergeLines(prev.lines, exit.value.lines),
+        lines: capLines(mergeLines(prev.lines, exit.value.lines)),
       }));
     });
   }, [filter, fetchLogs]);

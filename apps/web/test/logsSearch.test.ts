@@ -2,6 +2,7 @@
 import { describe, expect, it } from "bun:test";
 import type { AdminLogLine } from "@cg/rpc";
 import {
+  capLines,
   LOGS_LINK_MARGIN_MS,
   logsLink,
   mergeLines,
@@ -112,5 +113,55 @@ describe("logsSearch", () => {
     const merged = mergeLines(a, b);
     expect(merged.map((l) => l.id)).toEqual([1, 2, 3]);
     expect(merged).toHaveLength(3);
+  });
+
+  // Итоговое ревью, Important M7: вкладка, оставленная открытой с «следить» на
+  // долго идущем объекте, не должна копить строки без предела — симулируем
+  // несколько опросов, которые раз за разом домешивают новые строки через
+  // `mergeLines`, и после каждого обрезаем через `capLines`.
+  it("capLines keeps the list at or under the limit across repeated polls", () => {
+    const line = (id: number): AdminLogLine => ({
+      id,
+      at: new Date(2026, 11, 8, 10, 0, id).toISOString(),
+      source: "agent",
+      stream: null,
+      level: "Info",
+      message: `m${id}`,
+      fields: null,
+      workerId: null,
+      sessionId: null,
+      installJobId: null,
+      cloudServer: null,
+    });
+
+    let lines: AdminLogLine[] = [];
+    let nextId = 1;
+    for (let poll = 0; poll < 20; poll++) {
+      const batch = Array.from({ length: 400 }, () => line(nextId++));
+      lines = capLines(mergeLines(lines, batch), 5000);
+      expect(lines.length).toBeLessThanOrEqual(5000);
+    }
+    // 20 * 400 = 8000 строк пришло, в памяти осталось ровно 5000 самых новых.
+    expect(lines).toHaveLength(5000);
+    expect(lines[0]!.id).toBe(nextId - 5000);
+    expect(lines[lines.length - 1]!.id).toBe(nextId - 1);
+  });
+
+  it("capLines returns lines unchanged (as a copy) when under the limit", () => {
+    const line = (id: number): AdminLogLine => ({
+      id,
+      at: new Date(2026, 11, 8, 10, 0, id).toISOString(),
+      source: "agent",
+      stream: null,
+      level: "Info",
+      message: `m${id}`,
+      fields: null,
+      workerId: null,
+      sessionId: null,
+      installJobId: null,
+      cloudServer: null,
+    });
+    const lines = [line(1), line(2), line(3)];
+    expect(capLines(lines, 5000)).toEqual(lines);
   });
 });
