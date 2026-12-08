@@ -11,6 +11,7 @@ import {
   LOGS_CAPABILITY,
   type LogLine,
   type ProfileCommit,
+  STREAM_ACCESS_CAPABILITY,
   type WorkerHardware,
   type WorkerStats,
   type WorkerVersions,
@@ -427,7 +428,7 @@ describe("OrchestratorLink", () => {
           // Снимок железа и версий воркера — для админки.
           hardware,
           versions,
-          capabilities: [LOGS_CAPABILITY],
+          capabilities: [LOGS_CAPABILITY, STREAM_ACCESS_CAPABILITY],
         });
 
         expect(yield* Fiber.join(early)).toBe(true);

@@ -162,6 +162,13 @@ export const SEEDED_LOGIN_TIMEOUT = Duration.seconds(
   defaultSessionSettings.steamLoginTimeoutSeconds,
 );
 export const HEARTBEAT_INTERVAL = Duration.seconds(30);
+/**
+ * Повтор последней известной таблицы токенов Selkies защищённой сессии
+ * (задача 5): лечит её перезапуск/временный сбой без отдельной команды
+ * оркестратора — стенд задачи 1 подтвердил, что повтор той же таблицы
+ * несколько раз никого не тревожит.
+ */
+export const ACCESS_REPOST_INTERVAL = Duration.seconds(30);
 export const STOP_TIMEOUT_SEC = 15;
 /** Пауза между попытками убрать контейнер, чья остановка не удалась. */
 export const CLEANUP_RETRY = Duration.seconds(30);
@@ -195,6 +202,15 @@ export const failReasons = {
   streamAccess: "Не удалось включить защищённый стрим",
 } as const;
 
+/**
+ * Причины `StreamAccessFailed` (задача 5): фиксированные строки без каких-либо
+ * данных из команды/сети — секреты (токены, главный ключ) попасть в них не
+ * могут по построению, а не потому, что где-то вырезаны.
+ */
+const streamAccessUnknownReason = "Сессия не найдена или её стрим не защищён";
+const streamAccessApplyFailedReason =
+  "Не удалось обновить таблицу токенов Selkies";
+
 /** Допустимый `sessionId`/`userId` (см. `ids.ts`). */
 export { isValidId };
 
@@ -211,7 +227,7 @@ type StartSession = Extract<AgentCommand, { _tag: "StartSession" }>;
 /** Команды сессий; команды установки идут в Installer (см. OrchestratorLink). */
 export type SessionCommand = Extract<
   AgentCommand,
-  { _tag: "StartSession" | "StopSession" }
+  { _tag: "StartSession" | "StopSession" | "SetStreamAccess" }
 >;
 
 /**
@@ -863,6 +879,112 @@ const make = Effect.gen(function* () {
           Effect.fail(new Abort({ reason: failReasons.streamAccess })),
       }),
     );
+
+  /**
+   * `SetStreamAccess` (задача 5): обновить таблицу токенов защищённой сессии
+   * у Selkies. Неизвестная агенту сессия или сессия без защищённого стрима
+   * (`masterToken` не заведён) — POST нечем и кому слать, сразу
+   * `StreamAccessFailed`. Версия старше уже применённой — старая команда из
+   * гонки двух команд оркестратора в полёте: молча игнорируем (без отчёта,
+   * без POST) — применённое состояние этой командой не трогаем. Та же или
+   * новая версия — считаем её текущей (даже если POST ниже не удастся:
+   * повтор каждые `ACCESS_REPOST_INTERVAL`, задача 1 стенд, доставит её
+   * позже без новой команды), маскируем токены гостей (`addSecret` на все из
+   * свежей таблицы — дедуплицирует сам `LogSink`, `removeSecret` на выбывшие
+   * из прежней) и отдаём Selkies главным ключом.
+   */
+  const setStreamAccess = (
+    command: Extract<SessionCommand, { _tag: "SetStreamAccess" }>,
+  ) =>
+    Effect.gen(function* () {
+      const session = sessions.get(command.sessionId);
+      if (session === undefined || session.masterToken === undefined) {
+        yield* emit({
+          _tag: "StreamAccessFailed",
+          sessionId: command.sessionId,
+          version: command.version,
+          reason: streamAccessUnknownReason,
+        });
+        return;
+      }
+      if (
+        session.access !== undefined &&
+        command.version < session.access.version
+      )
+        return;
+      const masterToken = session.masterToken;
+      const previousTokens = session.access?.tokens ?? [];
+      const nextValues = new Set(
+        command.tokens.map((entry) => Redacted.value(entry.token)),
+      );
+      const sink = yield* Effect.serviceOption(LogSink);
+      if (Option.isSome(sink)) {
+        for (const entry of command.tokens)
+          sink.value.addSecret(Redacted.value(entry.token));
+        for (const entry of previousTokens)
+          if (!nextValues.has(Redacted.value(entry.token)))
+            sink.value.removeSecret(Redacted.value(entry.token));
+      }
+      session.access = { version: command.version, tokens: command.tokens };
+      const base = upstreamFor(session.sessionId);
+      const table = selkiesTokenTable(command.tokens);
+      yield* postTokens(base, masterToken, table).pipe(
+        Effect.andThen(
+          emit({
+            _tag: "StreamAccessApplied",
+            sessionId: command.sessionId,
+            version: command.version,
+          }),
+        ),
+        Effect.catchTag("StreamAccessError", (error) =>
+          Effect.logWarning(
+            "Applying the stream access table to Selkies failed",
+            {
+              sessionId: command.sessionId,
+              version: command.version,
+              status: error.status,
+            },
+          ).pipe(
+            Effect.andThen(
+              emit({
+                _tag: "StreamAccessFailed",
+                sessionId: command.sessionId,
+                version: command.version,
+                reason: streamAccessApplyFailedReason,
+              }),
+            ),
+          ),
+        ),
+      );
+    });
+
+  /**
+   * Фоновый повтор последней известной таблицы токенов (задача 5): fiber
+   * форкается в `session.scope` после `StreamReady` защищённой сессии
+   * (`lifecycle`) — умирает вместе с сессией. Нет известной таблицы (сессия
+   * подхвачена после перезапуска агента, `adoptRunning`, и `SetStreamAccess`
+   * ещё не пришла) — просто ждём следующего тика, POST не шлём: агент не
+   * знает, какую таблицу Selkies уже выдал.
+   */
+  const repostAccess = (session: Session) =>
+    Effect.gen(function* () {
+      while (true) {
+        yield* Effect.sleep(ACCESS_REPOST_INTERVAL);
+        if (session.access === undefined || session.masterToken === undefined)
+          continue;
+        const masterToken = session.masterToken;
+        const base = upstreamFor(session.sessionId);
+        const table = selkiesTokenTable(session.access.tokens);
+        yield* postTokens(base, masterToken, table).pipe(
+          Effect.catchTag("StreamAccessError", (error) =>
+            Effect.logWarning(
+              "Reposting the stream access table to Selkies failed",
+              { sessionId: session.sessionId, status: error.status },
+            ),
+          ),
+        );
+      }
+    });
 
   /** Занятая память и загрузка первой GPU по `nvidia-smi`; не ответил — `null`. */
   const gpuNow = probe.nvidiaSmi.pipe(
@@ -1819,6 +1941,10 @@ const make = Effect.gen(function* () {
                 streamUrl: session.streamUrl,
                 protected: session.masterToken !== undefined,
               });
+              // Повтор таблицы токенов — только у защищённой сессии, и в
+              // scope самой сессии: fiber остановится вместе с ней (задача 5).
+              if (session.masterToken !== undefined)
+                yield* Effect.forkIn(repostAccess(session), session.scope);
               yield* untilStop(session, watchGame(session));
             }),
             watchStage(session).pipe(Effect.andThen(Effect.never)),
@@ -2398,6 +2524,8 @@ const make = Effect.gen(function* () {
           return start(command);
         case "StopSession":
           return stop(command.sessionId);
+        case "SetStreamAccess":
+          return setStreamAccess(command);
       }
     },
     snapshot: Effect.sync(() =>

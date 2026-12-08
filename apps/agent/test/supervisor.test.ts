@@ -3101,6 +3101,31 @@ describe("protected stream", () => {
       return acc;
     });
 
+  /** Команда `SetStreamAccess` с нужными `sessionId`/`version`/`tokens` (по умолчанию — к "s1"). */
+  const setAccess = (
+    version: number,
+    tokens: ReadonlyArray<StreamAccessEntry> = [],
+    sessionId = "s1",
+  ): Extract<AgentCommand, { _tag: "SetStreamAccess" }> => ({
+    _tag: "SetStreamAccess",
+    sessionId,
+    version,
+    tokens,
+  });
+
+  /** Одна строка таблицы токенов гостя для тестов. */
+  const entry = (
+    rawToken: string,
+    role: "controller" | "viewer",
+    slot: number | null = null,
+    mkControl = false,
+  ): StreamAccessEntry => ({
+    token: Redacted.make(rawToken),
+    role,
+    slot,
+    mkControl,
+  });
+
   it("StartSession со streamToken: в окружении контейнера SELKIES_MASTER_TOKEN длиной 32, не равный streamToken", () =>
     run(
       (h) =>
@@ -3391,6 +3416,280 @@ describe("protected stream", () => {
           },
         ];
       },
+      { logSink: sink, tunnelUpstream },
+    );
+  });
+
+  it("SetStreamAccess: полная таблица уходит в Selkies, отчёт StreamAccessApplied с той же версией", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          yield* drainUntil(h, (r) => r._tag === "StreamReady");
+          const spec = sessionSpecs(h.fake)[0];
+          const masterToken = spec?.env.SELKIES_MASTER_TOKEN;
+          posts = [];
+          const guestToken = "guest-raw-token";
+          yield* h.supervisor.handle(
+            setAccess(1, [entry(guestToken, "viewer")]),
+          );
+          yield* h.tick("0 seconds");
+          expect(posts).toEqual([
+            {
+              authorization: `Bearer ${masterToken}`,
+              body: {
+                [guestToken]: { role: "viewer", slot: null, mk_control: false },
+              },
+            },
+          ]);
+          expect(yield* h.drain).toEqual([
+            { _tag: "StreamAccessApplied", sessionId: "s1", version: 1 },
+          ]);
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("версия старше применённой игнорируется: POST и отчёта нет", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          yield* drainUntil(h, (r) => r._tag === "StreamReady");
+          posts = [];
+          yield* h.supervisor.handle(setAccess(2, [entry("g2", "viewer")]));
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([
+            { _tag: "StreamAccessApplied", sessionId: "s1", version: 2 },
+          ]);
+          posts = [];
+          yield* h.supervisor.handle(setAccess(1, [entry("g1", "viewer")]));
+          yield* h.tick("0 seconds");
+          expect(posts).toEqual([]);
+          expect(yield* h.drain).toEqual([]);
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("та же версия повторно — POST и Applied (оркестратор сбросил applied после Connected)", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          yield* drainUntil(h, (r) => r._tag === "StreamReady");
+          posts = [];
+          yield* h.supervisor.handle(setAccess(1, [entry("g1", "viewer")]));
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([
+            { _tag: "StreamAccessApplied", sessionId: "s1", version: 1 },
+          ]);
+          posts = [];
+          yield* h.supervisor.handle(setAccess(1, [entry("g1", "viewer")]));
+          yield* h.tick("0 seconds");
+          expect(posts.length).toBe(1);
+          expect(yield* h.drain).toEqual([
+            { _tag: "StreamAccessApplied", sessionId: "s1", version: 1 },
+          ]);
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("Selkies 500 — StreamAccessFailed с версией, в reason нет токенов", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          yield* drainUntil(h, (r) => r._tag === "StreamReady");
+          posts = [];
+          status = 500;
+          const guestToken = "guest-secret-500";
+          yield* h.supervisor.handle(
+            setAccess(1, [entry(guestToken, "viewer")]),
+          );
+          yield* h.tick("0 seconds");
+          const reports = yield* h.drain;
+          expect(reports).toHaveLength(1);
+          const [failed] = reports;
+          expect(failed).toMatchObject({
+            _tag: "StreamAccessFailed",
+            sessionId: "s1",
+            version: 1,
+          });
+          const reason =
+            failed?._tag === "StreamAccessFailed" ? failed.reason : "";
+          expect(reason.length).toBeGreaterThan(0);
+          expect(reason).not.toContain(guestToken);
+          expect(reason.toLowerCase()).not.toContain("token=");
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("чужая или незащищённая сессия — StreamAccessFailed, POST нет", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          // Неизвестная агенту сессия.
+          yield* h.supervisor.handle(
+            setAccess(1, [entry("g1", "viewer")], "unknown-session"),
+          );
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "StreamAccessFailed",
+              sessionId: "unknown-session",
+              version: 1,
+              reason: expect.any(String),
+            },
+          ]);
+          expect(posts).toEqual([]);
+
+          // Своя сессия, но без защищённого стрима (StartSession без streamToken).
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds");
+          yield* h.drain;
+          posts = [];
+          yield* h.supervisor.handle(setAccess(1, [entry("g1", "viewer")]));
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "StreamAccessFailed",
+              sessionId: "s1",
+              version: 1,
+              reason: expect.any(String),
+            },
+          ]);
+          expect(posts).toEqual([]);
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("повтор: каждые 30 с заново шлёт последнюю известную таблицу токенов", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          yield* drainUntil(h, (r) => r._tag === "StreamReady");
+          const spec = sessionSpecs(h.fake)[0];
+          const masterToken = spec?.env.SELKIES_MASTER_TOKEN;
+          const ownerBody = {
+            [OWNER_TOKEN]: { role: "controller", slot: 1, mk_control: true },
+          };
+          posts = [];
+          yield* h.tick("30 seconds");
+          yield* flushIO(() => posts.length > 0);
+          expect(posts).toEqual([
+            { authorization: `Bearer ${masterToken}`, body: ownerBody },
+          ]);
+          // Второй тик — повтор остаётся периодическим, не одноразовым.
+          posts = [];
+          yield* h.tick("30 seconds");
+          yield* flushIO(() => posts.length > 0);
+          expect(posts).toEqual([
+            { authorization: `Bearer ${masterToken}`, body: ownerBody },
+          ]);
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("усыновлённая сессия без известной таблицы: тик 30 с — POST не шлёт", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          const reports = yield* h.drain;
+          expect(
+            reports.some(
+              (r) => r._tag === "StreamReady" && r.sessionId === "a",
+            ),
+          ).toBe(true);
+          posts = [];
+          yield* h.tick("30 seconds");
+          yield* flushIO();
+          expect(posts).toEqual([]);
+        }),
+      (fake) => {
+        mkdirSync(join(fake.state.scratch, "a", "client", "upper"), {
+          recursive: true,
+        });
+        fake.state.existing = [
+          {
+            name: "cg-session-a",
+            labels: {
+              "cg.session": "a",
+              "cg.slot": "1",
+              "cg.app": "1794680",
+              "cg.user": "ua",
+              "cg.base-version": "3",
+            },
+            running: true,
+            env: ["PASSWD=pw-a", "SELKIES_MASTER_TOKEN=key-a"],
+          },
+        ];
+        posts = [];
+        status = 200;
+      },
+      { tunnelUpstream },
+    ));
+
+  it("токены гостей переданы в addSecret; выбывший из таблицы токен снят removeSecret", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          yield* drainUntil(h, (r) => r._tag === "StreamReady");
+          const guest1 = "guest-token-1";
+          const guest2 = "guest-token-2";
+          yield* h.supervisor.handle(
+            setAccess(1, [
+              entry(guest1, "viewer"),
+              entry(guest2, "controller", 2, true),
+            ]),
+          );
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([
+            { _tag: "StreamAccessApplied", sessionId: "s1", version: 1 },
+          ]);
+          expect(sink.secrets()).toContain(guest1);
+          expect(sink.secrets()).toContain(guest2);
+
+          // Новая таблица без guest1 — его токен снят из маскирования,
+          // guest2 остаётся.
+          yield* h.supervisor.handle(
+            setAccess(2, [entry(guest2, "controller", 2, true)]),
+          );
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([
+            { _tag: "StreamAccessApplied", sessionId: "s1", version: 2 },
+          ]);
+          expect(sink.secrets()).not.toContain(guest1);
+          expect(sink.secrets()).toContain(guest2);
+        }),
+      undefined,
       { logSink: sink, tunnelUpstream },
     );
   });

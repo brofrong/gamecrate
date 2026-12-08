@@ -471,6 +471,54 @@ describe("TunnelClient", () => {
     expect(selkies.requests).toEqual([]);
   });
 
+  it("отказывает в /api/tokens, /API/tokens/ и /api/%74okens даже своей сессии", async () => {
+    const paths = [
+      "/api/tokens",
+      "/API/tokens/",
+      "/api/%74okens",
+      "/api/switch",
+      "/api/tokens?x=1",
+    ];
+    for (const [i, path] of paths.entries()) {
+      const tunnelId = `t-admin-${i}`;
+      orchestrator.scripts.set(tunnelId, [
+        encodeTunnelControl({
+          kind: "http",
+          method: "GET",
+          path,
+          headers: [],
+          hasBody: false,
+        }),
+      ]);
+      // Сессия своя (`live`) и Selkies её стрима поднят — отказ всё равно
+      // по пути, а не из-за чужой/неизвестной сессии.
+      const channel = await serveHttp(tunnelId, live);
+      expect(controlAt(channel, 0).kind).toBe("error");
+      expect(channel.close?.code).toBe(1011);
+    }
+    expect(selkies.requests).toEqual([]);
+  });
+
+  it("не пересылает запасной заголовок Selkies-Authorization", async () => {
+    orchestrator.scripts.set("t-selkies-auth", [
+      encodeTunnelControl({
+        kind: "http",
+        method: "GET",
+        path: "/index.html",
+        headers: [
+          ["accept", "text/html"],
+          ["selkies-authorization", "Bearer guest-should-not-forward"],
+        ],
+        hasBody: false,
+      }),
+    ]);
+    await serveHttp("t-selkies-auth", live);
+    expect(selkies.requests).toHaveLength(1);
+    expect(
+      selkies.requests[0]!.headers["selkies-authorization"],
+    ).toBeUndefined();
+  });
+
   it("sends the worker token when dialing", async () => {
     orchestrator.scripts.set("t-token", [
       encodeTunnelControl({

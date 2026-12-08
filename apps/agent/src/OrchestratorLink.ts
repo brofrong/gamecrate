@@ -17,6 +17,7 @@ import {
   AgentRpcs,
   LOG_BATCH_MAX_LINES,
   LOGS_CAPABILITY,
+  STREAM_ACCESS_CAPABILITY,
 } from "@cg/rpc";
 import { BunSocket } from "@effect/platform-bun";
 import {
@@ -152,7 +153,7 @@ export const run = Effect.gen(function* () {
       installs: installer.running(),
       hardware,
       versions,
-      capabilities: [LOGS_CAPABILITY],
+      capabilities: [LOGS_CAPABILITY, STREAM_ACCESS_CAPABILITY],
     };
     yield* Effect.logInfo("Connecting to orchestrator", {
       url: config.orchestratorUrl,
@@ -301,15 +302,6 @@ export const run = Effect.gen(function* () {
           );
         case "FlushLogs":
           return flushLogs(command.flushId);
-        case "SetStreamAccess":
-          // TODO(задача со стороны агента): применить таблицу токенов к
-          // Selkies (`POST /api/tokens`) и отчитаться `StreamAccessApplied`/
-          // `StreamAccessFailed`. Пока только лог — ветка нужна, чтобы
-          // `default` ниже не терял исчерпанность `SessionCommand`.
-          return Effect.logWarning(
-            "SetStreamAccess received, agent side not implemented yet",
-            { sessionId: command.sessionId, version: command.version },
-          );
         default:
           return supervisor.handle(command);
       }

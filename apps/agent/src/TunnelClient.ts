@@ -22,6 +22,8 @@
 import {
   decodeTunnelControl,
   encodeTunnelControl,
+  isSelkiesAdminPath,
+  maskStreamToken,
   pipeFrames,
   sessionStreamUrl,
   type TunnelControl,
@@ -70,7 +72,10 @@ export const tunnelChannelUrl = (orchestratorUrl: string, tunnelId: string) => {
  * §7.6.1), рукопожатие WebSocket (своё у каждого участка, подпротоколы — в
  * `protocols`), `host`/`origin` (см. шапку), `content-length` (ставит fetch
  * по телу) и `accept-encoding` (fetch Bun сам распаковывает ответ — просим
- * без сжатия, как прокси api).
+ * без сжатия, как прокси api). `selkies-authorization` — запасной заголовок
+ * secure mode Selkies для главного ключа (помимо `Authorization: Bearer`):
+ * гостевой запрос не должен донести его до Selkies вместо своего личного
+ * токена (задача 5, тот же принцип, что у отказа служебным путям ниже).
  */
 const droppedRequestHeaders = new Set([
   "host",
@@ -89,6 +94,7 @@ const droppedRequestHeaders = new Set([
   "sec-websocket-version",
   "sec-websocket-extensions",
   "sec-websocket-protocol",
+  "selkies-authorization",
 ]);
 
 /** Hop-by-hop ответа Selkies: в канал не уходят. */
@@ -107,6 +113,21 @@ const droppedResponseHeaders = new Set([
 class TunnelFailed extends Data.TaggedError("TunnelFailed")<{
   readonly message: string;
 }> {}
+
+/**
+ * Путь без query/fragment: `isSelkiesAdminPath` (задача 3) смотрит только на
+ * путь, а `request.path` канала несёт его с query (см. шапку файла) — гостевой
+ * токен в query не должен влиять на то, служебный это путь или нет. Путь не
+ * разбирается как URL (не абсолютный, нет origin) — на этот случай
+ * `isSelkiesAdminPath` сама отказывает по умолчанию.
+ */
+const pathnameOf = (path: string) => {
+  try {
+    return new URL(path, "http://admin-check.invalid").pathname;
+  } catch {
+    return path;
+  }
+};
 
 type Pairs = ReadonlyArray<readonly [string, string]>;
 
@@ -423,6 +444,20 @@ const make = Effect.gen(function* () {
               : Option.none<TunnelControl>(),
           ),
         );
+        // Служебный путь Selkies (принимает главный ключ, не личный токен
+        // гостя) — тоннель открыт не с оркестратора/агента, а с чужого
+        // запроса гостя через API; отказ даже своей сессии (задача 5,
+        // ревизия стенда задачи 1: `isSelkiesAdminPath` накрывает все
+        // найденные пути, включая `/api/switch`/`/api/recording`/
+        // `/api/sessions/<id>`, не только `/api/tokens`).
+        if (
+          Option.isSome(request) &&
+          (request.value.kind === "http" || request.value.kind === "ws") &&
+          isSelkiesAdminPath(pathnameOf(request.value.path))
+        )
+          return yield* new TunnelFailed({
+            message: `admin path refused: ${pathnameOf(request.value.path)}`,
+          });
         const base = upstreamFor(sessionId);
         if (Option.isSome(request) && request.value.kind === "http")
           return yield* serveHttp(
@@ -467,10 +502,14 @@ const make = Effect.gen(function* () {
           Effect.logWarning("Stream tunnel failed", {
             tunnelId,
             sessionId,
-            cause:
+            // На случай, если причина когда-нибудь будет эхо пути с query
+            // (`token=` гостя) — маскируем его тут же, а не только на входе
+            // (задача 5, защита на будущее).
+            cause: maskStreamToken(
               error._tag === "TunnelFailed"
                 ? error.message
                 : String(error.reason),
+            ),
           }),
         ),
       );
