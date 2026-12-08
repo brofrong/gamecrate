@@ -23,6 +23,7 @@ import {
   type RunningSession,
   SessionStage,
   type SteamLoginSeed,
+  type StreamAccessEntry,
 } from "@cg/rpc";
 import {
   Clock,
@@ -35,6 +36,7 @@ import {
   Layer,
   Option,
   Queue,
+  Redacted,
   Ref,
   Result,
   Schema,
@@ -95,6 +97,12 @@ import {
   seedSteamLogin,
   setLaunchOptions,
 } from "./steam/seedContainer";
+import {
+  postTokens,
+  selkiesTokenTable,
+  streamMasterToken,
+} from "./StreamAccess";
+import { TunnelUpstream } from "./TunnelClient";
 import { HostProbe } from "./WorkerMonitor";
 
 /**
@@ -184,6 +192,7 @@ export const failReasons = {
   noSpace: "На сервере закончилось место",
   ownGameMissing: "Игры нет на этом сервере",
   egsUnsupported: "Образ сервера не поддерживает EGS-игры",
+  streamAccess: "Не удалось включить защищённый стрим",
 } as const;
 
 /** Допустимый `sessionId`/`userId` (см. `ids.ts`). */
@@ -354,6 +363,7 @@ export const sessionSpec = (
   config: AgentConfigValues,
   command: StartSession,
   password: string,
+  masterToken?: string,
 ): ContainerSpec => {
   const { width, height } = allowedDisplaySize(command.display);
   const bitrateCapMbps = command.maxBitrateMbps ?? 40;
@@ -378,6 +388,12 @@ export const sessionSpec = (
             CG_EGS_APP: egs.appName,
             CG_EGS_ACCOUNT_ID: egs.accountId,
           }
+        : {}),
+      // Главный ключ защищённого режима Selkies (задача 4): оркестратор
+      // прислал токен владельца в StartSession — агент сам завёл ключ и
+      // положит его в контейнер; нет ключа — стрим без токенов, как раньше.
+      ...(masterToken !== undefined
+        ? { SELKIES_MASTER_TOKEN: masterToken }
         : {}),
     },
     labels: {
@@ -441,6 +457,16 @@ export const commands = {
     "--max-time",
     "5",
     `http://localhost:${SELKIES_PORT}/api/status`,
+  ],
+  /**
+   * Та же проба для защищённой сессии: ключ читает сама команда из
+   * `$SELKIES_MASTER_TOKEN` окружения контейнера (`sh -c`, а не литерал
+   * аргумента `docker exec`) — наружу, в аргументы вызова, он не попадает.
+   */
+  probeWithKey: [
+    "sh",
+    "-c",
+    `curl -fsS -o /dev/null --max-time 5 -H "Authorization: Bearer $SELKIES_MASTER_TOKEN" http://localhost:${SELKIES_PORT}/api/status`,
   ],
   /** Напрямую, не через `sh -c`: иначе pgrep найдёт сам shell. */
   game: (appId: number) => ["pgrep", "-f", gamePattern(appId)],
@@ -586,6 +612,28 @@ interface Session {
    */
   password: string | undefined;
   /**
+   * Главный ключ защищённого режима Selkies (`SELKIES_MASTER_TOKEN`),
+   * добавленный в `LogSink.addSecret` на тех же условиях, что и `password`
+   * (задача 4): заводится на `launch`, если оркестратор прислал
+   * `StartSession.streamToken`, или читается из окружения на переусыновление
+   * (`adoptRunning`); `undefined` — сессия без защищённого стрима.
+   */
+  masterToken: string | undefined;
+  /**
+   * Таблица токенов, которую агент знает и держит у себя: ставится на
+   * `launch` для свежего защищённого запуска (таблица «только владелец» из
+   * `streamToken`) — отсюда `lifecycle` шлёт её Selkies до `StreamReady`.
+   * У подхваченной сессии (`adoptRunning`) остаётся `undefined`, даже если
+   * ключ известен: агент не знает, какую таблицу Selkies уже выдал, и не
+   * шлёт POST заново (задача 5, `SetStreamAccess`, обновит явно).
+   */
+  access:
+    | {
+        readonly version: number;
+        readonly tokens: ReadonlyArray<StreamAccessEntry>;
+      }
+    | undefined;
+  /**
    * Собственный скоуп сессии: форкнутые в него хвосты журналов закрываются
    * вместе с ним на любом исходе (успех/ошибка/отмена), а не живут до
    * закрытия общего скоупа сервиса (ревью Task 6, Issue #2).
@@ -658,6 +706,8 @@ const make = Effect.gen(function* () {
   const freeSpace = yield* FreeSpace;
   const templates = yield* PrefixTemplates;
   const scope = yield* Effect.scope;
+  /** Адрес Selkies сессии для `postTokens` (задача 4); тесты подставляют фейк. */
+  const upstreamFor = yield* TunnelUpstream;
   const services = yield* Effect.context<
     AgentConfig | DockerClient | ProfileStore | ProfileCommitter
   >();
@@ -745,8 +795,15 @@ const make = Effect.gen(function* () {
   /** Ждёт ответа Selkies; строка про GPU в логе или таймаут — `Abort`. */
   const waitReady = (session: Session) =>
     Effect.gen(function* () {
+      // Защищённая сессия: проба шлёт главный ключ (`$SELKIES_MASTER_TOKEN`
+      // из окружения контейнера, не литерал аргумента `docker exec`) — иначе
+      // Selkies в secure mode ответит на /api/status отказом.
+      const probeCommand =
+        session.masterToken !== undefined
+          ? commands.probeWithKey
+          : commands.probe;
       while (true) {
-        const ready = yield* execAlive(session, commands.probe).pipe(
+        const ready = yield* execAlive(session, probeCommand).pipe(
           Effect.map(({ exitCode }) => exitCode === 0),
           Effect.catchTag("DockerError", (error) =>
             Effect.logWarning("Selkies probe failed", {
@@ -770,6 +827,40 @@ const make = Effect.gen(function* () {
         duration: READY_TIMEOUT,
         orElse: () =>
           Effect.fail(new Abort({ reason: failReasons.streamTimeout })),
+      }),
+    );
+
+  /**
+   * Защищённая сессия (`session.access` — свежий запуск с токеном владельца,
+   * задача 4): отдать Selkies таблицу «только владелец» главным ключом,
+   * повторяя каждые `READY_POLL`, пока она не ответит 2xx. Без `access` —
+   * нечего слать (ни свежего не защищённого запуска, ни усыновлённой сессии:
+   * там таблица Selkies уже есть и не наша — POST не шлём).
+   */
+  const postOwnerTable = (session: Session) =>
+    Effect.gen(function* () {
+      if (session.access === undefined || session.masterToken === undefined)
+        return;
+      const masterToken = session.masterToken;
+      const base = upstreamFor(session.sessionId);
+      const table = selkiesTokenTable(session.access.tokens);
+      while (
+        yield* postTokens(base, masterToken, table).pipe(
+          Effect.as(false),
+          Effect.catchTag("StreamAccessError", (error) =>
+            Effect.logWarning(
+              "Posting the owner token table to Selkies failed, retrying",
+              { sessionId: session.sessionId, status: error.status },
+            ).pipe(Effect.as(true)),
+          ),
+        )
+      )
+        yield* Effect.sleep(READY_POLL);
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: READY_TIMEOUT,
+        orElse: () =>
+          Effect.fail(new Abort({ reason: failReasons.streamAccess })),
       }),
     );
 
@@ -1221,18 +1312,25 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * Убрать пароль сессии из маскирования (`LogSink.removeSecret`) — после
-   * `tails.finish` он больше не нужен (строки уже маскированы при вставке), а
-   * держать его в списке секретов — лишний риск и лишняя работа `maskSecrets`
-   * на каждой будущей строке другой сессии (итоговое ревью, Important I3).
-   * Нет сервиса логов, или у сессии не было известного пароля — no-op;
+   * Убрать пароль сессии, главный ключ Selkies и токены владельца из
+   * маскирования (`LogSink.removeSecret`) — после `tails.finish` они больше
+   * не нужны (строки уже маскированы при вставке), а держать их в списке
+   * секретов — лишний риск и лишняя работа `maskSecrets` на каждой будущей
+   * строке другой сессии (итоговое ревью, Important I3; задача 4 — тот же
+   * принцип для `masterToken`/`access.tokens`).
+   * Нет сервиса логов, или у сессии не было известного секрета — no-op;
    * `removeSecret` сам по себе не падает на повторном вызове (retry `cleanupOnce`).
    */
   const removeSessionSecret = (session: Session) =>
     Effect.serviceOption(LogSink).pipe(
       Effect.map((sink) => {
-        if (Option.isSome(sink) && session.password !== undefined)
+        if (Option.isNone(sink)) return;
+        if (session.password !== undefined)
           sink.value.removeSecret(session.password);
+        if (session.masterToken !== undefined)
+          sink.value.removeSecret(session.masterToken);
+        for (const entry of session.access?.tokens ?? [])
+          sink.value.removeSecret(Redacted.value(entry.token));
       }),
     );
 
@@ -1574,6 +1672,8 @@ const make = Effect.gen(function* () {
     steamLoginResetAt: string | undefined,
     egs: EgsLaunch | undefined,
     password: string,
+    masterToken: string | undefined,
+    access: Session["access"],
   ) =>
     Effect.gen(function* () {
       const dockerStart = (cause: unknown) =>
@@ -1640,6 +1740,18 @@ const make = Effect.gen(function* () {
       const sink = yield* Effect.serviceOption(LogSink);
       if (Option.isSome(sink)) sink.value.addSecret(password);
       session.password = password;
+      // Главный ключ Selkies и токен владельца (если оркестратор прислал
+      // `streamToken`) — секреты той же жизни, что и пароль выше (задача 4).
+      if (masterToken !== undefined) {
+        if (Option.isSome(sink)) sink.value.addSecret(masterToken);
+        session.masterToken = masterToken;
+      }
+      if (access !== undefined) {
+        if (Option.isSome(sink))
+          for (const entry of access.tokens)
+            sink.value.addSecret(Redacted.value(entry.token));
+        session.access = access;
+      }
       session.tails = yield* startTails({
         container: session.name,
         overlays: session.overlays,
@@ -1663,6 +1775,8 @@ const make = Effect.gen(function* () {
           readonly steamLoginResetAt: string | undefined;
           readonly egs: EgsLaunch | undefined;
           readonly password: string;
+          readonly masterToken: string | undefined;
+          readonly access: Session["access"];
         }
       | undefined,
   ) =>
@@ -1676,6 +1790,8 @@ const make = Effect.gen(function* () {
           launchWith.steamLoginResetAt,
           launchWith.egs,
           launchWith.password,
+          launchWith.masterToken,
+          launchWith.access,
         );
       // Опрос этапов и наблюдение за посеянным входом идут параллельно
       // готовности и игре; scope закрывается (fiber прерван) до finish/fail —
@@ -1694,11 +1810,14 @@ const make = Effect.gen(function* () {
             Effect.gen(function* () {
               const ready = yield* untilStop(session, waitReady(session));
               if (ready.stopped) return;
+              const posted = yield* untilStop(session, postOwnerTable(session));
+              if (posted.stopped) return;
               session.phase = "ready";
               yield* emit({
                 _tag: "StreamReady",
                 sessionId: session.sessionId,
                 streamUrl: session.streamUrl,
+                protected: session.masterToken !== undefined,
               });
               yield* untilStop(session, watchGame(session));
             }),
@@ -1753,6 +1872,8 @@ const make = Effect.gen(function* () {
         stopRequested: yield* Deferred.make<void>(),
         tails: undefined,
         password: undefined,
+        masterToken: undefined,
+        access: undefined,
         scope: yield* Scope.make(),
       };
       sessions.set(session.sessionId, session);
@@ -1801,6 +1922,7 @@ const make = Effect.gen(function* () {
             _tag: "StreamReady",
             sessionId: known.sessionId,
             streamUrl: known.streamUrl,
+            protected: known.masterToken !== undefined,
           });
           yield* emit({
             _tag: "GameState",
@@ -1882,14 +2004,35 @@ const make = Effect.gen(function* () {
         profileVersion: command.profile?.version ?? null,
       });
       const password = sessionPassword();
+      // Оркестратор прислал токен владельца (задача 4) — агент сам заводит
+      // главный ключ Selkies и готовит таблицу «только владелец»; без
+      // streamToken сессия идёт без защищённого режима, как раньше.
+      const masterToken =
+        command.streamToken !== undefined ? streamMasterToken() : undefined;
+      const access: Session["access"] =
+        command.streamToken !== undefined
+          ? {
+              version: 0,
+              tokens: [
+                {
+                  token: command.streamToken,
+                  role: "controller",
+                  slot: 1,
+                  mkControl: true,
+                },
+              ],
+            }
+          : undefined;
       yield* Effect.forkIn(
         lifecycle(session, {
-          spec: sessionSpec(config, command, password),
+          spec: sessionSpec(config, command, password, masterToken),
           profile: command.profile,
           steamLogin: command.steamLogin,
           steamLoginResetAt: command.steamLoginResetAt,
           egs: command.egs,
           password,
+          masterToken,
+          access,
         }),
         scope,
       );
@@ -2068,6 +2211,16 @@ const make = Effect.gen(function* () {
       if (password !== undefined && Option.isSome(sink))
         sink.value.addSecret(password);
       session.password = password;
+      // Главный ключ Selkies (задача 4): тем же путём, что и пароль выше —
+      // контейнер уже нёс его в окружении, если прошлый агент включил
+      // защищённый режим. Таблицу токенов (`session.access`) агент не знает
+      // (новый процесс потерял её, как и всё остальное состояние в памяти) —
+      // оставляем `undefined`: POST владельца не шлём повторно, Selkies уже
+      // держит свою таблицу с прошлого запуска (задача 5 обновит явно).
+      const masterToken = envValue(inspected?.env, "SELKIES_MASTER_TOKEN");
+      if (masterToken !== undefined && Option.isSome(sink))
+        sink.value.addSecret(masterToken);
+      session.masterToken = masterToken;
       // Контейнер уже шёл до этого запуска агента: хвосты — только с текущего
       // места в файлах/выводе, без старых строк.
       session.tails = yield* startTails({

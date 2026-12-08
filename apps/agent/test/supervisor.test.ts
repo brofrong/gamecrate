@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -9,7 +9,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentCommand, AgentReport, ProfileCommit } from "@cg/rpc";
+import type {
+  AgentCommand,
+  AgentReport,
+  ProfileCommit,
+  StreamAccessEntry,
+} from "@cg/rpc";
 import {
   Context,
   Deferred,
@@ -19,6 +24,7 @@ import {
   Logger,
   Option,
   Queue,
+  Redacted,
   References,
   Stream,
 } from "effect";
@@ -56,6 +62,7 @@ import {
 import { DiskSpaceError, FreeSpace } from "../src/DiskSpace";
 import { PrefixTemplates } from "../src/PrefixTemplate";
 import { CONNECTION_LOG } from "../src/steam/connectionLog";
+import { TunnelUpstream } from "../src/TunnelClient";
 import { defaultHostProbe, HostProbe } from "../src/WorkerMonitor";
 import { tarOfFile, testConfig, testSteamLogin, unusedDocker } from "./fakes";
 import { findTarEntry } from "./tar";
@@ -107,6 +114,14 @@ const makeFake = () => {
   const state = {
     scratch,
     calls: [] as string[],
+    /**
+     * Все вызовы `exec` без разбора (в отличие от `calls` — туда попадают
+     * только отдельные команды). Нужен, чтобы проверить: в аргументах
+     * `docker exec` нигде не промелькнул главный ключ Selkies (защищённая
+     * сессия передаёт его только через `$SELKIES_MASTER_TOKEN` в окружении
+     * контейнера, читает его там же, внутри `sh -c`, — не как литерал).
+     */
+    execCalls: [] as Array<ReadonlyArray<string>>,
     created: [] as ContainerSpec[],
     /** Selkies отвечает на /api/status. */
     selkies: true,
@@ -393,6 +408,7 @@ const makeFake = () => {
     exec: (name, cmd) =>
       Effect.suspend(() => {
         state.dockerCalls++;
+        state.execCalls.push(cmd);
         if (cmd[0] === "/usr/local/bin/cg-session-stage") state.stageChecks++;
         else if (cmd[0] === "pkill" || cmd[0]?.startsWith("/usr/local/bin/cg-"))
           state.calls.push(`exec ${name} ${cmd.join(" ")}`);
@@ -407,6 +423,18 @@ const makeFake = () => {
         switch (cmd[0]) {
           case "curl":
             if (cmd.at(-1) !== "http://localhost:8080/api/status")
+              return Effect.succeed({ exitCode: 2, stdout: "" });
+            return Effect.succeed({
+              exitCode: state.selkies ? 0 : 7,
+              stdout: "",
+            });
+          case "sh":
+            // Проба защищённой сессии (`commands.probeWithKey`): ключ читает
+            // сама команда из `$SELKIES_MASTER_TOKEN` окружения контейнера —
+            // здесь (как и в проде) его нет литералом в аргументах `cmd`.
+            if (cmd.length !== commands.probeWithKey.length)
+              return Effect.succeed({ exitCode: 2, stdout: "" });
+            if (!cmd.every((arg, i) => arg === commands.probeWithKey[i]))
               return Effect.succeed({ exitCode: 2, stdout: "" });
             return Effect.succeed({
               exitCode: state.selkies ? 0 : 7,
@@ -586,6 +614,12 @@ const run = (
      * «Session stopped») нужен `"All"`.
      */
     readonly minLogLevel?: "Warn" | "All";
+    /**
+     * Адрес Selkies для `postTokens` (задача 4). По умолчанию —
+     * `TunnelUpstream`-умолчание (`http://cg-session-<id>:8080`, недостижим
+     * из теста); тесты защищённого стрима подставляют фейковый `Bun.serve`.
+     */
+    readonly tunnelUpstream?: (sessionId: string) => string;
   } = {},
 ) => {
   const fake = makeFake();
@@ -670,6 +704,14 @@ const run = (
         options.logSink === undefined
           ? effect
           : Effect.provideService(effect, LogSink, options.logSink),
+      (effect) =>
+        options.tunnelUpstream === undefined
+          ? effect
+          : Effect.provideService(
+              effect,
+              TunnelUpstream,
+              options.tunnelUpstream,
+            ),
       Effect.ensuring(
         Effect.sync(() =>
           rmSync(fake.state.scratch, { recursive: true, force: true }),
@@ -729,6 +771,15 @@ const start: Extract<AgentCommand, { _tag: "StartSession" }> = {
 
 const streamUrl = "http://cg-session-s1:8080";
 
+/** Токен владельца, с которым оркестратор шлёт защищённый `StartSession`. */
+const OWNER_TOKEN = "owner-raw-token";
+
+/** `StartSession` с токеном владельца — агент включает защищённый режим. */
+const protectedStart: typeof start = {
+  ...start,
+  streamToken: Redacted.make(OWNER_TOKEN),
+};
+
 /**
  * Ждёт, пока `predicate` станет истинным, тикая по чуть-чуть (до 50 раз).
  * Нужен там, где `finish` хвостов (Task 6) читает настоящие файлы через
@@ -761,7 +812,7 @@ const startReady = (h: Harness) =>
       reports.push(...(yield* h.drain));
     }
     expect(reports).toEqual([
-      { _tag: "StreamReady", sessionId: "s1", streamUrl },
+      { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
     ]);
   });
 
@@ -996,7 +1047,12 @@ describe("SessionSupervisor", () => {
           h.fake.state.selkies = true;
           yield* h.tick("2 seconds");
           expect(yield* h.drain).toEqual([
-            { _tag: "StreamReady", sessionId: "s1", streamUrl },
+            {
+              _tag: "StreamReady",
+              sessionId: "s1",
+              streamUrl,
+              protected: false,
+            },
           ]);
           yield* h.tick("20 seconds");
           expect(yield* h.drain).toEqual([
@@ -1362,7 +1418,7 @@ describe("SessionSupervisor", () => {
         yield* h.tick("0 seconds");
         expect(sessionSpecs(h.fake)).toHaveLength(1);
         expect(yield* h.drain).toEqual([
-          { _tag: "StreamReady", sessionId: "s1", streamUrl },
+          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
           { _tag: "GameState", sessionId: "s1", running: true },
         ]);
       }),
@@ -1798,7 +1854,7 @@ describe("SessionSupervisor", () => {
             ).toBe(true);
         expect(h.fake.state.created[0]?.labels["cg.base-version"]).toBe("7");
         expect(yield* h.drain).toEqual([
-          { _tag: "StreamReady", sessionId: "s1", streamUrl },
+          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
         ]);
       }),
     ));
@@ -1871,7 +1927,12 @@ describe("SessionSupervisor", () => {
             (report) => report._tag !== "Heartbeat",
           );
           expect(reports).toEqual([
-            { _tag: "StreamReady", sessionId: "s1", streamUrl },
+            {
+              _tag: "StreamReady",
+              sessionId: "s1",
+              streamUrl,
+              protected: false,
+            },
           ]);
           expect(h.fake.state.calls).not.toContain("stop cg-session-s1 15");
           yield* h.tick("10 minutes");
@@ -1927,7 +1988,12 @@ describe("SessionSupervisor", () => {
             (report) => report._tag !== "Heartbeat",
           );
           expect(reports).toEqual([
-            { _tag: "StreamReady", sessionId: "s1", streamUrl },
+            {
+              _tag: "StreamReady",
+              sessionId: "s1",
+              streamUrl,
+              protected: false,
+            },
           ]);
         }),
       (fake) => {
@@ -2952,6 +3018,384 @@ describe("SessionSupervisor", () => {
     ));
 });
 
+/**
+ * Защищённый стрим Selkies (задача 4): `StartSession.streamToken` →
+ * `SELKIES_MASTER_TOKEN` у агента, таблица «только владелец» уходит в
+ * фейковый Selkies (`Bun.serve`, как `streamAccess.test.ts`) до `StreamReady`.
+ */
+describe("protected stream", () => {
+  let server: ReturnType<typeof Bun.serve>;
+  let url: string;
+  let posts: Array<{
+    readonly authorization: string | null;
+    readonly body: unknown;
+  }> = [];
+  let status = 200;
+
+  beforeAll(() => {
+    server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(request) {
+        posts.push({
+          authorization: request.headers.get("authorization"),
+          body: await request.json(),
+        });
+        return new Response(status === 200 ? "ok" : "fail", { status });
+      },
+    });
+    url = `http://127.0.0.1:${server.port}`;
+  });
+
+  afterAll(() => server.stop(true));
+
+  /** Фейковый Selkies этого describe вместо недостижимого `TunnelUpstream` по умолчанию. */
+  const tunnelUpstream = () => url;
+
+  /**
+   * `h.tick` крутит только планировщик Effect (`Effect.yieldNow`), а не
+   * настоящий event loop — реальный `fetch` к фейковому Selkies (`Bun.serve`,
+   * сокет — не виртуальное время `TestClock`) без возврата в event loop не
+   * продвигается. Настоящая пауза (`setTimeout`), а не счётчик оборотов:
+   * первый запрос к только что поднятому `Bun.serve` в тесте иногда дольше
+   * прогревается. С предикатом — опрос реальными паузами до условия или
+   * `maxMs`, без него — одна короткая пауза, чтобы отдать event loop ход.
+   */
+  const flushIO = (until: () => boolean = () => true, maxMs = 1000) =>
+    Effect.promise(
+      () =>
+        new Promise<void>((resolve) => {
+          const step = (elapsed: number) => {
+            setTimeout(() => {
+              const next = elapsed + 10;
+              if (until() || next >= maxMs) resolve();
+              else step(next);
+            }, 10);
+          };
+          step(0);
+        }),
+    );
+
+  /**
+   * Копит отчёты через повторные `h.drain`, пока не придёт отчёт по
+   * `predicate` или не истечёт `maxMs` — POST до фейкового Selkies отвечает
+   * серверу раньше, чем клиентский `fetch` получает ответ и форкнутый fiber
+   * лайфсайкла успевает дойти до эмита; один `flushIO` перед один `h.drain`
+   * этого не гарантирует.
+   */
+  const drainUntil = (
+    h: Harness,
+    predicate: (r: AgentReport) => boolean,
+    maxMs = 2000,
+  ) =>
+    Effect.gen(function* () {
+      let acc: Array<AgentReport> = [];
+      let elapsed = 0;
+      while (elapsed < maxMs) {
+        yield* h.tick("0 seconds");
+        acc = acc.concat(yield* h.drain);
+        if (acc.some(predicate)) return acc;
+        yield* flushIO();
+        elapsed += 10;
+      }
+      return acc;
+    });
+
+  it("StartSession со streamToken: в окружении контейнера SELKIES_MASTER_TOKEN длиной 32, не равный streamToken", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          const spec = sessionSpecs(h.fake)[0];
+          const masterToken = spec?.env.SELKIES_MASTER_TOKEN;
+          expect(masterToken).toMatch(/^[A-Za-z0-9_-]{32}$/);
+          expect(masterToken).not.toBe(OWNER_TOKEN);
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it('таблица "только владелец" уходит в Selkies до StreamReady', () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          const reports = yield* drainUntil(h, (r) => r._tag === "StreamReady");
+          const spec = sessionSpecs(h.fake)[0];
+          const masterToken = spec?.env.SELKIES_MASTER_TOKEN;
+          expect(posts).toEqual([
+            {
+              authorization: `Bearer ${masterToken}`,
+              body: {
+                [OWNER_TOKEN]: {
+                  role: "controller",
+                  slot: 1,
+                  mk_control: true,
+                },
+              },
+            },
+          ]);
+          expect(reports).toEqual([
+            {
+              _tag: "StreamReady",
+              sessionId: "s1",
+              streamUrl,
+              protected: true,
+            },
+          ]);
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("/api/tokens отвечает 500 до таймаута старта — Failed с failReasons.streamAccess, StreamReady нет", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 500;
+          yield* h.supervisor.handle(protectedStart);
+          // Виртуальные 2 с за раз (не один большой тик): настоящему fetch к
+          // фейковому Selkies нужны настоящие обороты event loop (`flushIO`)
+          // между повторами, а не только планировщик Effect.
+          const early: Array<AgentReport> = [];
+          for (let i = 0; i < 59; i++) {
+            yield* h.tick("2 seconds");
+            early.push(...(yield* h.drain));
+            yield* flushIO();
+          }
+          expect(early.filter((r) => r._tag !== "Heartbeat")).toEqual([]);
+          yield* h.tick("4 seconds");
+          const reports = yield* drainUntil(h, (r) => r._tag === "Failed");
+          expect(reports.filter((r) => r._tag !== "Heartbeat")).toEqual([
+            {
+              _tag: "Failed",
+              sessionId: "s1",
+              reason: failReasons.streamAccess,
+            },
+          ]);
+          expect(posts.length).toBeGreaterThan(0);
+          expect(h.fake.state.calls).toContain("remove cg-session-s1");
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("защищённая сессия пробуется commands.probeWithKey, ключа в аргументах docker exec нет", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          const reports = yield* drainUntil(h, (r) => r._tag === "StreamReady");
+          const spec = sessionSpecs(h.fake)[0];
+          const masterToken = spec?.env.SELKIES_MASTER_TOKEN;
+          expect(reports).toEqual([
+            {
+              _tag: "StreamReady",
+              sessionId: "s1",
+              streamUrl,
+              protected: true,
+            },
+          ]);
+          const probes = h.fake.state.execCalls.filter(
+            (cmd) => cmd[0] === "sh",
+          );
+          expect(probes.length).toBeGreaterThan(0);
+          for (const cmd of probes) expect(cmd).toEqual(commands.probeWithKey);
+          // Ключ — только в $SELKIES_MASTER_TOKEN окружения контейнера,
+          // никогда литералом в аргументах `docker exec`.
+          const flat = JSON.stringify(h.fake.state.execCalls);
+          expect(flat).not.toContain(masterToken);
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("без streamToken: окружения ключа нет, проба commands.probe, StreamReady.protected = false", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.supervisor.handle(start);
+        yield* h.tick("0 seconds");
+        const spec = sessionSpecs(h.fake)[0];
+        expect(spec?.env.SELKIES_MASTER_TOKEN).toBeUndefined();
+        const probes = h.fake.state.execCalls.filter(
+          (cmd) => cmd[0] === "curl" || cmd[0] === "sh",
+        );
+        expect(probes.length).toBeGreaterThan(0);
+        for (const cmd of probes) expect(cmd).toEqual(commands.probe);
+        expect(yield* h.drain).toEqual([
+          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
+        ]);
+      }),
+    ));
+
+  it("усыновление с ключом в docker inspect: POST не шлётся, protected true; без ключа — false", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          expect(
+            (yield* h.supervisor.snapshot).map((s) => s.sessionId).sort(),
+          ).toEqual(["a", "b"]);
+          const reports = (yield* h.drain).filter(
+            (r) => r._tag === "StreamReady",
+          );
+          expect(
+            reports.sort((x, y) => x.sessionId.localeCompare(y.sessionId)),
+          ).toEqual([
+            {
+              _tag: "StreamReady",
+              sessionId: "a",
+              streamUrl: "http://cg-session-a:8080",
+              protected: true,
+            },
+            {
+              _tag: "StreamReady",
+              sessionId: "b",
+              streamUrl: "http://cg-session-b:8080",
+              protected: false,
+            },
+          ]);
+          // Усыновлённая сессия не знает таблицы токенов (`session.access`
+          // остаётся неизвестным) — POST владельца агент не повторяет.
+          expect(posts).toEqual([]);
+        }),
+      (fake) => {
+        mkdirSync(join(fake.state.scratch, "a", "client", "upper"), {
+          recursive: true,
+        });
+        mkdirSync(join(fake.state.scratch, "b", "client", "upper"), {
+          recursive: true,
+        });
+        fake.state.existing = [
+          {
+            name: "cg-session-a",
+            labels: {
+              "cg.session": "a",
+              "cg.slot": "1",
+              "cg.app": "1794680",
+              "cg.user": "ua",
+              "cg.base-version": "3",
+            },
+            running: true,
+            env: ["PASSWD=pw-a", "SELKIES_MASTER_TOKEN=key-a"],
+          },
+          {
+            name: "cg-session-b",
+            labels: {
+              "cg.session": "b",
+              "cg.slot": "2",
+              "cg.app": "1794680",
+              "cg.user": "ub",
+              "cg.base-version": "3",
+            },
+            running: true,
+            env: ["PASSWD=pw-b"],
+          },
+        ];
+        posts = [];
+        status = 200;
+      },
+      { tunnelUpstream },
+    ));
+
+  it("повторный StartSession готовой сессии повторяет StreamReady с тем же protected", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          const reports = yield* drainUntil(h, (r) => r._tag === "StreamReady");
+          expect(reports).toEqual([
+            {
+              _tag: "StreamReady",
+              sessionId: "s1",
+              streamUrl,
+              protected: true,
+            },
+          ]);
+          // Повтор (переотправка оркестратором) — сессия уже в фазе "ready":
+          // агент повторяет и StreamReady, и GameState, не трогая Docker.
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "StreamReady",
+              sessionId: "s1",
+              streamUrl,
+              protected: true,
+            },
+            { _tag: "GameState", sessionId: "s1", running: false },
+          ]);
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("главный ключ передан в LogSink.addSecret при старте и при усыновлении, снят в cleanupOnce", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          // Усыновление (сессия "a"): ключ уже в секретах к моменту, когда
+          // тело теста получает управление — тем же путём, что и пароль
+          // (ревью Important I3, «registered in LogSink before tails start»).
+          expect(sink.secrets()).toContain("key-a");
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "a" });
+          yield* until(h, () =>
+            h.fake.state.calls.includes("remove cg-session-a"),
+          );
+          expect(sink.secrets()).not.toContain("key-a");
+
+          // Свежий защищённый старт (сессия "s1").
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          const spec = sessionSpecs(h.fake)[0];
+          const masterToken = spec?.env.SELKIES_MASTER_TOKEN;
+          expect(masterToken).toBeDefined();
+          expect(sink.secrets()).toContain(masterToken as string);
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
+          yield* until(h, () =>
+            h.fake.state.calls.includes("remove cg-session-s1"),
+          );
+          expect(sink.secrets()).not.toContain(masterToken);
+        }),
+      (fake) => {
+        mkdirSync(join(fake.state.scratch, "a", "client", "upper"), {
+          recursive: true,
+        });
+        fake.state.existing = [
+          {
+            name: "cg-session-a",
+            labels: {
+              "cg.session": "a",
+              "cg.slot": "1",
+              "cg.app": "1794680",
+              "cg.user": "ua",
+              "cg.base-version": "3",
+            },
+            running: true,
+            env: ["PASSWD=pw-a", "SELKIES_MASTER_TOKEN=key-a"],
+          },
+        ];
+      },
+      { logSink: sink, tunnelUpstream },
+    );
+  });
+});
+
 /** Этапы `SessionStage` из отчётов (остальные отбрасываются). */
 const stagesOf = (reports: ReadonlyArray<AgentReport>) =>
   reports.flatMap((report) =>
@@ -2976,7 +3420,7 @@ describe("SessionSupervisor stages", () => {
         yield* h.tick("0 seconds");
         expect(yield* h.drainAll).toEqual([
           { _tag: "SessionStage", sessionId: "s1", stage: "steam" },
-          { _tag: "StreamReady", sessionId: "s1", streamUrl },
+          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
         ]);
       }),
     ));
@@ -4262,7 +4706,7 @@ describe("own game", () => {
         });
         yield* h.tick("0 seconds");
         expect(yield* h.drain).toEqual([
-          { _tag: "StreamReady", sessionId: "s1", streamUrl },
+          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
         ]);
         expect(callsFrom(h.fake, "create cg-session-s1")).toEqual([
           "create cg-session-s1",
