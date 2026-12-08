@@ -40,8 +40,10 @@ export type StreamAccessEntry = typeof StreamAccessEntry.Type;
 
 /**
  * Путь Selkies в каноническом виде для сравнения: декодирован, повторные
- * слэши схлопнуты, нижний регистр, без завершающего слэша. Только путь — без
- * query и фрагмента. Не декодируется — `null` (вызывающий решает отказом).
+ * слэши схлопнуты, сегменты `.` и `..` разрешены уже после декодирования
+ * (`/api/x/%2E%2E/tokens` → `/api/tokens`; `..` выше корня остаётся в
+ * корне), нижний регистр, без завершающего слэша. Только путь — без query и
+ * фрагмента. Не декодируется — `null` (вызывающий решает отказом).
  */
 export const normalizeSelkiesPath = (rawPath: string): string | null => {
   let decoded: string;
@@ -50,10 +52,13 @@ export const normalizeSelkiesPath = (rawPath: string): string | null => {
   } catch {
     return null;
   }
-  const collapsed = decoded.replace(/\/+/g, "/").toLowerCase();
-  return collapsed.length > 1 && collapsed.endsWith("/")
-    ? collapsed.slice(0, -1)
-    : collapsed;
+  const segments: Array<string> = [];
+  for (const segment of decoded.toLowerCase().split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") segments.pop();
+    else segments.push(segment);
+  }
+  return `/${segments.join("/")}`;
 };
 
 /**

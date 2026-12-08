@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { isSelkiesAdminPath, maskStreamToken } from "../src/streamAccess";
+import {
+  isSelkiesAdminPath,
+  maskStreamToken,
+  normalizeSelkiesPath,
+} from "../src/streamAccess";
 
 describe("isSelkiesAdminPath", () => {
   const trueCases = [
@@ -21,6 +25,16 @@ describe("isSelkiesAdminPath", () => {
     "/api/recording/x",
     "/api/sessions/abc",
     "//api/sessions//abc",
+    // Сегменты `.`/`..` после декодирования разрешаются до сравнения.
+    "/api/x/%2E%2E/tokens",
+    "/api/x/%2e%2e/tokens",
+    "/api/x%2F..%2Ftokens",
+    "/api/x%2F%2E%2E%2Ftokens",
+    "/api/./tokens",
+    "/api/%2E/tokens",
+    "/api/status/../../api/switch",
+    "/../../api/recording",
+    "/api/sessions/abc/x/..",
   ];
 
   const falseCases = [
@@ -32,6 +46,9 @@ describe("isSelkiesAdminPath", () => {
     // Bare /api/sessions (и с одним хвостовым слэшем) — обычный список без
     // ключа (webrtc_engine.py:874–893), не админский путь.
     "/api/sessions",
+    "/api/tokens/..",
+    "/api/tokens/../status",
+    "/api/tokens%2F..%2Fstatus",
     "/api/sessions/",
     "/api/switchx",
     "/api/recordings",
@@ -50,6 +67,22 @@ describe("isSelkiesAdminPath", () => {
       expect(isSelkiesAdminPath(path)).toBe(false);
     });
   }
+});
+
+describe("normalizeSelkiesPath", () => {
+  it("разрешает . и .. после декодирования, не выходит выше корня", () => {
+    expect(normalizeSelkiesPath("/api/x/%2E%2E/tokens")).toBe("/api/tokens");
+    expect(normalizeSelkiesPath("/api/webrtc/signaling/./")).toBe(
+      "/api/webrtc/signaling",
+    );
+    expect(normalizeSelkiesPath("/api/webrtc/signaling%2F..%2Fws")).toBe(
+      "/api/webrtc/ws",
+    );
+    expect(normalizeSelkiesPath("/../..")).toBe("/");
+    expect(normalizeSelkiesPath("/")).toBe("/");
+    expect(normalizeSelkiesPath("//API//Ws/")).toBe("/api/ws");
+    expect(normalizeSelkiesPath("/%zz")).toBeNull();
+  });
 });
 
 describe("maskStreamToken", () => {

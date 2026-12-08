@@ -21,7 +21,9 @@
 // `client_token` первого кадра `HELLO <тип> <json>` (стенд, спека «Что
 // показал стенд» п.1). Поэтому на путях `/api/webrtc/signaling` и `/api/ws`
 // прокси переписывает `client_token` первого кадра на токен того, кого он
-// опознал (гость с токеном владельца в `?token=` не станет контроллером);
+// опознал (гость с токеном владельца в `?token=` не станет контроллером), а
+// гостю ещё и `client_slot` — только его место из базы, иначе `-1` (заявка на
+// чужое место в Selkies выгоняет того, кто его держит, до проверки токена);
 // кадр не `HELLO` с JSON-объектом — закрываем браузер (1008), Selkies ничего
 // не получает. Остальные WebSocket-пути защищённой сессии — 403. Служебные
 // пути Selkies (`isSelkiesAdminPath`: `/api/tokens` и т. п., принимают
@@ -183,10 +185,19 @@ const helloFrame = /^HELLO ([A-Za-z0-9_-]+) (\{[\s\S]*)$/;
  * Первый кадр клиента с `client_token` = `token`: тип пира и прочие поля JSON
  * без изменений (`client_token` заменяется на месте или добавляется в конец).
  * Не текст, не `HELLO`, JSON не объект — `null`.
+ *
+ * `guestSlot` — гость (место геймпада из базы, `null` — без места): в режиме
+ * совместной игры Selkies выгоняет того, кто держит заявленное место, ещё до
+ * проверки токена (`webrtc_signaling_server.py`, «Evicting peer … holding
+ * slot»), а владелец держит место 1. Поэтому гостю `client_slot` остаётся,
+ * только если это целое число, равное его месту (переподключение
+ * `#player<N>`); любое другое значение, нечисловое или отсутствующее —
+ * `-1` (без места). Владелец (`guestSlot` не передан) — без изменений.
  */
 export const rewriteHello = (
   frame: string | Uint8Array,
   token: string,
+  guestSlot?: number | null,
 ): string | null => {
   if (typeof frame !== "string") return null;
   const match = helloFrame.exec(frame);
@@ -200,8 +211,14 @@ export const rewriteHello = (
   if (typeof body !== "object" || body === null || Array.isArray(body))
     return null;
   const peerType = match[1];
+  const fields: Record<string, unknown> = { ...body, client_token: token };
+  if (guestSlot !== undefined) {
+    const claimed = fields["client_slot"];
+    fields["client_slot"] =
+      guestSlot !== null && claimed === guestSlot ? guestSlot : -1;
+  }
   // Выход строгого формата: `HELLO <peerType> <JSON>` (пробелы — ASCII 0x20).
-  return `HELLO ${peerType} ${JSON.stringify({ ...body, client_token: token })}`;
+  return `HELLO ${peerType} ${JSON.stringify(fields)}`;
 };
 
 /** Причина в лог без значений `token=` (адрес запроса бывает в тексте ошибки). */
@@ -343,6 +360,7 @@ const proxyWebSocket = (
   sessionId: string,
   relaySecret: Redacted.Redacted<string>,
   bearer: string | null,
+  guestSlot: number | null | undefined,
 ) =>
   Effect.gen(function* () {
     const wsTarget = new URL(target.href);
@@ -377,7 +395,7 @@ const proxyWebSocket = (
               return;
             }
             const [frame, ...rest] = first.success;
-            const hello = rewriteHello(frame, bearer);
+            const hello = rewriteHello(frame, bearer, guestSlot);
             if (hello === null) {
               // Ни кадра, ни токена в причине: только код и короткий текст.
               yield* clientWriter.write(
@@ -453,6 +471,8 @@ const handle = (
     );
     if (access === null) return forbidden;
     const { streamUrl, bearer } = access;
+    // Гость — только своё место геймпада в HELLO (см. `rewriteHello`).
+    const guestSlot = access.guest === null ? undefined : access.guest.slot;
     if (!isSessionStreamUrl(sessionId, streamUrl)) {
       yield* Effect.logWarning("Session streamUrl is not its Selkies address", {
         sessionId,
@@ -480,7 +500,14 @@ const handle = (
       ? // Прерывание ожидания (файбер запроса) мост не останавливает.
         yield* Fiber.join(
           runBridge(
-            proxyWebSocket(request, target, sessionId, relaySecret, bearer),
+            proxyWebSocket(
+              request,
+              target,
+              sessionId,
+              relaySecret,
+              bearer,
+              guestSlot,
+            ),
           ),
         )
       : yield* proxyHttp(

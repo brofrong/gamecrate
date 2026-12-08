@@ -278,18 +278,27 @@ export const revoke = (
   }).pipe(Effect.orDie);
 
 /**
- * Сессия (чужая/нет/терминальная — `undefined`) не выгнанного гостя
- * `guestId`, вне транзакции — только чтобы узнать, какую сессию лочить.
- * Сам гость перечитывается заново под локом сессии (`setGuest`/`kick`) —
- * между этим чтением и локом его могли выгнать или перенести права другому.
+ * Сессия не выгнанного гостя `guestId` из сессий владельца `ownerId` (гость
+ * чужой сессии или нет такого — `undefined`, то есть `GuestNotFound`: id
+ * чужой сессии не раскрывается), вне транзакции — только чтобы узнать, какую
+ * сессию лочить. Сам гость перечитывается заново под локом сессии
+ * (`setGuest`/`kick`) — между этим чтением и локом его могли выгнать или
+ * перенести права другому; терминальность сессии проверяет лок.
  */
-const sessionOfGuest = (guestId: string) =>
+const sessionOfGuest = (ownerId: string, guestId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
     const [row] = yield* db
       .select({ sessionId: sessionGuests.sessionId })
       .from(sessionGuests)
-      .where(and(eq(sessionGuests.id, guestId), notKicked));
+      .innerJoin(sessions, eq(sessions.id, sessionGuests.sessionId))
+      .where(
+        and(
+          eq(sessionGuests.id, guestId),
+          notKicked,
+          eq(sessions.userId, ownerId),
+        ),
+      );
     return row?.sessionId;
   });
 
@@ -320,7 +329,7 @@ export const setGuest = (
 > =>
   Effect.gen(function* () {
     const db = yield* Db;
-    const sessionId = yield* sessionOfGuest(guestId);
+    const sessionId = yield* sessionOfGuest(ownerId, guestId);
     if (sessionId === undefined) return { _tag: "GuestNotFound" as const };
     return yield* db.transaction(() =>
       Effect.gen(function* () {
@@ -400,7 +409,7 @@ export const kick = (
 > =>
   Effect.gen(function* () {
     const db = yield* Db;
-    const sessionId = yield* sessionOfGuest(guestId);
+    const sessionId = yield* sessionOfGuest(ownerId, guestId);
     if (sessionId === undefined) return { _tag: "GuestNotFound" as const };
     return yield* db.transaction(() =>
       Effect.gen(function* () {
@@ -812,6 +821,12 @@ export type StreamAccess = {
   readonly streamUrl: string;
   /** `Authorization: Bearer` и `client_token` HELLO; `null` — незащищённая сессия, как раньше. */
   readonly bearer: string | null;
+  /**
+   * Гость: его место геймпада в базе (`slot`, 2–4 или `null` — без места);
+   * прокси пускает в HELLO только это место, иначе `client_slot: -1`.
+   * Владелец — `null` (его HELLO не трогается).
+   */
+  readonly guest: { readonly slot: number | null } | null;
 };
 
 /**
@@ -847,6 +862,7 @@ export const streamAccessOf = (
       return {
         streamUrl: row.streamUrl,
         bearer: row.streamProtected ? row.streamToken : null,
+        guest: null,
       };
     if (cookie === null || !row.streamProtected || row.shareCode === null)
       return null;
@@ -856,9 +872,14 @@ export const streamAccessOf = (
       .select({
         streamToken: sessionGuests.streamToken,
         kickedAt: sessionGuests.kickedAt,
+        slot: sessionGuests.slot,
       })
       .from(sessionGuests)
       .where(eq(sessionGuests.id, guest.id));
     if (guestRow === undefined || guestRow.kickedAt !== null) return null;
-    return { streamUrl: row.streamUrl, bearer: guestRow.streamToken };
+    return {
+      streamUrl: row.streamUrl,
+      bearer: guestRow.streamToken,
+      guest: { slot: guestRow.slot },
+    };
   }).pipe(Effect.orDie);

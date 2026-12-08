@@ -204,7 +204,7 @@ describe("share rpc", () => {
     expect(result.view.unavailable).toBe("old_server");
   });
 
-  it("чужая сессия — SessionNotFound во всех share.*", async () => {
+  it("чужая сессия — SessionNotFound, гость чужой сессии — GuestNotFound без её id", async () => {
     const result = await run(
       Effect.gen(function* () {
         yield* seed;
@@ -240,8 +240,11 @@ describe("share rpc", () => {
     expect(result.create._tag).toBe("SessionNotFound");
     expect(result.revoke._tag).toBe("SessionNotFound");
     expect(result.takeBack._tag).toBe("SessionNotFound");
-    expect(result.setGuest._tag).toBe("SessionNotFound");
-    expect(result.kick._tag).toBe("SessionNotFound");
+    // id чужой сессии в ошибке не раскрывается.
+    expect(result.setGuest._tag).toBe("GuestNotFound");
+    expect(result.kick._tag).toBe("GuestNotFound");
+    expect(JSON.stringify(result.setGuest)).not.toContain("foreign");
+    expect(JSON.stringify(result.kick)).not.toContain("foreign");
     expect(result.watch._tag).toBe("SessionNotFound");
   });
 

@@ -304,7 +304,11 @@ describe("stream proxy", () => {
     unprotShared: crypto.randomUUID(),
   };
   /** Гости: id строки `session_guests`, секрет cookie и его токен Selkies. */
-  const guest = (sessionId: () => string, kicked = false) => {
+  const guest = (
+    sessionId: () => string,
+    kicked = false,
+    slot: number | null = null,
+  ) => {
     const id = crypto.randomUUID();
     return {
       id,
@@ -312,11 +316,14 @@ describe("stream proxy", () => {
       token: `guest-tok-${id}`,
       sessionId,
       kicked,
+      slot,
       cookie: `${GUEST_COOKIE}=${id}.secret-${id}`,
     };
   };
   const guests = {
     ok: guest(() => ids.prot),
+    // Гость с местом геймпада 2.
+    slot2: guest(() => ids.prot, false, 2),
     kicked: guest(() => ids.prot, true),
     other: guest(() => ids.prot2),
     revoked: guest(() => ids.revoked),
@@ -441,6 +448,7 @@ describe("stream proxy", () => {
             secretHash: sha256Hex(g.secret),
             streamToken: g.token,
             kickedAt: g.kicked ? new Date() : null,
+            slot: g.slot,
           })),
         );
       }),
@@ -923,6 +931,9 @@ describe("stream proxy", () => {
         "/api/tokens?x=1",
         "/api//switch",
         "/api/sessions/abc",
+        // Сегменты `..` после декодирования (`new URL` их не разрешает).
+        "/api/x%2F..%2Ftokens",
+        "/api/x%2F%2E%2E%2Fswitch",
       ]) {
         const path = `/stream/${sessionId}${rest}`;
         expect(`GET ${path} ${await rawGet(port, path, { cookie })}`).toContain(
@@ -1021,9 +1032,77 @@ describe("stream proxy", () => {
     const hello = parseHello(await socket.next());
     expect(hello.body).toEqual({
       ...helloFields,
+      // Место 1 (владельца) гостю без места не достаётся.
+      client_slot: -1,
       client_token: guests.ok.token,
     });
     socket.ws.close(1000);
+  });
+
+  /** Какой `client_slot` увидел апстрим в HELLO от `cookie` (тело HELLO — `body`). */
+  const forwardedSlot = async (
+    cookie: string,
+    body: Record<string, unknown>,
+  ) => {
+    const socket = await openStreamWs(
+      ids.prot,
+      "/api/webrtc/signaling",
+      cookie,
+    );
+    socket.ws.send(`HELLO client ${JSON.stringify(body)}`);
+    const hello = parseHello(await socket.next());
+    socket.ws.close(1000);
+    return hello.body;
+  };
+
+  it("guest HELLO: client_slot only the guest's own DB slot, otherwise -1", async () => {
+    const claim = (slot: unknown) => ({ ...helloFields, client_slot: slot });
+    // Место владельца (1) — гость без места его не выгонит.
+    expect(await forwardedSlot(guests.ok.cookie, claim(1))).toEqual({
+      ...helloFields,
+      client_slot: -1,
+      client_token: guests.ok.token,
+    });
+    // Гость с местом 2 заявляет чужое место 3 — -1; своё 2 — остаётся.
+    expect(
+      (await forwardedSlot(guests.slot2.cookie, claim(3)))["client_slot"],
+    ).toBe(-1);
+    expect(
+      (await forwardedSlot(guests.slot2.cookie, claim(1)))["client_slot"],
+    ).toBe(-1);
+    expect(
+      (await forwardedSlot(guests.slot2.cookie, claim(2)))["client_slot"],
+    ).toBe(2);
+    // Без места и с -1 — -1.
+    expect(
+      (await forwardedSlot(guests.ok.cookie, claim(-1)))["client_slot"],
+    ).toBe(-1);
+    // Нет поля, строка, null, bool — -1 (в т. ч. "2" у гостя с местом 2).
+    const { client_slot: _omit, ...noSlot } = helloFields;
+    expect(
+      (await forwardedSlot(guests.slot2.cookie, noSlot))["client_slot"],
+    ).toBe(-1);
+    for (const bad of ["2", "x", null, true, 2.5])
+      expect(
+        (await forwardedSlot(guests.slot2.cookie, claim(bad)))["client_slot"],
+      ).toBe(-1);
+  });
+
+  it("owner HELLO: client_slot is forwarded unchanged", async () => {
+    for (const slot of [1, 3, -1])
+      expect(
+        (
+          await forwardedSlot("sid=gina", {
+            ...helloFields,
+            client_slot: slot,
+          })
+        )["client_slot"],
+      ).toBe(slot);
+    const { client_slot: _omit, ...noSlot } = helloFields;
+    expect(await forwardedSlot("sid=gina", noSlot)).toEqual({
+      ...noSlot,
+      client_token: ownerToken,
+    });
   });
 
   it("HELLO without client_token gets one added", async () => {
@@ -1042,7 +1121,10 @@ describe("stream proxy", () => {
     const socket = await openStreamWs(ids.prot, "/api/ws", guests.ok.cookie);
     socket.ws.send(`HELLO client {"client_token":"${ownerToken}"}`);
     const hello = parseHello(await socket.next());
-    expect(hello.body).toEqual({ client_token: guests.ok.token });
+    expect(hello.body).toEqual({
+      client_token: guests.ok.token,
+      client_slot: -1,
+    });
     socket.ws.close(1000);
   });
 
