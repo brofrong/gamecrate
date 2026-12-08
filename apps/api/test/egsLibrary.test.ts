@@ -11,6 +11,7 @@ import {
   epicAccounts,
   games,
   saveEgsSettings,
+  sessions,
   user,
   userGames,
   workerClasses,
@@ -360,6 +361,40 @@ describe("EGS: запрос синхронизации по сроку", () => {
     expect(row?.syncRequestedAt).toBeNull();
   });
 
+  it("syncedAt just over 6h old requests a sync", async () => {
+    const row = await runLibrary(
+      Effect.gen(function* () {
+        yield* insertUser(steamUser);
+        yield* saveEgsSettings({ enabled: true });
+        yield* seedEpicAccount(steamUser.id, {
+          syncedAt: new Date(Date.now() - (6 * 60 * 60 * 1000 + 60_000)),
+        });
+        yield* (yield* libraryClient)["library.list"]();
+        return yield* epicAccountRow(steamUser.id);
+      }),
+      steamUser,
+      { steam: emptySteam },
+    );
+    expect(row?.syncRequestedAt).not.toBeNull();
+  });
+
+  it("syncedAt just under 6h old requests nothing", async () => {
+    const row = await runLibrary(
+      Effect.gen(function* () {
+        yield* insertUser(steamUser);
+        yield* saveEgsSettings({ enabled: true });
+        yield* seedEpicAccount(steamUser.id, {
+          syncedAt: new Date(Date.now() - (6 * 60 * 60 * 1000 - 60_000)),
+        });
+        yield* (yield* libraryClient)["library.list"]();
+        return yield* epicAccountRow(steamUser.id);
+      }),
+      steamUser,
+      { steam: emptySteam },
+    );
+    expect(row?.syncRequestedAt).toBeNull();
+  });
+
   it("relink account requests nothing", async () => {
     const row = await runLibrary(
       Effect.gen(function* () {
@@ -425,6 +460,7 @@ describe("EGS: страница игры", () => {
     const view = await runLibrary(
       Effect.gen(function* () {
         yield* insertUser(steamUser);
+        yield* saveEgsSettings({ enabled: true });
         yield* seedEgsGame(egs, {
           title: "Control",
           developer: "Remedy",
@@ -449,6 +485,102 @@ describe("EGS: страница игры", () => {
       notRunnable: null,
     });
     expect(view.inLibrary).toBe(true);
+  });
+
+  it("switch off hides the EGS game page (GameNotFound)", async () => {
+    const egs = egsAppId(7);
+    const exit = await runLibrary(
+      Effect.gen(function* () {
+        yield* insertUser(steamUser);
+        // Настройки не сохранялись — выключатель по умолчанию false.
+        yield* seedEgsGame(egs);
+        yield* ownsAppId(steamUser.id, egs);
+        return yield* Effect.exit(
+          (yield* libraryClient)["library.game"]({ appId: egs }),
+        );
+      }),
+      steamUser,
+    );
+    expect(exit._tag).toBe("Failure");
+    expect(JSON.stringify(exit)).toContain("GameNotFound");
+  });
+});
+
+describe("EGS: обложки в «Недавних» и «В тренде»", () => {
+  it("recent entry for an EGS game uses the Epic cover, not the Steam CDN", async () => {
+    const egs = egsAppId(8);
+    const entries = await runLibrary(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertUser(steamUser);
+        yield* saveEgsSettings({ enabled: true });
+        yield* seedEgsGame(egs, { coverUrl: "https://epic.example/recent.jpg" });
+        yield* db.insert(sessions).values({
+          id: "s-egs-recent",
+          userId: steamUser.id,
+          appId: egs,
+          state: "ended",
+          createdAt: new Date("2026-01-01T00:00:00Z"),
+          endedAt: new Date("2026-01-01T00:05:00Z"),
+        });
+        return yield* (yield* libraryClient)["library.recent"]();
+      }),
+      steamUser,
+      { steam: emptySteam },
+    );
+    const entry = entries.find((e) => e.appId === egs);
+    expect(entry?.coverUrl).toBe("https://epic.example/recent.jpg");
+    expect(entry?.coverUrl).not.toContain("steamstatic.com");
+  });
+
+  it("recent entry for an EGS game without a catalog cover is empty, never a Steam URL", async () => {
+    const egs = egsAppId(9);
+    const entries = await runLibrary(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertUser(steamUser);
+        yield* saveEgsSettings({ enabled: true });
+        yield* seedEgsGame(egs); // coverUrl не задан.
+        yield* db.insert(sessions).values({
+          id: "s-egs-recent-nocover",
+          userId: steamUser.id,
+          appId: egs,
+          state: "ended",
+          createdAt: new Date("2026-01-02T00:00:00Z"),
+          endedAt: new Date("2026-01-02T00:05:00Z"),
+        });
+        return yield* (yield* libraryClient)["library.recent"]();
+      }),
+      steamUser,
+      { steam: emptySteam },
+    );
+    const entry = entries.find((e) => e.appId === egs);
+    expect(entry?.coverUrl).toBe("");
+  });
+
+  it("trending entry for an EGS game uses the Epic cover, not the Steam CDN", async () => {
+    const egs = egsAppId(15);
+    const view = await runLibrary(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertUser(steamUser);
+        yield* saveEgsSettings({ enabled: true });
+        yield* seedEgsGame(egs, { coverUrl: "https://epic.example/trending.jpg" });
+        yield* db.insert(sessions).values({
+          id: "s-egs-trending",
+          userId: steamUser.id,
+          appId: egs,
+          state: "playing",
+          createdAt: new Date(),
+        });
+        return yield* (yield* libraryClient)["library.trending"]();
+      }),
+      steamUser,
+      { steam: emptySteam },
+    );
+    const entry = view.now.find((e) => e.appId === egs);
+    expect(entry?.coverUrl).toBe("https://epic.example/trending.jpg");
+    expect(entry?.coverUrl).not.toContain("steamstatic.com");
   });
 });
 
@@ -573,6 +705,30 @@ describe("EGS: запуск сессии", () => {
     );
     expect(failure._tag).toBe("EpicUnavailable");
     expect(failure._tag === "EpicUnavailable" && failure.reason).toBe(adminReason);
+  });
+
+  it("an active session survives the switch being turned off mid-session", async () => {
+    const egs = egsAppId(16);
+    const result = await runSession(
+      Effect.gen(function* () {
+        yield* seedSessionUser;
+        yield* seedWorker;
+        yield* saveEgsSettings({ enabled: true });
+        yield* seedEgsGame(egs);
+        yield* ownsAppId(alice.id, egs);
+        yield* seedEpicAccount(alice.id);
+        const started = yield* (yield* sessionClient)["session.start"]({ appId: egs });
+        // Переключатель выключили, пока сессия уже идёт — play не должен
+        // прерывать её, вернув EpicUnavailable (code review M3).
+        yield* saveEgsSettings({ enabled: false });
+        return {
+          started,
+          again: yield* (yield* sessionClient)["session.start"]({ appId: egs }),
+        };
+      }),
+    );
+    expect(result.again.id).toBe(result.started.id);
+    expect(result.again.appId).toBe(egs);
   });
 
   it("game not in the library fails with GameNotOwned", async () => {

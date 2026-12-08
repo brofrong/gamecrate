@@ -153,8 +153,10 @@ const ownEntries = (userId: string) =>
 
 /**
  * Игры EGS в библиотеке пользователя (план «Epic Games Store»): обложка —
- * из каталога Epic (`egs_games.cover_url`), фолбэк — как у Steam (`coverUrl`);
- * тир ProtonDB не проверяется (игры EGS не Steam-приложения, им всегда
+ * из каталога Epic (`egs_games.cover_url`), без обложки в каталоге — пустая
+ * строка (не угадываем Steam CDN: для appId EGS это гарантированный 404,
+ * `coverUrl(appId)` рассчитан на Steam/свои игры — см. I2 code review); тир
+ * ProtonDB не проверяется (игры EGS не Steam-приложения, им всегда
  * `"pending"`); `notRunnable` — сторонний лаунчер каталога Epic или
  * блокировка админом (`EgsRepo.unavailableReason` для запуска считает то же
  * иначе — здесь только для подписи вместо кнопки).
@@ -171,7 +173,7 @@ const egsLibraryEntries = (userId: string) =>
         name: row.name,
         playtimeMinutes: row.playtimeMinutes,
         protonTier: "pending",
-        coverUrl: row.coverUrl ?? coverUrl(row.appId),
+        coverUrl: row.coverUrl ?? "",
         cloud: CloudRepo.cloudStatusOf(cloud, row.appId),
         lastPlayedAt: lastPlayed.get(row.appId) ?? null,
         ...(row.notRunnable !== null ? { notRunnable: row.notRunnable } : {}),

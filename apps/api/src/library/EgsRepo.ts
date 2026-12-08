@@ -17,7 +17,7 @@ import {
   epicDisabledReason,
   epicRelinkReason,
 } from "@cg/rpc";
-import { eq } from "drizzle-orm";
+import { asc, desc, eq, inArray } from "drizzle-orm";
 import { Duration, Effect } from "effect";
 
 /** Библиотека Epic считается устаревшей и просится на синхронизацию после этого срока без обновления. */
@@ -102,7 +102,11 @@ export type EgsLibraryRow = {
   readonly notRunnable: string | null;
 };
 
-/** EGS-игры в библиотеке пользователя — присоединяет каталог `egs_games` (обложка, причина недоступности). */
+/**
+ * EGS-игры в библиотеке пользователя — присоединяет каталог `egs_games`
+ * (обложка, причина недоступности); порядок — как у Steam-строк
+ * (`LibraryRepo.listEntries`): по убыванию времени в игре, затем по имени.
+ */
 export const libraryEntries = (
   userId: string,
 ): Effect.Effect<ReadonlyArray<EgsLibraryRow>, never, Db> =>
@@ -120,7 +124,8 @@ export const libraryEntries = (
       .from(userGames)
       .innerJoin(games, eq(games.appId, userGames.appId))
       .innerJoin(egsGames, eq(egsGames.appId, userGames.appId))
-      .where(eq(userGames.userId, userId));
+      .where(eq(userGames.userId, userId))
+      .orderBy(desc(userGames.playtimeMinutes), asc(games.name));
     return rows.map((row) => ({
       appId: row.appId,
       name: row.name,
@@ -128,6 +133,31 @@ export const libraryEntries = (
       coverUrl: row.coverUrl,
       notRunnable: egsNotRunnable(row),
     }));
+  }).pipe(Effect.orDie);
+
+/**
+ * Обложки каталога Epic для `appIds` (для «Недавних»/«В тренде», где appId —
+ * общий пул Steam/своих/EGS игр): карта `appId → coverUrl` только для тех из
+ * `appIds`, что есть в `egs_games` (appId не из диапазона EGS в ответе не
+ * будет — `RecentRepo`/`TrendingRepo` для них считают обложку иначе,
+ * `LibraryService.coverUrl`). Нет строки каталога или обложка не задана —
+ * в карте appId не будет вовсе: не угадываем Steam CDN для appId EGS (code
+ * review I2 — гарантированный 404), вызывающий сам решает, чем заменить
+ * (пустая строка).
+ */
+export const coversOf = (
+  appIds: ReadonlyArray<number>,
+): Effect.Effect<ReadonlyMap<number, string>, never, Db> =>
+  Effect.gen(function* () {
+    if (appIds.length === 0) return new Map();
+    const db = yield* Db;
+    const rows = yield* db
+      .select({ appId: egsGames.appId, coverUrl: egsGames.coverUrl })
+      .from(egsGames)
+      .where(inArray(egsGames.appId, [...appIds]));
+    return new Map(
+      rows.flatMap((row) => (row.coverUrl === null ? [] : [[row.appId, row.coverUrl] as const])),
+    );
   }).pipe(Effect.orDie);
 
 /**
