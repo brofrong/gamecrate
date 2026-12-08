@@ -91,13 +91,15 @@ describe("iframe стрима", () => {
     const src = `/stream/${sessionId}/?token=tok%2Fen%2B1`;
     expect(frame.getAttribute("src")).toBe(src);
 
-    // Окно iframe недоступно — повтор ставит адрес заново, тот же, с токеном.
+    // Окно iframe недоступно — повтор через about:blank (тот же адрес не перезагрузил бы
+    // документ), затем тот же адрес с токеном.
     frameAnswered(frame, 502, () => {
       throw new Error("blocked");
     });
-    frame.setAttribute("src", "about:blank");
     fireEvent.load(frame);
     act(() => jest.advanceTimersByTime(3_000));
+    expect(frame.getAttribute("src")).toBe("about:blank");
+    fireEvent.load(frame);
     expect(frame.getAttribute("src")).toBe(src);
   });
 
@@ -126,6 +128,7 @@ describe("iframe стрима", () => {
   it("зритель — src с #shared; повтор после 5xx сохраняет #shared", () => {
     jest.useFakeTimers();
     const ref = createRef<HTMLIFrameElement>();
+    const onLoad = mock((_frame: HTMLIFrameElement) => {});
     const { container } = render(
       <StreamFrame
         ref={ref}
@@ -133,19 +136,24 @@ describe("iframe стрима", () => {
         token="guest"
         viewer
         hidden={false}
-        onLoad={noop}
+        onLoad={onLoad}
       />,
     );
     const frame = container.querySelector("iframe") as HTMLIFrameElement;
     const src = `/stream/${sessionId}/?token=guest#shared`;
     expect(frame.getAttribute("src")).toBe(src);
+    // Повтор не присваивает тот же адрес с `#shared` напрямую: при совпадении с текущим это
+    // переход по якорю без перезагрузки. Сначала about:blank, после его загрузки — адрес;
+    // загрузка about:blank — служебная, наружу (`onLoad`) не уходит.
     frameAnswered(frame, 500, () => {
       throw new Error("blocked");
     });
-    frame.setAttribute("src", "about:blank");
     fireEvent.load(frame);
     act(() => jest.advanceTimersByTime(3_000));
+    expect(frame.getAttribute("src")).toBe("about:blank");
+    fireEvent.load(frame);
     expect(frame.getAttribute("src")).toBe(src);
+    expect(onLoad).toHaveBeenCalledTimes(1);
   });
 
   it("2xx — без повтора", () => {

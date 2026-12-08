@@ -109,6 +109,7 @@ export function StreamFrame({
   sessionId,
   token,
   viewer,
+  slot = null,
   hidden,
   onLoad,
   ref,
@@ -118,13 +119,20 @@ export function StreamFrame({
   token: string | null;
   /** Гость-зритель: адрес с `#shared`. */
   viewer: boolean;
+  /**
+   * Место геймпада гостя-зрителя (2–4): адрес с `#player<slot>` вместо `#shared`. Смена места —
+   * только смена якоря, документ она не перезагружает: страница гостя перемонтирует iframe (`key`).
+   */
+  slot?: number | null;
   /** Под экраном загрузки: без фокуса и ввода — Tab не уводит клавиши в скрытый стол. */
   hidden: boolean;
   onLoad: (frame: HTMLIFrameElement) => void;
   ref: RefObject<HTMLIFrameElement | null>;
 }) {
-  const src = streamFrameSrc(sessionId, token, viewer);
+  const src = streamFrameSrc(sessionId, token, viewer, slot);
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Повтор идёт через about:blank: его загрузка служебная — после неё ставим `src` заново. */
+  const blanked = useRef(false);
   useEffect(() => () => clearTimeout(retry.current), []);
 
   // Клавиатура — игре: экран загрузки снят (или стрим открыт сразу) — фокус в iframe, а клик по
@@ -148,18 +156,26 @@ export function StreamFrame({
       className="absolute inset-0 size-full border-0"
       onLoad={(event) => {
         const frame = event.currentTarget;
+        if (blanked.current) {
+          blanked.current = false;
+          frame.src = src;
+          return;
+        }
         onLoad(frame);
         const status = frameStatus(frame);
         if (status !== undefined && status >= 500) {
           clearTimeout(retry.current);
           // 5xx — страница ошибки прокси, скрипты Selkies не запускались и адрес документа не
-          // трогали: перезагрузка оставляет `?token=` и `#shared`. Окно недоступно — тот же
-          // адрес заново (не голый `/stream/<id>/`: без токена защищённый стрим не пустит).
+          // трогали: перезагрузка оставляет `?token=` и `#shared`/`#player<N>`. Окно недоступно —
+          // тот же адрес заново (не голый `/stream/<id>/`: без токена защищённый стрим не
+          // пустит), но через about:blank: тот же адрес с якорем, совпавший с текущим, — переход
+          // по якорю, документ он не перезагружает.
           retry.current = setTimeout(() => {
             try {
               frame.contentWindow?.location.reload();
             } catch {
-              frame.src = src;
+              blanked.current = true;
+              frame.src = "about:blank";
             }
           }, STREAM_RETRY_MS);
         }

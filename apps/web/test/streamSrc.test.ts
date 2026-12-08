@@ -22,6 +22,15 @@ describe("streamFrameSrc", () => {
     );
   });
 
+  it("зритель с местом геймпада — #player<N> вместо #shared", () => {
+    expect(streamFrameSrc(id, "abc123", true, 2)).toBe(
+      `/stream/${id}/?token=abc123#player2`,
+    );
+    expect(streamFrameSrc(id, "abc123", true, null)).toBe(
+      `/stream/${id}/?token=abc123#shared`,
+    );
+  });
+
   it("токен экранируется", () => {
     expect(streamFrameSrc(id, "a+b/c=d&e#f", false)).toBe(
       `/stream/${id}/?token=a%2Bb%2Fc%3Dd%26e%23f`,

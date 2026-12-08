@@ -27,6 +27,7 @@ import {
 } from "./routes/loginDesktop";
 import { profileRoute } from "./routes/profile";
 import { sessionRoute } from "./routes/session.$id";
+import { guestRoute } from "./routes/w.$code";
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
@@ -37,6 +38,7 @@ const routeTree = rootRoute.addChildren([
   profileRoute,
   downloadRoute,
   sessionRoute,
+  guestRoute,
   launchRoute,
   adminRoute,
   appRoute.addChildren([
