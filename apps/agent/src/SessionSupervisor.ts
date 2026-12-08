@@ -41,6 +41,7 @@ import {
   Result,
   Schema,
   Scope,
+  Semaphore,
 } from "effect";
 import { randomBytes } from "node:crypto";
 import { AgentConfig, type AgentConfigValues } from "./config";
@@ -655,6 +656,15 @@ interface Session {
    * закрытия общего скоупа сервиса (ревью Task 6, Issue #2).
    */
   readonly scope: Scope.Closeable;
+  /**
+   * По одному POST `/api/tokens` этой сессии за раз (ревью задачи 5, Important
+   * #1): без замка `postOwnerTable`, `setStreamAccess` и `repostAccess` могут
+   * слать Selkies свои таблицы параллельно, и какая осядет последней —
+   * решает не версия, а порядок сетевых ответов. Каждый держатель замка
+   * читает `session.access` заново прямо перед своим POST — только внутри
+   * замка это значение достоверно.
+   */
+  readonly accessLock: Semaphore.Semaphore;
 }
 
 /** Контейнер, в котором выполняются проверки. */
@@ -852,6 +862,12 @@ const make = Effect.gen(function* () {
    * повторяя каждые `READY_POLL`, пока она не ответит 2xx. Без `access` —
    * нечего слать (ни свежего не защищённого запуска, ни усыновлённой сессии:
    * там таблица Selkies уже есть и не наша — POST не шлём).
+   *
+   * Каждая попытка — под замком сессии (`accessLock`, ревью задачи 5,
+   * Important #1) и читает `session.access` заново внутри него, а не одну
+   * таблицу, захваченную перед циклом: иначе успевшая внутри повторов
+   * `SetStreamAccess` отдаёт Selkies гостей, а следующая попытка этой
+   * функции затирает их назад устаревшей таблицей «только владелец».
    */
   const postOwnerTable = (session: Session) =>
     Effect.gen(function* () {
@@ -859,17 +875,19 @@ const make = Effect.gen(function* () {
         return;
       const masterToken = session.masterToken;
       const base = upstreamFor(session.sessionId);
-      const table = selkiesTokenTable(session.access.tokens);
       while (
-        yield* postTokens(base, masterToken, table).pipe(
-          Effect.as(false),
-          Effect.catchTag("StreamAccessError", (error) =>
-            Effect.logWarning(
-              "Posting the owner token table to Selkies failed, retrying",
-              { sessionId: session.sessionId, status: error.status },
-            ).pipe(Effect.as(true)),
-          ),
-        )
+        yield* Effect.gen(function* () {
+          const table = selkiesTokenTable(session.access?.tokens ?? []);
+          return yield* postTokens(base, masterToken, table).pipe(
+            Effect.as(false),
+            Effect.catchTag("StreamAccessError", (error) =>
+              Effect.logWarning(
+                "Posting the owner token table to Selkies failed, retrying",
+                { sessionId: session.sessionId, status: error.status },
+              ).pipe(Effect.as(true)),
+            ),
+          );
+        }).pipe(session.accessLock.withPermit)
       )
         yield* Effect.sleep(READY_POLL);
     }).pipe(
@@ -881,17 +899,64 @@ const make = Effect.gen(function* () {
     );
 
   /**
+   * Применить `SetStreamAccess` под замком сессии (`accessLock`, ревью
+   * задачи 5, Important #1/#2): версия устарела — ещё раз проверяем прямо
+   * внутри замка (а не только до него, в {@link setStreamAccess}) —
+   * пока эта команда ждала захвата замка, его мог опередить и уже применить
+   * более новый `SetStreamAccess` или подоспевший повтор; тогда тихо
+   * пропускаем (`false`), не трогая уже применённое состояние и не слав
+   * Selkies устаревшую таблицу. Иначе — маскируем токены гостей (`addSecret`
+   * на все из свежей таблицы — дедуплицирует сам `LogSink`, `removeSecret` на
+   * выбывшие из прежней), фиксируем `session.access` и отдаём таблицу Selkies
+   * главным ключом; возвращаем `true` — вызывающий отчитается `Applied`.
+   */
+  const applyStreamAccess = (
+    session: Session,
+    command: Extract<SessionCommand, { _tag: "SetStreamAccess" }>,
+    masterToken: string,
+  ) =>
+    Effect.gen(function* () {
+      if (
+        session.access !== undefined &&
+        command.version < session.access.version
+      )
+        return false;
+      const previousTokens = session.access?.tokens ?? [];
+      const nextValues = new Set(
+        command.tokens.map((entry) => Redacted.value(entry.token)),
+      );
+      const sink = yield* Effect.serviceOption(LogSink);
+      if (Option.isSome(sink)) {
+        for (const entry of command.tokens)
+          sink.value.addSecret(Redacted.value(entry.token));
+        for (const entry of previousTokens)
+          if (!nextValues.has(Redacted.value(entry.token)))
+            sink.value.removeSecret(Redacted.value(entry.token));
+      }
+      session.access = { version: command.version, tokens: command.tokens };
+      const base = upstreamFor(session.sessionId);
+      const table = selkiesTokenTable(command.tokens);
+      yield* postTokens(base, masterToken, table);
+      return true;
+    }).pipe(session.accessLock.withPermit);
+
+  /**
    * `SetStreamAccess` (задача 5): обновить таблицу токенов защищённой сессии
    * у Selkies. Неизвестная агенту сессия или сессия без защищённого стрима
    * (`masterToken` не заведён) — POST нечем и кому слать, сразу
    * `StreamAccessFailed`. Версия старше уже применённой — старая команда из
    * гонки двух команд оркестратора в полёте: молча игнорируем (без отчёта,
-   * без POST) — применённое состояние этой командой не трогаем. Та же или
-   * новая версия — считаем её текущей (даже если POST ниже не удастся:
-   * повтор каждые `ACCESS_REPOST_INTERVAL`, задача 1 стенд, доставит её
-   * позже без новой команды), маскируем токены гостей (`addSecret` на все из
-   * свежей таблицы — дедуплицирует сам `LogSink`, `removeSecret` на выбывшие
-   * из прежней) и отдаём Selkies главным ключом.
+   * без POST) — это только недорогая отсечка до захвата замка, авторитетная
+   * проверка той же версии — внутри {@link applyStreamAccess}.
+   *
+   * Применение (маскировка токенов, POST) форкается в `session.scope`
+   * (ревью задачи 5, Important #2) — иначе `postTokens` (до
+   * `POST_TOKENS_TIMEOUT` = 5 с) держит на себе весь поток команд агента
+   * (`OrchestratorLink` разбирает команды по очереди один за другим), и
+   * зависшая или ещё не поднявшаяся Selkies одной сессии откладывает
+   * `OpenTunnel`/`StopSession` всех остальных. `handle` возвращается сразу
+   * после форка, не ждя ответа Selkies; `Applied`/`Failed` отчитывается уже
+   * из форкнутого fiber.
    */
   const setStreamAccess = (
     command: Extract<SessionCommand, { _tag: "SetStreamAccess" }>,
@@ -913,48 +978,38 @@ const make = Effect.gen(function* () {
       )
         return;
       const masterToken = session.masterToken;
-      const previousTokens = session.access?.tokens ?? [];
-      const nextValues = new Set(
-        command.tokens.map((entry) => Redacted.value(entry.token)),
-      );
-      const sink = yield* Effect.serviceOption(LogSink);
-      if (Option.isSome(sink)) {
-        for (const entry of command.tokens)
-          sink.value.addSecret(Redacted.value(entry.token));
-        for (const entry of previousTokens)
-          if (!nextValues.has(Redacted.value(entry.token)))
-            sink.value.removeSecret(Redacted.value(entry.token));
-      }
-      session.access = { version: command.version, tokens: command.tokens };
-      const base = upstreamFor(session.sessionId);
-      const table = selkiesTokenTable(command.tokens);
-      yield* postTokens(base, masterToken, table).pipe(
-        Effect.andThen(
-          emit({
-            _tag: "StreamAccessApplied",
-            sessionId: command.sessionId,
-            version: command.version,
-          }),
-        ),
-        Effect.catchTag("StreamAccessError", (error) =>
-          Effect.logWarning(
-            "Applying the stream access table to Selkies failed",
-            {
-              sessionId: command.sessionId,
-              version: command.version,
-              status: error.status,
-            },
-          ).pipe(
-            Effect.andThen(
-              emit({
-                _tag: "StreamAccessFailed",
+      yield* Effect.forkIn(
+        applyStreamAccess(session, command, masterToken).pipe(
+          Effect.andThen((applied) =>
+            applied
+              ? emit({
+                  _tag: "StreamAccessApplied",
+                  sessionId: command.sessionId,
+                  version: command.version,
+                })
+              : Effect.void,
+          ),
+          Effect.catchTag("StreamAccessError", (error) =>
+            Effect.logWarning(
+              "Applying the stream access table to Selkies failed",
+              {
                 sessionId: command.sessionId,
                 version: command.version,
-                reason: streamAccessApplyFailedReason,
-              }),
+                status: error.status,
+              },
+            ).pipe(
+              Effect.andThen(
+                emit({
+                  _tag: "StreamAccessFailed",
+                  sessionId: command.sessionId,
+                  version: command.version,
+                  reason: streamAccessApplyFailedReason,
+                }),
+              ),
             ),
           ),
         ),
+        session.scope,
       );
     });
 
@@ -965,24 +1020,31 @@ const make = Effect.gen(function* () {
    * подхвачена после перезапуска агента, `adoptRunning`, и `SetStreamAccess`
    * ещё не пришла) — просто ждём следующего тика, POST не шлём: агент не
    * знает, какую таблицу Selkies уже выдал.
+   *
+   * Проверка `session.access` и сам POST — под замком сессии (`accessLock`,
+   * ревью задачи 5, Important #1), чтобы не разъехаться по времени с
+   * `setStreamAccess`/`postOwnerTable`: таблица для POST читается заново
+   * прямо внутри замка, а не захватывается раньше него.
    */
   const repostAccess = (session: Session) =>
     Effect.gen(function* () {
       while (true) {
         yield* Effect.sleep(ACCESS_REPOST_INTERVAL);
-        if (session.access === undefined || session.masterToken === undefined)
-          continue;
-        const masterToken = session.masterToken;
-        const base = upstreamFor(session.sessionId);
-        const table = selkiesTokenTable(session.access.tokens);
-        yield* postTokens(base, masterToken, table).pipe(
-          Effect.catchTag("StreamAccessError", (error) =>
-            Effect.logWarning(
-              "Reposting the stream access table to Selkies failed",
-              { sessionId: session.sessionId, status: error.status },
+        yield* Effect.gen(function* () {
+          if (session.access === undefined || session.masterToken === undefined)
+            return;
+          const masterToken = session.masterToken;
+          const base = upstreamFor(session.sessionId);
+          const table = selkiesTokenTable(session.access.tokens);
+          yield* postTokens(base, masterToken, table).pipe(
+            Effect.catchTag("StreamAccessError", (error) =>
+              Effect.logWarning(
+                "Reposting the stream access table to Selkies failed",
+                { sessionId: session.sessionId, status: error.status },
+              ),
             ),
-          ),
-        );
+          );
+        }).pipe(session.accessLock.withPermit);
       }
     });
 
@@ -2001,6 +2063,7 @@ const make = Effect.gen(function* () {
         masterToken: undefined,
         access: undefined,
         scope: yield* Scope.make(),
+        accessLock: yield* Semaphore.make(1),
       };
       sessions.set(session.sessionId, session);
       return session;

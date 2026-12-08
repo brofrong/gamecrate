@@ -3031,16 +3031,38 @@ describe("protected stream", () => {
     readonly body: unknown;
   }> = [];
   let status = 200;
+  /**
+   * Задержать ответ на самый следующий POST (ревью задачи 5, тесты гонки
+   * Important #1/#2): запрос уже попал в `posts` (сериализация POST'ов по
+   * сессии проверяется по их порядку там), но ответ Selkies не уйдёт, пока
+   * тест не позовёт {@link releaseHeldPost}. Срабатывает один раз — сам
+   * сбрасывается в `false` на сработавшем запросе.
+   */
+  let holdNext = false;
+  let heldRelease: (() => void) | undefined;
+
+  /** Отпустить POST, задержанный через `holdNext` (no-op, если ничего не ждёт). */
+  const releaseHeldPost = () => {
+    heldRelease?.();
+    heldRelease = undefined;
+  };
 
   beforeAll(() => {
     server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
       async fetch(request) {
+        const body = await request.json();
         posts.push({
           authorization: request.headers.get("authorization"),
-          body: await request.json(),
+          body,
         });
+        if (holdNext) {
+          holdNext = false;
+          await new Promise<void>((resolve) => {
+            heldRelease = resolve;
+          });
+        }
         return new Response(status === 200 ? "ok" : "fail", { status });
       },
     });
@@ -3437,6 +3459,12 @@ describe("protected stream", () => {
             setAccess(1, [entry(guestToken, "viewer")]),
           );
           yield* h.tick("0 seconds");
+          // Применение теперь форкнуто (ревью задачи 5, Important #2) —
+          // `handle` возвращается до того, как POST дошёл до Selkies.
+          const applied = yield* drainUntil(
+            h,
+            (r) => r._tag === "StreamAccessApplied",
+          );
           expect(posts).toEqual([
             {
               authorization: `Bearer ${masterToken}`,
@@ -3445,7 +3473,7 @@ describe("protected stream", () => {
               },
             },
           ]);
-          expect(yield* h.drain).toEqual([
+          expect(applied).toEqual([
             { _tag: "StreamAccessApplied", sessionId: "s1", version: 1 },
           ]);
         }),
@@ -3465,7 +3493,9 @@ describe("protected stream", () => {
           posts = [];
           yield* h.supervisor.handle(setAccess(2, [entry("g2", "viewer")]));
           yield* h.tick("0 seconds");
-          expect(yield* h.drain).toEqual([
+          expect(
+            yield* drainUntil(h, (r) => r._tag === "StreamAccessApplied"),
+          ).toEqual([
             { _tag: "StreamAccessApplied", sessionId: "s1", version: 2 },
           ]);
           posts = [];
@@ -3490,14 +3520,20 @@ describe("protected stream", () => {
           posts = [];
           yield* h.supervisor.handle(setAccess(1, [entry("g1", "viewer")]));
           yield* h.tick("0 seconds");
-          expect(yield* h.drain).toEqual([
+          expect(
+            yield* drainUntil(h, (r) => r._tag === "StreamAccessApplied"),
+          ).toEqual([
             { _tag: "StreamAccessApplied", sessionId: "s1", version: 1 },
           ]);
           posts = [];
           yield* h.supervisor.handle(setAccess(1, [entry("g1", "viewer")]));
           yield* h.tick("0 seconds");
+          const secondApplied = yield* drainUntil(
+            h,
+            (r) => r._tag === "StreamAccessApplied",
+          );
           expect(posts.length).toBe(1);
-          expect(yield* h.drain).toEqual([
+          expect(secondApplied).toEqual([
             { _tag: "StreamAccessApplied", sessionId: "s1", version: 1 },
           ]);
         }),
@@ -3521,7 +3557,10 @@ describe("protected stream", () => {
             setAccess(1, [entry(guestToken, "viewer")]),
           );
           yield* h.tick("0 seconds");
-          const reports = yield* h.drain;
+          const reports = yield* drainUntil(
+            h,
+            (r) => r._tag === "StreamAccessFailed",
+          );
           expect(reports).toHaveLength(1);
           const [failed] = reports;
           expect(failed).toMatchObject({
@@ -3671,7 +3710,9 @@ describe("protected stream", () => {
             ]),
           );
           yield* h.tick("0 seconds");
-          expect(yield* h.drain).toEqual([
+          expect(
+            yield* drainUntil(h, (r) => r._tag === "StreamAccessApplied"),
+          ).toEqual([
             { _tag: "StreamAccessApplied", sessionId: "s1", version: 1 },
           ]);
           expect(sink.secrets()).toContain(guest1);
@@ -3683,7 +3724,9 @@ describe("protected stream", () => {
             setAccess(2, [entry(guest2, "controller", 2, true)]),
           );
           yield* h.tick("0 seconds");
-          expect(yield* h.drain).toEqual([
+          expect(
+            yield* drainUntil(h, (r) => r._tag === "StreamAccessApplied"),
+          ).toEqual([
             { _tag: "StreamAccessApplied", sessionId: "s1", version: 2 },
           ]);
           expect(sink.secrets()).not.toContain(guest1);
@@ -3693,6 +3736,182 @@ describe("protected stream", () => {
       { logSink: sink, tunnelUpstream },
     );
   });
+
+  it("повтор таблицы владельца до StreamReady берёт последнюю таблицу SetStreamAccess, не захваченную при форке", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 500;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          yield* flushIO(() => posts.length > 0);
+          // Первая попытка «только владелец» провалилась — postOwnerTable
+          // спит до следующего повтора (`READY_POLL`), замок сессии свободен.
+          expect(posts.length).toBe(1);
+          const spec = sessionSpecs(h.fake)[0];
+          const masterToken = spec?.env.SELKIES_MASTER_TOKEN;
+          expect(posts[0]).toEqual({
+            authorization: `Bearer ${masterToken}`,
+            body: {
+              [OWNER_TOKEN]: { role: "controller", slot: 1, mk_control: true },
+            },
+          });
+
+          // SetStreamAccess с таблицей гостя успевает применить и
+          // отчитаться, пока postOwnerTable ещё спит между повторами.
+          posts = [];
+          status = 200;
+          const guestToken = "guest-not-captured-at-fork";
+          yield* h.supervisor.handle(
+            setAccess(1, [entry(guestToken, "viewer")]),
+          );
+          yield* h.tick("0 seconds");
+          expect(
+            yield* drainUntil(h, (r) => r._tag === "StreamAccessApplied"),
+          ).toEqual([
+            { _tag: "StreamAccessApplied", sessionId: "s1", version: 1 },
+          ]);
+          expect(posts).toEqual([
+            {
+              authorization: `Bearer ${masterToken}`,
+              body: {
+                [guestToken]: {
+                  role: "viewer",
+                  slot: null,
+                  mk_control: false,
+                },
+              },
+            },
+          ]);
+
+          // Следующий повтор postOwnerTable (тот же замок сессии) должен
+          // отдать Selkies уже таблицу гостя, а не таблицу «только владелец»,
+          // захваченную до цикла повторов (ревью задачи 5, Important #1) —
+          // иначе он затёр бы применённых гостей назад.
+          posts = [];
+          yield* h.tick("2 seconds");
+          yield* flushIO(() => posts.length > 0);
+          expect(posts).toEqual([
+            {
+              authorization: `Bearer ${masterToken}`,
+              body: {
+                [guestToken]: {
+                  role: "viewer",
+                  slot: null,
+                  mk_control: false,
+                },
+              },
+            },
+          ]);
+          yield* drainUntil(h, (r) => r._tag === "StreamReady");
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("гонка SetStreamAccess N и N+1 при зависшем первом POST: Selkies получает последним N+1", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          yield* drainUntil(h, (r) => r._tag === "StreamReady");
+          const spec = sessionSpecs(h.fake)[0];
+          const masterToken = spec?.env.SELKIES_MASTER_TOKEN;
+
+          posts = [];
+          holdNext = true;
+          yield* h.supervisor.handle(setAccess(1, [entry("g1", "viewer")]));
+          yield* h.tick("0 seconds");
+          yield* flushIO(() => posts.length > 0);
+          // POST версии 1 дошёл до Selkies и завис в ответе — замок сессии
+          // занят, пока он не отпущен (ревью задачи 5, Important #1).
+          expect(posts.length).toBe(1);
+          expect(posts[0]?.body).toEqual({
+            g1: { role: "viewer", slot: null, mk_control: false },
+          });
+
+          // Версия 2 форкается следом, но не обходит замок — Selkies не
+          // получает её POST, пока не ответит на версию 1.
+          yield* h.supervisor.handle(setAccess(2, [entry("g2", "viewer")]));
+          yield* h.tick("0 seconds");
+          yield* flushIO();
+          expect(posts.length).toBe(1);
+
+          releaseHeldPost();
+          let allReports: Array<AgentReport> = [];
+          for (let i = 0; i < 100; i++) {
+            yield* h.tick("0 seconds");
+            allReports = allReports.concat(yield* h.drain);
+            if (
+              allReports.filter((r) => r._tag === "StreamAccessApplied")
+                .length >= 2
+            )
+              break;
+            yield* flushIO();
+          }
+          // Последний POST, который получил Selkies, — таблица версии 2, не
+          // версия 1, восстановленная её собственным зависшим ответом.
+          expect(posts).toEqual([
+            {
+              authorization: `Bearer ${masterToken}`,
+              body: { g1: { role: "viewer", slot: null, mk_control: false } },
+            },
+            {
+              authorization: `Bearer ${masterToken}`,
+              body: { g2: { role: "viewer", slot: null, mk_control: false } },
+            },
+          ]);
+          // Обе версии в итоге применены (порядок самих отчётов — побочное
+          // дело планировщика Effect сразу после освобождения замка; строго
+          // закреплён только порядок POST к Selkies выше).
+          expect(
+            allReports.filter((r) => r._tag === "StreamAccessApplied"),
+          ).toEqual([
+            { _tag: "StreamAccessApplied", sessionId: "s1", version: 1 },
+            { _tag: "StreamAccessApplied", sessionId: "s1", version: 2 },
+          ]);
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
+
+  it("зависший POST SetStreamAccess не задерживает обработку следующей команды", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          posts = [];
+          status = 200;
+          yield* h.supervisor.handle(protectedStart);
+          yield* h.tick("0 seconds");
+          yield* drainUntil(h, (r) => r._tag === "StreamReady");
+
+          posts = [];
+          holdNext = true; // Selkies никогда не отвечает на этот POST.
+          // Если бы применение шло инлайн (до ревью, Important #2), этот
+          // `yield*` не вернулся бы без настоящих `POST_TOKENS_TIMEOUT` (5 с)
+          // или освобождения зависшего POST — ни того, ни другого здесь нет.
+          yield* h.supervisor.handle(setAccess(1, [entry("g1", "viewer")]));
+          yield* h.tick("0 seconds");
+          yield* flushIO(() => posts.length > 0);
+          expect(posts.length).toBe(1);
+
+          // Следующая команда той же сессии обрабатывается как обычно, не
+          // дожидаясь зависшего POST — в проде так же не блокируется
+          // OpenTunnel/StopSession других сессий в общем потоке команд
+          // оркестратора (`OrchestratorLink` разбирает их по очереди).
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
+          yield* until(h, () =>
+            h.fake.state.calls.includes("remove cg-session-s1"),
+          );
+          expect(h.fake.state.calls).toContain("remove cg-session-s1");
+        }),
+      undefined,
+      { tunnelUpstream },
+    ));
 });
 
 /** Этапы `SessionStage` из отчётов (остальные отбрасываются). */
