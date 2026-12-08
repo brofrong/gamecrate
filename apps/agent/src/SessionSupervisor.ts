@@ -255,6 +255,16 @@ const GBM_TARGETS = [
  */
 export const sessionPassword = () => randomBytes(24).toString("base64url");
 
+/** Значение `KEY=` в строках окружения контейнера (`ContainerInfo.env`); нет — `undefined`. */
+const envValue = (
+  env: ReadonlyArray<string> | undefined,
+  key: string,
+): string | undefined => {
+  const prefix = `${key}=`;
+  const entry = env?.find((line) => line.startsWith(prefix));
+  return entry?.slice(prefix.length);
+};
+
 /**
  * Графический контейнер со Steam (сессия, установщик; образ-киоск — композитор
  * labwc без рабочего стола): образ сессии, сеть сессий, GPU NVIDIA и GBM-бэкенд,
@@ -517,6 +527,14 @@ interface Session {
   readonly stopRequested: Deferred.Deferred<void>;
   /** Хвосты журналов Steam и вывода контейнера (Task 6); `undefined` — ещё не начаты. */
   tails: TailHandle | undefined;
+  /**
+   * Пароль контейнера (`PASSWD`), добавленный в `LogSink.addSecret` — на
+   * `launch` или на переусыновление (`adoptRunning`) после перезапуска агента
+   * (итоговое ревью, Important I3); `undefined` — секрета нет (сервис логов
+   * выключен) или контейнер не нёс известного пароля. `cleanupOnce` убирает
+   * его через `removeSecret` по этому значению.
+   */
+  password: string | undefined;
   /**
    * Собственный скоуп сессии: форкнутые в него хвосты журналов закрываются
    * вместе с ним на любом исходе (успех/ошибка/отмена), а не живут до
@@ -1119,6 +1137,22 @@ const make = Effect.gen(function* () {
     );
 
   /**
+   * Убрать пароль сессии из маскирования (`LogSink.removeSecret`) — после
+   * `tails.finish` он больше не нужен (строки уже маскированы при вставке), а
+   * держать его в списке секретов — лишний риск и лишняя работа `maskSecrets`
+   * на каждой будущей строке другой сессии (итоговое ревью, Important I3).
+   * Нет сервиса логов, или у сессии не было известного пароля — no-op;
+   * `removeSecret` сам по себе не падает на повторном вызове (retry `cleanupOnce`).
+   */
+  const removeSessionSecret = (session: Session) =>
+    Effect.serviceOption(LogSink).pipe(
+      Effect.map((sink) => {
+        if (Option.isSome(sink) && session.password !== undefined)
+          sink.value.removeSecret(session.password);
+      }),
+    );
+
+  /**
    * Одна попытка убрать контейнер (`CleanupMode`); `false` — не вышло (лог).
    * `remove`: `rm -f` (kill + remove) → тома и scratch; `stop`: штатный `stop`
    * → снять `volatile` со слоёв (сбой этого — только лог, см. `keepStopped`).
@@ -1126,10 +1160,12 @@ const make = Effect.gen(function* () {
   const cleanupOnce = (session: Session, mode: CleanupMode) =>
     (mode === "remove"
       ? (session.tails?.finish ?? Effect.void).pipe(
+          Effect.andThen(removeSessionSecret(session)),
           Effect.andThen(docker.remove(session.name)),
           Effect.andThen(cleanup(session.overlays).pipe(withServices)),
         )
       : (session.tails?.finish ?? Effect.void).pipe(
+          Effect.andThen(removeSessionSecret(session)),
           Effect.andThen(docker.stop(session.name, STOP_TIMEOUT_SEC)),
           Effect.andThen(keepStopped(session.sessionId, session.overlays)),
         )
@@ -1502,6 +1538,14 @@ const make = Effect.gen(function* () {
         steamLoginSeeded: session.seeded,
         steamLoginCleared: session.loginResetAt !== undefined,
       });
+      // Пароль контейнера — секрет: маскируется в отданных строках, пока
+      // сервис есть. До `startTails` (итоговое ревью, Important I3) — иначе
+      // первые строки хвоста (контейнер уже стартовал со своим `PASSWD` в
+      // env, что-то могло успеть попасть в stdout до того, как секрет
+      // зарегистрирован) уходят немаскированными.
+      const sink = yield* Effect.serviceOption(LogSink);
+      if (Option.isSome(sink)) sink.value.addSecret(password);
+      session.password = password;
       session.tails = yield* startTails({
         container: session.name,
         overlays: session.overlays,
@@ -1512,9 +1556,6 @@ const make = Effect.gen(function* () {
         Effect.provideService(DockerClient, docker),
         Effect.provideService(Scope.Scope, session.scope),
       );
-      // Пароль контейнера — секрет: маскируется в отданных строках, пока сервис есть.
-      const sink = yield* Effect.serviceOption(LogSink);
-      if (Option.isSome(sink)) sink.value.addSecret(password);
     });
 
   /** Жизнь сессии: [создание] → готовность Selkies → игра → остановка. */
@@ -1609,6 +1650,7 @@ const make = Effect.gen(function* () {
         metrics: undefined,
         stopRequested: yield* Deferred.make<void>(),
         tails: undefined,
+        password: undefined,
         scope: yield* Scope.make(),
       };
       sessions.set(session.sessionId, session);
@@ -1872,6 +1914,29 @@ const make = Effect.gen(function* () {
         gameRunning,
         stopping: options.stop,
       });
+      // Пароль контейнера (`PASSWD`) — секрет для маскирования, зарегистрированный
+      // в LogSink в этом же процессе агента на прошлом `launch` уже потерян
+      // (новый процесс после перезапуска): достаём его снова из окружения
+      // контейнера. `listByLabel` (вызывающий здесь — `adopt`) не отдаёт
+      // `Config.Env`, поэтому читаем его через отдельный `inspect`, не полагаясь
+      // на то, чем был вызван `adoptRunning`. До `startTails` (итоговое ревью,
+      // Important I3) — по той же причине, что и в `launch`: иначе первые
+      // строки хвоста могут уйти немаскированными.
+      const inspected = yield* docker
+        .inspect(container.name)
+        .pipe(
+          Effect.catchTag("DockerError", (error) =>
+            Effect.logWarning(
+              "Reading adopted container env for secret masking failed",
+              { sessionId, error: error.message },
+            ).pipe(Effect.as(undefined)),
+          ),
+        );
+      const password = envValue(inspected?.env, "PASSWD");
+      const sink = yield* Effect.serviceOption(LogSink);
+      if (password !== undefined && Option.isSome(sink))
+        sink.value.addSecret(password);
+      session.password = password;
       // Контейнер уже шёл до этого запуска агента: хвосты — только с текущего
       // места в файлах/выводе, без старых строк.
       session.tails = yield* startTails({

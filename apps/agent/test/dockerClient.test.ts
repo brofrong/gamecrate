@@ -382,8 +382,30 @@ describe("DockerClient", () => {
       name: "cg-session-a",
       labels: { "cg.session": "a" },
       running: true,
+      env: [],
     });
     expect(await run(docker.inspect("cg-session-b"))).toBeUndefined();
+  });
+
+  // Итоговое ревью, Important I3: переусыновление (`adoptRunning`) читает
+  // пароль сессии (`PASSWD`) отсюда, чтобы замаскировать его в логах после
+  // перезапуска агента.
+  it("inspect exposes Config.Env", async () => {
+    respond = () =>
+      Response.json({
+        Name: "/cg-session-a",
+        Config: {
+          Labels: { "cg.session": "a" },
+          Env: ["PASSWD=secret-value", "CG_APP_ID=1"],
+        },
+        State: { Running: true },
+      });
+    expect(await run(docker.inspect("cg-session-a"))).toEqual({
+      name: "cg-session-a",
+      labels: { "cg.session": "a" },
+      running: true,
+      env: ["PASSWD=secret-value", "CG_APP_ID=1"],
+    });
   });
 
   it("does not follow redirects from the socket", async () => {

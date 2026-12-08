@@ -35,8 +35,23 @@ export interface LogSinkShape {
   readonly push: (line: LogLine) => void;
   /** Строка хвоста файла/контейнера: 200/с на `key`, 500/с суммарно по всем ключам. */
   readonly pushTailed: (key: string, line: LogLine) => void;
-  /** Ещё одно точное значение секрета для маскирования (например, посеянный вход Steam). */
+  /**
+   * Ещё одно точное значение секрета для маскирования (например, посеянный
+   * вход Steam или пароль сессии). Дедуплицирует — повторный `addSecret` с
+   * тем же значением не плодит дублей в списке (итоговое ревью, Important
+   * I3: пароль сессии добавляется и убирается на каждый `launch`/`cleanup`,
+   * а при переусыновлении (`adoptRunning`) после перезапуска агента — ещё
+   * раз тем же значением; без дедупликации список рос бы без предела на
+   * долго живущем агенте).
+   */
   readonly addSecret: (value: string) => void;
+  /**
+   * Убрать ранее добавленный через `addSecret` секрет — пароль сессии после
+   * её завершения больше не нужен для маскирования (строки уже маскируются
+   * при вставке, не при чтении), и держать его в списке — лишний риск и
+   * лишняя работа `maskSecrets` на каждой строке.
+   */
+  readonly removeSecret: (value: string) => void;
   readonly take: (max: number) => Array<LogLine>;
   readonly putBack: (lines: ReadonlyArray<LogLine>) => void;
   readonly pending: () => number;
@@ -162,7 +177,13 @@ export class LogSink extends Context.Service<LogSink, LogSinkShape>()(
         emitDroppedMarker(key);
         buffer.push(sanitize(line));
       },
-      addSecret: (value) => secretList.push(value),
+      addSecret: (value) => {
+        if (!secretList.includes(value)) secretList.push(value);
+      },
+      removeSecret: (value) => {
+        const i = secretList.indexOf(value);
+        if (i !== -1) secretList.splice(i, 1);
+      },
       take: (max) => buffer.take(max),
       putBack: (lines) => buffer.putBack(lines),
       pending: () => buffer.length,

@@ -106,6 +106,13 @@ export interface ContainerInfo {
   readonly name: string;
   readonly labels: Readonly<Record<string, string>>;
   readonly running: boolean;
+  /**
+   * `KEY=VALUE` строки окружения контейнера, которым он был создан (итоговое
+   * ревью, Important I3: переусыновление читает отсюда `PASSWD` сессии).
+   * Только у результата `inspect` (API списка контейнеров `Config.Env` не
+   * отдаёт, у `listByLabel` поля нет вовсе — не настоящее «пусто окружение»).
+   */
+  readonly env?: ReadonlyArray<string>;
 }
 
 export interface ExecResult {
@@ -494,6 +501,9 @@ const ContainerInspect = Schema.Struct({
   Name: Schema.String,
   Config: Schema.Struct({
     Labels: Schema.NullOr(Schema.Record(Schema.String, Schema.String)),
+    // Опционально: старые тестовые фикстуры (и в принципе API) могут не
+    // прислать ключ вовсе, а не только `null`.
+    Env: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
   }),
   State: Schema.Struct({ Running: Schema.Boolean }),
 });
@@ -794,6 +804,7 @@ export const make = (socketPath: string): DockerClientShape => {
                   name: container.Name.replace(/^\//, ""),
                   labels: container.Config.Labels ?? {},
                   running: container.State.Running,
+                  env: container.Config.Env ?? [],
                 })),
               ),
         ),
@@ -814,6 +825,8 @@ export const make = (socketPath: string): DockerClientShape => {
             name: (container.Names[0] ?? "").replace(/^\//, ""),
             labels: container.Labels ?? {},
             running: container.State === "running",
+            // Список контейнеров не отдаёт `Config.Env` — только `inspect`
+            // (поле опционально и здесь просто не заполняется).
           })),
         ),
       ),

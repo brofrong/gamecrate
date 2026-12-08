@@ -176,4 +176,31 @@ describe("LogSink buffer and rate limits", () => {
     const taken = sink.take(1000);
     expect(taken.some((l) => l.message === "c1 after flush")).toBe(true);
   });
+
+  // Итоговое ревью, Important I3: пароль сессии добавляется через `addSecret`
+  // на каждый `launch`/переусыновление и убирается через `removeSecret` на
+  // каждый `cleanupOnce` — без дедупликации и без `removeSecret` список
+  // секретов рос бы без предела на агенте, который живёт долго и держит
+  // много сессий подряд.
+  it("secret list size stays flat across repeated add/remove cycles and duplicate adds", () => {
+    const sink = LogSink.make();
+    const baseline = sink.secrets().length;
+
+    for (let i = 0; i < 50; i++) {
+      sink.addSecret("session-password-reused");
+      expect(sink.secrets().length).toBe(baseline + 1);
+      // Дубликат того же значения (переусыновление после перезапуска агента —
+      // `adoptRunning` добавляет тот же пароль, что уже был добавлен в `launch`).
+      sink.addSecret("session-password-reused");
+      expect(sink.secrets().length).toBe(baseline + 1);
+      sink.removeSecret("session-password-reused");
+      expect(sink.secrets().length).toBe(baseline);
+    }
+  });
+
+  it("removeSecret of an unknown value is a no-op", () => {
+    const sink = LogSink.make(["kept"]);
+    sink.removeSecret("never-added");
+    expect(sink.secrets()).toEqual(["kept"]);
+  });
 });

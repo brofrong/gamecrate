@@ -2330,6 +2330,114 @@ describe("SessionSupervisor", () => {
     );
   });
 
+  // Итоговое ревью, Important I3: контейнер пережил перезапуск агента —
+  // `addSecret` для его пароля вызывается не в `launch` (этот процесс его не
+  // создавал), а в `adoptRunning`, читающим `PASSWD` из `Config.Env` через
+  // `inspect` (список `cg.session` его не отдаёт).
+  it("adopted session's password is masked in shipped container lines", () => {
+    const password = "adopted-session-secret-value";
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          // Контейнер уже шёл при старте агента — подхвачен `adopt`/`adoptRunning`.
+          expect(yield* h.supervisor.snapshot).toEqual([
+            {
+              sessionId: "a",
+              slot: 1,
+              streamUrl: "http://cg-session-a:8080",
+              gameRunning: true,
+            },
+          ]);
+          yield* h.drain;
+          // Строка появляется в выводе контейнера уже после подхвата, пока
+          // сессия ещё жива — как в «session cleanup flushes tails before
+          // docker remove», но для подхваченной (не запущенной этим
+          // процессом) сессии.
+          // Форма строки без `key=value` — иначе общая регекс-маскировка
+          // (`password|passwd|…` в `plainKeyValueRe`) замаскировала бы её и
+          // без `addSecret`, и тест ничего не проверял бы про I3.
+          h.fake.state.containerLogLines = [
+            {
+              stream: "stdout",
+              at: new Date().toISOString(),
+              text: `container resumed session, note ${password} ok`,
+            },
+          ];
+          h.fake.state.game = false;
+          h.fake.state.cloud = 3;
+          yield* h.tick("5 seconds");
+          yield* h.tick("2 seconds");
+          yield* h.drain;
+          expect(h.fake.state.calls).toContain("remove cg-session-a");
+
+          const containerLines = sink
+            .take(100)
+            .filter((line) => line.source === "container");
+          expect(containerLines.map((line) => line.message)).toEqual([
+            "container resumed session, note *** ok",
+          ]);
+        }),
+      (fake) => {
+        fake.state.game = true;
+        fake.state.cloud = 2;
+        fake.state.existing = [
+          {
+            name: "cg-session-a",
+            labels: {
+              "cg.session": "a",
+              "cg.slot": "1",
+              "cg.app": "1794680",
+              "cg.user": "ua",
+              "cg.base-version": "3",
+            },
+            running: true,
+            env: [`PASSWD=${password}`],
+          },
+        ];
+      },
+      { logSink: sink },
+    );
+  });
+
+  // То же ревью: без дедупликации/до `startTails` в `launch` первые строки
+  // хвоста могли уйти немаскированными, пока `addSecret` ещё не отработал —
+  // проверяем, что к моменту, когда тело теста получает управление (хвосты
+  // подхваченной сессии уже запущены), секрет уже в списке `LogSink`, то есть
+  // гонки между подхватом и стартом хвостов нет.
+  it("adopted session's password is registered in LogSink before tails start", () => {
+    const password = "adopted-session-secret-two";
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          expect(h.fake.state.calls).toContain("inspect cg-session-a");
+          expect(h.fake.state.calls).toContain(
+            "logLines cg-session-a follow=true",
+          );
+          expect(sink.secrets()).toContain(password);
+        }),
+      (fake) => {
+        fake.state.game = true;
+        fake.state.existing = [
+          {
+            name: "cg-session-a",
+            labels: {
+              "cg.session": "a",
+              "cg.slot": "1",
+              "cg.app": "1794680",
+              "cg.user": "ua",
+              "cg.base-version": "3",
+            },
+            running: true,
+            env: [`PASSWD=${password}`],
+          },
+        ];
+      },
+      { logSink: sink },
+    );
+  });
+
   it("session that had a prefix asks for a template after its container is removed", () =>
     run(
       (h) =>
