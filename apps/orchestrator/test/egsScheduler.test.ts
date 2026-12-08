@@ -22,7 +22,8 @@ import {
   epicRelinkReason,
 } from "@cg/rpc";
 import { asc, eq } from "drizzle-orm";
-import { Effect, Layer, Redacted, References, type Scope } from "effect";
+import { Effect, Fiber, Layer, Redacted, References, type Scope } from "effect";
+import { TestClock } from "effect/testing";
 import { AgentHub } from "../src/AgentHub";
 import { Selectel } from "../src/cloud/Selectel";
 import { EpicTokenError, EpicTokens } from "../src/epic/EpicTokens";
@@ -82,6 +83,47 @@ const fakeEpicTokensCounted = (
 };
 
 /**
+ * `EpicTokens`, чей `exchangeCode`/`accessToken` не отвечает никогда — Epic
+ * «завис» (F4 финального ревью): проверяем, что общий срок кода обмена не
+ * даёт такому вызову остановить проход планировщика/диспетчера.
+ */
+const hangingEpicTokens = (calls: { count: number }): Layer.Layer<EpicTokens> =>
+  Layer.succeed(EpicTokens, {
+    accessToken: () => {
+      calls.count++;
+      return Effect.never;
+    },
+    exchangeCode: () => {
+      calls.count++;
+      return Effect.never;
+    },
+    link: () => Effect.succeed("linked" as const),
+    revoke: () => Effect.void,
+  });
+
+/**
+ * Прогоняет `pass` (проход планировщика или диспетчера) в отдельном fiber'е
+ * под `TestClock` и двигает виртуальное время по секунде (с настоящей паузой
+ * между шагами — fiber ходит в Postgres), пока проход не закончится; отдаёт
+ * число продвинутых виртуальных секунд. Висящий проход — тест падает через
+ * 60 виртуальных секунд, а не виснет сам.
+ */
+const runUnderTestClock = <E, R>(pass: Effect.Effect<unknown, E, R>) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(pass);
+    for (let seconds = 0; seconds <= 60; seconds++) {
+      yield* Effect.promise(() => Bun.sleep(10));
+      if (fiber.pollUnsafe() !== undefined) {
+        yield* Fiber.join(fiber);
+        return seconds;
+      }
+      yield* TestClock.adjust("1 second");
+    }
+    yield* Fiber.interrupt(fiber);
+    return yield* Effect.die(new Error("pass did not finish in 60 virtual seconds"));
+  }).pipe(Effect.provide(TestClock.layer()));
+
+/**
  * Окружение теста: как в `install.test.ts`, но код(-ы) обмена Epic — свои на
  * каждый тест (`codes`), а не общий пустой фейк из `support.ts`/`install.test.ts`
  * (там он нужен лишь как заглушка для не-EGS тестов). `calls` (M4) — счётчик
@@ -91,6 +133,7 @@ const run = <A, E>(
   body: (fake: FakeHub) => Effect.Effect<A, E, Env>,
   codes: Readonly<Record<string, string | "relink" | "unavailable">> = {},
   calls?: { count: number },
+  tokens?: Layer.Layer<EpicTokens>,
 ) => {
   const fake = makeFakeHub();
   return Effect.runPromise(
@@ -104,9 +147,10 @@ const run = <A, E>(
           Layer.provideMerge(Layer.succeed(AgentHub, fake.hub)),
           Layer.provideMerge(SteamLoginSeedsTest),
           Layer.provideMerge(
-            calls === undefined
-              ? EpicTokens.fake(codes)
-              : fakeEpicTokensCounted(codes, calls),
+            tokens ??
+              (calls === undefined
+                ? EpicTokens.fake(codes)
+                : fakeEpicTokensCounted(codes, calls)),
           ),
           Layer.provideMerge(Selectel.notConfigured),
           Layer.provideMerge(DbTest),
@@ -609,6 +653,84 @@ describe("egs scheduler: размещение, установка и запус�
         }),
       { u1: "unavailable" },
     ));
+
+  it("hanging exchange code before StartSession times out in 10 s: session failed with epicExchangeFailedReason, no retry", () => {
+    const calls = { count: 0 };
+    return run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* installOn("gs", EGS_APP, { buildId: "1" });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          // Epic не отвечает: проход заканчивается по общему сроку (10 с), а
+          // не через 45 с запроса EpicClient и не никогда.
+          const waited = yield* runUnderTestClock(Scheduler.tick(t0));
+          expect(waited).toBeGreaterThanOrEqual(10);
+          expect(waited).toBeLessThan(45);
+
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: epicExchangeFailedReason,
+          });
+          expect(fake.sent).toEqual([]);
+          expect(calls.count).toBe(1);
+
+          // Как `unavailable`: без повтора на следующем проходе.
+          yield* Scheduler.tick(at(t0, 5));
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: epicExchangeFailedReason,
+          });
+          expect(calls.count).toBe(1);
+        }),
+      {},
+      undefined,
+      hangingEpicTokens(calls),
+    );
+  });
+
+  it("hanging exchange code at install dispatch times out in 10 s: job failed with the user reason, no InstallGame", () => {
+    const calls = { count: 0 };
+    return run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          const dispatcher = yield* InstallDispatcher;
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+          const job = yield* onlyJob();
+          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+          expect(calls.count).toBe(0);
+
+          const waited = yield* runUnderTestClock(dispatcher.tick(at(t0, 1)));
+          expect(waited).toBeGreaterThanOrEqual(10);
+          expect(waited).toBeLessThan(45);
+
+          like(yield* onlyJob(), { state: "failed", error: epicExchangeFailedReason });
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: epicExchangeFailedReason,
+          });
+          expect(installCommands(fake)).toEqual([]);
+          expect(calls.count).toBe(1);
+        }),
+      {},
+      undefined,
+      hangingEpicTokens(calls),
+    );
+  });
 
   it("install dispatch: account unlinked after queueing fails with epicRelinkReason, no InstallGame (Review Focus 3, I2)", () =>
     run(

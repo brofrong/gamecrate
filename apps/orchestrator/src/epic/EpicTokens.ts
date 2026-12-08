@@ -7,7 +7,7 @@
 // `invalid_grant`, хотя на самом деле аккаунт в порядке.
 // Никогда не логировать содержимое токенов/кодов — только `userId` (как в `SteamLoginSeeds.ts`).
 import type { Db } from "@cg/db";
-import { Clock, Context, Data, Duration, Effect, Layer, Redacted, Semaphore } from "effect";
+import { Clock, Context, Data, Duration, Effect, Fiber, Layer, Redacted, Semaphore } from "effect";
 import { EpicClient, EpicError, type EpicTokenSet } from "./EpicClient";
 import * as EpicRepo from "./EpicRepo";
 import { open, seal } from "../Sealed";
@@ -22,6 +22,42 @@ import { open, seal } from "../Sealed";
 export class EpicTokenError extends Data.TaggedError("EpicTokenError")<{
   readonly kind: "notLinked" | "relink" | "unavailable";
 }> {}
+
+/**
+ * Общий срок кода обмена перед `StartSession`/`InstallGame` (финальное ревью,
+ * F4): обновление токена и сам обмен — два запроса к Epic по 45 с
+ * (`EpicClient`), и проход планировщика/диспетчера стоял бы до ~90 с, задерживая
+ * запуски Steam. Вход и синхронизация этим сроком не ограничены.
+ */
+export const LAUNCH_EXCHANGE_TIMEOUT = Duration.seconds(10);
+
+/**
+ * `exchangeCode` с общим сроком `LAUNCH_EXCHANGE_TIMEOUT`: не уложился —
+ * `EpicTokenError({ kind: "unavailable" })`, как временная недоступность Epic
+ * (сессия или задача проваливаются без повтора). Обмен идёт в отдельном
+ * fiber'е, а по истечении срока его прерывание не ждём: обновление refresh-токена
+ * внутри — неразрывное (`refreshIfNeeded`), и ждать его — те же 45 с; оно
+ * допишет повёрнутый токен в БД само, а код обмена просто пропадёт.
+ */
+export const exchangeCodeWithin = (
+  epic: EpicTokensShape,
+  userId: string,
+): Effect.Effect<Redacted.Redacted<string>, EpicTokenError, Db> =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkDetach(epic.exchangeCode(userId));
+    const abandon = Effect.forkDetach(Fiber.interrupt(fiber));
+    return yield* Fiber.join(fiber).pipe(
+      Effect.onInterrupt(() => abandon),
+      Effect.timeoutOrElse({
+        duration: LAUNCH_EXCHANGE_TIMEOUT,
+        orElse: () =>
+          Effect.logWarning("Epic exchange code timed out", { userId }).pipe(
+            Effect.andThen(abandon),
+            Effect.andThen(Effect.fail(new EpicTokenError({ kind: "unavailable" }))),
+          ),
+      }),
+    );
+  });
 
 /** Секретная часть аккаунта, которая шифруется (как `Secret` в `SteamLoginSeeds.ts`). */
 interface Secret {

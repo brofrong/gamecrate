@@ -13,7 +13,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, PubSub, Result, Schedule } from "effect";
 import { AgentHub, type AgentHubEvent } from "./AgentHub";
-import { EpicTokens } from "./epic/EpicTokens";
+import { EpicTokens, exchangeCodeWithin } from "./epic/EpicTokens";
 import * as InstallRepo from "./InstallRepo";
 import { AGENT_TIMEOUT_MS } from "./lifecycle";
 import * as SessionRepo from "./SessionRepo";
@@ -392,7 +392,9 @@ const make = (options: InstallDispatcherOptions) =>
           return { _tag: "Failed" } as const;
         }
         const code = yield* withDb(
-          epic.exchangeCode(job.userId).pipe(Effect.result),
+          // Не дольше `LAUNCH_EXCHANGE_TIMEOUT` (F4): иначе — как
+          // недоступность Epic, задача проваливается без повтора.
+          exchangeCodeWithin(epic, job.userId).pipe(Effect.result),
         );
         if (Result.isFailure(code)) {
           const userReason =

@@ -49,7 +49,7 @@ import { Cause, DateTime, Effect, Layer, Redacted, Result, Schedule } from "effe
 import { AgentHub, type WorkerInfo } from "./AgentHub";
 import { Selectel } from "./cloud/Selectel";
 import * as EpicRepo from "./epic/EpicRepo";
-import { EpicTokens } from "./epic/EpicTokens";
+import { EpicTokens, exchangeCodeWithin } from "./epic/EpicTokens";
 import * as InstallRepo from "./InstallRepo";
 import * as SessionRepo from "./SessionRepo";
 import { holdsSlot } from "./SessionRepo";
@@ -870,10 +870,11 @@ export const tick = (now: Date) =>
       // сеется заранее отдельным процессом. Неудача — сессия проваливается
       // без повтора: `relink` или отвязка аккаунта между размещением и этим
       // моментом (`notLinked`) — нужна новая привязка (I2), иначе —
-      // временная недоступность Epic (`epicExchangeFailedReason`).
+      // временная недоступность Epic (`epicExchangeFailedReason`); Epic не
+      // ответил за `LAUNCH_EXCHANGE_TIMEOUT` — тоже недоступность (F4).
       let exchangeCode: Redacted.Redacted<string> | undefined;
       if (egs !== undefined) {
-        const code = yield* epic.exchangeCode(session.userId).pipe(Effect.result);
+        const code = yield* exchangeCodeWithin(epic, session.userId).pipe(Effect.result);
         if (Result.isFailure(code)) {
           const reason =
             code.failure.kind === "relink" || code.failure.kind === "notLinked"
