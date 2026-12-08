@@ -40,9 +40,9 @@
 # 3a. Рантаймы Steam в библиотеку /srv/cloud-gaming/library — то, что иначе первая установка
 #    игры на свежем облачном сервере качает этапом «Ставим компоненты Steam» (прод 2026-12-08):
 #    Steam Linux Runtime 1.0 scout (1070560), 2.0 soldier (1391110), Proton Experimental
-#    (1493710), ~2,4 ГБ. steamcmd анонимно (lib32gcc-s1 из apt, после — удаляется), в отдельный
-#    каталог; в библиотеку переносятся только полностью установленные (StateFlags 4) манифесты и
-#    их каталоги common/. Не берём: Steam Linux Runtime 4.0 (4183110) — анонимно «No
+#    (1493710), ~2,4 ГБ. steamcmd анонимно (lib32gcc-s1 из apt, после — удаляется), каждый в свой
+#    каталог; в библиотеку (steamapps/ и steamapps/common/<installdir>) переносятся только полностью
+#    установленные (StateFlags 4). Не берём: Steam Linux Runtime 4.0 (4183110) — анонимно «No
 #    subscription»; Steamworks Common Redistributables (228980) — анонимно ставится пустой
 #    манифест без депо, клиент с аккаунтом может счесть его установленным. Сбой этого шага не
 #    роняет сборку: каталог steamcmd удаляется, в лог — предупреждение, образ собирается без
@@ -673,7 +673,7 @@ timeout 3600 bash /opt/cloud-gaming/build-steam-client.sh --env-file /opt/cloud-
   echo "ОШИБКА: build-steam-client.sh упал или не успел за 60 минут" >&2
   exit 1
 }
-echo "==> рантаймы Steam в библиотеку (steamcmd анонимно, таймаут 30 мин)"
+echo "==> рантаймы Steam в библиотеку (steamcmd анонимно, до 20 мин на каждый)"
 runtimes=(1070560 1391110 1493710)
 stage=/srv/cloud-gaming-scratch/cg-runtimes
 steamcmd_dir=/root/cg-steamcmd
@@ -682,8 +682,6 @@ runtimes_ok=1
 rm -rf "$stage" "$steamcmd_dir"
 mkdir -p "$stage" "$steamcmd_dir"
 export DEBIAN_FRONTEND=noninteractive
-updates=()
-for id in "${runtimes[@]}"; do updates+=(+app_update "$id"); done
 if ! dpkg --add-architecture i386 ||
   ! timeout 600 apt-get update -qq ||
   ! timeout 600 apt-get install -y -qq lib32gcc-s1 >/dev/null; then
@@ -701,25 +699,28 @@ elif ! HOME="$steamcmd_dir" timeout 600 "$steamcmd_dir/steamcmd.sh" +quit </dev/
   echo "ПРЕДУПРЕЖДЕНИЕ: steamcmd не обновился за 10 мин — образ без рантаймов Steam" >&2
   tail -5 "$steamcmd_dir/bootstrap.log" >&2 || true
   runtimes_ok=0
-elif ! HOME="$steamcmd_dir" timeout 1800 "$steamcmd_dir/steamcmd.sh" +force_install_dir "$stage" \
-  +login anonymous "${updates[@]}" +quit </dev/null >"$steamcmd_dir/run.log" 2>&1; then
-  echo "ПРЕДУПРЕЖДЕНИЕ: steamcmd упал или не успел за 30 мин — образ без рантаймов Steam:" >&2
-  grep -a -E 'ERROR|Error|Success|Update state' "$steamcmd_dir/run.log" | tail -5 >&2 || true
-  runtimes_ok=0
 fi
 if [ "$runtimes_ok" = 1 ]; then
+  # +force_install_dir — каталог самого приложения (файлы прямо в нём, манифест в его
+  # steamapps/), не корень библиотеки: у каждого рантайма свой каталог, иначе они ложатся
+  # друг на друга (так вышло во второй сборке v0.1.8-rc.21). Отдельный запуск на каждый:
+  # force_install_dir — до входа в Steam.
   for id in "${runtimes[@]}"; do
-    manifest="$stage/steamapps/appmanifest_$id.acf"
+    dest="$stage/$id"
+    log="$steamcmd_dir/run-$id.log"
+    manifest="$dest/steamapps/appmanifest_$id.acf"
+    HOME="$steamcmd_dir" timeout 1200 "$steamcmd_dir/steamcmd.sh" +force_install_dir "$dest" \
+      +login anonymous +app_update "$id" +quit </dev/null >"$log" 2>&1 || true
     dir=$(sed -n 's/^[[:space:]]*"installdir"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$manifest" 2>/dev/null)
-    if grep -q '"StateFlags"[[:space:]]*"4"' "$manifest" 2>/dev/null && [ -n "$dir" ] &&
-      [ -d "$stage/steamapps/common/$dir" ]; then
+    if grep -q '"StateFlags"[[:space:]]*"4"' "$manifest" 2>/dev/null && [ -n "$dir" ]; then
       mkdir -p "$library/common"
-      rm -rf "${library:?}/common/$dir"
-      mv "$stage/steamapps/common/$dir" "$library/common/$dir"
       mv "$manifest" "$library/appmanifest_$id.acf"
+      rm -rf "$dest/steamapps" "${library:?}/common/$dir"
+      mv "$dest" "$library/common/$dir"
       echo "    $id ($dir): $(du -sh "$library/common/$dir" | cut -f1)"
     else
-      echo "ПРЕДУПРЕЖДЕНИЕ: рантайм $id не установился полностью — без него" >&2
+      echo "ПРЕДУПРЕЖДЕНИЕ: рантайм $id не установился полностью — без него:" >&2
+      grep -a -E 'ERROR|Error|Success|Update state' "$log" | tail -3 >&2 || true
     fi
   done
   chown -R 1000:1000 /srv/cloud-gaming/library
