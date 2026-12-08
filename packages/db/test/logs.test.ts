@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   Db,
+  deleteInBatches,
   insertBootLines,
   insertLogs,
   type LogRow,
@@ -251,6 +252,71 @@ describe("logs", () => {
       }),
     ));
 
+  // Итоговое ревью, Important M7: сортировка afterId-страницы по `(at, id)`
+  // могла пропускать строки. Клиент (web `LogsTab`) запоминает
+  // `afterId = max(id)` среди уже полученных строк и опрашивает дальше —
+  // если на первой странице из-за `limit` в неё попадает строка с большим
+  // `id`, но более ранним `at` (опоздавшая), а строка с id между ними
+  // отсортирована позже по `at` и не попадает в страницу, следующий опрос
+  // с `afterId = max(id)` страницы её уже не увидит (`id > afterId`
+  // исключает и её). Сортировка по одному `id` гарантирует: вторая страница
+  // всегда начинается сразу после последней строки первой, без пробелов.
+  it("queryLogs afterId pages by id without gaps when at is out of id order", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const before = yield* db.select().from(logs).orderBy(logs.at);
+        const baseline = before[before.length - 1]?.id ?? 0;
+
+        // Вставляются по одной — это фиксирует порядок `id` независимо от
+        // `at`: id растёт в порядке вставки 1→2→3, а `at` — не монотонно
+        // (вторая строка "раньше" первой).
+        yield* insertLogs([
+          {
+            at: new Date(BASE.getTime() + minutes(5)),
+            source: "agent",
+            level: "Info",
+            message: "id+1 late at",
+          },
+        ]);
+        yield* insertLogs([
+          {
+            at: new Date(BASE.getTime() + minutes(1)),
+            source: "agent",
+            level: "Info",
+            message: "id+2 early at",
+          },
+        ]);
+        yield* insertLogs([
+          {
+            at: new Date(BASE.getTime() + minutes(3)),
+            source: "agent",
+            level: "Info",
+            message: "id+3 mid at",
+          },
+        ]);
+
+        const page1 = yield* queryLogs({
+          ...RANGE,
+          limit: 2,
+          afterId: baseline,
+        });
+        expect(page1.rows.map((r) => r.message)).toEqual([
+          "id+1 late at",
+          "id+2 early at",
+        ]);
+        expect(page1.hasOlder).toBe(false);
+
+        const cursor = page1.rows[page1.rows.length - 1]!.id;
+        const page2 = yield* queryLogs({
+          ...RANGE,
+          limit: 10,
+          afterId: cursor,
+        });
+        expect(page2.rows.map((r) => r.message)).toEqual(["id+3 mid at"]);
+      }),
+    ));
+
   it("pruneLogs keeps container 7 days and others 30 days", () =>
     run(
       Effect.gen(function* () {
@@ -290,6 +356,38 @@ describe("logs", () => {
         expect(remaining.sort()).toEqual(
           ["recent container", "recent agent"].sort(),
         );
+      }),
+    ));
+
+  // Итоговое ревью, Important I2: `pruneLogs`/`pruneLogsBySize` не должны
+  // собирать удалённые id в JS-массив (риск OOM на оркестраторе с 256 МБ) —
+  // удаление идёт пачками, и количество считает сама БД. Маленький
+  // `batchSize` здесь прогоняет цикл через несколько итераций без вставки
+  // десятков тысяч строк.
+  it("deleteInBatches deletes more rows than one batch and returns the exact count", () =>
+    run(
+      Effect.gen(function* () {
+        const agentRows = Array.from({ length: 7 }, (_, i) => ({
+          at: new Date(BASE.getTime() + i * 1000),
+          source: "agent" as const,
+          level: "Info" as const,
+          message: `agent ${i}`,
+        }));
+        const containerRows = Array.from({ length: 2 }, (_, i) => ({
+          at: new Date(BASE.getTime() + i * 1000),
+          source: "container" as const,
+          level: "Info" as const,
+          message: `container ${i}`,
+        }));
+        yield* insertLogs([...agentRows, ...containerRows]);
+
+        const deleted = yield* deleteInBatches(eq(logs.source, "agent"), 3);
+        expect(deleted).toBe(7);
+
+        const db = yield* Db;
+        const remaining = yield* db.select().from(logs);
+        expect(remaining).toHaveLength(2);
+        expect(remaining.every((r) => r.source === "container")).toBe(true);
       }),
     ));
 

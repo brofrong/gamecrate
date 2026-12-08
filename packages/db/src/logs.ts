@@ -49,32 +49,83 @@ export const CONTAINER_LOG_RETENTION = Duration.days(7);
 export const LOG_SIZE_LIMIT_BYTES = 20 * 1024 ** 3;
 
 /**
+ * Строк за один `DELETE` (итоговое ревью, Important I2): первая чистка после
+ * деплоя, после долгого простоя или чистка по размеру целыми часами может
+ * удалить миллионы строк за раз. `DELETE … RETURNING id` в одном запросе
+ * собирал бы все удалённые id в JS-массив — на оркестраторе с `mem_limit:
+ * 256m` (`deploy/compose.main.yaml`) это десятки-сотни МБ и риск OOM прямо
+ * при старте (`LogPruner` чистит сразу), а значит и рестарт-луп. Транзакция
+ * и WAL одного батча тоже остаются маленькими.
+ */
+const LOG_PRUNE_BATCH = 50_000;
+
+/**
+ * Удаляет все строки, подходящие под `where`, пачками по `batchSize`
+ * (по умолчанию `LOG_PRUNE_BATCH`): `DELETE … WHERE id IN (SELECT id …
+ * LIMIT batch)` в цикле, пока очередной батч не окажется меньше полного
+ * размера. Число удалённых строк считает сама БД (`count(*)` по CTE `d`),
+ * а не `rows.length` в JS — на любом размере батча. `where` — всегда по
+ * `logs`, так что ссылка на имя таблицы внутри — безопасный буквальный
+ * текст (как в `relationSizeBytes` выше). `batchSize` — параметр только
+ * для теста (прогнать цикл в несколько итераций без вставки десятков тысяч
+ * строк); `pruneLogs`/`pruneLogsBySize` всегда используют значение по умолчанию.
+ */
+export const deleteInBatches = (
+  where: SQL,
+  batchSize: number = LOG_PRUNE_BATCH,
+): Effect.Effect<number, never, Db> =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    let total = 0;
+    while (true) {
+      // `db.execute<T>()` объявлен как `readonly T[]` (`EffectPgQueryResultHKT`
+      // в drizzle-orm@1.0.0-rc.4), но на практике для `@effect/sql-pg` вызов
+      // возвращает исходный объект результата node-postgres — `{command,
+      // rowCount, rows, fields, …}`, без `.rows` обратиться к строке нельзя
+      // (проверено: `JSON.stringify` вызова `db.execute(sql\`select 1\`)`
+      // печатает именно такой объект, а не массив). Приводим тип к тому, что
+      // реально приходит, не трогая объявленный тип библиотеки.
+      const result = (yield* db.execute<{ readonly count: number }>(sql`
+        with d as (
+          delete from logs where id in (
+            select id from logs where ${where} limit ${batchSize}
+          )
+          returning 1
+        )
+        select count(*)::int as count from d
+      `)) as unknown as {
+        readonly rows: ReadonlyArray<{ readonly count: number }>;
+      };
+      const count = result.rows[0]?.count ?? 0;
+      total += count;
+      if (count < batchSize) break;
+    }
+    return total;
+  }).pipe(Effect.orDie);
+
+/**
  * Удаляет строки старше срока хранения: `container` старше
  * `CONTAINER_LOG_RETENTION` (7 дней), всё остальное — старше `LOG_RETENTION`
  * (30 дней). `now` передаётся вызывающим кодом (не `Date.now()` внутри) —
  * чтобы тест и повторный прогон в проде считали от одного и того же момента.
- * Возвращает число удалённых строк.
+ * Удаляется пачками (`deleteInBatches`) — возвращает суммарное число
+ * удалённых строк.
  */
 export const pruneLogs = (now: Date): Effect.Effect<number, never, Db> =>
   Effect.gen(function* () {
-    const db = yield* Db;
     const containerBoundary = new Date(
       now.getTime() - Duration.toMillis(CONTAINER_LOG_RETENTION),
     );
     const defaultBoundary = new Date(
       now.getTime() - Duration.toMillis(LOG_RETENTION),
     );
-    const rows = yield* db
-      .delete(logs)
-      .where(
-        or(
-          and(eq(logs.source, "container"), lt(logs.at, containerBoundary))!,
-          and(ne(logs.source, "container"), lt(logs.at, defaultBoundary))!,
-        )!,
-      )
-      .returning({ id: logs.id });
-    return rows.length;
-  }).pipe(Effect.orDie);
+    return yield* deleteInBatches(
+      or(
+        and(eq(logs.source, "container"), lt(logs.at, containerBoundary))!,
+        and(ne(logs.source, "container"), lt(logs.at, defaultBoundary))!,
+      )!,
+    );
+  });
 
 /** Час (`date_trunc('hour', at)`), по которому оцениваем живой объём почасово. */
 const hourBucket = sql<Date>`date_trunc('hour', ${logs.at})`;
@@ -120,8 +171,7 @@ const deleteOldestHours = (
     const where = filter
       ? and(filter, lt(logs.at, cutoff))!
       : lt(logs.at, cutoff);
-    const rows = yield* db.delete(logs).where(where).returning({ id: logs.id });
-    return rows.length;
+    return yield* deleteInBatches(where);
   }).pipe(Effect.orDie);
 
 /**
@@ -209,11 +259,16 @@ export type LogQuery = {
  * страниц). `hasOlder` — выбирается `limit + 1` строк и проверяется, не
  * понадобилась ли лишняя — то есть есть ли ещё более старые строки.
  *
- * С `afterId`: `id > afterId` по возрастанию `(at, id)`, до `limit`,
- * `hasOlder` всегда `false` — это не постраничная подгрузка «вниз», а
- * дозагрузка новых строк, включая те, что пришли с опозданием и получили
- * больший `id`, но более ранний `at` (строка агента, доставленная позже
- * остальных).
+ * С `afterId`: `id > afterId` по возрастанию `id` (итоговое ревью, Important
+ * M7 — не `(at, id)`: следующий опрос берёт `afterId = max(id)` среди уже
+ * полученных строк, а строка, пришедшая с опозданием, получает больший `id`,
+ * но более ранний `at`; при сортировке по `(at, id)` такая строка может
+ * оказаться раньше других в той же странице и не попасть в неё при обрезке
+ * `limit`'ом, а следующий опрос с `afterId` не старше уже увиденного эту
+ * строку не вернёт — строка потеряется. Сортировка по одному `id` такого
+ * пробела не допускает: следующая страница всегда начинается ровно с
+ * `afterId + 1` по возрастанию `id`. `hasOlder` всегда `false` — это не
+ * постраничная подгрузка «вниз», а дозагрузка новых строк.
  */
 export const queryLogs = (
   q: LogQuery,
@@ -256,7 +311,7 @@ export const queryLogs = (
         .select()
         .from(logs)
         .where(and(...filters)!)
-        .orderBy(asc(logs.at), asc(logs.id))
+        .orderBy(asc(logs.id))
         .limit(q.limit);
       return { rows, hasOlder: false };
     }
