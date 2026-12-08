@@ -13,6 +13,7 @@ import {
   CloudServerState,
   CloudSettings,
 } from "./cloud";
+import { EgsSettings, EpicAccountState } from "./egs";
 import { LogLevelName, LogSource } from "./logs";
 import { InstallStage, SessionStage, SessionState } from "./session";
 import { SessionSettings } from "./settings";
@@ -148,6 +149,42 @@ export const AdminGame = Schema.Struct({
 export type AdminGame = typeof AdminGame.Type;
 
 /**
+ * Игра Epic Games Store на сервере для админки (план «Epic Games Store»,
+ * вкладка «Игры»): те же поля, что у `AdminGame` (строка «сервер–игра»), плюс
+ * `installedVersion` — версия сборки Legendary, установленная на этом
+ * сервере (`gamestore_apps.build_id`); `latestVersion` — последняя известная
+ * версия ветки `Live` по каталогу (`egs_games.build_version`), `null` —
+ * каталог её ещё не узнал; разница версий — сервер отстал, игру стоит
+ * переустановить (правка «fix round 1», I1). `appName` — код приложения EGS
+ * каталога, `null` — каталог уже не знает об этом `appId` (строка всё равно
+ * попадает в `egs`, деление идёт по диапазону `appId`, см. `AdminGames.egs`).
+ * `blockedReason` — админ закрыл эту игру игрокам
+ * (`admin.games.setEgsBlocked`), текст — причина, показывается вместо кнопки
+ * запуска (`null` — не закрыта); `thirdParty` — DRM/лончер поверх EGS (EAC,
+ * Denuvo online и т. п., если игра требует его отдельно от Legendary),
+ * `null` — нет.
+ */
+export const AdminEgsGame = Schema.Struct({
+  workerId: Schema.String,
+  appId: Schema.Int,
+  name: Schema.String,
+  sizeBytes: Schema.Number,
+  installedAt: Schema.String,
+  lastLaunchAt: Schema.NullOr(Schema.String),
+  launches: Schema.Int,
+  activeSessions: Schema.Int,
+  installing: Schema.Boolean,
+  deleting: Schema.Boolean,
+  deleteError: Schema.NullOr(Schema.String),
+  installedVersion: Schema.String,
+  latestVersion: Schema.NullOr(Schema.String),
+  appName: Schema.NullOr(Schema.String),
+  blockedReason: Schema.NullOr(Schema.String),
+  thirdParty: Schema.NullOr(Schema.String),
+});
+export type AdminEgsGame = typeof AdminEgsGame.Type;
+
+/**
  * Своя сборка вне Steam для админки (раздел «Свои сборки», спека 2026-11-03
  * «Свои игры»). `slug`/`version` — текущий пакет из `own_games`;
  * `published` — открыта ли игра игрокам («Открыта игрокам»). `workers` — id
@@ -180,11 +217,18 @@ export type AdminOwnGame = typeof AdminOwnGame.Type;
  * никогда не удаляют; `null` — у воркера `gamestore` ещё нет снимка
  * библиотеки (или такого воркера нет вовсе). `own` — свои сборки
  * («Свои сборки», по имени), отдельный раздел вкладки «Игры», без удаления
- * и установки.
+ * и установки. `egs` — игры каталога Epic Games Store (appId из диапазона
+ * EGS; та же пара сервер–игра, что в `games`, выделена отдельным разделом,
+ * план «Epic Games Store»); закрыть игру игрокам —
+ * `admin.games.setEgsBlocked`. Удаление EGS-строки с сервера работает так
+ * же, как у Steam-строки, — через общий `admin.games.delete` (поправлено в
+ * «fix round 1», I2: раньше здесь было написано «как `own`», это было
+ * неверно — у `own` удаления с вкладки нет вовсе, а EGS удаляется).
  */
 export const AdminGames = Schema.Struct({
   games: Schema.Array(AdminGame),
   own: Schema.Array(AdminOwnGame),
+  egs: Schema.Array(AdminEgsGame),
   service: Schema.NullOr(
     Schema.Struct({
       count: Schema.Int,
@@ -194,6 +238,19 @@ export const AdminGames = Schema.Struct({
   ),
 });
 export type AdminGames = typeof AdminGames.Type;
+
+/**
+ * Привязанный аккаунт Epic Games пользователя для карточки в админке (план
+ * «Epic Games Store»): `state` — `ok`/`relink` (`EpicAccountState`),
+ * `syncedAt` — ISO 8601 последней синхронизации библиотеки Epic, `null` —
+ * ещё не было.
+ */
+export const AdminUserEpic = Schema.Struct({
+  displayName: Schema.String,
+  state: EpicAccountState,
+  syncedAt: Schema.NullOr(Schema.String),
+});
+export type AdminUserEpic = typeof AdminUserEpic.Type;
 
 /**
  * Пользователь для админки (вкладка «Пользователи»). `email` — настоящий
@@ -210,7 +267,9 @@ export type AdminGames = typeof AdminGames.Type;
  * оркестратор это обработает (Task 3). `activeSession` — есть сессия под
  * `isActive`. `tariffName` — имя действующего тарифа (спека §2): последняя
  * действующая выдача, иначе тариф по умолчанию, иначе «Базовый» — подзапрос
- * SQL в `userColumns` (`apps/api/src/admin/users.ts`), без N+1.
+ * SQL в `userColumns` (`apps/api/src/admin/users.ts`), без N+1. `epic` —
+ * привязанный аккаунт Epic Games (`AdminUserEpic`), `null` — не привязан;
+ * сбросить привязку — `admin.users.resetEpic`.
  */
 export const AdminUser = Schema.Struct({
   id: Schema.String,
@@ -228,6 +287,7 @@ export const AdminUser = Schema.Struct({
   steamLoginResetPending: Schema.Boolean,
   activeSession: Schema.Boolean,
   tariffName: Schema.String,
+  epic: Schema.NullOr(AdminUserEpic),
 });
 export type AdminUser = typeof AdminUser.Type;
 
@@ -583,6 +643,21 @@ export type AdminLogsPage = typeof AdminLogsPage.Type;
 // `"notFound"`. Сам сервер удаляет цикл автомасштабирования, когда он
 // освободится (`CloudScaler`/`teardown`).
 //
+// `admin.egs.get`/`admin.egs.update` — включён ли магазин Epic Games Store
+// целиком (`EgsSettings`, план «Epic Games Store»), как `admin.settings.*`
+// для сессий; выключение не отзывает уже привязанные аккаунты — оно только
+// запрещает новые `epic.linkStart`/`epic.refresh` и показывает игрокам
+// `epicDisabledReason` вместо запуска/установки EGS-игр.
+// `admin.games.setEgsBlocked` — закрыть/открыть конкретную игру EGS игрокам
+// (`egs_games.blocked_reason`, вкладка «Игры» → EGS): `reason` — текст
+// причины (показывается вместо кнопки запуска), `null` — снять блокировку;
+// нет такой строки каталога — не ошибка, просто не находит строк для
+// обновления.
+// `admin.users.resetEpic` — отвязать аккаунт Epic Games пользователя
+// (карточка пользователя, кнопка рядом со сбросом Steam): тот же `unlink`,
+// что и у игрока (`epic.unlink`) — сохраняет `sealed` в `epic_revocations`
+// для оркестратора и удаляет EGS-строки библиотеки; нет привязки — не
+// ошибка (`EpicLoginRepo.unlink` — no-op).
 // `admin.logs.list` — вкладка «Логи» (спека 2026-12-07 «Логи в админке»,
 // задача 10): страница строк `logs` по фильтру `AdminLogsQuery`
 // (`adminLogsList` в `apps/api/src/admin/logs.ts`, через `queryLogs` из
@@ -795,6 +870,20 @@ export const AdminRpcs = RpcGroup.make(
   Rpc.make("admin.cloud.deleteServer", {
     payload: Schema.Struct({ id: Schema.String }),
     success: Schema.Literals(["ok", "notFound"]),
+  }),
+  Rpc.make("admin.egs.get", { success: EgsSettings }),
+  Rpc.make("admin.egs.update", {
+    payload: EgsSettings,
+    success: EgsSettings,
+  }),
+  Rpc.make("admin.games.setEgsBlocked", {
+    payload: Schema.Struct({
+      appId: Schema.Int,
+      reason: Schema.NullOr(Schema.String),
+    }),
+  }),
+  Rpc.make("admin.users.resetEpic", {
+    payload: Schema.Struct({ userId: Schema.String }),
   }),
   Rpc.make("admin.logs.list", {
     payload: AdminLogsQuery,

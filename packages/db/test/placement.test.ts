@@ -686,6 +686,51 @@ describe("eligibleWorkers for own games", () => {
     ));
 });
 
+describe("eligibleWorkers and the EGS capability of the agent (план «Epic Games Store»)", () => {
+  /** appId каталога EGS (диапазон `isEgsAppId`). */
+  const EGS_APP = 1_800_000_321;
+
+  it("egs game is eligible only on workers whose agent reports egs: true; a Steam game still goes to the old agent", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const { weak } = yield* setupClasses(db);
+        yield* db.insert(games).values({ appId: 1, name: "G1" });
+        yield* db.insert(workers).values([
+          // Агент старше EGS: поля `egs` в `versions` нет вовсе.
+          {
+            id: "w-old",
+            publicIp: "203.0.113.1",
+            slots: 1,
+            classId: weak.id,
+            versions: steamClientVersions,
+          },
+          {
+            id: "w-false",
+            publicIp: "203.0.113.2",
+            slots: 1,
+            classId: weak.id,
+            versions: { ...steamClientVersions, egs: false },
+          },
+          {
+            id: "w-egs",
+            publicIp: "203.0.113.3",
+            slots: 1,
+            classId: weak.id,
+            versions: { ...steamClientVersions, egs: true },
+          },
+          // Агента ещё не было на связи — версий нет.
+          { id: "w-none", publicIp: "203.0.113.4", slots: 1, classId: weak.id },
+        ]);
+        const workerIds = ["w-old", "w-false", "w-egs", "w-none"];
+        const egs = yield* eligibleWorkers("u1", EGS_APP, { workerIds });
+        expect(egs.map((w) => w.id)).toEqual(["w-egs"]);
+        const steam = yield* eligibleWorkers("u1", 1, { workerIds });
+        expect(steam.map((w) => w.id)).toEqual(["w-egs", "w-false", "w-old"]);
+      }),
+    ));
+});
+
 describe("eligibleWorkers and the Steam client template (спека 2026-11-09 §5)", () => {
   it("steam game skips workers without a built Steam client", () =>
     run(

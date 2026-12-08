@@ -51,9 +51,11 @@ import {
   Layer,
   Option,
 } from "effect";
+import { isEgsAppId } from "@cg/rpc";
 import { AgentConfig, type AgentConfigValues } from "./config";
 import { type ContainerSpec, DockerClient } from "./DockerClient";
 import { FreeSpace, hasFreeSpace } from "./DiskSpace";
+import { findEgsGame } from "./egs/EgsGames";
 import { helperSpec, runHelper } from "./Helper";
 import {
   cleanup,
@@ -69,6 +71,12 @@ import { getPath, isInstallDir, parseAppManifest, parseVdf } from "./steam/vdf";
 
 /** Каким Proton собирается шаблон (им шли обе игры проб). */
 export const TEMPLATE_PROTON_DIR = "Proton - Experimental";
+/**
+ * Сборка GE-Proton для шаблона префикса EGS-игры (план «Epic Games Store»):
+ * совпадает с `ARG GE_PROTON` в `images/session/Dockerfile` (образ сессии
+ * содержит именно эту сборку в `/opt/ge-proton`).
+ */
+export const EGS_PROTON_BUILD = "GE-Proton11-17";
 /** Метка шаблона: сборка Proton, из которой он сделан. */
 export const TEMPLATE_MARKER = "cg-template";
 /** Сколько установка ждёт шаблон до `InstallFinished`; дольше — сборка идёт в фоне. */
@@ -156,10 +164,14 @@ export const readProtonTool = (steamapps: string): ProtonTool | undefined => {
 export const templateDir = (config: AgentConfigValues, appId: number) =>
   join(config.libraryDir, "steamapps", "compatdata", String(appId));
 
-/** Нет каталога или метки — `missing`; метка другой сборки — `stale`. */
+/**
+ * Нет каталога или метки — `missing`; метка другой сборки — `stale`. Принимает
+ * `Pick<ProtonTool, "build">` — у EGS-игры (план «Epic Games Store») настоящего
+ * `ProtonTool` нет, только сборка `EGS_PROTON_BUILD`.
+ */
 export const templateState = (
   dir: string,
-  tool: ProtonTool,
+  tool: Pick<ProtonTool, "build">,
 ): "fresh" | "missing" | "stale" => {
   const marker = readText(join(dir, TEMPLATE_MARKER));
   if (marker === undefined) return "missing";
@@ -276,6 +288,42 @@ export const templateBuildSpec = (
 };
 
 /**
+ * Помощник сборки шаблона EGS-игры (план «Epic Games Store»): GE-Proton из
+ * образа сессии (`/opt/ge-proton`, не Steam Linux Runtime — GE-Proton
+ * запускается напрямую, как `cg-egs-launch`), `GAMEID=umu-0`/`STORE=egs` — так
+ * protonfixes внутри GE-Proton подбирает фиксы по базе umu, тот же путь
+ * компата, что у сессии (`cg-egs-launch`): `steamapps/compatdata/<appId>`.
+ */
+export const egsTemplateBuildSpec = (
+  config: AgentConfigValues,
+  appId: number,
+): ContainerSpec => {
+  const id = String(appId);
+  const compatData = `${STEAMAPPS_DIR}/compatdata/${id}`;
+  return helperSpec(config, {
+    name: `cg-i-pfx-${id}-build`,
+    kind: "prefix-template",
+    user: "1000",
+    mounts: mountsFor(templateLayers(config, appId)),
+    binds: [`${buildDirOf(config, appId)}:${compatData}`],
+    env: {
+      STEAM_COMPAT_DATA_PATH: compatData,
+      STEAM_COMPAT_CLIENT_INSTALL_PATH: STEAM_DIR,
+      GAMEID: "umu-0",
+      STORE: "egs",
+    },
+    entrypoint: [
+      "/opt/ge-proton/proton",
+      "waitforexitandrun",
+      "C:\\windows\\system32\\cmd.exe",
+      "/c",
+      "exit",
+      "0",
+    ],
+  });
+};
+
+/**
  * Перенос готового шаблона `built` в `target` (одна ФС): родитель создаётся,
  * прежний шаблон уходит в `trash`, затем `rename(built, target)`.
  */
@@ -365,12 +413,19 @@ const make = Effect.gen(function* () {
       Effect.as("deferred" as const),
     );
 
-  /** Шаги 3–7: собрать, проверить, пометить, перенести. Слои убирает вызывающий. */
+  /**
+   * Шаги 3–7: собрать, проверить, пометить, перенести. Слои убирает
+   * вызывающий. `build` — сборка Proton/GE-Proton для метки шаблона, `spec` —
+   * уже готовая спека помощника (Steam-игра — `templateBuildSpec`, EGS-игра —
+   * `egsTemplateBuildSpec`), `stillPresent` — игру не удалили, пока шла
+   * сборка (у Steam-игры — манифест, у EGS-игры — `findEgsGame`).
+   */
   const buildAndPromote = (
     appId: number,
     overlays: Overlays,
-    installDir: string,
-    tool: ProtonTool,
+    build: string,
+    spec: ContainerSpec,
+    stillPresent: () => boolean,
   ) =>
     Effect.gen(function* () {
       const built = buildDirOf(config, appId);
@@ -387,11 +442,7 @@ const make = Effect.gen(function* () {
         ),
       );
       yield* sync("mkdir", () => mkdirSync(built, { recursive: true }));
-      yield* runHelper(
-        templateBuildSpec(config, appId, installDir, tool),
-        Effect.void,
-        [0, PROTON_WITHOUT_STEAM_EXIT],
-      ).pipe(
+      yield* runHelper(spec, Effect.void, [0, PROTON_WITHOUT_STEAM_EXIT]).pipe(
         Effect.provideService(DockerClient, docker),
         Effect.mapError((error) => new BuildFailed({ error: error.message })),
       );
@@ -416,7 +467,7 @@ const make = Effect.gen(function* () {
         return "failed" as const;
       }
       yield* sync("marker", () =>
-        writeFileSync(join(built, TEMPLATE_MARKER), `${tool.build}\n`),
+        writeFileSync(join(built, TEMPLATE_MARKER), `${build}\n`),
       );
       // Ещё раз: сессия игры могла стартовать, пока шла сборка.
       if (yield* appInUse(appId)) return yield* deferredInUse(appId);
@@ -427,9 +478,7 @@ const make = Effect.gen(function* () {
       // шаблон в библиотеку удалённой игры незачем — это осиротевший каталог,
       // который никто не уберёт; собранный каталог убирает вызывающий как
       // обычно.
-      if (
-        installDirOf(join(config.libraryDir, "steamapps"), appId) === undefined
-      )
+      if (!stillPresent())
         return yield* skipped(appId, "game was removed during the build");
       yield* sync("promote", () =>
         promoteTemplate(
@@ -438,10 +487,7 @@ const make = Effect.gen(function* () {
           join(scratchOf(config, appId), "old"),
         ),
       );
-      yield* Effect.logInfo("Prefix template built", {
-        appId,
-        build: tool.build,
-      });
+      yield* Effect.logInfo("Prefix template built", { appId, build });
       return "built" as const;
     });
 
@@ -451,18 +497,39 @@ const make = Effect.gen(function* () {
       if (Option.isNone(config.installScratchDir))
         return yield* skipped(appId, "no INSTALL_SCRATCH_DIR");
       const steamapps = join(config.libraryDir, "steamapps");
-      const tool = readProtonTool(steamapps);
-      if (tool === undefined)
-        return yield* skipped(
-          appId,
-          `no ${TEMPLATE_PROTON_DIR} in the library`,
-        );
-      const installDir = installDirOf(steamapps, appId);
-      if (installDir === undefined)
-        return yield* skipped(appId, "app is not in the library");
-      if (!hasWindowsExe(join(steamapps, "common", installDir)))
-        return yield* skipped(appId, "no Windows executable");
-      if (templateState(templateDir(config, appId), tool) === "fresh")
+
+      let buildVersion: string;
+      let spec: ContainerSpec;
+      let stillPresent: () => boolean;
+      if (isEgsAppId(appId)) {
+        // EGS-игра (план «Epic Games Store»): каталог — через `.cg-egs/app.json`
+        // (установка Task 4), всегда GE-Proton образа сессии, а не Proton
+        // библиотеки Steam.
+        if (Option.isNone(findEgsGame(config, appId)))
+          return yield* skipped(appId, "app is not in the library");
+        buildVersion = EGS_PROTON_BUILD;
+        spec = egsTemplateBuildSpec(config, appId);
+        stillPresent = () => Option.isSome(findEgsGame(config, appId));
+      } else {
+        const tool = readProtonTool(steamapps);
+        if (tool === undefined)
+          return yield* skipped(
+            appId,
+            `no ${TEMPLATE_PROTON_DIR} in the library`,
+          );
+        const installDir = installDirOf(steamapps, appId);
+        if (installDir === undefined)
+          return yield* skipped(appId, "app is not in the library");
+        if (!hasWindowsExe(join(steamapps, "common", installDir)))
+          return yield* skipped(appId, "no Windows executable");
+        buildVersion = tool.build;
+        spec = templateBuildSpec(config, appId, installDir, tool);
+        stillPresent = () => installDirOf(steamapps, appId) !== undefined;
+      }
+      if (
+        templateState(templateDir(config, appId), { build: buildVersion }) ===
+        "fresh"
+      )
         return "fresh" as const;
       if (
         !(yield* hasFreeSpace(
@@ -484,7 +551,13 @@ const make = Effect.gen(function* () {
       if (inUse === undefined) return "failed" as const;
       if (inUse) return yield* deferredInUse(appId);
       const overlays = templateLayers(config, appId);
-      return yield* buildAndPromote(appId, overlays, installDir, tool).pipe(
+      return yield* buildAndPromote(
+        appId,
+        overlays,
+        buildVersion,
+        spec,
+        stillPresent,
+      ).pipe(
         Effect.catchTag("PrefixTemplateBuildFailed", (error) =>
           Effect.logError("Prefix template build failed", {
             appId,

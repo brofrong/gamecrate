@@ -1,4 +1,5 @@
 // Хендлеры группы `admin.*` (доступ проверяет AdminMiddleware).
+import { loadEgsSettings, saveEgsSettings } from "@cg/db";
 import { AdminRpcs, CurrentUser } from "@cg/rpc";
 import { DateTime, Effect } from "effect";
 import {
@@ -14,7 +15,7 @@ import {
   deleteCloudServer,
   updateCloudSettings,
 } from "./cloud";
-import { deleteGame, listGames, setPublished } from "./games";
+import { deleteGame, listGames, setEgsBlocked, setPublished } from "./games";
 import { cancelInstall, listInstalls } from "./installs";
 import { adminLogsList } from "./logs";
 import {
@@ -43,7 +44,13 @@ import {
   loadUserPlan,
   revokeTariff,
 } from "./userPlans";
-import { listUsers, resetSteamLogin, setBlocked, setRole } from "./users";
+import {
+  listUsers,
+  resetEpic,
+  resetSteamLogin,
+  setBlocked,
+  setRole,
+} from "./users";
 import { createWorker, issueCode, revoke } from "./workerEnroll";
 import { listWorkers, setClass, setDraining, setRegion } from "./workers";
 
@@ -51,6 +58,8 @@ export const AdminRpcHandlers = AdminRpcs.toLayer({
   "admin.ping": () => Effect.succeed("pong" as const),
   "admin.settings.get": () => loadSessionSettings,
   "admin.settings.update": (value) => saveSessionSettings(value),
+  "admin.egs.get": () => loadEgsSettings,
+  "admin.egs.update": (value) => saveEgsSettings(value),
   "admin.workers.list": () =>
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
@@ -78,6 +87,8 @@ export const AdminRpcHandlers = AdminRpcs.toLayer({
     }),
   "admin.games.setPublished": ({ appId, published }) =>
     setPublished(appId, published),
+  "admin.games.setEgsBlocked": ({ appId, reason }) =>
+    setEgsBlocked(appId, reason),
   "admin.installs.list": () =>
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
@@ -109,6 +120,7 @@ export const AdminRpcHandlers = AdminRpcs.toLayer({
       const now = yield* DateTime.nowAsDate;
       return yield* resetSteamLogin(userId, now);
     }),
+  "admin.users.resetEpic": ({ userId }) => resetEpic(userId),
   "admin.users.plan": ({ userId }) =>
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;

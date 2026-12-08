@@ -27,6 +27,8 @@ import {
 import { asc, eq } from "drizzle-orm";
 import { Effect, Layer, Redacted, References, type Scope } from "effect";
 import { AgentHub, type AgentHubEvent } from "../src/AgentHub";
+import { Selectel } from "../src/cloud/Selectel";
+import { EpicTokens } from "../src/epic/EpicTokens";
 import {
   DISPATCH_CONFIRM_MS,
   InstallDispatcher,
@@ -34,7 +36,6 @@ import {
   installErrors,
 } from "../src/InstallDispatcher";
 import * as InstallRepo from "../src/InstallRepo";
-import { Selectel } from "../src/cloud/Selectel";
 import { AGENT_TIMEOUT_MS, failReasons } from "../src/lifecycle";
 import * as Scheduler from "../src/Scheduler";
 import { RECONCILE_GRACE_MS, SessionRunner } from "../src/SessionRunner";
@@ -52,6 +53,7 @@ import {
 type Env =
   | Db
   | AgentHub
+  | EpicTokens
   | InstallDispatcher
   | SessionRunner
   | SteamLoginSeeds
@@ -73,6 +75,11 @@ const run = <A, E>(
         ).pipe(
           Layer.provideMerge(Layer.succeed(AgentHub, fake.hub)),
           Layer.provideMerge(SteamLoginSeedsTest),
+          // Задача 10 («Epic Games Store»): и `Scheduler.tick`, и
+          // `InstallDispatcher.dispatch` безусловно читают `EpicTokens` —
+          // здесь это фейк без единой привязки, тесты самой EGS-ветки не
+          // в этом файле (`egsScheduler.test.ts`).
+          Layer.provideMerge(EpicTokens.fake({})),
           // Планировщику нужен Selectel; здесь — без учётных данных.
           Layer.provideMerge(Selectel.notConfigured),
           Layer.provideMerge(DbTest),

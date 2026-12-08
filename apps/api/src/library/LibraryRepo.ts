@@ -1,5 +1,6 @@
 // Запросы библиотеки к БД: состояние синхронизации пользователя, игры, тиры ProtonDB.
 import { Db, games, user, userGames } from "@cg/db";
+import { EGS_APP_ID_MIN } from "@cg/rpc";
 import {
   and,
   asc,
@@ -96,11 +97,17 @@ export const replaceLibrary = (
               },
             });
         }
-        // Все строки этой синхронизации получили syncedAt = now; остальные — игр больше нет.
+        // Все строки этой синхронизации получили syncedAt = now; остальные Steam-игры —
+        // игр больше нет. Строки EGS (appId >= EGS_APP_ID_MIN) синхронизация Steam не
+        // трогает — это отдельная библиотека (план «Epic Games Store», задача 3).
         yield* tx
           .delete(userGames)
           .where(
-            and(eq(userGames.userId, userId), ne(userGames.syncedAt, now)),
+            and(
+              eq(userGames.userId, userId),
+              ne(userGames.syncedAt, now),
+              lt(userGames.appId, EGS_APP_ID_MIN),
+            ),
           );
         yield* tx
           .update(user)
@@ -110,7 +117,11 @@ export const replaceLibrary = (
     );
   });
 
-/** Игры пользователя: по убыванию времени в игре, затем по имени. */
+/**
+ * Steam-игры пользователя: по убыванию времени в игре, затем по имени.
+ * Игры EGS (`appId >= EGS_APP_ID_MIN`) сюда не попадают — у них свои строки
+ * библиотеки, без тира ProtonDB (`EgsRepo.libraryEntries`).
+ */
 export const listEntries = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -123,7 +134,9 @@ export const listEntries = (userId: string) =>
       })
       .from(userGames)
       .innerJoin(games, eq(userGames.appId, games.appId))
-      .where(eq(userGames.userId, userId))
+      .where(
+        and(eq(userGames.userId, userId), lt(userGames.appId, EGS_APP_ID_MIN)),
+      )
       .orderBy(
         desc(userGames.playtimeMinutes),
         asc(games.name),
@@ -142,7 +155,11 @@ export const ownedAppIds = (userId: string) =>
     return rows.map((row) => row.appId);
   });
 
-/** Из `appIds` — игры, тир которых не проверялся или проверялся раньше `checkedBefore`. */
+/**
+ * Из `appIds` — игры, тир которых не проверялся или проверялся раньше
+ * `checkedBefore`. Игры EGS (`appId >= EGS_APP_ID_MIN`) не проверяются —
+ * ProtonDB про них не знает, их тир в библиотеке всегда `"pending"`.
+ */
 export const staleTierAppIds = (
   appIds: ReadonlyArray<number>,
   checkedBefore: Date,
@@ -156,6 +173,7 @@ export const staleTierAppIds = (
       .where(
         and(
           inArray(games.appId, [...appIds]),
+          lt(games.appId, EGS_APP_ID_MIN),
           or(
             isNull(games.protonCheckedAt),
             lt(games.protonCheckedAt, checkedBefore),

@@ -1,6 +1,7 @@
 // Синхронизация библиотеки Steam, обновление тиров ProtonDB и представление для `library.*`.
 import type { Db } from "@cg/db";
 import {
+  type EpicLibraryState,
   isOwnAppId,
   type LibraryEntry,
   type LibraryView,
@@ -12,6 +13,7 @@ import { Cause, DateTime, Effect, Schema } from "effect";
 import { ProtonDb } from "../steam/ProtonDb";
 import { SteamApi } from "../steam/SteamApi";
 import * as CloudRepo from "./CloudRepo";
+import * as EgsRepo from "./EgsRepo";
 import * as LibraryRepo from "./LibraryRepo";
 import * as OwnGamesRepo from "./OwnGamesRepo";
 
@@ -150,9 +152,42 @@ const ownEntries = (userId: string) =>
   });
 
 /**
+ * Игры EGS в библиотеке пользователя (план «Epic Games Store»): обложка —
+ * из каталога Epic (`egs_games.cover_url`), без обложки в каталоге — пустая
+ * строка (не угадываем Steam CDN: для appId EGS это гарантированный 404,
+ * `coverUrl(appId)` рассчитан на Steam/свои игры — см. I2 code review); тир
+ * ProtonDB не проверяется (игры EGS не Steam-приложения, им всегда
+ * `"pending"`); `notRunnable` — сторонний лаунчер каталога Epic или
+ * блокировка админом (`EgsRepo.unavailableReason` для запуска считает то же
+ * иначе — здесь только для подписи вместо кнопки).
+ */
+const egsLibraryEntries = (userId: string) =>
+  Effect.gen(function* () {
+    const rows = yield* EgsRepo.libraryEntries(userId);
+    const appIds = rows.map((row) => row.appId);
+    const cloud = yield* CloudRepo.cloudStatuses(appIds);
+    const lastPlayed = yield* CloudRepo.lastPlayedAt(userId, appIds);
+    return rows.map(
+      (row): LibraryEntry => ({
+        appId: row.appId,
+        name: row.name,
+        playtimeMinutes: row.playtimeMinutes,
+        protonTier: "pending",
+        coverUrl: row.coverUrl ?? "",
+        cloud: CloudRepo.cloudStatusOf(cloud, row.appId),
+        lastPlayedAt: lastPlayed.get(row.appId) ?? null,
+        ...(row.notRunnable !== null ? { notRunnable: row.notRunnable } : {}),
+      }),
+    );
+  });
+
+/**
  * Библиотека пользователя из БД: Steam-игры, после них — открытые свои игры
- * (`ownEntries`). Закрытый профиль Steam (`Private`) прячет только
- * Steam-игры, свои остаются в `entries`.
+ * (`ownEntries`) и игры EGS (план «Epic Games Store»). Закрытый профиль Steam
+ * (`Private`) прячет только Steam-игры, свои и EGS остаются в `entries`.
+ * Магазин EGS выключен — ни одной его строки и поля `epic` нет вовсе; включён
+ * — `epic` есть только при привязанном аккаунте (`syncing` — запрос
+ * синхронизации ещё не снят фоновым циклом).
  */
 export const libraryView = (
   userId: string,
@@ -160,8 +195,21 @@ export const libraryView = (
   Effect.gen(function* () {
     const state = yield* LibraryRepo.libraryState(userId);
     const own = yield* ownEntries(userId);
+    const egsState = yield* EgsRepo.libraryState(userId);
+    const egs = egsState.enabled ? yield* egsLibraryEntries(userId) : [];
+    const epic: EpicLibraryState | undefined =
+      egsState.enabled && egsState.account !== null
+        ? {
+            state: egsState.account.state,
+            syncing: egsState.account.syncRequestedAt !== null,
+          }
+        : undefined;
     if (state?.libraryPrivate)
-      return { _tag: "Private", entries: own } as const;
+      return {
+        _tag: "Private",
+        entries: [...own, ...egs],
+        ...(epic !== undefined ? { epic } : {}),
+      } as const;
     const rows = yield* LibraryRepo.listEntries(userId);
     const appIds = rows.map((row) => row.appId);
     const cloud = yield* CloudRepo.cloudStatuses(appIds);
@@ -178,9 +226,10 @@ export const libraryView = (
     }));
     return {
       _tag: "Ready",
-      entries: [...entries, ...own],
+      entries: [...entries, ...own, ...egs],
       syncedAt: state?.librarySyncedAt?.toISOString() ?? null,
       steamProfile,
+      ...(epic !== undefined ? { epic } : {}),
     } as const;
   }).pipe(Effect.orDie);
 

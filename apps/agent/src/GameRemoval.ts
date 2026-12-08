@@ -136,6 +136,25 @@ export const planRemoval = (
 };
 
 /**
+ * Что убрать из библиотеки для EGS-игры `appId` (`findEgsGame` уже нашёл её
+ * каталог по `appId`, Legendary сам ничего не знает про общий id): сам
+ * каталог игры (вместо `steamapps/appmanifest_<id>.acf` у Steam) и
+ * `compatdata/<appId>`, если есть (шаблон префикса Proton — общий со Steam
+ * ключ по `appId`). `moveToTrash` берёт имя записи корзины из базового имени
+ * `manifest` через `MANIFEST_FILE` — для каталога EGS-игры оно не совпадает,
+ * запись в корзине получит имя `app-<stamp>` вместо `<appId>-<stamp>`
+ * (решено этого не чинить ради отдельного формата: см. отчёт Task 4).
+ */
+export const planEgsRemoval = (
+  steamapps: string,
+  appId: number,
+  gameDir: string,
+): RemovalPlan => {
+  const compat = join(steamapps, "compatdata", String(appId));
+  return { manifest: gameDir, dirs: lstat(compat) !== undefined ? [compat] : [] };
+};
+
+/**
  * Перенос в корзину не удался. `restored` — всё уже перенесённое возвращено в
  * `steamapps` (игра на месте, как до команды); `false` — возврат тоже не
  * удался, и манифест остался в корзине (Steam игру больше не видит).

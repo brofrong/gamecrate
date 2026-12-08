@@ -8,7 +8,8 @@
 // этого по алфавиту (например, `landing.test.tsx`, `indexView`) получат именно этот мок —
 // заглушка там тихо ломает ветку `Unauthorized` → «landing».
 import { describe, expect, it, mock, spyOn } from "bun:test";
-import type { AdminUser, CurrentUserShape } from "@cg/rpc";
+import { epicRelinkReason, type AdminUser, type CurrentUserShape } from "@cg/rpc";
+import { formatShortDate } from "../src/lib/adminFormat";
 import {
   fireEvent,
   render,
@@ -48,6 +49,7 @@ const adminUsersAtom = Atom.make(
 const setRoleCalls: unknown[] = [];
 const setBlockedCalls: unknown[] = [];
 const resetSteamLoginCalls: unknown[] = [];
+const resetEpicCalls: unknown[] = [];
 
 // Ответ сервера для следующего вызова `setRole`/`setBlocked` — по умолчанию
 // «ok», тесты тостов «self»/«notFound» подставляют своё и возвращают обратно.
@@ -66,6 +68,10 @@ const adminResetSteamLoginAtom = Atom.fn((arg: unknown) => {
   resetSteamLoginCalls.push(arg);
   return Effect.succeed(true);
 });
+const adminResetEpicAtom = Atom.fn((arg: unknown) => {
+  resetEpicCalls.push(arg);
+  return Effect.succeed(undefined);
+});
 
 const adminSetRoleArgs = (userId: string, role: "player" | "admin") => ({
   payload: { userId, role },
@@ -76,6 +82,10 @@ const adminSetBlockedArgs = (userId: string, blocked: boolean) => ({
   reactivityKeys: ["admin"],
 });
 const adminResetSteamLoginArgs = (userId: string) => ({
+  payload: { userId },
+  reactivityKeys: ["admin"],
+});
+const adminResetEpicArgs = (userId: string) => ({
   payload: { userId },
   reactivityKeys: ["admin"],
 });
@@ -118,6 +128,8 @@ mock.module("../src/rpc", () => ({
   adminSetBlockedArgs,
   adminResetSteamLoginAtom,
   adminResetSteamLoginArgs,
+  adminResetEpicAtom,
+  adminResetEpicArgs,
   adminGamesAtom,
   adminDeleteGameAtom,
   adminDeleteGameArgs: (appId: number) => ({
@@ -220,6 +232,7 @@ const baseUser = (
   steamLoginResetPending: false,
   activeSession: false,
   tariffName: "Базовый",
+  epic: null,
   ...patch,
 });
 
@@ -287,7 +300,10 @@ describe("UsersTab", () => {
     const bobRow = screen.getByText("Bob").closest("tr");
     if (bobRow === null) throw new Error("row not found");
     expect(within(bobRow).getByText("Почта")).toBeTruthy();
-    expect(within(bobRow).getByText("не привязан")).toBeTruthy();
+    // «не привязан» встречается и в столбце Steam, и в столбце Epic (оба не
+    // привязаны у Bob) — берём ячейку Steam по индексу, как в тестах Epic-столбца ниже.
+    const bobCells = bobRow.querySelectorAll("td");
+    expect(bobCells[2]?.textContent).toBe("не привязан");
     expect(within(bobRow).getByText("0 м")).toBeTruthy();
     expect(within(bobRow).getByText("в игре")).toBeTruthy();
   });
@@ -393,6 +409,95 @@ describe("UsersTab", () => {
 
     await waitFor(() => {
       expect(resetSteamLoginCalls.at(-1)).toEqual({
+        payload: { userId: "u1" },
+        reactivityKeys: ["admin"],
+      });
+    });
+  });
+
+  it("shows the Epic account row: name, state and sync time when linked, «не привязан» otherwise", async () => {
+    const syncedAt = new Date("2026-11-01T10:00:00Z").toISOString();
+    const linked = baseUser({
+      id: "u4",
+      name: "Dave",
+      email: "dave@example.test",
+      epic: {
+        displayName: "DaveEpic",
+        state: "relink",
+        syncedAt,
+      },
+    });
+    renderUsers([selfRow, blockedWithPocketId, plain, linked]);
+
+    const daveRow = (await screen.findByText("Dave")).closest("tr");
+    if (daveRow === null) throw new Error("row not found");
+    const daveCells = daveRow.querySelectorAll("td");
+    const daveEpicCell = daveCells[3];
+    if (daveEpicCell === undefined) throw new Error("epic cell not found");
+    expect(within(daveEpicCell as HTMLElement).getByText(/DaveEpic/)).toBeTruthy();
+    expect(
+      within(daveEpicCell as HTMLElement).getByText(/нужна повторная привязка/),
+    ).toBeTruthy();
+    // I1: время синхронизации Epic — брифу «Epic (имя, состояние, время синхронизации)».
+    expect(
+      within(daveEpicCell as HTMLElement).getByText(
+        new RegExp(formatShortDate(syncedAt).replace(".", "\\.")),
+      ),
+    ).toBeTruthy();
+
+    const bobRow = screen.getByText("Bob").closest("tr");
+    if (bobRow === null) throw new Error("row not found");
+    const bobCells = bobRow.querySelectorAll("td");
+    const bobEpicCell = bobCells[3];
+    if (bobEpicCell === undefined) throw new Error("epic cell not found");
+    expect(within(bobEpicCell as HTMLElement).getByText("не привязан")).toBeTruthy();
+  });
+
+  it("I1: shows «ещё не синхронизирован» for a linked Epic account that never synced", async () => {
+    const neverSynced = baseUser({
+      id: "u5",
+      name: "Eve",
+      email: "eve@example.test",
+      epic: {
+        displayName: "EveEpic",
+        state: "ok",
+        syncedAt: null,
+      },
+    });
+    renderUsers([selfRow, blockedWithPocketId, plain, neverSynced]);
+
+    const eveRow = (await screen.findByText("Eve")).closest("tr");
+    if (eveRow === null) throw new Error("row not found");
+    const eveCells = eveRow.querySelectorAll("td");
+    const eveEpicCell = eveCells[3];
+    if (eveEpicCell === undefined) throw new Error("epic cell not found");
+    expect(
+      within(eveEpicCell as HTMLElement).getByText(/EveEpic/),
+    ).toBeTruthy();
+    expect(
+      within(eveEpicCell as HTMLElement).getByText(/ещё не синхронизирован/),
+    ).toBeTruthy();
+  });
+
+  it("reset Epic asks for confirmation and calls resetEpic", async () => {
+    renderUsers([selfRow, blockedWithPocketId, plain]);
+    const aliceRow = (await screen.findByText("Alice")).closest("tr");
+    if (aliceRow === null) throw new Error("row not found");
+
+    fireEvent.click(
+      within(aliceRow).getByRole("button", { name: "Сбросить Epic" }),
+    );
+
+    expect(await screen.findByText("Сбросить Epic у Alice?")).toBeTruthy();
+    const dialog = screen.getByRole("alertdialog");
+    expect(
+      within(dialog).getByText((text) => text.includes(epicRelinkReason)),
+    ).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Сбросить" }));
+
+    await waitFor(() => {
+      expect(resetEpicCalls.at(-1)).toEqual({
         payload: { userId: "u1" },
         reactivityKeys: ["admin"],
       });

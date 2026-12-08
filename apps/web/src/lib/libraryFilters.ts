@@ -2,7 +2,13 @@
 // применение фильтров/сортировки/группировки к списку игр (`applyFilters`,
 // `countMatching`), игры библиотеки без своих (`libraryGames`), счётчики Steam
 // (`steamCounts`). Чистая логика без React — используется главной `/app`.
-import { isOwnAppId, type LibraryEntry, type ProtonTier } from "@cg/rpc";
+import {
+  type EpicLibraryState,
+  isEgsAppId,
+  isOwnAppId,
+  type LibraryEntry,
+  type ProtonTier,
+} from "@cg/rpc";
 
 export type StatusFilter = "all" | "ready" | "installing" | "noprofile";
 export type SortKey = "recent" | "name" | "playtime";
@@ -112,7 +118,7 @@ export function activeFilterCount(filters: Filters): number {
   );
 }
 
-export type Section = "ready" | "installing" | "noprofile";
+export type Section = "ready" | "installing" | "noprofile" | "epicRelink";
 
 type SectionGroup = {
   readonly section: Section;
@@ -164,9 +170,23 @@ function sortEntries(
   return [...entries].sort(compare);
 }
 
-/** Секция карточки: без привязанного Steam-профиля — `noprofile`. */
-function sectionFor(entry: LibraryEntry, steamProfile: boolean): Section {
-  if (!steamProfile) return "noprofile";
+/**
+ * Секция карточки: без привязанного Steam-профиля — `noprofile` (игр EGS это не
+ * касается — у них свой вход, не Steam); у EGS-записи при протухшей привязке
+ * (`epic.state === "relink"`) — `epicRelink`, независимо от `cloud`.
+ */
+function sectionFor(
+  entry: LibraryEntry,
+  ctx: {
+    readonly steamProfile: boolean;
+    readonly epic?: EpicLibraryState | undefined;
+  },
+): Section {
+  if (isEgsAppId(entry.appId)) {
+    if (ctx.epic?.state === "relink") return "epicRelink";
+    return entry.cloud._tag === "Ready" ? "ready" : "installing";
+  }
+  if (!ctx.steamProfile) return "noprofile";
   return entry.cloud._tag === "Ready" ? "ready" : "installing";
 }
 
@@ -174,6 +194,7 @@ const SECTION_ORDER: ReadonlyArray<Section> = [
   "ready",
   "installing",
   "noprofile",
+  "epicRelink",
 ];
 
 /**
@@ -184,13 +205,16 @@ const SECTION_ORDER: ReadonlyArray<Section> = [
 export function applyFilters(
   entries: ReadonlyArray<LibraryEntry>,
   filters: Filters,
-  ctx: { steamProfile: boolean },
+  ctx: {
+    readonly steamProfile: boolean;
+    readonly epic?: EpicLibraryState | undefined;
+  },
 ): ReadonlyArray<SectionGroup> {
   const matched = entries.filter((entry) => matchesFilters(entry, filters));
 
   const bySection = new Map<Section, LibraryEntry[]>();
   for (const entry of matched) {
-    const section = sectionFor(entry, ctx.steamProfile);
+    const section = sectionFor(entry, ctx);
     const list = bySection.get(section);
     if (list) {
       list.push(entry);
@@ -226,7 +250,10 @@ export function applyFilters(
 export function countMatching(
   entries: ReadonlyArray<LibraryEntry>,
   filters: Filters,
-  ctx: { steamProfile: boolean },
+  ctx: {
+    readonly steamProfile: boolean;
+    readonly epic?: EpicLibraryState | undefined;
+  },
 ): number {
   return applyFilters(entries, filters, ctx).reduce(
     (sum, group) => sum + group.entries.length,
@@ -246,13 +273,16 @@ export function libraryGames(
 
 /**
  * «N игр · M готовы» под подписью Steam (плитка на телефоне, панель Steam): только игры
- * Steam — свои игры (`isOwnAppId`) в `entries` тоже, но к Steam отношения не имеют.
+ * Steam — свои игры (`isOwnAppId`) и игры EGS (`isEgsAppId`) в `entries` тоже, но к
+ * Steam отношения не имеют.
  */
 export function steamCounts(entries: ReadonlyArray<LibraryEntry>): {
   total: number;
   ready: number;
 } {
-  const steam = libraryGames(entries);
+  const steam = libraryGames(entries).filter(
+    (entry) => !isEgsAppId(entry.appId),
+  );
   return {
     total: steam.length,
     ready: steam.filter((entry) => entry.cloud._tag === "Ready").length,

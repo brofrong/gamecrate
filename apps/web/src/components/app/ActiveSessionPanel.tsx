@@ -3,7 +3,12 @@
 // прототип `docs/brand/prototypes/app-home-mobile.html`). Ничего не рендерит для
 // терминальных состояний (`ended`/`failed`) — на деле `session.active` их и не
 // возвращает, но компонент проверяет сам, чтобы не зависеть от инварианта вызывающего.
-import { isFinishing, isTerminalSessionState, type SessionView } from "@cg/rpc";
+import {
+  isEgsAppId,
+  isFinishing,
+  isTerminalSessionState,
+  type SessionView,
+} from "@cg/rpc";
 import { Gamepad2, Loader2 } from "lucide-react";
 import { GameCover, headerUrl } from "@/components/app/GameCover";
 import { Panel, PanelHeader } from "@/components/app/Panel";
@@ -49,10 +54,12 @@ export function ActiveSessionPanel({
   // «Вернуться» — игрок уже в библиотеке, карточка только отражает ход остановки.
   const finishing = isFinishing(session);
   const label = finishing ? "завершается…" : stateLabel(session);
+  // У EGS нет Steam-шапки — `headerUrl` угадал бы заведомо нерабочий CDN-адрес
+  // по искусственному appId; пустая строка сразу уводит `GameCover` на заглушку.
   const cover = {
     appId: session.appId,
     name: session.gameName,
-    coverUrl: headerUrl(session.appId),
+    coverUrl: isEgsAppId(session.appId) ? "" : headerUrl(session.appId),
   };
 
   if (compact) {

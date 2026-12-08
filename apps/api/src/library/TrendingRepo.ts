@@ -1,7 +1,7 @@
 // Блок «В тренде» на главной /app: сейчас играют и за неделю — по числу
 // сессий (now) и разных пользователей (week) на игру.
-import { Db, games, sessions } from "@cg/db";
-import type { TrendingEntry, TrendingView } from "@cg/rpc";
+import { Db, games, loadEgsSettings, sessions } from "@cg/db";
+import { isEgsAppId, type TrendingEntry, type TrendingView } from "@cg/rpc";
 import {
   and,
   asc,
@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm";
 import { Effect } from "effect";
 import * as CloudRepo from "./CloudRepo";
+import * as EgsRepo from "./EgsRepo";
 import * as LibraryRepo from "./LibraryRepo";
 import { coverUrl } from "./LibraryService";
 import * as OwnGamesRepo from "./OwnGamesRepo";
@@ -35,11 +36,17 @@ const toEntries = (
   ranked: ReadonlyArray<RankedGame>,
   cloudStatuses: ReadonlyMap<number, TrendingEntry["cloud"]>,
   ownedAppIds: ReadonlySet<number>,
+  egsCovers: ReadonlyMap<number, string>,
 ): ReadonlyArray<TrendingEntry> =>
   ranked.map((game) => ({
     appId: game.appId,
     name: game.name,
-    coverUrl: coverUrl(game.appId),
+    // Обложка EGS — из каталога Epic (не Steam CDN, гарантированный 404 для
+    // appId EGS: `coverUrl` в `LibraryService` рассчитан на Steam/свои игры,
+    // см. I2 code review); нет обложки в каталоге — пустая строка.
+    coverUrl: isEgsAppId(game.appId)
+      ? egsCovers.get(game.appId) ?? ""
+      : coverUrl(game.appId),
     cloud: CloudRepo.cloudStatusOf(cloudStatuses, game.appId),
     players: game.players,
     inLibrary: ownedAppIds.has(game.appId),
@@ -61,6 +68,7 @@ export const trending = (
   Effect.gen(function* () {
     const db = yield* Db;
     const weekAgo = new Date(now.getTime() - weekMillis);
+    const egsSettings = yield* loadEgsSettings;
 
     const [nowRows, weekRows, ownedAppIds, published] = yield* Effect.all([
       db
@@ -74,7 +82,7 @@ export const trending = (
         .where(
           and(
             notInArray(sessions.state, ["ended", "failed"]),
-            OwnGamesRepo.shownToPlayers(sessions.appId),
+            OwnGamesRepo.shownToPlayers(sessions.appId, egsSettings.enabled),
           ),
         )
         .groupBy(games.appId, games.name)
@@ -92,7 +100,7 @@ export const trending = (
           and(
             gte(sessions.createdAt, weekAgo),
             ne(sessions.state, "failed"),
-            OwnGamesRepo.shownToPlayers(sessions.appId),
+            OwnGamesRepo.shownToPlayers(sessions.appId, egsSettings.enabled),
           ),
         )
         .groupBy(games.appId, games.name)
@@ -105,7 +113,10 @@ export const trending = (
     const appIds = [
       ...new Set([...nowRows, ...weekRows].map((row) => row.appId)),
     ];
-    const cloudStatuses = yield* CloudRepo.cloudStatuses(appIds);
+    const [cloudStatuses, egsCovers] = yield* Effect.all([
+      CloudRepo.cloudStatuses(appIds),
+      EgsRepo.coversOf(appIds.filter(isEgsAppId)),
+    ]);
     // Открытые свои игры — в библиотеке у каждого (как в `libraryView`).
     const owned = new Set([
       ...ownedAppIds,
@@ -113,7 +124,7 @@ export const trending = (
     ]);
 
     return {
-      now: toEntries(nowRows, cloudStatuses, owned),
-      week: toEntries(weekRows, cloudStatuses, owned),
+      now: toEntries(nowRows, cloudStatuses, owned, egsCovers),
+      week: toEntries(weekRows, cloudStatuses, owned, egsCovers),
     };
   }).pipe(Effect.orDie);

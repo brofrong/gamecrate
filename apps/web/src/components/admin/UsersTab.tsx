@@ -6,7 +6,16 @@
 // Столбец «Тариф» (Task 9, спека §8) — имя действующего тарифа и кнопка «Тариф», открывающая
 // `UserPlanDialog` (выдача/снятие тарифа, начисление часов, история) — своей строки эта кнопка
 // не касается, тариф себе менять можно (это не роль/блокировка).
-import type { AdminUser, LoginProviderId, Role } from "@cg/rpc";
+// Столбец «Epic» (Task 15, план «Epic Games Store») — сразу после «Steam»: имя аккаунта Epic
+// и состояние («нужна повторная привязка» при `relink`) или «не привязан»; «Сбросить Epic» —
+// тот же `epic.unlink`, что у игрока (`admin.users.resetEpic`), с подтверждением по образцу
+// сброса входа Steam.
+import {
+  epicRelinkReason,
+  type AdminUser,
+  type LoginProviderId,
+  type Role,
+} from "@cg/rpc";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -44,6 +53,8 @@ import { pluralize } from "@/lib/plural";
 import { usePolling } from "@/lib/usePolling";
 import { cn } from "@/lib/utils";
 import {
+  adminResetEpicArgs,
+  adminResetEpicAtom,
   adminResetSteamLoginArgs,
   adminResetSteamLoginAtom,
   adminSetBlockedArgs,
@@ -83,6 +94,24 @@ function steamLabel(u: AdminUser): string {
   if (u.steamId === null)
     return u.steamLoginResetPending ? "не привязан · вход сброшен" : "не привязан";
   return u.steamLoginResetPending ? `${u.steamId} · вход сброшен` : u.steamId;
+}
+
+/**
+ * «DaveEpic · нужна повторная привязка · синхронизирован 01.11 10:00» при
+ * `state: "relink"` (Epic Guard сбросил сессию — нужна новая привязка в
+ * настройках аккаунта) и известном времени синхронизации; без этого времени —
+ * «ещё не синхронизирован» (брифу «Epic (имя, состояние, время синхронизации)»,
+ * I1); нет привязки — «не привязан».
+ */
+function epicLabel(u: AdminUser): string {
+  if (u.epic === null) return "не привязан";
+  const state =
+    u.epic.state === "relink" ? " · нужна повторная привязка" : "";
+  const synced =
+    u.epic.syncedAt === null
+      ? "ещё не синхронизирован"
+      : `синхронизирован ${formatShortDate(u.epic.syncedAt)}`;
+  return `${u.epic.displayName}${state} · ${synced}`;
 }
 
 /** «1,2 МБ · v3», нет снимка облачного профиля — «—». */
@@ -131,6 +160,7 @@ function ActionsCell({
   onUnblock,
   onBlock,
   onReset,
+  onResetEpic,
 }: {
   u: AdminUser;
   isSelf: boolean;
@@ -138,6 +168,7 @@ function ActionsCell({
   onUnblock: (u: AdminUser) => void;
   onBlock: (u: AdminUser) => void;
   onReset: (u: AdminUser) => void;
+  onResetEpic: (u: AdminUser) => void;
 }) {
   const roleLabel = u.role === "admin" ? "Сделать игроком" : "Сделать админом";
   const hasPocketId = u.providers.includes("pocket-id");
@@ -186,6 +217,17 @@ function ActionsCell({
     </Button>
   );
 
+  const resetEpicButton = (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={isSelf}
+      onClick={() => onResetEpic(u)}
+    >
+      Сбросить Epic
+    </Button>
+  );
+
   const group = (
     <div className="flex flex-wrap justify-end gap-1.5">
       {hasPocketId && !isSelf ? (
@@ -204,6 +246,7 @@ function ActionsCell({
       )}
       {blockButton}
       {resetButton}
+      {resetEpicButton}
     </div>
   );
 
@@ -228,6 +271,7 @@ function UsersTable({
   onUnblock,
   onBlock,
   onReset,
+  onResetEpic,
   onOpenPlan,
 }: {
   users: ReadonlyArray<AdminUser>;
@@ -236,6 +280,7 @@ function UsersTable({
   onUnblock: (u: AdminUser) => void;
   onBlock: (u: AdminUser) => void;
   onReset: (u: AdminUser) => void;
+  onResetEpic: (u: AdminUser) => void;
   onOpenPlan: (u: AdminUser) => void;
 }) {
   const th = "px-2 py-1.5 text-left font-medium";
@@ -248,6 +293,7 @@ function UsersTable({
             <th className={th}>Пользователь</th>
             <th className={th}>Вход</th>
             <th className={th}>Steam</th>
+            <th className={th}>Epic</th>
             <th className={th}>Регистрация</th>
             <th className={th}>Последняя сессия</th>
             <th className={th}>Наиграно</th>
@@ -265,6 +311,9 @@ function UsersTable({
               <td className={td}>{loginLabel(u.providers)}</td>
               <td className={cn(td, "whitespace-nowrap")}>
                 {steamLabel(u)}
+              </td>
+              <td className={cn(td, "whitespace-nowrap")}>
+                {epicLabel(u)}
               </td>
               <td className={cn(td, "whitespace-nowrap text-muted-foreground")}>
                 {formatShortDate(u.createdAt)}
@@ -300,6 +349,7 @@ function UsersTable({
                   onUnblock={onUnblock}
                   onBlock={onBlock}
                   onReset={onReset}
+                  onResetEpic={onResetEpic}
                 />
               </td>
             </tr>
@@ -330,6 +380,7 @@ export function UsersTab() {
   const [query, setQuery] = React.useState("");
   const [toBlock, setToBlock] = React.useState<AdminUser | null>(null);
   const [toReset, setToReset] = React.useState<AdminUser | null>(null);
+  const [toResetEpic, setToResetEpic] = React.useState<AdminUser | null>(null);
   const [planUser, setPlanUser] = React.useState<AdminUser | null>(null);
 
   const setRole = useAtomSet(adminSetRoleAtom, { mode: "promiseExit" });
@@ -337,6 +388,7 @@ export function UsersTab() {
   const resetSteamLogin = useAtomSet(adminResetSteamLoginAtom, {
     mode: "promiseExit",
   });
+  const resetEpic = useAtomSet(adminResetEpicAtom, { mode: "promiseExit" });
 
   const onToggleRole = async (u: AdminUser) => {
     const role: Role = u.role === "admin" ? "player" : "admin";
@@ -364,6 +416,13 @@ export function UsersTab() {
     if (Exit.isFailure(exit)) toast.error("Не удалось сбросить вход Steam");
     else if (!exit.value) toast.error("Пользователь не найден");
     else toast.success("Вход Steam сбросится при следующем запуске");
+  };
+
+  const onConfirmResetEpic = async () => {
+    if (toResetEpic === null) return;
+    const exit = await resetEpic(adminResetEpicArgs(toResetEpic.id));
+    if (Exit.isFailure(exit)) toast.error("Не удалось сбросить Epic");
+    else toast.success("Epic отвяжется при следующем запуске");
   };
 
   const loaded = Option.getOrUndefined(AsyncResult.value(users));
@@ -409,6 +468,7 @@ export function UsersTab() {
                     onUnblock={(u) => void onUnblock(u)}
                     onBlock={setToBlock}
                     onReset={setToReset}
+                    onResetEpic={setToResetEpic}
                     onOpenPlan={setPlanUser}
                   />
                   {filterUsers(value, query).length === 0 && (
@@ -463,6 +523,28 @@ export function UsersTab() {
           <AlertDialogFooter>
             <AlertDialogCancel>Отмена</AlertDialogCancel>
             <AlertDialogAction onClick={() => void onConfirmReset()}>
+              Сбросить
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={toResetEpic !== null}
+        onOpenChange={(open) => {
+          if (!open) setToResetEpic(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{`Сбросить Epic у ${toResetEpic?.name ?? ""}?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {`Привязка Epic Games снимется, библиотека Epic исчезнет. При следующем запуске игрок увидит «${epicRelinkReason}».`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void onConfirmResetEpic()}>
               Сбросить
             </AlertDialogAction>
           </AlertDialogFooter>

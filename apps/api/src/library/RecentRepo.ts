@@ -1,9 +1,10 @@
 // Последние игры пользователя для блока «Недавние» на главной /app.
-import { Db, games, playSegments, sessions } from "@cg/db";
-import type { RecentEntry } from "@cg/rpc";
+import { Db, games, loadEgsSettings, playSegments, sessions } from "@cg/db";
+import { isEgsAppId, type RecentEntry } from "@cg/rpc";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import * as CloudRepo from "./CloudRepo";
+import * as EgsRepo from "./EgsRepo";
 import { coverUrl } from "./LibraryService";
 import { shownToPlayers } from "./OwnGamesRepo";
 
@@ -54,6 +55,7 @@ export const recentGames = (
 ): Effect.Effect<ReadonlyArray<RecentEntry>, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
+    const egsSettings = yield* loadEgsSettings;
 
     const recentSessions = yield* db
       .select({
@@ -67,7 +69,7 @@ export const recentGames = (
         and(
           eq(sessions.userId, userId),
           ne(sessions.state, "failed"),
-          shownToPlayers(sessions.appId),
+          shownToPlayers(sessions.appId, egsSettings.enabled),
         ),
       )
       .orderBy(desc(sessions.createdAt))
@@ -89,27 +91,29 @@ export const recentGames = (
     const appIds = latest.map((session) => session.appId);
     const sessionIds = latest.map((session) => session.id);
 
-    const [gameRows, segmentRows, cloudStatuses, now] = yield* Effect.all([
-      db
-        .select({ appId: games.appId, name: games.name })
-        .from(games)
-        .where(inArray(games.appId, appIds)),
-      db
-        .select({
-          sessionId: playSegments.sessionId,
-          startedAt: playSegments.startedAt,
-          endedAt: playSegments.endedAt,
-        })
-        .from(playSegments)
-        .where(
-          and(
-            inArray(playSegments.sessionId, sessionIds),
-            eq(playSegments.open, false),
+    const [gameRows, segmentRows, cloudStatuses, egsCovers, now] =
+      yield* Effect.all([
+        db
+          .select({ appId: games.appId, name: games.name })
+          .from(games)
+          .where(inArray(games.appId, appIds)),
+        db
+          .select({
+            sessionId: playSegments.sessionId,
+            startedAt: playSegments.startedAt,
+            endedAt: playSegments.endedAt,
+          })
+          .from(playSegments)
+          .where(
+            and(
+              inArray(playSegments.sessionId, sessionIds),
+              eq(playSegments.open, false),
+            ),
           ),
-        ),
-      CloudRepo.cloudStatuses(appIds),
-      DateTime.nowAsDate,
-    ]);
+        CloudRepo.cloudStatuses(appIds),
+        EgsRepo.coversOf(appIds.filter(isEgsAppId)),
+        DateTime.nowAsDate,
+      ]);
 
     const nameByAppId = new Map(gameRows.map((row) => [row.appId, row.name]));
     const segmentsBySession = new Map<
@@ -125,7 +129,12 @@ export const recentGames = (
     return latest.map((session) => ({
       appId: session.appId,
       name: nameByAppId.get(session.appId) ?? "",
-      coverUrl: coverUrl(session.appId),
+      // Обложка EGS — из каталога Epic (не Steam CDN, гарантированный 404 для
+      // appId EGS: `coverUrl` в `LibraryService` рассчитан на Steam/свои
+      // игры, см. I2 code review); нет обложки в каталоге — пустая строка.
+      coverUrl: isEgsAppId(session.appId)
+        ? egsCovers.get(session.appId) ?? ""
+        : coverUrl(session.appId),
       cloud: CloudRepo.cloudStatusOf(cloudStatuses, session.appId),
       lastPlayedAt: (session.endedAt ?? session.createdAt).toISOString(),
       lastDurationMinutes: sessionDurationMinutes(

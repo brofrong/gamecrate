@@ -7,6 +7,7 @@
 // 2026-10-29-launch-timers, часть 2).
 import {
   type InstallStage,
+  isEgsAppId,
   isOwnAppId,
   type SessionStage,
   type SessionState,
@@ -71,9 +72,23 @@ export const ownLaunchSteps: ReadonlyArray<readonly [LaunchStage, string]> = [
   ["loading", "Запускаем игру"],
 ];
 
-/** Этапы запуска этой сессии: у своей игры — `ownLaunchSteps`. */
+/**
+ * Этапы запуска игры EGS (задача 14 интеграции Epic Games Store): Steam нет, вместо
+ * него вход в Epic — агент шлёт `computer`, `prepare` и `loading`.
+ */
+export const egsLaunchSteps: ReadonlyArray<readonly [LaunchStage, string]> = [
+  ["computer", "Готовим компьютер"],
+  ["prepare", "Входим в Epic и готовим игру"],
+  ["loading", "Запускаем игру"],
+];
+
+/** Этапы запуска этой сессии: у своей игры — `ownLaunchSteps`, у EGS — `egsLaunchSteps`. */
 const launchStepsOf = (view: SessionView) =>
-  isOwnAppId(view.appId) ? ownLaunchSteps : launchSteps;
+  isOwnAppId(view.appId)
+    ? ownLaunchSteps
+    : isEgsAppId(view.appId)
+      ? egsLaunchSteps
+      : launchSteps;
 
 /** Подписи этапов установки по порядку (переиспользует и админка — столбец «Этап»). */
 export const installSteps: ReadonlyArray<readonly [InstallStage, string]> = [

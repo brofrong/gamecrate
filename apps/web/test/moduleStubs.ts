@@ -15,6 +15,7 @@ const queryFamily = () => Atom.family((_key: unknown) => query());
 const mutation = () => Atom.fn((_arg: unknown) => Effect.succeed(undefined));
 
 const libraryKeys = ["library"] as const;
+const epicKeys = ["epic"] as const;
 const sessionKeys = ["session"] as const;
 const settingsKeys = ["settings"] as const;
 const adminKeys = ["admin"] as const;
@@ -50,6 +51,17 @@ export const rpcStub = () => ({
   stopSessionAtom: mutation(),
   startSteamLoginAtom: mutation(),
   steamLoginStatusAtom: mutation(),
+  epicStatusAtom: query(),
+  startEpicLoginAtom: mutation(),
+  epicLoginStatusAtom: mutation(),
+  cancelEpicLoginAtom: mutation(),
+  unlinkEpicAtom: mutation(),
+  unlinkEpicArgs: { payload: undefined, reactivityKeys: epicKeys },
+  refreshEpicAtom: mutation(),
+  refreshEpicArgs: {
+    payload: undefined,
+    reactivityKeys: [...epicKeys, ...libraryKeys],
+  },
   sessionSettingsAtom: query(),
   updateSessionSettingsAtom: mutation(),
   updateSessionSettingsArgs: (payload: unknown) => ({
@@ -147,6 +159,11 @@ export const rpcStub = () => ({
     payload: { appId, published },
     reactivityKeys: adminKeys,
   }),
+  adminSetEgsBlockedAtom: mutation(),
+  adminSetEgsBlockedArgs: (appId: number, reason: string | null) => ({
+    payload: { appId, reason },
+    reactivityKeys: adminKeys,
+  }),
   adminInstallsAtom: query(),
   streamSettingsAtom: query(),
   saveStreamSettingsAtom: mutation(),
@@ -172,6 +189,11 @@ export const rpcStub = () => ({
   }),
   adminResetSteamLoginAtom: mutation(),
   adminResetSteamLoginArgs: (userId: string) => ({
+    payload: { userId },
+    reactivityKeys: adminKeys,
+  }),
+  adminResetEpicAtom: mutation(),
+  adminResetEpicArgs: (userId: string) => ({
     payload: { userId },
     reactivityKeys: adminKeys,
   }),
@@ -243,6 +265,12 @@ export const rpcStub = () => ({
   adminDeleteCloudServerAtom: mutation(),
   adminDeleteCloudServerArgs: (id: string) => ({
     payload: { id },
+    reactivityKeys: adminKeys,
+  }),
+  adminEgsAtom: query(),
+  adminUpdateEgsAtom: mutation(),
+  adminUpdateEgsArgs: (settings: unknown) => ({
+    payload: settings,
     reactivityKeys: adminKeys,
   }),
   adminLogsListAtom: mutation(),

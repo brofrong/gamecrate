@@ -3,6 +3,7 @@
 // на воркере шаблон клиента Steam (спека 2026-11-09 §5), а для своих игр —
 // есть ли на воркере активный пакет («Свои игры», спека 2026-11-03).
 import {
+  isEgsAppId,
   isOwnAppId,
   type OwnGamePackage,
   type WorkerHardware,
@@ -88,6 +89,14 @@ export const hasPackage = (
 export const hasSteamClient = (versions: WorkerVersions | null): boolean =>
   (versions?.steamClientBuiltAt ?? null) !== null;
 
+/**
+ * Умеет ли агент воркера игры EGS (`versions.egs` из `agent.connect`, план
+ * «Epic Games Store»): поля нет у старого агента — он принял бы старт или
+ * установку EGS за Steam, такие воркеры для игр EGS не годятся.
+ */
+export const hasEgsSupport = (versions: WorkerVersions | null): boolean =>
+  versions?.egs === true;
+
 /** Класс воркера в порядке силы (`rank desc`): сильнейший первым. */
 export type WorkerClassRow = {
   readonly id: string;
@@ -145,7 +154,10 @@ export type EligibleWorker = {
  * (`workers.versions.steamClientBuiltAt` не `null`, спека 2026-11-09 §5):
  * шаблон у каждого сервера свой, без него ни сессию, ни установку там не
  * запустить; `versions = null` (агент ещё не подключался) — тоже не годится.
- * Своим играм клиент Steam не нужен, для них это не проверяется.
+ * Своим играм клиент Steam не нужен, для них это не проверяется. Играм EGS
+ * (`isEgsAppId`, план «Epic Games Store», задача 10) клиент Steam тоже не
+ * нужен — запуск и установка идут через Legendary, а не Steam; зато агент
+ * должен уметь EGS (`hasEgsSupport`), иначе сервер для них не годится.
  */
 export const eligibleWorkers = (
   userId: string,
@@ -190,7 +202,9 @@ export const eligibleWorkers = (
 
     const withPackage = ownGamePackage
       ? candidates.filter((w) => hasPackage(w.stats, ownGamePackage!))
-      : candidates.filter((w) => hasSteamClient(w.versions));
+      : isEgsAppId(appId)
+        ? candidates.filter((w) => hasEgsSupport(w.versions))
+        : candidates.filter((w) => hasSteamClient(w.versions));
 
     const [req] = yield* db
       .select({

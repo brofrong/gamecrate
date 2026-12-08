@@ -91,9 +91,15 @@ export const truncateLine = (
   return result + LOG_TRUNCATED_MARK;
 };
 
-/** Ключи, после которых прячем значение (регистр не важен, ключ остаётся). */
+/**
+ * Ключи, после которых прячем значение (регистр не важен, ключ остаётся).
+ * `exchange_?code`/`device_?code` — одноразовые коды Epic Games (код обмена для
+ * запуска/установки EGS-игры и код устройства входа, план «Epic Games Store»):
+ * в логи они не попадают (везде `Redacted`), это страховка на случай поля
+ * `exchangeCode`/`deviceCode` или пары `EXCHANGE_CODE=…` в тексте.
+ */
 const SECRET_KEYS =
-  "password|passwd|token|secret|refresh_token|access_token|api_key";
+  "password|passwd|token|secret|refresh_token|access_token|api_key|exchange_?code|device_?code";
 
 /**
  * То же `SECRET_KEYS`, но как проверка имени ключа объекта (`toSafeValue`,

@@ -485,6 +485,86 @@ describe("GamePage: own game", () => {
   });
 });
 
+/** Игра EGS (задача 14 интеграции Epic Games Store): без Steam-данных, с описанием и разработчиком от Epic. */
+const egsView = (): GameView =>
+  view({
+    appId: 1_800_000_001,
+    name: "Hades II",
+    coverUrl: "/egs-games/1800000001/cover.jpg",
+    protonTier: "pending",
+    sizeBytes: null,
+    details: null,
+    achievements: { _tag: "None" },
+    own: null,
+    egs: {
+      appName: "ChimeraGame",
+      developer: "Supergiant Games",
+      description: "Сразись с Хроносом.\n\nПродолжение Hades.",
+      heroUrl: null,
+      notRunnable: null,
+    },
+  });
+
+describe("GamePage: EGS game", () => {
+  it("GamePage for EGS shows Epic mark and no achievements", async () => {
+    renderGame(
+      AsyncResult.success({ ...egsView(), achievements: { _tag: "Private" } }),
+      1_800_000_001,
+    );
+    await screen.findByRole("heading", { name: "Hades II" });
+    // Чип-отметка Epic Games Store в шапке.
+    expect(screen.getByText("Epic Games Store")).toBeTruthy();
+    // Описание — абзацами от Epic, разработчик — в фактах.
+    expect(screen.getByText("Сразись с Хроносом.").tagName).toBe("P");
+    expect(screen.getByText("Продолжение Hades.").tagName).toBe("P");
+    expect(screen.getByText("Supergiant Games")).toBeTruthy();
+    // Ни достижений (даже «Private» не показалась бы), ни ссылки на Steam.
+    expect(screen.queryByText("Достижения")).toBeNull();
+    expect(screen.queryByText("Открыть в Steam ↗")).toBeNull();
+    expect(screen.queryByText("Steam не дал описание этой игры")).toBeNull();
+  });
+
+  it("notRunnable EGS game: caption instead of «Играть»/«Установить», no button", async () => {
+    renderGame(
+      AsyncResult.success({
+        ...egsView(),
+        egs: {
+          ...egsView().egs!,
+          notRunnable: "Требует EGS-клиент, пока не поддерживается",
+        },
+      }),
+      1_800_000_001,
+    );
+    await screen.findByRole("heading", { name: "Hades II" });
+    expect(
+      screen.getAllByText("Требует EGS-клиент, пока не поддерживается")
+        .length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole("button", { name: /Играть|Установить/ }),
+    ).toBeNull();
+  });
+
+  it("EGS hero image failing to load falls back the same way a missing hero does", async () => {
+    renderGame(
+      AsyncResult.success({
+        ...egsView(),
+        egs: { ...egsView().egs!, heroUrl: "https://egs.example.com/hero.jpg" },
+      }),
+      1_800_000_001,
+    );
+    await screen.findByRole("heading", { name: "Hades II" });
+    const header = document.querySelector(
+      'header img[src="https://egs.example.com/hero.jpg"]',
+    ) as HTMLImageElement;
+    expect(header).toBeTruthy();
+    fireEvent.error(header);
+    expect(
+      document.querySelector('header img[src="https://egs.example.com/hero.jpg"]'),
+    ).toBeNull();
+  });
+});
+
 describe("appGameRoute", () => {
   const routeTree = rootRoute.addChildren([
     appRoute.addChildren([appIndexRoute, appGameRoute]),

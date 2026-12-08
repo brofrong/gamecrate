@@ -47,6 +47,18 @@ describe("maskSecrets", () => {
     // внутри "passwordless" не считается ключом, это поведение не менялось.
     expect(maskSecrets("passwordless=true")).toBe("passwordless=true");
   });
+
+  it("hides Epic exchange and device codes in text and JSON", () => {
+    expect(maskSecrets("exchangeCode=0123456789abcdef")).toBe(
+      "exchangeCode=***",
+    );
+    expect(maskSecrets("CG_EGS_EXCHANGE_CODE=0123456789abcdef")).toBe(
+      "CG_EGS_EXCHANGE_CODE=***",
+    );
+    expect(maskSecrets('{"deviceCode":"0123456789abcdef"}')).toBe(
+      '{"deviceCode":"***"}',
+    );
+  });
 });
 
 describe("truncateLine", () => {
@@ -102,6 +114,12 @@ describe("safeFields", () => {
       nested: { apiToken: "***", SELECTEL_PASSWORD: "***" },
       appId: 1,
     });
+  });
+
+  it("masks Epic exchange/device codes by key name", () => {
+    expect(
+      safeFields({ exchangeCode: "0123456789abcdef", device_code: "x", appName: "Fortnite" }),
+    ).toEqual({ exchangeCode: "***", device_code: "***", appName: "Fortnite" });
   });
 
   it("keeps fields whose name only starts with a secret word", () => {

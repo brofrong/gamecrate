@@ -3,6 +3,7 @@ import type { Db } from "@cg/db";
 import {
   AccessDenied,
   CurrentUser,
+  EpicUnavailable,
   GameNotOwned,
   isTerminalSessionState,
   maxInputAgeMs,
@@ -120,6 +121,8 @@ export const SessionRpcHandlers = SessionRpcs.toLayer(
           if (result === "NotOwned") return yield* new GameNotOwned({ appId });
           if (result === "NoServer") return yield* new NoServer();
           if (result === "NoMinutes") return yield* new NoMinutes();
+          if (SessionRepo.isEpicUnavailableResult(result))
+            return yield* new EpicUnavailable({ reason: result.reason });
           return result;
         }),
       "session.active": () =>

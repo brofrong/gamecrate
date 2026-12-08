@@ -120,20 +120,41 @@ export function HeroButton({
 export function GameHero({
   game,
   action,
+  notRunnable = null,
   now,
 }: {
   game: GameView;
   /** `null` — игры нет в библиотеке пользователя: кнопки нет. */
   action: CardAction | null;
+  /** EGS-игру нельзя запустить в GameCrate — причина вместо кнопки (Ruling Z). */
+  notRunnable?: string | null;
   now: Date;
 }) {
   const [heroFailed, setHeroFailed] = useState(false);
+  const [egsHeroFailed, setEgsHeroFailed] = useState(false);
   const cloud = cloudChip(game.cloud);
   const hours = formatHoursShort(game.playtimeMinutes);
+  // У EGS своя картинка шапки (`egs.heroUrl`, запас — обложка записи `coverUrl`) —
+  // угадать Steam CDN нельзя, appId искусственный, и запасной `header.jpg` тоже нет.
+  const egsHero =
+    game.egs !== undefined
+      ? game.egs.heroUrl ?? (game.coverUrl === "" ? null : game.coverUrl)
+      : null;
+  const steamHero = heroUrl(game.appId);
 
   return (
     <header className="relative h-[180px] overflow-hidden rounded-[18px] bg-[#1a1d26] md:h-[280px]">
-      {heroFailed ? (
+      {game.egs !== undefined ? (
+        egsHero !== null &&
+        !egsHeroFailed && (
+          <img
+            src={egsHero}
+            alt=""
+            className="size-full object-cover"
+            onError={() => setEgsHeroFailed(true)}
+          />
+        )
+      ) : heroFailed ? (
         <img
           src={headerUrl(game.appId)}
           alt=""
@@ -141,7 +162,9 @@ export function GameHero({
         />
       ) : (
         <img
-          src={heroUrl(game.appId)}
+          // `steamHero` не бывает `null`, когда `game.egs === undefined` — запасной
+          // `headerUrl` здесь только для типов, на практике недостижим.
+          src={steamHero ?? headerUrl(game.appId)}
           alt=""
           className="size-full object-cover"
           onError={() => setHeroFailed(true)}
@@ -158,6 +181,7 @@ export function GameHero({
           </h1>
           <div className="flex flex-wrap gap-2">
             <Chip text={cloud.text} tone={cloud.tone} />
+            {game.egs !== undefined && <Chip text="Epic Games Store" />}
             {game.protonTier !== "pending" && (
               <Chip text={`ProtonDB: ${game.protonTier}`} />
             )}
@@ -171,8 +195,14 @@ export function GameHero({
             )}
           </div>
         </div>
-        {action !== null && (
+        {action !== null ? (
           <HeroButton game={game} action={action} className="hidden md:flex" />
+        ) : (
+          notRunnable !== null && (
+            <span className="hidden text-sm text-[#ffd166] md:block">
+              {notRunnable}
+            </span>
+          )
         )}
       </div>
     </header>

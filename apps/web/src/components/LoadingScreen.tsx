@@ -1,7 +1,7 @@
 // Экран загрузки до появления игры (спека 2026-10-27-loading-screen §2, макет B): размытый
 // арт игры на фоне, слева обложка, справа название, группы этапов и общая полоска.
 // Лежит поверх трансляции в `Player` — та подключается под ним и не пересоздаётся.
-import { isOwnAppId, type SessionView } from "@cg/rpc";
+import { isEgsAppId, isOwnAppId, type SessionView } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Bell, Check, ChevronRight, Monitor } from "lucide-react";
 import { useState } from "react";
@@ -206,8 +206,12 @@ export function LoadingScreen({
   waitingPrevious?: boolean;
 }) {
   // Картинки нет (или CDN не ответил) — остаётся тёмный фон бренда, без значка битой картинки.
+  // У EGS (искусственный appId) своей картинки нет вовсе — `heroUrl`/`coverUrl`
+  // возвращают `null`, и фон/обложку эти блоки просто не рисуют.
   const [backdropOk, setBackdropOk] = useState(true);
   const [coverOk, setCoverOk] = useState(true);
+  const backdrop = heroUrl(view.appId);
+  const cover = coverUrl(view.appId);
   const groups = loadingGroups(view, nowServerMs, { waitingPrevious });
   const total = loadingTotal(view, nowServerMs);
   const progress = loadingProgress(view, msInStage, nowServerMs, {
@@ -218,6 +222,7 @@ export function LoadingScreen({
   // этап идёт дольше 2× нормы.
   const qrHint =
     !isOwnAppId(view.appId) &&
+    !isEgsAppId(view.appId) &&
     view.state === "starting" &&
     (view.stage === "login" || view.timing === null);
   const slowHint = view.stage !== "login" && stageOverdue(view, nowServerMs);
@@ -228,9 +233,9 @@ export function LoadingScreen({
       className="absolute inset-0 z-20 overflow-y-auto bg-brand-bg text-brand-text"
     >
       <div aria-hidden className="absolute inset-0 overflow-hidden">
-        {backdropOk && (
+        {backdropOk && backdrop !== null && (
           <img
-            src={heroUrl(view.appId)}
+            src={backdrop}
             alt=""
             onError={() => setBackdropOk(false)}
             className="absolute -inset-5 size-[calc(100%+2.5rem)] max-w-none object-cover blur-[14px] saturate-[1.2]"
@@ -273,9 +278,9 @@ export function LoadingScreen({
 
         {/* Узкий экран — обложка над списком, широкий — слева от него. */}
         <div className="flex flex-1 flex-col items-center justify-center gap-6 px-6 pt-2 pb-10 sm:flex-row sm:gap-10 sm:px-10">
-          {coverOk && (
+          {coverOk && cover !== null && (
             <img
-              src={coverUrl(view.appId)}
+              src={cover}
               alt=""
               onError={() => setCoverOk(false)}
               className="aspect-[2/3] w-36 flex-none rounded-lg object-cover shadow-[0_8px_30px_rgba(0,0,0,0.6)] sm:h-[min(60vh,28rem)] sm:w-auto"

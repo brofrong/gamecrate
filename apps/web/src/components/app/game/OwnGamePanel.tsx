@@ -18,6 +18,39 @@ export function paragraphs(text: string): ReadonlyArray<string> {
     .filter((paragraph) => paragraph !== "");
 }
 
+/**
+ * Текст описания абзацами — общий для своей игры и EGS: пустой текст (нет
+ * абзацев) показывает `emptyText`, если он дан (EGS), иначе ничего (своя игра
+ * — описание есть всегда).
+ */
+export function Paragraphs({
+  text,
+  emptyText,
+}: {
+  text: string;
+  emptyText?: string;
+}) {
+  const parts = paragraphs(text);
+  if (parts.length === 0) {
+    return emptyText === undefined ? null : (
+      <p className="text-sm text-[#8a90a8]">{emptyText}</p>
+    );
+  }
+  return (
+    <>
+      {parts.map((paragraph, i) => (
+        <p
+          // Абзацы не переставляются — индекс в ключе безопасен.
+          key={i}
+          className="text-sm leading-relaxed text-[#cfd3e6] first:text-[#eef1ff]"
+        >
+          {paragraph}
+        </p>
+      ))}
+    </>
+  );
+}
+
 function Screenshots({ shots }: { shots: ReadonlyArray<string> }) {
   const [open, setOpen] = useState<number | null>(null);
   if (shots.length === 0) return null;
@@ -62,15 +95,7 @@ export function OwnGamePanel({ own }: { own: OwnGameInfo }) {
       <Screenshots shots={own.screenshots} />
       <Panel>
         <PanelHeader icon={<BookOpen className="size-4" />} title="Об игре" />
-        {paragraphs(own.description).map((paragraph, i) => (
-          <p
-            // Абзацы не переставляются — индекс в ключе безопасен.
-            key={i}
-            className="text-sm leading-relaxed text-[#cfd3e6] first:text-[#eef1ff]"
-          >
-            {paragraph}
-          </p>
-        ))}
+        <Paragraphs text={own.description} />
         <KeyValueList
           rows={[
             {

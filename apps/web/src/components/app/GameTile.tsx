@@ -4,7 +4,7 @@
 // короткое значение (`tileValue` или `caption` секции). Кнопок и тега ProtonDB на плитке
 // нет — «Играть»/«Установить» и совместимость живут только на странице игры.
 // Общий тип `TileGame` покрывает `LibraryEntry`, `RecentEntry` и `TrendingEntry`.
-import type { CloudStatus } from "@cg/rpc";
+import { type CloudStatus, isEgsAppId } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { GameCover } from "@/components/app/GameCover";
 import { type TileTone, tileValue } from "@/lib/tileValue";
@@ -16,6 +16,8 @@ export type TileGame = {
   readonly coverUrl: string;
   readonly cloud: CloudStatus;
   readonly playtimeMinutes?: number;
+  /** Игру EGS нельзя запустить в GameCrate — текст вместо значения, плитка тусклая. */
+  readonly notRunnable?: string | undefined;
 };
 
 const toneClassName: Record<TileTone, string> = {
@@ -32,12 +34,18 @@ export function GameTile({
   game: TileGame;
   dimmed?: boolean;
   /** Подпись секции («вчера · 1 ч 20 м», «12 играют») — заменяет значение статуса. */
-  caption?: string;
+  caption?: string | undefined;
 }) {
+  // `notRunnable` — вместо значения статуса и тусклая плитка, как у `dimmed`;
+  // кнопки на плитке и так нет, игра просто не предлагает запуск.
+  const notRunnable = game.notRunnable;
+  const effectiveDimmed = dimmed || notRunnable !== undefined;
   const value =
-    caption === undefined
-      ? tileValue(game, dimmed)
-      : { text: caption, tone: "muted" as const, percent: null };
+    notRunnable !== undefined
+      ? { text: notRunnable, tone: "muted" as const, percent: null }
+      : caption === undefined
+        ? tileValue(game, dimmed)
+        : { text: caption, tone: "muted" as const, percent: null };
 
   return (
     <Link
@@ -47,7 +55,12 @@ export function GameTile({
       className="group flex flex-col gap-2 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
     >
       <article className="relative aspect-[460/215] overflow-hidden rounded-[14px] bg-[#1a1d26] ring-1 ring-white/5 transition group-hover:ring-white/20">
-        <GameCover game={game} dimmed={dimmed} />
+        <GameCover game={game} dimmed={effectiveDimmed} />
+        {isEgsAppId(game.appId) && (
+          <span className="absolute top-1.5 left-1.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+            Epic
+          </span>
+        )}
         {value.percent !== null && (
           <span
             data-testid="install-bar"

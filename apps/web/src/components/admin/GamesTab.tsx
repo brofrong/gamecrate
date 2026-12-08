@@ -6,13 +6,19 @@
 // удаляют никогда (это не `gamestore_apps`, см. глобальные ограничения спеки). Плюс
 // раздел «Свои сборки» (спека 2026-11-03 «Свои игры», Task 10) над играми библиотеки:
 // где раскатан пакет и переключатель «Открыта игрокам» — у своих сборок нет ни
-// удаления, ни установки через эту вкладку.
+// удаления, ни установки через эту вкладку. И раздел «Epic Games Store»
+// (`EgsGamesTable`, Task 15, план «Epic Games Store») под играми библиотеки: те же
+// строки сервер–игра, что у Steam, плюс каталог EGS, версия и флажок «Не
+// запускается в GameCrate» — таблица в своём файле (решение исполнителя: этот файл
+// и так на границе ~300 строк задачи, делить разрешено явно).
 import type { AdminGame, AdminGames, AdminOwnGame } from "@cg/rpc";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import * as React from "react";
 import { toast } from "sonner";
+import { DeleteCell } from "@/components/admin/DeleteGameCell";
+import { EgsGamesTable } from "@/components/admin/EgsGamesTable";
 import { GameRequirementsPanel } from "@/components/admin/GameRequirementsPanel";
 import { Polled } from "@/components/admin/Polled";
 import {
@@ -29,11 +35,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { formatBytes, formatShortDate } from "@/lib/adminFormat";
 import { usePolling } from "@/lib/usePolling";
 import { cn } from "@/lib/utils";
@@ -41,6 +42,8 @@ import {
   adminDeleteGameArgs,
   adminDeleteGameAtom,
   adminGamesAtom,
+  adminSetEgsBlockedArgs,
+  adminSetEgsBlockedAtom,
   adminSetOwnGamePublishedArgs,
   adminSetOwnGamePublishedAtom,
 } from "@/rpc";
@@ -52,55 +55,6 @@ function headerSummary(value: AdminGames): string {
     (value.service?.sizeBytes ?? 0);
   const count = value.games.length + (value.service?.count ?? 0);
   return `${formatBytes(sizeBytes)} · ${count} шт.`;
-}
-
-/**
- * Кнопка «Удалить»: `deleting` — вместо кнопки текст «Удаляется…»; активная сессия
- * или установка — кнопка неактивна с подсказкой (обёртка с `tabIndex` — у disabled
- * кнопки свои события наведения/фокуса не работают, подсказка их не поймает).
- */
-function DeleteCell({
-  game,
-  onDelete,
-}: {
-  game: AdminGame;
-  onDelete: (game: AdminGame) => void;
-}) {
-  if (game.deleting) {
-    return <span className="text-sm text-muted-foreground">Удаляется…</span>;
-  }
-
-  const reason =
-    game.activeSessions > 0
-      ? "Сейчас играют"
-      : game.installing
-        ? "Ставится"
-        : null;
-
-  const button = (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={reason !== null}
-      className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-destructive/50"
-      onClick={() => onDelete(game)}
-    >
-      Удалить
-    </Button>
-  );
-
-  if (reason === null) return button;
-
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span tabIndex={0} className="inline-block">
-          {button}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{reason}</TooltipContent>
-    </Tooltip>
-  );
 }
 
 /**
@@ -334,6 +288,9 @@ export function GamesTab() {
   const setOwnGamePublished = useAtomSet(adminSetOwnGamePublishedAtom, {
     mode: "promiseExit",
   });
+  const setEgsBlocked = useAtomSet(adminSetEgsBlockedAtom, {
+    mode: "promiseExit",
+  });
 
   const onConfirm = async () => {
     if (toDelete === null) return;
@@ -363,6 +320,15 @@ export function GamesTab() {
     else
       toast.success(
         published ? `${game.name}: открыта игрокам` : `${game.name}: скрыта`,
+      );
+  };
+
+  const onSaveBlocked = async (appId: number, reason: string | null) => {
+    const exit = await setEgsBlocked(adminSetEgsBlockedArgs(appId, reason));
+    if (Exit.isFailure(exit)) toast.error("Не удалось сохранить блокировку");
+    else
+      toast.success(
+        reason === null ? "Блокировка снята" : "Игра закрыта игрокам",
       );
   };
 
@@ -427,6 +393,37 @@ export function GamesTab() {
                   onDelete={setToDelete}
                   expandedKey={expandedKey}
                   onToggle={onToggleGame}
+                />
+              )
+            }
+          </Polled>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Epic Games Store</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Polled
+            result={games}
+            error="Не удалось загрузить игры Epic Games Store"
+            skeleton={<Skeleton className="h-48 w-full" />}
+          >
+            {(value) =>
+              value.egs.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  Игр Epic Games Store нет на серверах
+                </p>
+              ) : (
+                <EgsGamesTable
+                  games={value.egs}
+                  expandedKey={expandedKey}
+                  onToggle={onToggleGame}
+                  onDelete={setToDelete}
+                  onSaveBlocked={(appId, reason) =>
+                    void onSaveBlocked(appId, reason)
+                  }
                 />
               )
             }

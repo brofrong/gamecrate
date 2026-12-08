@@ -11,6 +11,10 @@
 !cg-session-exec
 !cg-session-stage
 !cg-game-exit
+!cg-egs-launch
+!cg-egs-install
+!cg-egs-close
+!cg-egs-meta
 !cg-nm-stub
 !cg-nm-stub.conf
 !cg-nm-stub.run

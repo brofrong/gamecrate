@@ -1,0 +1,1 @@
+ALTER TABLE "epic_revocations" ADD COLUMN "retry_at" timestamp with time zone;

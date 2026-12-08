@@ -9,9 +9,10 @@
 // Сами данные (`meAtom`, `libraryAtom`, ...) — простые писуемые атомы (`Atom.make`),
 // их значение на каждый тест задаёт `RegistryProvider` через `initialValues` — так
 // тесты не делят состояние между собой, хотя атомы создаются один раз на файл.
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, jest } from "bun:test";
 import type {
   CurrentUserShape,
+  EpicStatus,
   LibraryEntry,
   LibraryView,
   RecentEntry,
@@ -38,9 +39,27 @@ import { rpcStub } from "./moduleStubs";
 const meAtom = Atom.make(
   AsyncResult.initial<CurrentUserShape, { readonly _tag: string }>(),
 );
-const libraryAtom = Atom.make(
-  AsyncResult.initial<LibraryView, { readonly _tag: string }>(),
-);
+// `libraryAtom` — читаемый (derived) атом, не атом-значение: `renderMyGames` всё
+// равно задаёт его стартовое значение через `initialValues` (как раньше), но
+// `usePolling`/`useAtomRefresh` у атома-значения просто не пересчитывают его —
+// `refresh()` на нём no-op. Чтобы тест опроса (`epic.syncing`) мог проверить, что
+// опрос реально перезапрашивает библиотеку, `refresh()` должен пересчитать функцию
+// и вернуть то, что сейчас лежит в `currentLibrary`; `libraryFetchCount` считает,
+// сколько раз это произошло. ВАЖНО: `effect`'s `AtomRegistry` всё равно один раз
+// вызывает и эту функцию при самом первом чтении атома (чтобы решить, остаётся ли
+// узел «stale»), даже когда стартовое значение задано через `initialValues` — её
+// результат в этом случае просто отбрасывается в пользу засеянного значения, но
+// счётчик уже увеличивается. Поэтому «запросов пока 0» после первого рендера
+// неверно — после монтирования `libraryFetchCount` уже 1.
+let currentLibrary: AsyncResult.AsyncResult<
+  LibraryView,
+  { readonly _tag: string }
+> = AsyncResult.initial();
+let libraryFetchCount = 0;
+const libraryAtom = Atom.make(() => {
+  libraryFetchCount += 1;
+  return currentLibrary;
+});
 const recentAtom = Atom.make(
   AsyncResult.initial<ReadonlyArray<RecentEntry>, { readonly _tag: string }>(),
 );
@@ -50,6 +69,9 @@ type Active = AsyncResult.AsyncResult<SessionView | null, { readonly _tag: strin
 // записать туда `AsyncResult.success` (см. тот же приём в `queueWatcher.test.tsx`).
 const activeSessionAtom = Atom.make<Active>(AsyncResult.initial());
 const providersAtom = Atom.make(AsyncResult.initial());
+const epicStatusAtom = Atom.make(
+  AsyncResult.initial<EpicStatus, { readonly _tag: string }>(),
+);
 const trendingAtom = Atom.make(AsyncResult.initial());
 const adminPingAtom = Atom.make(AsyncResult.initial());
 const sessionSettingsAtom = Atom.make(AsyncResult.initial());
@@ -99,6 +121,7 @@ mock.module("../src/rpc", () => ({
   ...rpcStub(),
   meAtom,
   providersAtom,
+  epicStatusAtom,
   libraryAtom,
   refreshLibraryAtom,
   refreshLibraryArgs: { payload: undefined, reactivityKeys: ["library"] },
@@ -186,12 +209,17 @@ function renderMyGames(
     library?: LibraryView;
     recent?: ReadonlyArray<RecentEntry>;
     active?: SessionView | null;
+    epicStatus?: EpicStatus;
   } = {},
 ) {
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),
   });
+  // `currentLibrary`/`libraryFetchCount` — общий на файл мутабельный стейт за
+  // `libraryAtom` (см. его определение выше); каждый рендер начинает с чистого счёта.
+  currentLibrary = AsyncResult.success(values.library ?? ready([]));
+  libraryFetchCount = 0;
   return render(
     <RegistryProvider
       initialValues={[
@@ -199,6 +227,12 @@ function renderMyGames(
         [libraryAtom, AsyncResult.success(values.library ?? ready([]))],
         [recentAtom, AsyncResult.success(values.recent ?? [])],
         [activeSessionAtom, AsyncResult.success(values.active ?? null)],
+        [
+          epicStatusAtom,
+          AsyncResult.success(
+            values.epicStatus ?? { enabled: false, account: null },
+          ),
+        ],
       ]}
     >
       <RouterProvider router={router} />
@@ -426,6 +460,39 @@ describe("MyGamesPage", () => {
     ).toBeNull();
   });
 
+  it("без Steam, но с Epic: EGS-игры видны в сетке", async () => {
+    const egsEntry = entry({
+      appId: 1800000005,
+      name: "Alan Wake 2",
+      cloud: { _tag: "Ready" },
+      coverUrl: "",
+    });
+    renderMyGames("/app", {
+      me: { ...user, steamId: null },
+      library: ready([egsEntry], { syncedAt: null, steamProfile: false }),
+    });
+    expect(await screen.findByText("Подключите Steam")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Игра: Alan Wake 2" }),
+    ).toBeTruthy();
+  });
+
+  it("закрытый Steam-профиль, но с Epic: EGS-игры видны в сетке", async () => {
+    const egsEntry = entry({
+      appId: 1800000006,
+      name: "Control",
+      cloud: { _tag: "Ready" },
+      coverUrl: "",
+    });
+    renderMyGames("/app", {
+      library: { _tag: "Private", entries: [egsEntry] },
+    });
+    expect(
+      await screen.findByText("Откройте „Сведения об играх“"),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Игра: Control" })).toBeTruthy();
+  });
+
   it("старый адрес /app?status=free открывает «Из ящика»", async () => {
     renderMyGames("/app?status=free", { library: ready([soh]) });
     expect(
@@ -521,6 +588,18 @@ describe("активная сессия в узком окне и на план�
     expect(screen.queryByTestId("tablet-session")).toBeNull();
   });
 
+  it("активная сессия EGS не запрашивает Steam CDN для обложки", async () => {
+    const egsPlaying: SessionView = {
+      ...playing,
+      appId: 1800000007,
+      gameName: "Alan Wake 2",
+    };
+    renderMyGames("/app", { library, active: egsPlaying });
+    const bar = await screen.findByTestId("tablet-session");
+    expect(within(bar).getByText("Alan Wake 2")).toBeTruthy();
+    expect(bar.querySelector('img[src*="steamstatic.com"]')).toBeNull();
+  });
+
   it("session card appears when the active stream emits a session started elsewhere", async () => {
     // `activeSessionAtom` — живой поток `session.watchActive`: сервер сам присылает
     // новое значение (сессия началась на другом устройстве/вкладке) без ручного
@@ -561,5 +640,212 @@ describe("активная сессия в узком окне и на план�
     expect(
       screen.getByRole("button", { name: "Вернуться в игру" }),
     ).toBeTruthy();
+  });
+});
+
+describe("панель Epic Games на MyGamesPage", () => {
+  it("выключенный магазин Epic — панели нет", async () => {
+    renderMyGames("/app", {
+      library: ready([entry({ appId: 1, name: "A", cloud: { _tag: "Ready" } })]),
+      epicStatus: { enabled: false, account: null },
+    });
+    await screen.findByRole("heading", { name: /^Готовы к запуску/ });
+    expect(screen.queryByText("Epic Games")).toBeNull();
+  });
+
+  it("не подключён — «Подключить Epic Games» ведёт в профиль", async () => {
+    renderMyGames("/app", {
+      library: ready([entry({ appId: 1, name: "A", cloud: { _tag: "Ready" } })]),
+      epicStatus: { enabled: true, account: null },
+    });
+    const link = await screen.findByRole("link", {
+      name: "Подключить Epic Games",
+    });
+    expect(link.getAttribute("href")).toBe("/profile");
+  });
+
+  it("лейбл «Загружаем библиотеку Epic…» идёт от library.epic.syncing, а не от epicStatusAtom", async () => {
+    const egsEntry = entry({
+      appId: 1800000001,
+      name: "Alan Wake 2",
+      cloud: { _tag: "Ready" },
+      coverUrl: "",
+    });
+    renderMyGames("/app", {
+      library: ready([egsEntry], { epic: { state: "ok", syncing: true } }),
+      // `epicStatusAtom` говорит «не синхронизируется» — на этой странице он не
+      // перезапрашивается, лейбл не должен от него зависеть.
+      epicStatus: {
+        enabled: true,
+        account: {
+          displayName: "Player",
+          state: "ok",
+          syncedAt: null,
+          syncing: false,
+        },
+      },
+    });
+    expect(
+      await screen.findByText("Загружаем библиотеку Epic…"),
+    ).toBeTruthy();
+  });
+
+  it("epic.syncing — опрашивает библиотеку раз в 3 с и останавливается, когда синхронизация Epic закончилась", async () => {
+    const egsEntry = entry({
+      appId: 1800000008,
+      name: "Alan Wake 2",
+      cloud: { _tag: "Ready" },
+      coverUrl: "",
+    });
+    const syncingLibrary = ready([egsEntry], {
+      epic: { state: "ok", syncing: true },
+    });
+    const doneLibrary = ready([egsEntry], {
+      epic: { state: "ok", syncing: false },
+    });
+
+    jest.useFakeTimers();
+    try {
+      renderMyGames("/app", {
+        library: syncingLibrary,
+        epicStatus: {
+          enabled: true,
+          account: {
+            displayName: "Player",
+            state: "ok",
+            syncedAt: null,
+            syncing: false,
+          },
+        },
+      });
+      // Заголовок панели Epic — скоуп для «Привязан», иначе находим и бейдж Steam.
+      const epicHeading = await screen.findByRole("heading", {
+        name: /Epic Games/,
+      });
+      expect(within(epicHeading).getByText("Загружаем библиотеку Epic…")).toBeTruthy();
+      // Первое чтение атома (`initialValues` только задаёт стартовое значение узла,
+      // но для «читаемого» атома всё равно один раз строит и отбрасывает) — запросов
+      // от опроса пока не было.
+      const initialFetches = libraryFetchCount;
+
+      act(() => {
+        jest.advanceTimersByTime(3000);
+      });
+      expect(libraryFetchCount).toBe(initialFetches + 1);
+      expect(within(epicHeading).getByText("Загружаем библиотеку Epic…")).toBeTruthy();
+
+      // Следующий перезапрос «вернёт» syncing: false — опрос должен остановиться.
+      currentLibrary = AsyncResult.success(doneLibrary);
+      act(() => {
+        jest.advanceTimersByTime(3000);
+      });
+      expect(libraryFetchCount).toBe(initialFetches + 2);
+      await within(epicHeading).findByText("Привязан");
+
+      act(() => {
+        jest.advanceTimersByTime(9000);
+      });
+      expect(libraryFetchCount).toBe(initialFetches + 2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("нужна повторная привязка Epic — отдельный раздел сетки", async () => {
+    const egsEntry = entry({
+      appId: 1800000002,
+      name: "Control",
+      cloud: { _tag: "Ready" },
+      coverUrl: "",
+    });
+    renderMyGames("/app", {
+      library: ready(
+        [entry({ appId: 1, name: "A", cloud: { _tag: "Ready" } }), egsEntry],
+        { epic: { state: "relink", syncing: false } },
+      ),
+      epicStatus: {
+        enabled: true,
+        account: {
+          displayName: "Player",
+          state: "relink",
+          syncedAt: null,
+          syncing: false,
+        },
+      },
+    });
+    expect(
+      await screen.findByRole("heading", {
+        name: /^Нужно переподключить Epic/,
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Игра: Control" }),
+    ).toBeTruthy();
+  });
+
+  it("закрытый Steam-профиль и повторная привязка Epic — EGS-игры в разделе «Нужно переподключить Epic»", async () => {
+    const egsEntry = entry({
+      appId: 1800000002,
+      name: "Control",
+      cloud: { _tag: "Ready" },
+      coverUrl: "",
+    });
+    renderMyGames("/app", {
+      library: {
+        _tag: "Private",
+        entries: [egsEntry],
+        epic: { state: "relink", syncing: false },
+      },
+      epicStatus: {
+        enabled: true,
+        account: {
+          displayName: "Player",
+          state: "relink",
+          syncedAt: null,
+          syncing: false,
+        },
+      },
+    });
+    expect(
+      await screen.findByText("Откройте „Сведения об играх“"),
+    ).toBeTruthy();
+    const heading = screen.getByRole("heading", {
+      name: /^Нужно переподключить Epic/,
+    });
+    const section = heading.closest("section");
+    expect(section).toBeTruthy();
+    expect(
+      within(section!).getByRole("link", { name: "Игра: Control" }),
+    ).toBeTruthy();
+    expect(within(section!).getByText("нужна повторная привязка")).toBeTruthy();
+  });
+
+  it("пустая библиотека Steam-пользователя — обычная подпись, даже если Epic включён", async () => {
+    renderMyGames("/app", {
+      library: ready([], { syncedAt: "2026-10-23T10:00:00.000Z" }),
+      epicStatus: { enabled: true, account: null },
+    });
+    expect(await screen.findByText("В библиотеке пока нет игр")).toBeTruthy();
+    expect(screen.queryByText("Подключите Steam или Epic Games")).toBeNull();
+  });
+
+  it("без Steam и с включённым Epic — «Подключите Steam или Epic Games»", async () => {
+    renderMyGames("/app", {
+      me: { ...user, steamId: null },
+      library: ready([], { syncedAt: null, steamProfile: false }),
+      epicStatus: { enabled: true, account: null },
+    });
+    expect(
+      await screen.findByText("Подключите Steam или Epic Games"),
+    ).toBeTruthy();
+  });
+
+  it("без Steam и с выключенным Epic — просто «Подключите Steam»", async () => {
+    renderMyGames("/app", {
+      me: { ...user, steamId: null },
+      epicStatus: { enabled: false, account: null },
+    });
+    expect(await screen.findByText("Подключите Steam")).toBeTruthy();
+    expect(screen.queryByText("Подключите Steam или Epic Games")).toBeNull();
   });
 });

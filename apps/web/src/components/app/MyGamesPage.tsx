@@ -7,7 +7,7 @@
 // переживает перезагрузку страницы. Своих игр в сетке нет — они на «Из ящика»
 // (`/app/crate`), здесь — только в «Запускал недавно»; игроку без Steam под «Подключите
 // Steam» ссылка туда, если открытые свои игры есть.
-import { isOwnAppId, type LibraryView } from "@cg/rpc";
+import { isOwnAppId, type EpicStatus, type LibraryView } from "@cg/rpc";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { CloudOff, Gamepad2 } from "lucide-react";
@@ -17,13 +17,13 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ActiveSessionPanel } from "@/components/app/ActiveSessionPanel";
 import { AsideSlot, StickySlot } from "@/components/app/AppShell";
-import { ComingSoonPanel } from "@/components/app/ComingSoonPanel";
 import { ConnectSteam } from "@/components/app/ConnectSteam";
 import { FilterBar } from "@/components/app/FilterBar";
 import { FilterSheet } from "@/components/app/FilterSheet";
 import { GameSection, SECTION_PAGE } from "@/components/app/GameSection";
 import { GameTile } from "@/components/app/GameTile";
 import { InstallsPanel } from "@/components/app/InstallsPanel";
+import { Panel, PanelHeader } from "@/components/app/Panel";
 import { PlanPanel } from "@/components/app/PlanPanel";
 import { SteamPanel } from "@/components/app/SteamPanel";
 import { SummaryStrip } from "@/components/app/SummaryStrip";
@@ -45,10 +45,12 @@ import {
   toSearch,
 } from "@/lib/libraryFilters";
 import { usePlaySession } from "@/lib/usePlaySession";
+import { usePolling } from "@/lib/usePolling";
 import { useStalled } from "@/lib/useStalled";
 import {
   accountPlanAtom,
   activeSessionAtom,
+  epicStatusAtom,
   errorTag,
   libraryAtom,
   meAtom,
@@ -63,6 +65,7 @@ const SECTION_TITLES: Record<Section, string> = {
   ready: "Готовы к запуску",
   installing: "Нужна установка",
   noprofile: "Нужен вход в Steam",
+  epicRelink: "Нужно переподключить Epic",
 };
 
 /** Пока `library.list` не ответил — заглушка в форме секции сетки, не пустой экран. */
@@ -118,6 +121,50 @@ function EmptyNotice({
   );
 }
 
+/** Панель Epic Games в правой колонке — скрыта, пока магазин EGS выключен (`enabled`). */
+function EpicPanel({
+  status,
+  syncing,
+}: {
+  status: EpicStatus;
+  /** `library.epic.syncing` — `epicStatusAtom` на этой странице не перезапрашивается. */
+  syncing: boolean;
+}) {
+  if (!status.enabled) return null;
+  const account = status.account;
+  return (
+    <Panel>
+      <PanelHeader
+        icon="EP"
+        title="Epic Games"
+        pill={
+          account === null ? (
+            <Button asChild size="sm" variant="outline">
+              <Link to="/profile">Подключить Epic Games</Link>
+            </Button>
+          ) : account.state === "relink" ? (
+            <Button asChild size="sm" variant="outline">
+              <Link to="/profile">Переподключить</Link>
+            </Button>
+          ) : syncing ? (
+            <span className="rounded-xl bg-white/5 px-2.5 py-1 text-xs font-medium text-[#8a90a8]">
+              Загружаем библиотеку Epic…
+            </span>
+          ) : (
+            <span className="flex items-center gap-1.5 rounded-xl bg-[#3ddc97]/10 px-2.5 py-1 text-xs font-medium text-[#3ddc97]">
+              <span
+                aria-hidden
+                className="size-1.5 rounded-full bg-[#3ddc97]"
+              />
+              Привязан
+            </span>
+          )
+        }
+      />
+    </Panel>
+  );
+}
+
 export function MyGamesPage() {
   const search = appIndexRoute.useSearch();
   const navigate = appIndexRoute.useNavigate();
@@ -137,8 +184,18 @@ export function MyGamesPage() {
   const reloadActive = useAtomRefresh(activeSessionAtom);
   const plan = useAtomValue(accountPlanAtom);
   const summary = useAtomValue(timeSummaryAtom(currentMonth(new Date())));
+  const epicStatusResult = useAtomValue(epicStatusAtom);
   const refresh = useAtomSet(refreshLibraryAtom, { mode: "promiseExit" });
   const { active, activeSession, play } = usePlaySession();
+  const epicStatus: EpicStatus = AsyncResult.isSuccess(epicStatusResult)
+    ? epicStatusResult.value
+    : { enabled: false, account: null };
+  // Пока Epic синхронизирует библиотеку (`library.epic.syncing` — `epicStatusAtom`
+  // здесь не перезапрашивается и не отражает ход синхронизации) — перезапрашиваем
+  // библиотеку раз в 3 с, чтобы новые игры появились без ручного обновления страницы.
+  const epicSyncing =
+    AsyncResult.isSuccess(library) && library.value.epic?.syncing === true;
+  usePolling(libraryAtom, 3000, epicSyncing);
 
   const [refreshing, setRefreshing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -212,6 +269,11 @@ export function MyGamesPage() {
     AsyncResult.isSuccess(library) && library.value._tag === "Ready"
       ? library.value
       : undefined;
+  // Состояние Epic несут обе формы библиотеки: и при закрытом профиле Steam
+  // (`Private`) игры EGS под повторной привязкой уходят в свой раздел.
+  const libraryEpic = AsyncResult.isSuccess(library)
+    ? library.value.epic
+    : undefined;
 
   const hasRecent =
     filters.q.trim().length === 0 &&
@@ -245,7 +307,10 @@ export function MyGamesPage() {
           ))}
         </GameSection>
       )}
-      {applyFilters(entries, filters, { steamProfile }).map((group) => (
+      {applyFilters(entries, filters, {
+        steamProfile,
+        epic: libraryEpic,
+      }).map((group) => (
         <GameSection
           key={`${group.section}:${filtersKey}`}
           title={SECTION_TITLES[group.section]}
@@ -256,7 +321,15 @@ export function MyGamesPage() {
             <GameTile
               key={entry.appId}
               game={entry}
-              dimmed={group.section === "noprofile"}
+              dimmed={
+                group.section === "noprofile" ||
+                group.section === "epicRelink"
+              }
+              caption={
+                group.section === "epicRelink"
+                  ? "нужна повторная привязка"
+                  : undefined
+              }
             />
           ))}
         </GameSection>
@@ -291,7 +364,9 @@ export function MyGamesPage() {
         filters={filters}
         onApply={onFiltersChange}
         onClose={() => setSheetOpen(false)}
-        countFor={(f) => countMatching(entries, f, { steamProfile })}
+        countFor={(f) =>
+          countMatching(entries, f, { steamProfile, epic: libraryEpic })
+        }
       />
 
       <SummaryStrip
@@ -314,8 +389,9 @@ export function MyGamesPage() {
         />
       ) : user.steamId === null ? (
         <>
-          {hasRecent && grid}
+          {(hasRecent || entries.length > 0) && grid}
           <ConnectSteam
+            epicEnabled={epicStatus.enabled}
             onDone={() => {
               reloadMe();
               void onRefresh();
@@ -334,7 +410,7 @@ export function MyGamesPage() {
         <LibrarySkeleton />
       ) : library.value._tag === "Private" ? (
         <>
-          {hasRecent && grid}
+          {(hasRecent || entries.length > 0) && grid}
           <PrivateProfile
             onRefresh={() => void onRefresh()}
             refreshing={refreshing}
@@ -374,7 +450,7 @@ export function MyGamesPage() {
           summary={AsyncResult.isSuccess(summary) ? summary.value : undefined}
         />
         {activeSession && <InstallsPanel session={activeSession} />}
-        <ComingSoonPanel name="Epic Games" />
+        <EpicPanel status={epicStatus} syncing={epicSyncing} />
       </AsideSlot>
       <StickySlot>
         {activeSession && (

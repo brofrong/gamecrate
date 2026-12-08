@@ -3,7 +3,7 @@
 // вертикальная обложка → заглушка с именем.
 // Заполняет родителя (`size-full`) — размер, форму и обрезку (aspect-ratio,
 // `overflow-hidden`, скругление) задаёт обёртка вызывающего компонента.
-import { isOwnAppId, ownGameAssetUrl } from "@cg/rpc";
+import { isEgsAppId, isOwnAppId, ownGameAssetUrl } from "@cg/rpc";
 import { Gamepad2 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -34,9 +34,16 @@ export function GameCover({
   /** Заглушка показывает название игры — выключено в компактной `ActiveSessionPanel`. */
   showNameInPlaceholder?: boolean;
 }) {
-  const [art, setArt] = useState<Art>("header");
+  // У EGS нет Steam-шапки (`headerUrl` угадал бы несуществующий CDN-адрес по
+  // искусственному appId) — сразу вертикальная обложка из `coverUrl` записи.
+  const [art, setArt] = useState<Art>(() =>
+    isEgsAppId(game.appId) ? "cover" : "header",
+  );
+  // Пустая `coverUrl` (EGS-игра без обложки) — `<img src="">` не кидает `onError`
+  // (React вообще не ставит атрибут) и застревает без заглушки: сразу на "none".
+  const effectiveArt = art === "cover" && game.coverUrl === "" ? "none" : art;
 
-  if (art === "none") {
+  if (effectiveArt === "none") {
     return (
       <div
         role="img"
@@ -53,7 +60,7 @@ export function GameCover({
 
   return (
     <img
-      src={art === "header" ? headerUrl(game.appId) : game.coverUrl}
+      src={effectiveArt === "header" ? headerUrl(game.appId) : game.coverUrl}
       alt={game.name}
       loading="lazy"
       onError={() => setArt(art === "header" ? "cover" : "none")}

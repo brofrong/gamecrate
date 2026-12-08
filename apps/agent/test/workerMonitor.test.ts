@@ -272,7 +272,7 @@ describe("WorkerMonitor", () => {
       }),
     ));
 
-  it("versions: коммит агента, образ сессии, драйвер, сборка клиента Steam", () =>
+  it("versions: коммит агента, образ сессии, драйвер, сборка клиента Steam, поддержка EGS", () =>
     run(({ monitor }) =>
       Effect.gen(function* () {
         expect((yield* monitor.snapshot).versions).toEqual({
@@ -281,6 +281,7 @@ describe("WorkerMonitor", () => {
           driver: "550.163.01",
           steamClientBuiltAt: "2026-10-27T23:11:00.000Z",
           agentVersion: "dev",
+          egs: true,
         });
       }),
     ));

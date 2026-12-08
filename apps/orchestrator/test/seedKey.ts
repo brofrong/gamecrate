@@ -8,6 +8,9 @@ export const testSeedKey = Redacted.make(
   Buffer.alloc(32, 1).toString("base64"),
 );
 
+/** Тот же тестовый ключ, байтами — для `EpicTokens.layer`, которому не нужен `Redacted`. */
+export const testSeedKeyBytes = Buffer.from(Redacted.value(testSeedKey), "base64");
+
 /** `SteamLoginSeeds` на тестовом ключе; нужен `Db` (обычно `DbTest`). */
 export const SteamLoginSeedsTest = SteamLoginSeeds.layerWith(testSeedKey);
 

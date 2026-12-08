@@ -226,6 +226,18 @@ export class NoMinutes extends Schema.TaggedError<NoMinutes>()(
   {},
 ) {}
 
+/**
+ * Игру Epic Games Store сейчас не запустить (план «Epic Games Store»):
+ * магазин выключен, аккаунт Epic не привязан/протух или не выдан свежий
+ * `exchangeCode`. `reason` — один из текстов `egs.ts`
+ * (`epicDisabledReason`/`epicRelinkReason`/`epicExchangeFailedReason`),
+ * показывается игроку на экране запуска как есть.
+ */
+export class EpicUnavailable extends Schema.TaggedError<EpicUnavailable>()(
+  "EpicUnavailable",
+  { reason: Schema.String },
+) {}
+
 /** Сессии нет или она чужая (существование чужих сессий не раскрывается). */
 export class SessionNotFound extends Schema.TaggedError<SessionNotFound>()(
   "SessionNotFound",
@@ -252,7 +264,8 @@ const SessionId = Schema.Struct({ sessionId: Schema.String });
  *   сессия — вернуть её (любой игры, даже если минуты уже кончились). Игры нет
  *   в библиотеке — `GameNotOwned`; пользователь заблокирован
  *   (`admin.users.setBlocked`) — `AccessDenied`; минут по тарифу не осталось
- *   (и нет активной сессии) — `NoMinutes`.
+ *   (и нет активной сессии) — `NoMinutes`; игра Epic Games Store, а магазин
+ *   выключен или аккаунт Epic недоступен — `EpicUnavailable`.
  * - `session.active` — активная сессия пользователя или null.
  * - `session.watch` — поток: сразу текущее представление, затем при каждом
  *   изменении (и не реже чем раз в 5 с, пока меняется `playedSeconds`);
@@ -272,7 +285,13 @@ export const SessionRpcs = RpcGroup.make(
   Rpc.make("session.start", {
     payload: Schema.Struct({ appId: Schema.Int }),
     success: SessionView,
-    error: Schema.Union([GameNotOwned, AccessDenied, NoServer, NoMinutes]),
+    error: Schema.Union([
+      GameNotOwned,
+      AccessDenied,
+      NoServer,
+      NoMinutes,
+      EpicUnavailable,
+    ]),
   }),
   Rpc.make("session.active", { success: Schema.NullOr(SessionView) }),
   Rpc.make("session.watchActive", {
