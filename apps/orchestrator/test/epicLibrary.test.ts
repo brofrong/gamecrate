@@ -22,6 +22,9 @@ const run = <A, E>(
     Effect.scoped(
       Effect.gen(function* () {
         yield* seedUser(USER_ID);
+        // Синхронизация пишет библиотеку, только пока привязка жива (её строка
+        // `epic_accounts` с тем же `accountId`) — у каждого теста она есть.
+        yield* seedEpicAccount(USER_ID);
         return yield* body;
       }),
     ).pipe(Effect.provide(Layer.mergeAll(tokensLayer, clientLayer, DbTest))),
@@ -254,7 +257,6 @@ describe("syncLibrary", () => {
     });
     return run(
       Effect.gen(function* () {
-        yield* seedEpicAccount(USER_ID);
         yield* syncLibrary(USER_ID, NOW);
 
         const account = yield* epicAccountOf(USER_ID);
@@ -390,6 +392,62 @@ describe("syncLibrary", () => {
         expect(row?.buildVersion).toBe("2");
         // Каталожные поля (взятые в первой синхронизации) остались нетронутыми.
         expect(row?.title).toBe("Game One");
+      }),
+      client.layer,
+    );
+  });
+
+  /**
+   * Синхронизация, идущая в момент отвязки (`epic.unlink`/админский сброс):
+   * библиотеку Epic уже скачали, а строки `epic_accounts` больше нет — писать
+   * нечего и некому, иначе EGS-игры остались бы у игрока навсегда (повторной
+   * синхронизации у отвязанного аккаунта не будет).
+   */
+  it("unlink between fetch and write leaves no EGS games and marks nothing", () => {
+    let duringFetch: Effect.Effect<void> = Effect.void;
+    const client = makeFakeEpicClient({
+      assets: () => duringFetch.pipe(Effect.as([asset()])),
+      catalogItems: () => Effect.succeed([catalogItem()]),
+    });
+    return run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        // Как `EpicLoginRepo.unlink`: строка привязки и EGS-часть библиотеки.
+        duringFetch = Effect.gen(function* () {
+          yield* db.delete(epicAccounts).where(eq(epicAccounts.userId, USER_ID));
+          yield* db.delete(userGames).where(eq(userGames.userId, USER_ID));
+        }).pipe(Effect.orDie);
+
+        const result = yield* syncLibrary(USER_ID, NOW);
+        expect(result.games).toBe(0);
+        expect(yield* userOwns(USER_ID)).toEqual([]);
+        expect(yield* epicAccountOf(USER_ID)).toBeUndefined();
+      }),
+      client.layer,
+    );
+  });
+
+  it("account relinked to another Epic accountId during sync — nothing written, not marked synced", () => {
+    let duringFetch: Effect.Effect<void> = Effect.void;
+    const client = makeFakeEpicClient({
+      assets: () => duringFetch.pipe(Effect.as([asset()])),
+      catalogItems: () => Effect.succeed([catalogItem()]),
+    });
+    return run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        duringFetch = db
+          .update(epicAccounts)
+          .set({ accountId: "epic-acc-other" })
+          .where(eq(epicAccounts.userId, USER_ID))
+          .pipe(Effect.asVoid, Effect.orDie);
+
+        const result = yield* syncLibrary(USER_ID, NOW);
+        expect(result.games).toBe(0);
+        expect(yield* userOwns(USER_ID)).toEqual([]);
+        const account = yield* epicAccountOf(USER_ID);
+        expect(account?.syncedAt).toBeNull();
+        expect(account?.syncRequestedAt).not.toBeNull();
       }),
       client.layer,
     );

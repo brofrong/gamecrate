@@ -1,7 +1,7 @@
 // Синхронизация библиотеки Epic Games Store игрока (план «Epic Games Store», задача 8): список
 // купленных игр (`assets`) → каталог (`catalogItems`, только для новых записей или устаревших
 // каталожных карточек) → каталог сервера (`upsertEgsGames`, задача 2) → владение игрока
-// (`replaceUserEgsGames`, задача 2) → отметка об успехе (`EpicRepo.markSynced`). Классификация
+// и отметка об успехе (`replaceUserEgsGames`, задача 2, одной транзакцией). Классификация
 // (что из `assets` вообще считается игрой) и выбор обложки/героя — чистые функции ниже, без
 // эффектов, чтобы их было легко проверить отдельно от HTTP/БД.
 import { Db, type EgsGameUpsert, egsGamesByName, replaceUserEgsGames, upsertEgsGames } from "@cg/db";
@@ -68,6 +68,11 @@ const CATALOG_BATCH_SIZE = 50;
  * ID), заводит/обновляет игры каталога сервера и владение игрока,
  * отмечает успех. DLC и прочие записи, не прошедшие `classifyCatalogItem`,
  * в библиотеку не попадают.
+ *
+ * `accountId` привязки читается до первого запроса к Epic: владение пишется,
+ * только если к концу синхронизации привязка та же (`replaceUserEgsGames`
+ * проверяет под замком строки). Отвязали или перепривязали на другой аккаунт,
+ * пока шли запросы, — ничего не пишем и успех не отмечаем, `games: 0`.
  */
 export const syncLibrary = (
   userId: string,
@@ -76,6 +81,8 @@ export const syncLibrary = (
   Effect.gen(function* () {
     const tokens = yield* EpicTokens;
     const client = yield* EpicClient;
+    const account = yield* EpicRepo.accountOf(userId);
+    if (account === undefined) return { games: 0 };
     const accessToken = yield* tokens.accessToken(userId);
     const assets = yield* client.assets(accessToken);
 
@@ -164,8 +171,6 @@ export const syncLibrary = (
       .map((entry) => upserted.get(entry.appName))
       .filter((appId): appId is number => appId !== undefined);
 
-    yield* replaceUserEgsGames(userId, appIds, now);
-    yield* EpicRepo.markSynced(userId, now);
-
-    return { games: appIds.length };
+    const written = yield* replaceUserEgsGames(userId, account.accountId, appIds, now);
+    return { games: written ? appIds.length : 0 };
   });

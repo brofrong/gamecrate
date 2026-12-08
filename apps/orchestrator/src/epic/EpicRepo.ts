@@ -136,19 +136,6 @@ export const markRelink = (userId: string): Effect.Effect<void, never, Db> =>
       .where(eq(epicAccounts.userId, userId));
   }).pipe(Effect.orDie);
 
-/** Синхронизация библиотеки прошла успешно: снимает запрос, чистит прежнюю ошибку. */
-export const markSynced = (
-  userId: string,
-  now: Date,
-): Effect.Effect<void, never, Db> =>
-  Effect.gen(function* () {
-    const db = yield* Db;
-    yield* db
-      .update(epicAccounts)
-      .set({ syncedAt: now, syncRequestedAt: null, syncError: null })
-      .where(eq(epicAccounts.userId, userId));
-  }).pipe(Effect.orDie);
-
 /**
  * Синхронизация не удалась: причина в `syncError` (для админки/диагностики),
  * `syncRequestedAt=retryAt` — своей колонки отсрочки у `epic_accounts` нет,

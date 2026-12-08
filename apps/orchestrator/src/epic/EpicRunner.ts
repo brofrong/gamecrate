@@ -262,7 +262,7 @@ const make = (options: EpicRunnerOptions) =>
      * аккаунт уже помечен и ждёт новой привязки игроком; любая другая
      * неудача (сеть/5xx/429 у `EpicTokens`/`EpicClient`) откладывает
      * следующую попытку на `SYNC_RETRY_AFTER` (Review Focus 5). Успех
-     * отмечает `EpicRepo.markSynced` сама `syncLibrary`. Дефект (не
+     * отмечает сама `syncLibrary` (`replaceUserEgsGames`). Дефект (не
      * `EpicTokenError`/`EpicError`, например ошибка самого кода) — тоже
      * откладывается на `SYNC_RETRY_AFTER`, а не роняет соседнюю параллельную
      * синхронизацию в том же `Effect.forEach` (Fix round 1, п. 4a); прерывание

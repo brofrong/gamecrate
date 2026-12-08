@@ -13,7 +13,7 @@ import {
 import { between, eq, inArray, notInArray, and, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { Db } from "./Db";
-import { egsGames, games, settings, userGames } from "./schema";
+import { egsGames, epicAccounts, games, settings, userGames } from "./schema";
 
 /**
  * Каталожные поля игры EGS (экран каталога): отсутствуют у записей, для
@@ -247,21 +247,39 @@ export const egsGameOf = (
  * Заменяет EGS-часть библиотеки пользователя после синхронизации с Epic:
  * вставляет недостающие `userGames` из `appIds` (`playtimeMinutes` 0 — Epic
  * не отдаёт время в игре через device code flow), удаляет строки
- * пользователя с `appId` в диапазоне EGS, которых больше нет в `appIds`.
- * Строки вне диапазона EGS (игры Steam, свои игры) не трогает — та же
- * библиотека хранит все магазины вместе. Одной транзакцией, как
- * `replaceLibrary` (`LibraryRepo.ts`), но без `games`/`syncedAt`-сравнения:
+ * пользователя с `appId` в диапазоне EGS, которых больше нет в `appIds`, и
+ * отмечает успех синхронизации в `epic_accounts` (`syncedAt = now`, запрос и
+ * ошибка сброшены). Строки вне диапазона EGS (игры Steam, свои игры) не
+ * трогает — та же библиотека хранит все магазины вместе. Одной транзакцией,
+ * как `replaceLibrary` (`LibraryRepo.ts`), но без `games`/`syncedAt`-сравнения:
  * каталог обновляет `upsertEgsGames`, тут только список владения.
+ *
+ * Пишет, только если привязка ещё та же: строка `epic_accounts` пользователя
+ * есть и её `accountId` — тот, с которым синхронизация начиналась. Строка
+ * берётся `FOR UPDATE` — тот же замок, что у отвязки (`EpicLoginRepo.unlink`,
+ * и админский сброс через неё): отвязка, закоммиченная раньше, — строки нет,
+ * ничего не пишем; начатая позже — ждёт нашего коммита и удаляет EGS-строки
+ * уже после нас. Иначе синхронизация, шедшая во время отвязки, вернула бы
+ * игры в библиотеку навсегда (повторной у отвязанного аккаунта не будет).
+ * `true` — записали, `false` — привязки нет или она уже другая.
  */
 export const replaceUserEgsGames = (
   userId: string,
+  accountId: string,
   appIds: ReadonlyArray<number>,
   now: Date,
-): Effect.Effect<void, never, Db> =>
+): Effect.Effect<boolean, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
-    yield* db.transaction((tx) =>
+    return yield* db.transaction((tx) =>
       Effect.gen(function* () {
+        const [account] = yield* tx
+          .select({ accountId: epicAccounts.accountId })
+          .from(epicAccounts)
+          .where(eq(epicAccounts.userId, userId))
+          .for("update");
+        if (account === undefined || account.accountId !== accountId)
+          return false;
         if (appIds.length > 0) {
           yield* tx
             .insert(userGames)
@@ -287,6 +305,11 @@ export const replaceUserEgsGames = (
                 notInArray(userGames.appId, [...appIds]),
               ),
         );
+        yield* tx
+          .update(epicAccounts)
+          .set({ syncedAt: now, syncRequestedAt: null, syncError: null })
+          .where(eq(epicAccounts.userId, userId));
+        return true;
       }),
     );
   }).pipe(Effect.orDie);

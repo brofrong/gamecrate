@@ -9,6 +9,7 @@ import {
   egsGames,
   egsGamesByName,
   egsNotRunnable,
+  epicAccounts,
   games,
   loadEgsSettings,
   replaceUserEgsGames,
@@ -29,6 +30,23 @@ const insertUser = (db: Db["Service"], id: string) =>
     email: `${id}@steam.invalid`,
     emailVerified: false,
   });
+
+/** Привязка Epic пользователя — без неё `replaceUserEgsGames` ничего не пишет. */
+const insertEpicAccount = (db: Db["Service"], userId: string, accountId: string) =>
+  db.insert(epicAccounts).values({
+    userId,
+    accountId,
+    displayName: "Player",
+    sealed: "irrelevant",
+    refreshExpiresAt: new Date("2099-01-01T00:00:00Z"),
+    syncRequestedAt: new Date("2026-01-01T00:00:00Z"),
+  });
+
+const oneEgsGame = (now: Date) =>
+  upsertEgsGames(
+    [{ appName: "A-game", namespace: "ns", catalogItemId: "ci-a", buildVersion: "1" }],
+    now,
+  ).pipe(Effect.map((upserted) => upserted.get("A-game")!));
 
 describe("upsertEgsGames", () => {
   it("first upsert assigns ids from 1_800_000_000 and keeps them on the next upsert", () =>
@@ -147,6 +165,7 @@ describe("replaceUserEgsGames", () => {
       Effect.gen(function* () {
         const db = yield* Db;
         yield* insertUser(db, "u-egs-1");
+        yield* insertEpicAccount(db, "u-egs-1", "epic-1");
         yield* db.insert(games).values({ appId: 620, name: "Portal 2" });
         yield* db
           .insert(userGames)
@@ -173,8 +192,8 @@ describe("replaceUserEgsGames", () => {
         const appIdA = upserted.get("A-game")!;
         const appIdB = upserted.get("B-game")!;
 
-        yield* replaceUserEgsGames("u-egs-1", [appIdA, appIdB], now);
-        yield* replaceUserEgsGames("u-egs-1", [appIdA], now);
+        yield* replaceUserEgsGames("u-egs-1", "epic-1", [appIdA, appIdB], now);
+        yield* replaceUserEgsGames("u-egs-1", "epic-1", [appIdA], now);
 
         const rows = yield* db
           .select({ appId: userGames.appId })
@@ -183,6 +202,65 @@ describe("replaceUserEgsGames", () => {
         expect(new Set(rows.map((row) => row.appId))).toEqual(
           new Set([620, appIdA]),
         );
+      }),
+    ));
+
+  it("marks the account synced in the same write", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertUser(db, "u-egs-2");
+        yield* insertEpicAccount(db, "u-egs-2", "epic-2");
+        const now = new Date("2026-12-08T00:00:00Z");
+        const appId = yield* oneEgsGame(now);
+
+        expect(yield* replaceUserEgsGames("u-egs-2", "epic-2", [appId], now)).toBe(true);
+        const [account] = yield* db
+          .select()
+          .from(epicAccounts)
+          .where(eq(epicAccounts.userId, "u-egs-2"));
+        expect(account?.syncedAt?.toISOString()).toBe(now.toISOString());
+        expect(account?.syncRequestedAt).toBeNull();
+      }),
+    ));
+
+  it("writes nothing without the Epic link (unlinked during sync)", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertUser(db, "u-egs-3");
+        const now = new Date();
+        const appId = yield* oneEgsGame(now);
+
+        expect(yield* replaceUserEgsGames("u-egs-3", "epic-3", [appId], now)).toBe(false);
+        const rows = yield* db
+          .select()
+          .from(userGames)
+          .where(eq(userGames.userId, "u-egs-3"));
+        expect(rows).toEqual([]);
+      }),
+    ));
+
+  it("writes nothing and does not mark synced when the accountId changed", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertUser(db, "u-egs-4");
+        yield* insertEpicAccount(db, "u-egs-4", "epic-new");
+        const now = new Date();
+        const appId = yield* oneEgsGame(now);
+
+        expect(yield* replaceUserEgsGames("u-egs-4", "epic-old", [appId], now)).toBe(false);
+        const rows = yield* db
+          .select()
+          .from(userGames)
+          .where(eq(userGames.userId, "u-egs-4"));
+        expect(rows).toEqual([]);
+        const [account] = yield* db
+          .select()
+          .from(epicAccounts)
+          .where(eq(epicAccounts.userId, "u-egs-4"));
+        expect(account?.syncedAt).toBeNull();
       }),
     ));
 });
