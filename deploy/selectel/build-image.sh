@@ -361,7 +361,11 @@ cleanup() {
     # Образ не дошёл до active (или дошёл, но обрыв случился до того, как id был напечатан) —
     # недоделанный объект в Glance тоже занимает место (тариф за хранение), бросать его нельзя.
     api DELETE "image/v2/images/$image" >/dev/null 2>&1 || true
-    wait_gone "image/v2/images/$image" 60 || left="$left image:$image"
+    # Удалённый образ Glance Selectel ещё какое-то время отдаёт 200 со status=deleted, а не 404
+    # (сборка v0.1.8-rc.21: уборка дважды не подтвердила уже удалённый образ) — это тоже «нет».
+    wait_gone "image/v2/images/$image" 60 ||
+      [ "$(api GET "image/v2/images/$image" 2>/dev/null | jq -r '.status // empty' 2>/dev/null)" = deleted ] ||
+      left="$left image:$image"
   fi
   if [ -n "$router" ]; then
     [ -n "$subnet" ] && { api PUT "network/v2.0/routers/$router/remove_router_interface" \
