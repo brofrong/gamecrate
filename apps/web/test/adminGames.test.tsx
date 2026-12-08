@@ -10,12 +10,14 @@
 // весь прогон `bun test`, и файлы после этого по алфавиту получат именно этот мок —
 // заглушка там тихо ломает ветку `Unauthorized` → «landing».
 import { describe, expect, it, mock } from "bun:test";
-import type {
-  AdminGame,
-  AdminGameRequirements,
-  AdminGames,
-  AdminOwnGame,
-  CurrentUserShape,
+import {
+  egsNotRunnableReason,
+  type AdminEgsGame,
+  type AdminGame,
+  type AdminGameRequirements,
+  type AdminGames,
+  type AdminOwnGame,
+  type CurrentUserShape,
 } from "@cg/rpc";
 import {
   fireEvent,
@@ -92,6 +94,16 @@ const adminSetOwnGamePublishedArgs = (appId: number, published: boolean) => ({
   reactivityKeys: ["admin"],
 });
 
+const setEgsBlockedCalls: unknown[] = [];
+const adminSetEgsBlockedAtom = Atom.fn((arg: unknown) => {
+  setEgsBlockedCalls.push(arg);
+  return Effect.succeed(undefined);
+});
+const adminSetEgsBlockedArgs = (appId: number, reason: string | null) => ({
+  payload: { appId, reason },
+  reactivityKeys: ["admin"],
+});
+
 // `routes/admin.tsx` импортирует и другие вкладки — им здесь хватает заглушек,
 // эта вкладка их не трогает.
 const adminUsersAtom = Atom.make(AsyncResult.initial());
@@ -137,6 +149,8 @@ mock.module("../src/rpc", () => ({
   adminSetGameRequirementsArgs,
   adminSetOwnGamePublishedAtom,
   adminSetOwnGamePublishedArgs,
+  adminSetEgsBlockedAtom,
+  adminSetEgsBlockedArgs,
   adminUsersAtom,
   adminSetRoleAtom,
   adminSetRoleArgs: (userId: string, role: "player" | "admin") => ({
@@ -251,11 +265,35 @@ const ownGame = (
   ...patch,
 });
 
+/** Строка таблицы EGS (раздел «Epic Games Store», Task 15): надстройка над `AdminGame`. */
+const egsGame = (
+  patch: Partial<AdminEgsGame> & { appId: number; name: string },
+): AdminEgsGame => ({
+  workerId: "w1",
+  sizeBytes: 100 * 1024 * 1024,
+  installedAt: new Date("2026-12-01T10:00:00Z").toISOString(),
+  lastLaunchAt: null,
+  launches: 0,
+  activeSessions: 0,
+  installing: false,
+  deleting: false,
+  deleteError: null,
+  installedVersion: "1.0.0",
+  latestVersion: null,
+  appName: null,
+  blockedReason: null,
+  thirdParty: null,
+  ...patch,
+});
+
 const routeTree = rootRoute.addChildren([adminRoute]);
 
-/** `own` по умолчанию пуст — большинству тестов этой вкладки свои сборки не нужны. */
+/** `own`/`egs` по умолчанию пусты — большинству тестов этой вкладки они не нужны. */
 function renderGames(
-  games: Omit<AdminGames, "own"> & { own?: AdminGames["own"] },
+  games: Omit<AdminGames, "own" | "egs"> & {
+    own?: AdminGames["own"];
+    egs?: AdminGames["egs"];
+  },
 ) {
   const router = createRouter({
     routeTree,
@@ -263,7 +301,7 @@ function renderGames(
   });
   const initialValues: Array<InitialValue> = [
     [meAtom, AsyncResult.success(admin)],
-    [adminGamesAtom, AsyncResult.success({ own: [], ...games })],
+    [adminGamesAtom, AsyncResult.success({ own: [], egs: [], ...games })],
   ];
   return render(
     <RegistryProvider initialValues={initialValues}>
@@ -505,6 +543,107 @@ describe("GamesTab own games section", () => {
         "нет данных, запускается только на самом сильном классе",
       ),
     ).toBeTruthy();
+  });
+});
+
+// Раздел «Epic Games Store» (Task 15): игры EGS по образцу `GamesTable` (строка на
+// пару сервер/игра), плюс своё: `appName` каталога, версия с подсказкой об обновлении
+// и флажок «Не запускается в GameCrate» с полем причины. Удаление — тот же
+// `admin.games.delete`, что у игр Steam (`AdminEgsGame` — надстройка над `AdminGame`).
+describe("GamesTab EGS games section", () => {
+  it("shows appName and the blocked flag; saving the reason calls setEgsBlocked", async () => {
+    const game = egsGame({
+      appId: 1800000001,
+      name: "Alan Wake 2",
+      appName: "Alan Wake 2 (Epic)",
+    });
+    renderGames({ games: [], service: null, egs: [game] });
+
+    const row = (await screen.findByText("Alan Wake 2")).closest("tr");
+    if (row === null) throw new Error("row not found");
+    expect(within(row).getByText("Alan Wake 2 (Epic)")).toBeTruthy();
+
+    fireEvent.click(
+      within(row).getByRole("switch", { name: "Не запускается в GameCrate" }),
+    );
+    const reasonInput = within(row).getByLabelText(
+      "Причина блокировки",
+    ) as HTMLInputElement;
+    expect(reasonInput.value).toBe(egsNotRunnableReason);
+
+    fireEvent.click(within(row).getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => {
+      expect(setEgsBlockedCalls.at(-1)).toEqual({
+        payload: { appId: 1800000001, reason: egsNotRunnableReason },
+        reactivityKeys: ["admin"],
+      });
+    });
+  });
+
+  it("shows «—» for appName when the game has no catalog name", async () => {
+    const game = egsGame({
+      appId: 1800000002,
+      name: "No Catalog Name",
+      appName: null,
+    });
+    renderGames({ games: [], service: null, egs: [game] });
+
+    const row = (await screen.findByText("No Catalog Name")).closest("tr");
+    if (row === null) throw new Error("row not found");
+    expect(within(row).getByText("—")).toBeTruthy();
+  });
+
+  it("shows installed and latest version, with an update hint when they differ", async () => {
+    const upToDate = egsGame({
+      appId: 1800000003,
+      name: "Up To Date",
+      installedVersion: "2.0",
+      latestVersion: "2.0",
+    });
+    const outdated = egsGame({
+      appId: 1800000004,
+      name: "Outdated",
+      installedVersion: "1.0",
+      latestVersion: "1.1",
+    });
+    renderGames({ games: [], service: null, egs: [upToDate, outdated] });
+
+    const upRow = (await screen.findByText("Up To Date")).closest("tr");
+    if (upRow === null) throw new Error("row not found");
+    expect(within(upRow).getByText("2.0")).toBeTruthy();
+
+    const outRow = screen.getByText("Outdated").closest("tr");
+    if (outRow === null) throw new Error("row not found");
+    expect(within(outRow).getByText(/1\.0 → 1\.1/)).toBeTruthy();
+    expect(within(outRow).getByText(/есть обновление/)).toBeTruthy();
+  });
+
+  it("delete button reuses the Steam delete flow (admin.games.delete)", async () => {
+    const game = egsGame({
+      appId: 1800000005,
+      name: "Delete Me",
+      workerId: "msk-3",
+      sizeBytes: 50 * 1024 * 1024,
+    });
+    renderGames({ games: [], service: null, egs: [game] });
+
+    const row = (await screen.findByText("Delete Me")).closest("tr");
+    if (row === null) throw new Error("row not found");
+    fireEvent.click(within(row).getByRole("button", { name: "Удалить" }));
+
+    expect(
+      await screen.findByText("Удалить Delete Me с сервера msk-3?"),
+    ).toBeTruthy();
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Удалить" }));
+
+    await waitFor(() => {
+      expect(deleteCalls.at(-1)).toEqual({
+        payload: { workerId: "msk-3", appId: 1800000005 },
+        reactivityKeys: ["admin"],
+      });
+    });
   });
 });
 

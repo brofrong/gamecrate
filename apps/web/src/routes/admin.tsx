@@ -1,7 +1,7 @@
 // `/admin`: админка — вкладки «Воркеры» (карточки воркеров и «Последние сбои»), «Сессии»,
 // «Игры» (общая библиотека хранилища), «Установки» (активные и недавние задачи установки),
 // «Пользователи» (роль, блокировка, сброс входа Steam), «Тарифы» (тарифы и пакеты часов,
-// Task 9) и «Настройки» («Настройки сессий»).
+// Task 9) и «Настройки» («Настройки сессий» + выключатель Epic Games Store, Task 15).
 // Без сессии — вход через Pocket ID, игрок — «Нет доступа».
 import type { AdminRegion, AdminWorker, SessionSettings } from "@cg/rpc";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -21,6 +21,7 @@ import {
 } from "@/components/admin/AddWorkerDialog";
 import { ClassesCard } from "@/components/admin/ClassesCard";
 import { CloudPanel } from "@/components/admin/CloudPanel";
+import { EgsSettingsCard } from "@/components/admin/EgsSettingsCard";
 import { FailuresCard } from "@/components/admin/FailuresCard";
 import { GamesTab } from "@/components/admin/GamesTab";
 import { InstallsTab } from "@/components/admin/InstallsTab";
@@ -504,7 +505,12 @@ function AdminHome() {
         {tab === "installs" && <InstallsTab />}
         {tab === "users" && <UsersTab />}
         {tab === "tariffs" && <TariffsTab />}
-        {tab === "settings" && <SessionSettingsCard />}
+        {tab === "settings" && (
+          <div className="flex flex-col gap-6">
+            <SessionSettingsCard />
+            <EgsSettingsCard />
+          </div>
+        )}
         <StopSessionDialog sessionId={stopId} onClose={() => setStopId(null)} />
       </main>
     </div>

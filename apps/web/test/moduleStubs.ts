@@ -159,6 +159,11 @@ export const rpcStub = () => ({
     payload: { appId, published },
     reactivityKeys: adminKeys,
   }),
+  adminSetEgsBlockedAtom: mutation(),
+  adminSetEgsBlockedArgs: (appId: number, reason: string | null) => ({
+    payload: { appId, reason },
+    reactivityKeys: adminKeys,
+  }),
   adminInstallsAtom: query(),
   streamSettingsAtom: query(),
   saveStreamSettingsAtom: mutation(),
@@ -184,6 +189,11 @@ export const rpcStub = () => ({
   }),
   adminResetSteamLoginAtom: mutation(),
   adminResetSteamLoginArgs: (userId: string) => ({
+    payload: { userId },
+    reactivityKeys: adminKeys,
+  }),
+  adminResetEpicAtom: mutation(),
+  adminResetEpicArgs: (userId: string) => ({
     payload: { userId },
     reactivityKeys: adminKeys,
   }),
@@ -255,6 +265,12 @@ export const rpcStub = () => ({
   adminDeleteCloudServerAtom: mutation(),
   adminDeleteCloudServerArgs: (id: string) => ({
     payload: { id },
+    reactivityKeys: adminKeys,
+  }),
+  adminEgsAtom: query(),
+  adminUpdateEgsAtom: mutation(),
+  adminUpdateEgsArgs: (settings: unknown) => ({
+    payload: settings,
     reactivityKeys: adminKeys,
   }),
   errorTag,

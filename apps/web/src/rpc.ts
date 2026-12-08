@@ -2,6 +2,7 @@
 import {
   AppRpcs,
   type CloudSettings,
+  type EgsSettings,
   type HourPackInput,
   type Requirements,
   type Role,
@@ -305,6 +306,15 @@ export const adminSetOwnGamePublishedArgs = (
   published: boolean,
 ) => ({ payload: { appId, published }, reactivityKeys: adminKeys }) as const;
 
+/** Закрыть игру EGS игрокам («Не запускается в GameCrate») или снять пометку — `reason: null`. */
+export const adminSetEgsBlockedAtom = Api.mutation(
+  "admin.games.setEgsBlocked",
+);
+export const adminSetEgsBlockedArgs = (
+  appId: number,
+  reason: string | null,
+) => ({ payload: { appId, reason }, reactivityKeys: adminKeys }) as const;
+
 /** Активные и недавние задачи установки (вкладка «Установки»). */
 export const adminInstallsAtom = Api.query("admin.installs.list", undefined, {
   reactivityKeys: adminKeys,
@@ -348,6 +358,11 @@ export const adminResetSteamLoginAtom = Api.mutation(
   "admin.users.resetSteamLogin",
 );
 export const adminResetSteamLoginArgs = (userId: string) =>
+  ({ payload: { userId }, reactivityKeys: adminKeys }) as const;
+
+/** Отвязать аккаунт Epic Games пользователя («Сбросить Epic»). */
+export const adminResetEpicAtom = Api.mutation("admin.users.resetEpic");
+export const adminResetEpicArgs = (userId: string) =>
   ({ payload: { userId }, reactivityKeys: adminKeys }) as const;
 
 /** Тарифы (вкладка «Тарифы», спека §1/§8). */
@@ -457,6 +472,16 @@ export const adminDeleteCloudServerAtom = Api.mutation(
 );
 export const adminDeleteCloudServerArgs = (id: string) =>
   ({ payload: { id }, reactivityKeys: adminKeys }) as const;
+
+/** Включён ли магазин Epic Games Store целиком (карточка «Epic Games Store» в настройках). */
+export const adminEgsAtom = Api.query("admin.egs.get", undefined, {
+  reactivityKeys: adminKeys,
+});
+
+/** Включить/выключить магазин Epic Games Store; уже привязанные аккаунты не трогает. */
+export const adminUpdateEgsAtom = Api.mutation("admin.egs.update");
+export const adminUpdateEgsArgs = (settings: EgsSettings) =>
+  ({ payload: settings, reactivityKeys: adminKeys }) as const;
 
 /** `_tag` типизированной ошибки RPC (`Unauthorized`, `Forbidden`, `SteamUnavailable`, `RpcClientError`…). */
 export const errorTag = (cause: Cause.Cause<{ readonly _tag: string }>) =>
