@@ -7,7 +7,12 @@ import { fileURLToPath } from "node:url";
 import { Db } from "@cg/db";
 import { AgentNotConnected, AgentRpcs, type ProfileCommit } from "@cg/rpc";
 import { DateTime, Effect, Layer, Option, Redacted, Schema } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  HttpMiddleware,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import { AgentHub } from "./AgentHub";
 import { agentWebsocketUrl, OrchestratorConfig } from "./config";
@@ -17,10 +22,17 @@ import { SteamLoginSeeds } from "./SteamLoginSeeds";
 import { TunnelRoute } from "./Tunnels";
 import { bearerToken, WorkerAuth, type WorkerAuthShape } from "./WorkerAuth";
 
-const HealthRoute = HttpRouter.add(
+/**
+ * Healthcheck Docker стучится сюда каждые несколько секунд — без строки
+ * «Sent HTTP response» на каждый запрос (иначе сотни строк в день в
+ * центральных логах).
+ */
+export const HealthRoute = HttpRouter.add(
   "GET",
   "/healthz",
-  HttpServerResponse.text("ok"),
+  HttpMiddleware.withLoggerDisabled(
+    Effect.succeed(HttpServerResponse.text("ok")),
+  ),
 );
 
 const unauthorized = () =>
