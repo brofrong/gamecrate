@@ -32,7 +32,7 @@ import {
 } from "@tanstack/react-router";
 import { Cause, Effect, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { RegistryProvider } from "@effect/atom-react";
+import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { mock } from "bun:test";
 import { rpcStub } from "./moduleStubs";
 
@@ -63,9 +63,11 @@ const libraryAtom = Atom.make(() => {
 const recentAtom = Atom.make(
   AsyncResult.initial<ReadonlyArray<RecentEntry>, { readonly _tag: string }>(),
 );
-const activeSessionAtom = Atom.make(
-  AsyncResult.initial<SessionView | null, { readonly _tag: string }>(),
-);
+type Active = AsyncResult.AsyncResult<SessionView | null, { readonly _tag: string }>;
+// Явный аргумент типа — иначе `Atom.make` вывел бы по значению только
+// `Initial<...>`, и `useAtomSet` в тесте «карточка появляется по потоку» не смог бы
+// записать туда `AsyncResult.success` (см. тот же приём в `queueWatcher.test.tsx`).
+const activeSessionAtom = Atom.make<Active>(AsyncResult.initial());
 const providersAtom = Atom.make(AsyncResult.initial());
 const epicStatusAtom = Atom.make(
   AsyncResult.initial<EpicStatus, { readonly _tag: string }>(),
@@ -563,6 +565,8 @@ describe("активная сессия в узком окне и на план�
     createdAt: "2026-11-05T09:45:15.000Z",
     queue: null,
     limit: null,
+    stopRequested: false,
+    installExpected: false,
   };
   const library = ready([
     entry({ appId: 1, name: "Balatro", cloud: { _tag: "Ready" } }),
@@ -594,6 +598,48 @@ describe("активная сессия в узком окне и на план�
     const bar = await screen.findByTestId("tablet-session");
     expect(within(bar).getByText("Alan Wake 2")).toBeTruthy();
     expect(bar.querySelector('img[src*="steamstatic.com"]')).toBeNull();
+  });
+
+  it("session card appears when the active stream emits a session started elsewhere", async () => {
+    // `activeSessionAtom` — живой поток `session.watchActive`: сервер сам присылает
+    // новое значение (сессия началась на другом устройстве/вкладке) без ручного
+    // перезапроса. `Driver` ниже имитирует именно это — пушит новое значение в уже
+    // смонтированный атом, как это сделал бы поток, а не перерисовывает страницу.
+    const apiRef: { set?: (v: SessionView | null) => void } = {};
+    function Driver() {
+      const setActive = useAtomSet(activeSessionAtom);
+      apiRef.set = (v) => setActive(AsyncResult.success(v));
+      return null;
+    }
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: ["/app"] }),
+    });
+    render(
+      <RegistryProvider
+        initialValues={[
+          [meAtom, AsyncResult.success(user)],
+          [libraryAtom, AsyncResult.success(library)],
+          [recentAtom, AsyncResult.success([])],
+          [activeSessionAtom, AsyncResult.success(null)],
+        ]}
+      >
+        <Driver />
+        <RouterProvider router={router} />
+      </RegistryProvider>,
+    );
+
+    await screen.findByRole("heading", { name: /^Готовы к запуску/ });
+    expect(screen.queryByRole("heading", { name: "Сессия" })).toBeNull();
+
+    act(() => apiRef.set?.(playing));
+
+    expect(
+      await screen.findByRole("heading", { name: "Сессия" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Вернуться в игру" }),
+    ).toBeTruthy();
   });
 });
 

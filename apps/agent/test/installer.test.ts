@@ -27,6 +27,7 @@ import {
   Option,
   Queue,
   References,
+  Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { AgentConfig, type AgentConfigValues } from "../src/config";
@@ -36,6 +37,7 @@ import {
   DockerClient,
   DockerError,
   type DockerClientShape,
+  type DockerLogLine,
 } from "../src/DockerClient";
 import {
   deleteReasons,
@@ -49,6 +51,7 @@ import {
   stubManifest,
 } from "../src/Installer";
 import { extractSingleFile } from "../src/profile/codec";
+import { LogSink, type LogSinkShape } from "../src/logs/LogSink";
 import { PACK_OUTPUT } from "../src/profile/HomeProfile";
 import { ProfileCommitter } from "../src/profile/ProfileCommitter";
 import { ProfileStore, ProfileStoreError } from "../src/profile/ProfileStore";
@@ -174,6 +177,8 @@ const makeFake = () => {
      * не нужно заботиться о детекции входа; тесты самой детекции отключают.
      */
     autoLogin: true,
+    /** `logLines(follow: false)` отдаёт это (Task 6: дочитывание хвоста контейнера). */
+    containerLogLines: [] as DockerLogLine[],
   };
   /** Свободно на ФС scratch (`FreeSpace`) и каталоги, которые проверялись. */
   const disk = {
@@ -255,6 +260,12 @@ const makeFake = () => {
         record(`volumeExists ${name}`);
         return false;
       }),
+    // Task 6: хвосты контейнера. Записывается синхронно в момент вызова —
+    // так тест видит точный порядок относительно `remove`/`stop`.
+    logLines: (name, opts) => {
+      record(`logLines ${name} follow=${opts.follow}`);
+      return Stream.fromIterable(state.containerLogLines);
+    },
     putArchive: (container, path, tar) =>
       Effect.suspend(() => {
         record(`putArchive ${container} ${path}`);
@@ -453,6 +464,8 @@ const run = (
     ) => Effect.Effect<TemplateOutcome>;
     /** Фейк `PrefixTemplates.building`; нет — всегда `false`. */
     readonly templateBuilding?: (appId: number) => boolean;
+    /** `LogSink` (Task 6): нет — хвосты Steam/контейнера ничего не делают (как в проде без центральных логов). */
+    readonly logSink?: LogSinkShape;
   } = {},
 ) => {
   const fake = makeFake();
@@ -487,7 +500,7 @@ const run = (
     const tick = (duration: Duration.Input) =>
       Effect.gen(function* () {
         yield* TestClock.adjust(duration);
-        for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
+        for (let i = 0; i < 300; i++) yield* Effect.yieldNow;
       });
     yield* tick("0 seconds");
     yield* body({ fake, installer, drain, drainAll, tick });
@@ -566,6 +579,10 @@ const run = (
           Effect.provideService(References.MinimumLogLevel, "All"),
         );
       },
+      (effect) =>
+        options.logSink === undefined
+          ? effect
+          : Effect.provideService(effect, LogSink, options.logSink),
       Effect.ensuring(
         Effect.sync(() =>
           rmSync(fake.state.root, { recursive: true, force: true }),
@@ -1049,6 +1066,86 @@ describe("Installer", () => {
       }),
     ));
 
+  it("install logs progress once a minute with manifest bytes and speed", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    const MB = 1024 * 1024;
+    const manifest = (h: Harness, bytesDownloaded: number) => {
+      h.fake.state.manifest = acf({
+        appid: "736260",
+        StateFlags: "1026",
+        BytesToDownload: String(1000 * MB),
+        BytesDownloaded: String(bytesDownloaded),
+      });
+    };
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          manifest(h, 60 * MB);
+          yield* h.tick("1 minute");
+          manifest(h, 120 * MB);
+          yield* h.tick("1 minute");
+          manifest(h, 180 * MB);
+          yield* h.tick("1 minute");
+          const progress = logs.filter((line) =>
+            line.text.includes("Install progress"),
+          );
+          expect(progress).toHaveLength(3);
+          for (const line of progress) {
+            expect(line.text).toContain('jobId: "j1"');
+            expect(line.text).toContain("appId: 736260");
+            expect(line.text).toContain(`bytesPerMinute: ${60 * MB}`);
+          }
+        }),
+      {
+        // Манифест с нулевого байта — точка отсчёта для bytesPerMinute уже
+        // известна до первого лога (иначе первая строка была бы без скорости).
+        setup: (fake) => {
+          fake.state.manifest = acf({
+            appid: "736260",
+            StateFlags: "1026",
+            BytesToDownload: String(1000 * MB),
+            BytesDownloaded: "0",
+          });
+        },
+        logs,
+      },
+    );
+  });
+
+  it("stalled install logs last manifest state before abort", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          h.fake.state.manifest = acf({
+            appid: "736260",
+            StateFlags: "1026",
+            BytesToDownload: "88",
+            BytesDownloaded: "44",
+          });
+          yield* h.tick("2 seconds");
+          expect((yield* h.drain).map((r) => r._tag)).toEqual([
+            "InstallProgress",
+          ]);
+          yield* h.tick("10 minutes");
+          expect(yield* h.drain).toEqual([failed(installReasons.stalled)]);
+          const stalled = logs.find((line) =>
+            line.text.includes("Install stalled"),
+          );
+          expect(stalled?.text).toContain('jobId: "j1"');
+          expect(stalled?.text).toContain("bytesDownloaded: 44");
+          const match = stalled?.text.match(/stalledForSeconds: (\d+)/);
+          expect(match).not.toBeNull();
+          expect(Number(match?.[1])).toBeGreaterThanOrEqual(600);
+        }),
+      { logs },
+    );
+  });
+
   it("unexpected defect fails the job and removes the installer", () =>
     run(
       (h) =>
@@ -1264,6 +1361,47 @@ describe("Installer", () => {
         );
       }),
     ));
+
+  it("cancelling right after the container starts still completes and leaves no tail fiber running (Issue #2)", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          // Контейнер стартовал, хвосты журналов пошли в опрос — отмена
+          // приходит почти сразу после.
+          yield* h.tick("0 seconds");
+          yield* h.installer.cancel("j1");
+          yield* h.tick("2 seconds");
+          // Как в «failed install flushes…»: `finish` хвостов читает настоящие
+          // файлы, под нагрузкой InstallFailed может прийти на тик позже.
+          const reports = [...(yield* h.drain)];
+          for (let i = 0; i < 50 && reports.length === 0; i++) {
+            yield* h.tick("0 seconds");
+            reports.push(...(yield* h.drain));
+          }
+          expect(reports).toEqual([failed(installReasons.cancelled)]);
+          sink.take(100);
+
+          // Слои удалены отменой (`cleanup`), но файл журнала дописывается
+          // заново тем же путём — как если бы форкнутый fiber опроса всё
+          // ещё жил и опрашивал каталог Steam. С правильным скоупом (на
+          // отдельную установку, а не на весь сервис `Installer`) эти
+          // fiber остановлены вместе с отменой и такую строку никто не
+          // читает.
+          write(clientUpperOf(h.fake, "j1"), {
+            "logs/content_log.txt": "after cancel\n",
+          });
+          yield* h.tick("5 seconds");
+
+          const steamLines = sink
+            .take(100)
+            .filter((line) => line.source === "steam");
+          expect(steamLines).toEqual([]);
+        }),
+      { logSink: sink },
+    );
+  });
 
   it("profile that cannot be restored fails before the installer starts", () =>
     run((h) =>
@@ -1514,6 +1652,58 @@ describe("Installer", () => {
           ).toBe(false);
         }),
       { logs },
+    );
+  });
+
+  it("failed install flushes Steam logs before removing the container", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          // Строки появляются в журнале клиента уже после старта контейнера,
+          // до того как Installer решит его убрать — `finish` должен их
+          // дочитать сам, не дожидаясь следующего опроса раз в секунду.
+          write(clientUpperOf(h.fake, "j1"), {
+            "logs/content_log.txt": "Log A\nLog B\n",
+          });
+          // Контейнер исчез — быстрый сбой (containerGone), не стояние
+          // STALL_TIMEOUT: не нужно прогонять форкнутый опрос файлов через
+          // сотни виртуальных секунд одним прыжком TestClock.
+          h.fake.state.gone = true;
+          yield* h.tick("2 seconds");
+          // `finish` хвостов дочитывает настоящие файлы (node:fs), и под нагрузкой
+          // одного тика не хватает, чтобы InstallFailed успел дойти, — тикаем ещё.
+          const reports = [...(yield* h.drain)];
+          for (let i = 0; i < 50 && reports.length === 0; i++) {
+            yield* h.tick("0 seconds");
+            reports.push(...(yield* h.drain));
+          }
+          expect(reports).toEqual([failed(installReasons.containerGone)]);
+
+          const calls = h.fake.state.calls;
+          const removeAt = calls.indexOf("remove cg-install-j1");
+          const logLinesAt = calls.indexOf(
+            "logLines cg-install-j1 follow=false",
+          );
+          expect(removeAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeLessThan(removeAt);
+
+          const steamLines = sink
+            .take(100)
+            .filter((line) => line.source === "steam");
+          expect(steamLines.map((line) => line.message)).toEqual([
+            "Log A",
+            "Log B",
+          ]);
+          for (const line of steamLines) {
+            expect(line.installJobId).toBe("j1");
+            expect(line.stream).toBe("content_log");
+          }
+        }),
+      { logSink: sink },
     );
   });
 

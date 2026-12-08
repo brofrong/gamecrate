@@ -2,8 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Stream } from "effect";
 import {
+  compareDockerTs,
   type ContainerSpec,
   DockerClient,
   type DockerClientShape,
@@ -248,6 +249,74 @@ describe("DockerClient", () => {
     );
   });
 
+  it("logLines demuxes stdout/stderr, parses timestamps and joins split lines", async () => {
+    respond = () =>
+      new Response(
+        Buffer.concat([
+          frame(1, "2026-12-07T10:00:00.100000000Z hel"),
+          frame(1, "lo\n"),
+          frame(2, "2026-12-07T10:00:01.000000000Z err1\n"),
+        ]),
+        { status: 200 },
+      );
+    const lines = await run(
+      docker
+        .logLines("cg-session-s1", { follow: false })
+        .pipe(Stream.runCollect),
+    );
+    expect(lines).toEqual([
+      { stream: "stdout", at: "2026-12-07T10:00:00.100000000Z", text: "hello" },
+      { stream: "stderr", at: "2026-12-07T10:00:01.000000000Z", text: "err1" },
+    ]);
+    expect(recorded[0]?.path).toBe(
+      "/v1.47/containers/cg-session-s1/logs?stdout=1&stderr=1&timestamps=1",
+    );
+  });
+
+  it("logLines decodes a multi-byte UTF-8 character split across two frames", async () => {
+    const line = "2026-12-07T10:00:00.100000000Z привет\n";
+    const bytes = new TextEncoder().encode(line);
+    // Разрезаем кадр внутри первого многобайтового символа («п» = 0xD0 0xBF):
+    // первый кадр кончается на 0xD0, второй начинается с 0xBF.
+    const splitAt = bytes.indexOf(0xd0) + 1;
+    const frameBytes = (stream: 1 | 2, payload: Uint8Array) => {
+      const header = new Uint8Array(8);
+      header[0] = stream;
+      new DataView(header.buffer).setUint32(4, payload.length);
+      return Buffer.concat([header, payload]);
+    };
+    respond = () =>
+      new Response(
+        Buffer.concat([
+          frameBytes(1, bytes.subarray(0, splitAt)),
+          frameBytes(1, bytes.subarray(splitAt)),
+        ]),
+        { status: 200 },
+      );
+    const lines = await run(
+      docker
+        .logLines("cg-session-s1", { follow: false })
+        .pipe(Stream.runCollect),
+    );
+    expect(lines).toEqual([
+      {
+        stream: "stdout",
+        at: "2026-12-07T10:00:00.100000000Z",
+        text: "привет",
+      },
+    ]);
+  });
+
+  it("logLines on missing container is empty", async () => {
+    respond = () => new Response(null, { status: 404 });
+    const lines = await run(
+      docker
+        .logLines("cg-session-s1", { follow: false })
+        .pipe(Stream.runCollect),
+    );
+    expect(lines).toEqual([]);
+  });
+
   it("listByLabel lists all containers with that label", async () => {
     respond = () =>
       Response.json([
@@ -313,8 +382,30 @@ describe("DockerClient", () => {
       name: "cg-session-a",
       labels: { "cg.session": "a" },
       running: true,
+      env: [],
     });
     expect(await run(docker.inspect("cg-session-b"))).toBeUndefined();
+  });
+
+  // Итоговое ревью, Important I3: переусыновление (`adoptRunning`) читает
+  // пароль сессии (`PASSWD`) отсюда, чтобы замаскировать его в логах после
+  // перезапуска агента.
+  it("inspect exposes Config.Env", async () => {
+    respond = () =>
+      Response.json({
+        Name: "/cg-session-a",
+        Config: {
+          Labels: { "cg.session": "a" },
+          Env: ["PASSWD=secret-value", "CG_APP_ID=1"],
+        },
+        State: { Running: true },
+      });
+    expect(await run(docker.inspect("cg-session-a"))).toEqual({
+      name: "cg-session-a",
+      labels: { "cg.session": "a" },
+      running: true,
+      env: ["PASSWD=secret-value", "CG_APP_ID=1"],
+    });
   });
 
   it("does not follow redirects from the socket", async () => {
@@ -591,5 +682,16 @@ describe("DockerClient", () => {
     expect(recorded.map((r) => `${r.method} ${r.path}`)).toEqual([
       "GET /v1.47/containers/cg-session-s1/top",
     ]);
+  });
+
+  it("compareDockerTs compares numerically, not by string, when fractional digit counts differ", () => {
+    // ".5Z" (1 знак) короче ".123456789Z" (9 знаков) как строка больше,
+    // но как момент времени раньше: 05.5 = 05.500000000 < 05.123456789 неверно —
+    // на самом деле 05.5 > 05.123456789, проверяем именно числовое сравнение.
+    const earlier = "2026-12-07T10:00:05.123456789Z";
+    const later = "2026-12-07T10:00:05.5Z";
+    expect(compareDockerTs(earlier, later)).toBeLessThan(0);
+    expect(compareDockerTs(later, earlier)).toBeGreaterThan(0);
+    expect(compareDockerTs(earlier, earlier)).toBe(0);
   });
 });

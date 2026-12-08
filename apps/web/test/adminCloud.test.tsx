@@ -11,10 +11,12 @@ import type {
   CloudSettings,
 } from "@cg/rpc";
 import { RegistryProvider } from "@effect/atom-react";
+import { RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { rpcStub } from "./moduleStubs";
+import { testRouter } from "./router";
 
 type InitialValue =
   NonNullable<
@@ -138,7 +140,9 @@ function renderPanel(value: AdminCloudView = view()) {
   ];
   return render(
     <RegistryProvider initialValues={initialValues}>
-      <CloudPanel classes={classes} regions={regions} />
+      <RouterProvider
+        router={testRouter(<CloudPanel classes={classes} regions={regions} />)}
+      />
     </RegistryProvider>,
   );
 }

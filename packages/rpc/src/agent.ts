@@ -3,6 +3,7 @@
 // `AppRpcs` не входит — браузерный API её никогда не обслуживает.
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
+import { AgentLogBatch } from "./logs";
 import { OwnGamePackage } from "./ownGames";
 import { InstallStage, SessionStage } from "./session";
 
@@ -180,6 +181,11 @@ export type WorkerStats = typeof WorkerStats.Type;
  * гарантирует: она пускает любой действующий токен, а `workerId` приходит уже
  * в сообщении. `RedactedFromValue`, а не `Redacted` — значение приходит с
  * провода простой строкой (см. `SteamLoginSeed`).
+ *
+ * `capabilities` — что умеет агент сверх базового протокола (пока только
+ * `LOGS_CAPABILITY = "logs"` — шлёт `agent.logs`, спека 2026-12-07 «Логи в
+ * админке»); нет поля — старый агент, логи не ждём. Оркестратор шлёт
+ * `FlushLogs` только агенту с этой способностью.
  */
 export const AgentConnect = Schema.Struct({
   token: Schema.RedactedFromValue(Schema.String),
@@ -194,6 +200,7 @@ export const AgentConnect = Schema.Struct({
   installs: Schema.Array(Schema.String),
   hardware: Schema.optional(WorkerHardware),
   versions: Schema.optional(WorkerVersions),
+  capabilities: Schema.optional(Schema.Array(Schema.String)),
 });
 export type AgentConnect = typeof AgentConnect.Type;
 
@@ -299,6 +306,9 @@ export type EgsInstall = typeof EgsInstall.Type;
  * WebSocket `/agent/tunnel/<tunnelId>` к оркестратору со своим токеном в
  * `Authorization: Bearer`, по нему — одно соединение с Selkies сессии
  * `sessionId` (`cg-session-<id>:8080` на этом сервере, протокол — `tunnel.ts`).
+ * `FlushLogs` — дослать буфер логов до конца и подтвердить (`agent.logs` с
+ * `flushed: flushId`) перед удалением облачного сервера (спека 2026-12-07
+ * §«Загрузка облачного сервера»); только агенту с `LOGS_CAPABILITY`.
  */
 export const AgentCommand = Schema.Union([
   Schema.TaggedStruct("StartSession", {
@@ -334,6 +344,7 @@ export const AgentCommand = Schema.Union([
     tunnelId: Schema.String,
     sessionId: Schema.String,
   }),
+  Schema.TaggedStruct("FlushLogs", { flushId: Schema.String }),
 ]);
 export type AgentCommand = typeof AgentCommand.Type;
 
@@ -521,7 +532,10 @@ export type ProfileCommit = typeof ProfileCommit.Type;
  * агент с тем же `workerId`, либо токен сервера отозвали). Токен не того
  * сервера — поток падает с `AgentUnauthorized`. `agent.report` и
  * `agent.profileCommit` — по тому же WebSocket, на котором открыт
- * `agent.connect`.
+ * `agent.connect`. `agent.logs` — отдельный RPC (не в `agent.report`), чтобы
+ * пачки строк не стояли в одной очереди с отчётами и не задерживали их (спека
+ * 2026-12-07); старый оркестратор отвечает на него дефектом «неизвестный тег»,
+ * и агент просто перестаёт слать логи до переподключения (Task 5).
  */
 export const AgentRpcs = RpcGroup.make(
   Rpc.make("agent.connect", {
@@ -538,6 +552,11 @@ export const AgentRpcs = RpcGroup.make(
   Rpc.make("agent.profileCommit", {
     payload: ProfileCommit,
     success: Schema.Struct({ accepted: Schema.Boolean }),
+    error: AgentNotConnected,
+  }),
+  // Task 4: оркестратор пишет пачку в таблицу логов.
+  Rpc.make("agent.logs", {
+    payload: AgentLogBatch,
     error: AgentNotConnected,
   }),
 );

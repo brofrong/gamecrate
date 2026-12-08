@@ -14,6 +14,7 @@ import {
   CloudSettings,
 } from "./cloud";
 import { EgsSettings, EpicAccountState } from "./egs";
+import { LogLevelName, LogSource } from "./logs";
 import { InstallStage, SessionStage, SessionState } from "./session";
 import { SessionSettings } from "./settings";
 import { HourPack, HourPackInput, Tariff, TariffInput } from "./tariffs";
@@ -473,6 +474,58 @@ export const AdminCloudView = Schema.Struct({
 });
 export type AdminCloudView = typeof AdminCloudView.Type;
 
+/** Опознавательные поля фильтра логов — короче 64 (все id в системе короче). */
+const LogId = Schema.String.check(Schema.isMaxLength(64));
+
+/**
+ * Фильтр и страница вкладки «Логи» в админке (`admin.logs.list`, спека
+ * 2026-12-07 «Логи в админке», задача 10). `minLevel` — нижняя граница
+ * (`Info` — все уровни, `Warn` — Warn/Error/Fatal, `Error` — Error/Fatal).
+ * `from`/`to` — ISO-момент (не парсятся или `from > to` → пустая страница,
+ * а не ошибка); период длиннее 31 дня обрезается до 31 дня до `to`.
+ * `before`/`afterId` — курсоры подгрузки (зеркало `LogQuery` из `@cg/db`):
+ * `before` — более старая страница, `afterId` — дозагрузка новых строк.
+ * `limit` по умолчанию 300 (см. `adminLogsList`).
+ */
+export const AdminLogsQuery = Schema.Struct({
+  workerId: Schema.optional(LogId),
+  cloudServer: Schema.optional(LogId),
+  sessionId: Schema.optional(LogId),
+  installJobId: Schema.optional(LogId),
+  sources: Schema.optional(Schema.Array(LogSource)),
+  minLevel: Schema.optional(LogLevelName),
+  text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+  from: Schema.String,
+  to: Schema.String,
+  before: Schema.optional(Schema.Struct({ at: Schema.String, id: Schema.Int })),
+  afterId: Schema.optional(Schema.Int),
+  limit: Schema.optional(IntBetween(1, 1000)),
+});
+export type AdminLogsQuery = typeof AdminLogsQuery.Type;
+
+/** Строка лога для админки — зеркало `LogRow` (`@cg/db`) со строковым `at`. */
+export const AdminLogLine = Schema.Struct({
+  id: Schema.Int,
+  at: Schema.String,
+  source: LogSource,
+  stream: Schema.NullOr(Schema.String),
+  level: LogLevelName,
+  message: Schema.String,
+  fields: Schema.NullOr(Schema.Unknown),
+  workerId: Schema.NullOr(Schema.String),
+  sessionId: Schema.NullOr(Schema.String),
+  installJobId: Schema.NullOr(Schema.String),
+  cloudServer: Schema.NullOr(Schema.String),
+});
+export type AdminLogLine = typeof AdminLogLine.Type;
+
+/** Страница строк логов. `hasOlder` — есть более старые строки (см. `queryLogs`). */
+export const AdminLogsPage = Schema.Struct({
+  lines: Schema.Array(AdminLogLine),
+  hasOlder: Schema.Boolean,
+});
+export type AdminLogsPage = typeof AdminLogsPage.Type;
+
 // Порядок важен: мидлвар, добавленный последним, выполняется первым —
 // сначала AuthMiddleware кладёт CurrentUser, затем AdminMiddleware проверяет роль.
 //
@@ -605,6 +658,10 @@ export type AdminCloudView = typeof AdminCloudView.Type;
 // что и у игрока (`epic.unlink`) — сохраняет `sealed` в `epic_revocations`
 // для оркестратора и удаляет EGS-строки библиотеки; нет привязки — не
 // ошибка (`EpicLoginRepo.unlink` — no-op).
+// `admin.logs.list` — вкладка «Логи» (спека 2026-12-07 «Логи в админке»,
+// задача 10): страница строк `logs` по фильтру `AdminLogsQuery`
+// (`adminLogsList` в `apps/api/src/admin/logs.ts`, через `queryLogs` из
+// `@cg/db`).
 export const AdminRpcs = RpcGroup.make(
   Rpc.make("admin.ping", { success: Schema.Literal("pong") }),
   Rpc.make("admin.settings.get", { success: SessionSettings }),
@@ -827,6 +884,10 @@ export const AdminRpcs = RpcGroup.make(
   }),
   Rpc.make("admin.users.resetEpic", {
     payload: Schema.Struct({ userId: Schema.String }),
+  }),
+  Rpc.make("admin.logs.list", {
+    payload: AdminLogsQuery,
+    success: AdminLogsPage,
   }),
 )
   .middleware(AdminMiddleware)

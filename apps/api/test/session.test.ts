@@ -1,8 +1,9 @@
 // RPC `session.*` на временной БД: запуск, наблюдение, heartbeat, остановка, игровое время.
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import {
   cloudServers,
   Db,
+  gamestoreApps,
   games,
   installJobs,
   installStageMarks,
@@ -24,13 +25,14 @@ import {
   type SessionView,
   sessionSettingsKey,
 } from "@cg/rpc";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
   Deferred,
   Effect,
   Fiber,
   Layer,
   Option,
+  Ref,
   type Scope,
   Stream,
 } from "effect";
@@ -39,6 +41,7 @@ import { BetterAuth } from "../src/auth/auth";
 import { RpcMiddlewares } from "../src/auth/currentUser";
 import { SessionEvents } from "../src/session/SessionEvents";
 import { SessionRpcHandlers, sameView } from "../src/session/rpc";
+import * as SessionRepo from "../src/session/SessionRepo";
 import * as StageNorms from "../src/session/StageNorms";
 
 const player = (id: string): CurrentUserShape => ({
@@ -308,6 +311,88 @@ describe("session rpc", () => {
     expect(list.at(-1)?.failReason).toBe("Сервер с игрой перестал отвечать");
   });
 
+  it("watchActive emits null, the session after start, and null after it ends", async () => {
+    const views = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const rpc = yield* client;
+        const first = yield* Deferred.make<void>();
+        const fiber = yield* rpc["session.watchActive"]().pipe(
+          Stream.tap(() => Deferred.succeed(first, undefined)),
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(first);
+        const { id } = yield* rpc["session.start"]({ appId: 10 });
+        yield* Effect.sleep("300 millis");
+        yield* setSession(id, { state: "ended", endedAt: new Date() });
+        return yield* Fiber.join(fiber).pipe(Effect.timeout("5 seconds"));
+      }),
+    );
+    const list = Array.from(views);
+    expect(list.map((v) => v?.state ?? null)).toEqual([null, "queued", null]);
+  });
+
+  it("watchActive ignores another user's sessions", async () => {
+    // Значение, которое читает `watchActive(alice.id)`, не отличает "перечитали
+    // из-за своего уведомления" от "перечитали из-за чужого, isOwnSession не
+    // сработал": в обоих случаях у alice по-прежнему нет сессии, читается тот
+    // же null, и `changesWith` его не пропустит в поток — на одних значениях
+    // потока пропажу фильтра `isOwnSession` (rpc.ts) не поймать (ревью финала
+    // ветки, minor 2). Поэтому считаем сами чтения: `selectSessions`
+    // (`SessionRepo.ts`, экспортирована ради этого теста — см. её комментарий)
+    // вызывается заново при каждом перезапуске Effect `activeView(userId)`,
+    // с `where`, привязанным к конкретному userId; сравниваем его по значению
+    // (`Bun.deepEquals`), чтобы не путать чтения для alice и для bob (у bob
+    // свои вызовы `selectSessions` внутри его собственного `session.start`).
+    const selectSessionsSpy = spyOn(SessionRepo, "selectSessions");
+    const aliceWhere = and(eq(sessions.userId, alice.id), SessionRepo.isActive);
+    const countAliceReads = () =>
+      selectSessionsSpy.mock.calls.filter((call) =>
+        Bun.deepEquals(call[0], aliceWhere, true),
+      ).length;
+
+    try {
+      const { views, aliceReadsAfterFirst, aliceReadsAtEnd } = await run(
+        Effect.gen(function* () {
+          yield* seed;
+          const rpc = yield* client;
+          const collected = yield* Ref.make<Array<SessionView | null>>([]);
+          const first = yield* Deferred.make<void>();
+          const fiber = yield* rpc["session.watchActive"]().pipe(
+            Stream.tap((view) =>
+              Ref.update(collected, (list) => [...list, view]).pipe(
+                Effect.andThen(Deferred.succeed(first, undefined)),
+              ),
+            ),
+            Stream.runDrain,
+            Effect.forkScoped,
+          );
+          yield* Deferred.await(first);
+          const aliceReadsAfterFirst = countAliceReads();
+          auth.current = bob;
+          yield* rpc["session.start"]({ appId: 10 });
+          auth.current = alice;
+          yield* Effect.sleep("300 millis");
+          yield* Fiber.interrupt(fiber);
+          return {
+            views: yield* Ref.get(collected),
+            aliceReadsAfterFirst,
+            aliceReadsAtEnd: countAliceReads(),
+          };
+        }),
+      );
+      expect(views.map((v) => v?.state ?? null)).toEqual([null]);
+      // Единственное легитимное чтение для alice — начальное; уведомление о
+      // чужой (bob) сессии не должно вызвать ещё одно.
+      expect(aliceReadsAfterFirst).toBe(1);
+      expect(aliceReadsAtEnd).toBe(aliceReadsAfterFirst);
+    } finally {
+      selectSessionsSpy.mockRestore();
+    }
+  });
+
   it("watch of an ended session emits it once and completes", async () => {
     const views = await run(
       Effect.gen(function* () {
@@ -452,6 +537,26 @@ describe("session rpc", () => {
     expect(result.ended.stopRequestedAt?.getTime()).toBe(
       result.stopped.stopRequestedAt?.getTime(),
     );
+  });
+
+  it("view reports stopRequested after session.stop while still playing", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const rpc = yield* client;
+        const { id } = yield* rpc["session.start"]({ appId: 10 });
+        yield* setSession(id, { state: "playing" });
+        const before = yield* rpc["session.active"]();
+        yield* rpc["session.stop"]({ sessionId: id });
+        const after = yield* rpc["session.active"]();
+        return { before, after };
+      }),
+    );
+    expect(result.before?.stopRequested).toBe(false);
+    expect(result.after).toMatchObject({
+      stopRequested: true,
+      state: "playing",
+    });
   });
 
   it("playedSeconds sums only billable segments", async () => {
@@ -708,6 +813,41 @@ describe("session rpc", () => {
       installStage: null,
       hadInstall: true,
     });
+  });
+
+  it("installExpected is true while queued for a game that is installed nowhere", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const db = yield* Db;
+        const rpc = yield* client;
+        const { id } = yield* rpc["session.start"]({ appId: 10 });
+        const queuedMissing = yield* rpc["session.active"]();
+        yield* db.insert(gamestoreApps).values({
+          workerId: "w1",
+          appId: 10,
+          sizeBytes: 100,
+          buildId: "1",
+        });
+        const queuedReady = yield* rpc["session.active"]();
+        yield* setSession(id, { state: "starting" });
+        const starting = yield* rpc["session.active"]();
+        const jobId = crypto.randomUUID();
+        yield* db.insert(installJobs).values({
+          id: jobId,
+          appId: 10,
+          userId: alice.id,
+          state: "queued",
+        });
+        yield* setSession(id, { state: "queued", installJobId: jobId });
+        const queuedWithJob = yield* rpc["session.active"]();
+        return { queuedMissing, queuedReady, starting, queuedWithJob };
+      }),
+    );
+    expect(result.queuedMissing?.installExpected).toBe(true);
+    expect(result.queuedReady?.installExpected).toBe(false);
+    expect(result.starting?.installExpected).toBe(false);
+    expect(result.queuedWithJob?.installExpected).toBe(false);
   });
 
   it("watch view carries timing with server marks", async () => {

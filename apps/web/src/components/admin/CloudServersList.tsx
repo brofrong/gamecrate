@@ -6,9 +6,11 @@
 // по правилу задачи (> ~300 строк — делить).
 import type { AdminCloudServer } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
+import { Link } from "@tanstack/react-router";
 import { Exit } from "effect";
 import * as React from "react";
 import { toast } from "sonner";
+import { logsLink } from "@/components/admin/logsSearch";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -110,6 +112,7 @@ export function CloudServersList({
             <th className={th}>Возраст</th>
             <th className={th}>IP</th>
             <th className={th} aria-label="Занятость" />
+            <th className={th} aria-label="Логи" />
             <th className={th} aria-label="Действия" />
           </tr>
         </thead>
@@ -137,6 +140,20 @@ export function CloudServersList({
               </td>
               <td className={td}>
                 {server.busy && <Badge variant="secondary">занят</Badge>}
+              </td>
+              <td className={td}>
+                <Button variant="ghost" size="sm" asChild>
+                  <Link
+                    to="/admin"
+                    search={logsLink(
+                      { cloud: server.name },
+                      server.createdAt,
+                      server.deletedAt,
+                    )}
+                  >
+                    Логи
+                  </Link>
+                </Button>
               </td>
               <td className={cn(td, "text-right")}>
                 {server.deleteRequested ? (

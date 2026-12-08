@@ -13,6 +13,7 @@ import { BrowserSocket } from "@effect/platform-browser";
 import { Cause, Effect, Layer, Option, Stream } from "effect";
 import { AsyncResult, Atom, AtomRpc } from "effect/reactivity";
 import { RpcClient, RpcSerialization } from "effect/rpc";
+import { retryStreamUnless } from "@/lib/retryStream";
 
 /** `ws(s)://<тот же хост>/rpc`: cookie сессии уходит с апгрейдом сам (same origin). */
 const rpcUrl = () => {
@@ -71,13 +72,34 @@ export const gameAtom = Atom.family((appId: number) =>
 /** Проверка доступа к `admin.*` (только роль admin). */
 export const adminPingAtom = Api.query("admin.ping", undefined);
 
-/** Ключ реактивности сессий: `session.start` перезапрашивает `session.active`. */
+/** Ключ реактивности сессий: `session.start` перезапрашивает `account.plan` (минуты могли измениться). */
 const sessionKeys = ["session"] as const;
 
-/** Активная сессия пользователя (не `ended`/`failed`) или null. */
-export const activeSessionAtom = Api.query("session.active", undefined, {
-  reactivityKeys: sessionKeys,
-});
+/**
+ * Активная сессия пользователя (не `ended`/`failed`) или `null` — живой поток
+ * `session.watchActive`: сервер сам присылает новое значение при каждом изменении
+ * (сессия началась на другом устройстве/вкладке, сменила состояние, закончилась) —
+ * без ручных перезапросов атома. `Unauthorized` (гость или истёкшая сессия) не
+ * повторяется — сразу `Failure`; любая другая причина сбоя, включая обрыв сокета,
+ * временный сбой сервера, и `Interrupt`/defect (сервер шлёт `Exit` при штатном
+ * деплое/перезапуске — `retryStreamUnless`, `lib/retryStream.ts`) — переподписка
+ * через 3 с. `keepAlive`: подписка держится, даже когда карточку сессии никто не
+ * рисует (её компонент размонтирован), чтобы `QueueWatcher` в `__root.tsx` не терял
+ * обновления сессии, запущенной на другом устройстве.
+ */
+export const activeSessionAtom = Atom.keepAlive(
+  Api.runtime.atom(
+    retryStreamUnless(
+      () =>
+        Stream.unwrap(
+          Api.use((client) =>
+            Effect.succeed(client("session.watchActive", undefined)),
+          ),
+        ),
+      (error) => error._tag === "Unauthorized",
+    ),
+  ),
+);
 
 /**
  * Тариф, остаток минут и каталог тарифов/пакетов часов текущего игрока (карточка
@@ -482,6 +504,12 @@ export const adminEgsAtom = Api.query("admin.egs.get", undefined, {
 export const adminUpdateEgsAtom = Api.mutation("admin.egs.update");
 export const adminUpdateEgsArgs = (settings: EgsSettings) =>
   ({ payload: settings, reactivityKeys: adminKeys }) as const;
+/**
+ * Страница строк лога вкладки «Логи» — вызывается императивно (`useAtomSet(…,
+ * { mode: "promiseExit" })`), а не как реактивный запрос: страницы копятся в
+ * состоянии самой вкладки (`LogsTab.tsx`), `reactivityKeys` ей не нужны.
+ */
+export const adminLogsListAtom = Api.mutation("admin.logs.list");
 
 /** `_tag` типизированной ошибки RPC (`Unauthorized`, `Forbidden`, `SteamUnavailable`, `RpcClientError`…). */
 export const errorTag = (cause: Cause.Cause<{ readonly _tag: string }>) =>

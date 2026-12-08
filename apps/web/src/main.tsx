@@ -18,6 +18,7 @@ import {
 } from "./routes/app";
 import { downloadRoute } from "./routes/download";
 import { indexRoute } from "./routes/index";
+import { launchRoute } from "./routes/launch.$appId";
 import { libraryRoute } from "./routes/library";
 import { loginRoute } from "./routes/login";
 import {
@@ -36,6 +37,7 @@ const routeTree = rootRoute.addChildren([
   profileRoute,
   downloadRoute,
   sessionRoute,
+  launchRoute,
   adminRoute,
   appRoute.addChildren([
     appIndexRoute,

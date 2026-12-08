@@ -116,7 +116,12 @@ export const makeFakeHub = () => {
   const state: {
     dropSends: boolean;
     refuse: (workerId: string, command: AgentCommand) => boolean;
-  } = { dropSends: false, refuse: () => false };
+    /** Ответ `requestLogFlush` на следующий вызов (спека §«Загрузка облачного сервера»). */
+    flush: "wait" | "go";
+    flushed: Array<string>;
+    /** Воркеры, для которых реально был вызван `requestLogFlush` (итоговое ревью I1). */
+    flushCalls: Array<string>;
+  } = { dropSends: false, refuse: () => false, flush: "go", flushed: [], flushCalls: [] };
   const events = Effect.runSync(PubSub.unbounded<AgentHubEvent>());
   const hub: AgentHubShape = {
     send: (workerId, command) =>
@@ -139,6 +144,13 @@ export const makeFakeHub = () => {
     subscribe: PubSub.subscribe(events),
     connect: () => Stream.die("fake hub"),
     report: () => Effect.die("fake hub"),
+    requestLogFlush: (workerId) => {
+      state.flushCalls.push(workerId);
+      return Effect.succeed(state.flush);
+    },
+    logsFlushed: (_clientId, flushId) => {
+      state.flushed.push(flushId);
+    },
   };
   return { hub, infos, sent, state };
 };
@@ -400,6 +412,8 @@ export interface FakeServer {
   metadata: Readonly<Record<string, string>>;
   volumeIds: ReadonlyArray<string>;
   request: CreateServerRequest;
+  /** Текст, который вернёт `consoleOutput` (пусто по умолчанию, тест пишет через `setConsole`). */
+  console: string;
 }
 
 /** Методы `Selectel`, у которых фейк умеет подменять ответ ошибкой. */
@@ -506,6 +520,7 @@ export const makeFakeSelectel = () => {
           metadata: request.metadata,
           volumeIds: [volumeId],
           request,
+          console: "",
         });
         return { id };
       }),
@@ -580,6 +595,8 @@ export const makeFakeSelectel = () => {
     floatingIpQuota: () => call("floatingIpQuota", [], () => state.quota),
     ensureInfra: (tag) => call("ensureInfra", [tag], () => fakeInfra),
     tokenExpiresAt: () => call("tokenExpiresAt", [], () => state.tokenExpiresAt),
+    consoleOutput: (id) =>
+      call("consoleOutput", [id], () => servers.get(id)?.console ?? ""),
   };
 
   return {
@@ -597,6 +614,12 @@ export const makeFakeSelectel = () => {
       if (server === undefined) throw new Error(`fake selectel: нет сервера ${id}`);
       server.status = status;
       server.fault = fault;
+    },
+    /** Текст консоли, который вернёт `consoleOutput`. */
+    setConsole: (id: string, text: string) => {
+      const server = servers.get(id);
+      if (server === undefined) throw new Error(`fake selectel: нет сервера ${id}`);
+      server.console = text;
     },
     /** Вызовы метода `method` в порядке поступления (аргументы). */
     callsOf: (method: FakeSelectelMethod) =>

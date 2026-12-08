@@ -6,9 +6,9 @@
 // объекты в нём напрямую через реальные методы `Selectel` (как это делал бы
 // упавший на середине `createServer`/`createFloatingIp` оркестратор).
 import { describe, expect, it } from "bun:test";
-import { cloudServers, Db, workerCredentials } from "@cg/db";
+import { cloudServers, Db, logs, workerCredentials } from "@cg/db";
 import { eq } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Logger, References } from "effect";
 import * as CloudScaler from "../src/cloud/CloudScaler";
 import { CLOUD_ZONE } from "../src/cloud/cloudRows";
 import { reconcile } from "../src/cloud/reconcile";
@@ -380,6 +380,53 @@ describe("reconcile", () => {
         yield* reconcile(T0, TAG);
 
         expect(sel.callsOf("listServers")).toHaveLength(1);
+      }),
+    ));
+
+  it("orphan server console is captured before delete", () =>
+    runReconcile((sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const selectel = yield* Selectel;
+        const req = orderReq({ "cg-managed": TAG, "cg-server": crypto.randomUUID() });
+        const server = yield* selectel.createServer(req);
+        sel.setConsole(server.id, "10:15:02 + docker pull image\n");
+
+        yield* reconcile(T0, TAG);
+
+        const rows = yield* db.select().from(logs).where(eq(logs.cloudServer, req.name));
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.message).toBe("+ docker pull image");
+        expect(sel.state.servers.has(server.id)).toBe(false);
+      }),
+    ));
+
+  // Важно 2 (раунд 1 ревью): defect при записи консоли (NUL-байт в строке —
+  // Postgres не хранит его в text, insertBootLines падает дефектом) не должен
+  // прервать весь проход сверки — captureBootConsole сам ловит дефект, так
+  // что сирота всё равно удаляется.
+  it("orphan server is still deleted when its console fails to store", () =>
+    runReconcile((sel) =>
+      Effect.gen(function* () {
+        const selectel = yield* Selectel;
+        const req = orderReq({ "cg-managed": TAG, "cg-server": crypto.randomUUID() });
+        const server = yield* selectel.createServer(req);
+        // NUL-байт — Postgres не хранит его в `text`, вставка падает дефектом
+        // внутри `insertBootLines`: настоящий сбой записи, а не выдуманный.
+        sel.setConsole(server.id, "10:15:02 bad\u0000byte\n");
+
+        const logged: Array<ReadonlyArray<unknown>> = [];
+        const capture = Logger.make(({ message }) => {
+          logged.push(Array.isArray(message) ? message : [message]);
+        });
+
+        yield* reconcile(T0, TAG).pipe(
+          Effect.provide(Logger.layer([capture])),
+          Effect.provideService(References.MinimumLogLevel, "Warn"),
+        );
+
+        expect(logged.some((m) => m[0] === "Cloud console store failed")).toBe(true);
+        expect(sel.state.servers.has(server.id)).toBe(false);
       }),
     ));
 });

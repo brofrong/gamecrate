@@ -47,6 +47,7 @@ import {
 import { DateTime, Effect } from "effect";
 import { loadSessionSettings } from "../admin/settings";
 import * as EgsRepo from "../library/EgsRepo";
+import * as CloudRepo from "../library/CloudRepo";
 import * as StageNorms from "./StageNorms";
 
 // Состояния в `@cg/db` и `@cg/rpc` — один и тот же список строк.
@@ -97,6 +98,7 @@ const sessionWithGame = {
   queueEtaMinutes: sessions.queueEtaMinutes,
   queueCloudSince: sessions.queueCloudSince,
   limitGraceUntil: sessions.limitGraceUntil,
+  stopRequestedAt: sessions.stopRequestedAt,
 };
 
 type SessionWithGame = {
@@ -119,10 +121,21 @@ type SessionWithGame = {
   readonly queueEtaMinutes: number | null;
   readonly queueCloudSince: Date | null;
   readonly limitGraceUntil: Date | null;
+  readonly stopRequestedAt: Date | null;
 };
 
-/** Сессии с названием игры, отобранные по `where`. */
-const selectSessions = (where: SQL | undefined) =>
+/**
+ * Сессии с названием игры, отобранные по `where`. Экспортирована только ради
+ * `session.test.ts` (`watchActive ignores another user's sessions`): тест
+ * подсчитывает по аргументу `where`, сколько раз на самом деле читалось
+ * активное представление конкретного пользователя — иначе отличить "фильтр
+ * `isOwnSession` отбросил чужое уведомление" от "отбросил `changesWith`,
+ * потому что значение не изменилось" нельзя: `activeView`/`activeRow` как
+ * JS-функции вызываются один раз при подписке (строят Effect), а повторные
+ * чтения по уведомлениям — это повторный запуск того же Effect, и видно их
+ * только на этом уровне. Поведение не меняется, только видимость.
+ */
+export const selectSessions = (where: SQL | undefined) =>
   Effect.gen(function* () {
     const db = yield* Db;
     return yield* db
@@ -337,6 +350,22 @@ const limitOf = (row: SessionWithGame, now: Date) =>
     } satisfies SessionLimitView;
   });
 
+/**
+ * `SessionView.installExpected`: только в `queued` без своей задачи установки
+ * (`installJobId === null` — пока задачи нет, оркестратор решит на своём
+ * тике), когда облачный статус игры (`CloudRepo.cloudStatuses`) не `Ready` —
+ * почти наверняка перед запуском придётся ставить игру. Своя игра всегда
+ * `Ready` → `false`. Запрос к `cloudStatuses` делается только для `queued` —
+ * в остальных состояниях он не нужен (`toView` синхронно читает строку в
+ * других случаях).
+ */
+const installExpectedOf = (row: SessionWithGame) =>
+  Effect.gen(function* () {
+    if (row.state !== "queued" || row.installJobId !== null) return false;
+    const statuses = yield* CloudRepo.cloudStatuses([row.appId]);
+    return CloudRepo.cloudStatusOf(statuses, row.appId)._tag !== "Ready";
+  });
+
 /** `SessionView` из строки: игровое время и (в `idle_warning`) срок автозакрытия. */
 const toView = (row: SessionWithGame) =>
   Effect.gen(function* () {
@@ -371,6 +400,8 @@ const toView = (row: SessionWithGame) =>
       createdAt: row.createdAt.toISOString(),
       queue: yield* queueOf(row),
       limit: yield* limitOf(row, now),
+      stopRequested: row.stopRequestedAt !== null,
+      installExpected: yield* installExpectedOf(row),
     } satisfies SessionView;
   });
 
@@ -408,6 +439,26 @@ export const ownView = (
       and(eq(sessions.id, sessionId), eq(sessions.userId, userId)),
     );
     return row === undefined ? undefined : yield* toView(row);
+  }).pipe(Effect.orDie);
+
+/**
+ * Принадлежит ли сессия пользователю (в любом состоянии, в т. ч. уже
+ * терминальном) — чтобы `session.watchActive` отличал свои уведомления
+ * `SessionEvents` от чужих. Формат id неверный — заведомо `false`, БД не
+ * спрашиваем.
+ */
+export const isOwnSession = (
+  userId: string,
+  sessionId: string,
+): Effect.Effect<boolean, never, Db> =>
+  Effect.gen(function* () {
+    if (!isSessionId(sessionId)) return false;
+    const db = yield* Db;
+    const [row] = yield* db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)));
+    return row !== undefined;
   }).pipe(Effect.orDie);
 
 /** Пользователь заблокирован администратором (`admin.users.setBlocked`). */

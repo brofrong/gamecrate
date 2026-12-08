@@ -37,24 +37,14 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}): SessionVie
   createdAt: "2026-11-11T10:00:00.000Z",
   queue: null,
   limit: null,
+  stopRequested: false,
+  installExpected: false,
   ...patch,
 });
 
 type Active = AsyncResult.AsyncResult<SessionView | null, { readonly _tag: string }>;
-/**
- * `session.active`: начальное значение задаёт `initialValues`, а перезапрос
- * (`useAtomRefresh` → `invalidate`) заново зовёт `read` — он считает перезапросы и
- * отдаёт то, что тест положил в `activeOnRefetch` (сервер после конца сессии).
- */
-let activeReads = 0;
-let activeOnRefetch: Active = AsyncResult.initial();
-const activeSessionAtom = Atom.writable(
-  (): Active => {
-    activeReads += 1;
-    return activeOnRefetch;
-  },
-  (ctx, value: Active) => ctx.setSelf(value),
-);
+/** `session.watchActive`: сейчас живой поток, начальное значение задаёт `initialValues`. */
+const activeSessionAtom = Atom.make<Active>(AsyncResult.initial());
 /** `auth.me`: QueueWatcher работает только для вошедшего пользователя (M6). */
 const meAtom = Atom.make<
   AsyncResult.AsyncResult<{ readonly id: string }, { readonly _tag: string }>
@@ -153,8 +143,6 @@ const originalHidden = Object.getOwnPropertyDescriptor(
 
 afterEach(() => {
   heartbeatCalls = [];
-  activeReads = 0;
-  activeOnRefetch = AsyncResult.initial();
   delete (globalThis as { Notification?: unknown }).Notification;
   delete (globalThis as { AudioContext?: unknown }).AudioContext;
   if (originalHidden) Object.defineProperty(document, "hidden", originalHidden);
@@ -319,7 +307,10 @@ describe("QueueWatcher", () => {
     expect(audio.calls).toBe(0);
   });
 
-  it("after the watched session turns terminal: re-fetches session.active and stops heartbeating it", () => {
+  it("stops heartbeating once the watched session turns terminal", () => {
+    // `activeSessionAtom` теперь живой поток `session.watchActive` — сервер сам
+    // пришлёт `null` по нему, `QueueWatcher` больше не перезапрашивает его вручную
+    // (раньше здесь проверялся перезапрос `session.active`).
     jest.useFakeTimers();
     try {
       const apiRef: { set?: (v: SessionView) => void } = {};
@@ -336,15 +327,11 @@ describe("QueueWatcher", () => {
       );
       act(() => jest.advanceTimersByTime(0));
       expect(heartbeatCalls.length).toBe(1);
-      const readsBefore = activeReads;
 
-      // Сервер после конца сессии: активной нет.
-      activeOnRefetch = AsyncResult.success(null);
       act(() =>
         apiRef.set?.(view("ended", { failReason: "Часы закончились" })),
       );
       act(() => jest.advanceTimersByTime(0));
-      expect(activeReads).toBeGreaterThan(readsBefore);
 
       const beatsAtEnd = heartbeatCalls.length;
       act(() => jest.advanceTimersByTime(20_000));

@@ -2,8 +2,14 @@
 // недавно») и `TrendingPage` («В тренде»): активная сессия пользователя, запуск
 // новой («Играть») и переход к активной («Вернуться в игру»). Ошибки
 // `session.start` разбирает `reportStartError` — его же зовёт «Играть снова»
-// на экране сессии.
-import { accessDeniedReason, noMinutesReason, noServerReason } from "@cg/rpc";
+// на экране сессии. Пока прошлая сессия завершается, «Играть» ведёт на
+// `/launch/$appId` — новая игра дождётся её конца и стартует сама.
+import {
+  accessDeniedReason,
+  isFinishing,
+  noMinutesReason,
+  noServerReason,
+} from "@cg/rpc";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Exit } from "effect";
@@ -62,6 +68,11 @@ export function usePlaySession() {
     void navigate({ to: "/session/$id", params: { id } });
 
   const onPlay = async (appId: number) => {
+    // `session.start` вернул бы ту же завершающуюся сессию — ждём её конца там.
+    if (activeSession && isFinishing(activeSession)) {
+      void navigate({ to: "/launch/$appId", params: { appId } });
+      return;
+    }
     setStartingAppId(appId);
     const exit = await start(startSessionArgs(appId));
     setStartingAppId(null);

@@ -28,7 +28,7 @@ import {
   snapshotGamepads,
   useInputActivity,
 } from "../src/lib/inputActivity";
-import { playAgain } from "../src/routes/session.$id";
+import { exitSession, playAgain } from "../src/routes/session.$id";
 import { startSessionArgs } from "../src/rpc";
 
 const sessionId = "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b";
@@ -52,6 +52,8 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}) =>
     createdAt: "2026-10-17T10:00:00.000Z",
     queue: null,
     limit: null,
+    stopRequested: false,
+    installExpected: false,
     ...patch,
   }) satisfies SessionView;
 
@@ -141,9 +143,14 @@ describe("session", () => {
     expect(screen.getByText("Сессия закроется через 1:31")).toBeTruthy();
     idle.unmount();
 
-    const stopping = renderPlayer(view("stopping"));
+    const onLibraryStopping = mock(() => {});
+    const stopping = renderPlayer(view("stopping"), {
+      onLibrary: onLibraryStopping,
+    });
     expect(screen.getByText("Сохраняем прогресс…")).toBeTruthy();
     expect(streamFrame(stopping.container)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "В библиотеку" }));
+    expect(onLibraryStopping).toHaveBeenCalledTimes(1);
     stopping.unmount();
 
     const installing = renderPlayer(
@@ -288,6 +295,63 @@ describe("session", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "готово (фейк)" }));
     expect(onPlayAgain).toHaveBeenCalledTimes(1);
+  });
+
+  describe("exitSession (route-level onExit)", () => {
+    it("exit navigates to the library at once and still sends session.stop", async () => {
+      let resolveStop: (
+        exit: Exit.Exit<void, { readonly _tag: string }>,
+      ) => void = () => {};
+      const stop = mock(
+        () =>
+          new Promise<Exit.Exit<void, { readonly _tag: string }>>((resolve) => {
+            resolveStop = resolve;
+          }),
+      );
+      const navigate = mock((_to: unknown) => {});
+
+      exitSession(sessionId, { stop, navigate });
+
+      // Переход в библиотеку — сразу, не дожидаясь ответа `session.stop`.
+      expect(navigate).toHaveBeenCalledWith({ to: "/app" });
+      expect(stop).toHaveBeenCalledWith({ payload: { sessionId } });
+
+      resolveStop(Exit.succeed(undefined));
+      await Bun.sleep(0);
+    });
+
+    it("shows a toast on a generic stop error, after the library navigation already happened", async () => {
+      const toastError = spyOn(toast, "error").mockImplementation(
+        () => "" as never,
+      );
+      const stop = mock(async () => Exit.fail({ _tag: "Boom" } as const));
+      const navigate = mock((_to: unknown) => {});
+
+      exitSession(sessionId, { stop, navigate });
+      expect(navigate).toHaveBeenCalledWith({ to: "/app" });
+      await Bun.sleep(0);
+
+      expect(toastError).toHaveBeenCalledWith(
+        "Не удалось завершить игру. Попробуйте ещё раз.",
+      );
+      toastError.mockRestore();
+    });
+
+    it("sends the user home on Unauthorized", async () => {
+      const assign = spyOn(window.location, "assign").mockImplementation(
+        () => {},
+      );
+      const stop = mock(async () =>
+        Exit.fail({ _tag: "Unauthorized" } as const),
+      );
+      const navigate = mock((_to: unknown) => {});
+
+      exitSession(sessionId, { stop, navigate });
+      await Bun.sleep(0);
+
+      expect(assign).toHaveBeenCalledWith("/");
+      assign.mockRestore();
+    });
   });
 
   describe("playAgain (route-level handler behind onPlayAgain)", () => {

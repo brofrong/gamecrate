@@ -1,6 +1,6 @@
 // Общие заготовки тестов агента: конфиг и «пустой» DockerClient.
 import type { SteamLoginSeed } from "@cg/rpc";
-import { Effect, Option, Redacted } from "effect";
+import { Effect, Option, Redacted, Stream } from "effect";
 import type { AgentConfigValues } from "../src/config";
 import type { DockerClientShape } from "../src/DockerClient";
 import { singleFileTar } from "../src/profile/codec";
@@ -62,6 +62,7 @@ export const unusedDocker: DockerClientShape = {
   archiveSize: unused("archiveSize"),
   stats: unused("stats"),
   top: unused("top"),
+  logLines: () => Stream.empty,
 };
 
 /**

@@ -55,11 +55,13 @@ const sessionWatchAtom = Atom.family((_sessionId: string) =>
 // на время своего прогона подставляет сюда ошибку и возвращает `null` в `finally`,
 // чтобы не задеть остальные тесты файла.
 let startSessionFailure: { readonly _tag: string } | null = null;
-const startSessionAtom = Atom.fn((_arg: unknown) =>
-  startSessionFailure !== null
+let startSessionCalls = 0;
+const startSessionAtom = Atom.fn((_arg: unknown) => {
+  startSessionCalls += 1;
+  return startSessionFailure !== null
     ? Effect.fail(startSessionFailure)
-    : Effect.succeed({ id: "stub-session" }),
-);
+    : Effect.succeed({ id: "stub-session" });
+});
 const refreshLibraryAtom = Atom.fn(() =>
   Effect.succeed({
     _tag: "Ready",
@@ -261,6 +263,51 @@ describe("GamePage", () => {
       startSessionFailure = null;
       toastError.mockRestore();
     }
+  });
+
+  it("play on a finishing session goes to the launch wait", async () => {
+    // Прошлая сессия (другой игры) уже завершается: `session.start` вернул бы её же —
+    // «Играть» ведёт на `/launch/<appId>`, где новая игра дождётся конца прошлой.
+    const finishing: SessionView = {
+      id: "old-session",
+      appId: 1900000001,
+      gameName: "Ocarina of Time",
+      state: "playing",
+      streamReady: true,
+      failReason: null,
+      idleDeadline: null,
+      installPercent: null,
+      stage: "visible",
+      installStage: null,
+      hadInstall: false,
+      timing: null,
+      playedSeconds: 60,
+      previousPlayedAt: null,
+      createdAt: "2026-12-07T09:00:00.000Z",
+      queue: null,
+      limit: null,
+      stopRequested: true,
+      installExpected: false,
+    };
+    startSessionCalls = 0;
+    const router = testRouter(<GamePage appId={1086940} />);
+    render(
+      <RegistryProvider
+        initialValues={[
+          [gameAtom(1086940), AsyncResult.success(view())],
+          [activeSessionAtom, AsyncResult.success(finishing)],
+        ]}
+      >
+        <RouterProvider router={router} />
+      </RegistryProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Играть: Baldur's Gate 3" }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/launch/1086940"),
+    );
+    expect(startSessionCalls).toBe(0);
   });
 
   it("unavailable game: «Играть» disabled with the no-server reason", async () => {

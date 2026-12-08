@@ -63,6 +63,37 @@ export const playAgain = async (
   reportStartError(errorTag(exit.cause));
 };
 
+/**
+ * `onExit` для `Player`/«Отменить» на экране загрузки: сразу переводит игрока в
+ * библиотеку, не дожидаясь ответа `session.stop` (§5 — мгновенный выход). Карточка
+ * активной сессии (живой поток `activeSessionAtom`, задача 4) сама покажет
+ * «завершается…», когда сервер получит запрос на остановку — обновлять вручную
+ * не нужно. `SessionNotFound` — сессия уже закончилась, тоже не ошибка.
+ * Выделена в чистую функцию по тому же принципу, что и `playAgain`: тест
+ * подаёт фейковые `stop`/`navigate` без рендера всего маршрута.
+ */
+export const exitSession = (
+  sessionId: string,
+  deps: {
+    readonly stop: (args: {
+      payload: { sessionId: string };
+    }) => Promise<Exit.Exit<void, { readonly _tag: string }>>;
+    readonly navigate: (to: { readonly to: "/app" }) => void;
+  },
+): void => {
+  deps.navigate({ to: "/app" });
+  void deps.stop({ payload: { sessionId } }).then((exit) => {
+    if (Exit.isSuccess(exit)) return;
+    const stopTag = errorTag(exit.cause);
+    if (stopTag === "SessionNotFound") return;
+    if (stopTag === "Unauthorized") {
+      window.location.assign("/");
+      return;
+    }
+    toast.error("Не удалось завершить игру. Попробуйте ещё раз.");
+  });
+};
+
 /** Пауза перед переподпиской на `session.watch` после обрыва сокета. */
 const RESUBSCRIBE_MS = 2_000;
 
@@ -166,17 +197,10 @@ function SessionPage() {
     beatNow();
   }, [input, beatNow]);
 
-  const onExit = useCallback(async () => {
-    const exit = await stop({ payload: { sessionId: id } });
-    if (Exit.isSuccess(exit)) return;
-    const stopTag = errorTag(exit.cause);
-    if (stopTag === "SessionNotFound") return;
-    if (stopTag === "Unauthorized") {
-      window.location.assign("/");
-      return;
-    }
-    toast.error("Не удалось завершить игру. Попробуйте ещё раз.");
-  }, [stop, id]);
+  const onExit = useCallback(
+    () => exitSession(id, { stop, navigate: (to) => void navigate(to) }),
+    [stop, id, navigate],
+  );
 
   const onPlayAgain = useCallback(async () => {
     if (view === undefined) return;
@@ -207,7 +231,7 @@ function SessionPage() {
     <>
       <Player
         view={view}
-        onExit={() => void onExit()}
+        onExit={onExit}
         onHere={onHere}
         onLibrary={toLibrary}
         onFrameLoad={input.attachFrame}

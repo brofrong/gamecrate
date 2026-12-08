@@ -14,6 +14,8 @@ import type { CloudProviderStatus, CloudSettings } from "@cg/rpc";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { randomBytes } from "node:crypto";
+import { AgentHub } from "../AgentHub";
+import { captureBootConsole } from "./bootConsole";
 import { Selectel, SelectelError } from "./Selectel";
 import { userData } from "./userData";
 
@@ -36,6 +38,14 @@ export interface TickContext {
   readonly tag: string;
   readonly publicUrl: string;
   readonly status: MutableStatus;
+  /**
+   * Что уже сделано в этом тике по строке — переживает тик (живёт в
+   * `CloudScaler.layer` рядом со `startedAt`), чтобы не повторять за каждый
+   * тик: `console:<rowId>` — консоль уже прочитана перед удалением (Nova
+   * может удалять сервер несколько тиков подряд), `postponed:<rowId>` —
+   * предупреждение «delete postponed» уже написано для этой строки.
+   */
+  readonly memo: Set<string>;
 }
 
 /** Ошибки, после которых в Selectel идти бесполезно: нет учётных данных или доступа. */
@@ -95,7 +105,7 @@ export const createBackoffMs = (failures: number): number =>
  * ждёт удаления (удаляется она только в следующем тике). Одной транзакцией.
  */
 export const failRow = (
-  row: Pick<CloudRow, "id" | "workerId">,
+  row: Pick<CloudRow, "id" | "workerId" | "name" | "state">,
   reason: string,
 ): Effect.Effect<void, never, Db> =>
   Effect.gen(function* () {
@@ -113,6 +123,11 @@ export const failRow = (
             .where(eq(workers.id, row.workerId));
       }),
     );
+    yield* Effect.logWarning("Cloud server failed", {
+      name: row.name,
+      reason,
+      state: row.state,
+    });
   }).pipe(Effect.orDie);
 
 /** Вид ошибки Selectel (`SelectelError.kind`) — пишется в `status.errorKind`. */
@@ -153,7 +168,7 @@ export const recordCreateFailure = (
 /** `failRow` + `recordCreateFailure`: сервер не поднялся — строка `failed` и пауза. */
 export const failCreating = (
   ctx: TickContext,
-  row: Pick<CloudRow, "id" | "workerId">,
+  row: Pick<CloudRow, "id" | "workerId" | "name" | "state">,
   reason: string,
   kind: SelectelErrorKind,
 ): Effect.Effect<void, never, Db> =>
@@ -161,6 +176,46 @@ export const failCreating = (
     failRow(row, reason),
     recordCreateFailure(ctx, row.id, kind, reason),
   );
+
+/**
+ * Перед первым шагом удаления (спека §«Загрузка облачного сервера»): дать
+ * агенту (если он есть) дослать уже накопленные логи — `AgentHub.requestLogFlush`
+ * сам решает, ждать ли ("wait") или можно продолжать ("go": нет соединения,
+ * нет этой возможности у агента, таймаут дождались); запрашивается только
+ * один раз на строку (`memo` с ключом `flushed:<rowId>`) — иначе после
+ * `deleteServer` Nova удаляет сервер асинхронно, и следующий тик видит
+ * тот же сервер и тот же hub-коннекшен ещё живым (Bun закрывает мёртвый
+ * socket только по ping/idle-таймауту), и просит повторный флаш, который
+ * ждёт все 30 с `LOG_FLUSH_TIMEOUT` и пишет ложное «Log flush timed out»
+ * (итоговое ревью, Important I1). Затем, один раз на строку (`console:<rowId>`,
+ * переживает только текущий запуск оркестратора — после перезапуска строка,
+ * которую Nova ещё удаляет, прочитается заново, это не вредит,
+ * `insertBootLines` дедуплицирует), прочитать консоль — последний шанс
+ * увидеть, что происходило на сервере, если агент так и не подключился или
+ * подключился, но не успел ничего отправить. `false` — подождать ещё: тик
+ * не блокируется, следующая попытка — через `CLOUD_INTERVAL`.
+ */
+export const prepareDelete = (
+  ctx: TickContext,
+  row: CloudRow,
+): Effect.Effect<boolean, never, Db | Selectel | AgentHub> =>
+  Effect.gen(function* () {
+    if (row.workerId !== null) {
+      const flushedKey = `flushed:${row.id}`;
+      if (!ctx.memo.has(flushedKey)) {
+        const hub = yield* AgentHub;
+        if ((yield* hub.requestLogFlush(row.workerId, ctx.now)) === "wait")
+          return false;
+        ctx.memo.add(flushedKey);
+      }
+    }
+    const key = `console:${row.id}`;
+    if (!ctx.memo.has(key) && row.osServerId !== null) {
+      yield* captureBootConsole(row.name, row.osServerId, ctx.now);
+      ctx.memo.add(key);
+    }
+    return true;
+  });
 
 /**
  * Удаление строки `failed`/`deleting` (спека «Удаление»), по шагу за тик,
@@ -178,10 +233,14 @@ export const teardown = (ctx: TickContext, row: CloudRow) =>
     const selectel = yield* Selectel;
     const { now } = ctx;
     if (row.workerId !== null && (yield* workerBusy(row.workerId))) {
-      yield* Effect.logWarning("Cloud server has work, delete postponed", {
-        rowId: row.id,
-        workerId: row.workerId,
-      });
+      const postponedKey = `postponed:${row.id}`;
+      if (!ctx.memo.has(postponedKey)) {
+        ctx.memo.add(postponedKey);
+        yield* Effect.logWarning("Cloud server has work, delete postponed", {
+          rowId: row.id,
+          workerId: row.workerId,
+        });
+      }
       return;
     }
     if (row.deletingAt === null)
@@ -189,6 +248,8 @@ export const teardown = (ctx: TickContext, row: CloudRow) =>
         .update(cloudServers)
         .set({ deletingAt: now })
         .where(eq(cloudServers.id, row.id));
+
+    if (!(yield* prepareDelete(ctx, row))) return;
 
     const volumeIds = new Set<string>();
     if (row.volumeId !== null) volumeIds.add(row.volumeId);
@@ -325,7 +386,10 @@ export const createServer = (
       Effect.as(true),
       Effect.catch((error) =>
         Effect.gen(function* () {
-          yield* failRow({ id, workerId }, error.message);
+          yield* failRow(
+            { id, workerId, name, state: "creating" },
+            error.message,
+          );
           if (isFatal(error)) return yield* Effect.fail(error);
           yield* recordCreateFailure(ctx, id, error.kind, error.message);
           return false;

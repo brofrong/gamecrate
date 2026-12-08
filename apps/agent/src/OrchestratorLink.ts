@@ -15,6 +15,8 @@ import {
   type AgentConnect,
   type AgentReport,
   AgentRpcs,
+  LOG_BATCH_MAX_LINES,
+  LOGS_CAPABILITY,
 } from "@cg/rpc";
 import { BunSocket } from "@effect/platform-bun";
 import {
@@ -28,11 +30,13 @@ import {
   Option,
   Queue,
   Redacted,
+  Semaphore,
   Stream,
 } from "effect";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { AgentConfig } from "./config";
 import { Installer } from "./Installer";
+import { LogSink } from "./logs/LogSink";
 import { ProfileCommitter } from "./profile/ProfileCommitter";
 import { SessionSupervisor } from "./SessionSupervisor";
 import { TunnelClient } from "./TunnelClient";
@@ -72,6 +76,15 @@ export const isUnauthorized = (exit: Exit.Exit<unknown, unknown>): boolean =>
       (error as { readonly _tag?: unknown })._tag === "AgentUnauthorized",
   );
 
+/**
+ * Старый оркестратор не знает RPC `agent.logs` — его `RpcServer` падает
+ * дефектом с этим текстом (неизвестный тег запроса), а не типизированной
+ * ошибкой `AgentNotConnected`: отличить «агент логи не умеет слать» от
+ * «отвалилась связь» можно только по тексту причины.
+ */
+export const isUnknownRpc = (cause: Cause.Cause<unknown>): boolean =>
+  Cause.pretty(cause).includes("Unknown request tag");
+
 export const run = Effect.gen(function* () {
   const config = yield* AgentConfig;
   const supervisor = yield* SessionSupervisor;
@@ -79,6 +92,7 @@ export const run = Effect.gen(function* () {
   const committer = yield* ProfileCommitter;
   const monitor = yield* WorkerMonitor;
   const tunnels = yield* TunnelClient;
+  const sink = yield* LogSink;
   /**
    * Каналы тоннелей — в scope слоя, а не соединения: WebSocket стрима живёт
    * всю игру и не должен рваться из-за переподключения команд.
@@ -138,6 +152,7 @@ export const run = Effect.gen(function* () {
       installs: installer.running(),
       hardware,
       versions,
+      capabilities: [LOGS_CAPABILITY],
     };
     yield* Effect.logInfo("Connecting to orchestrator", {
       url: config.orchestratorUrl,
@@ -145,6 +160,132 @@ export const run = Effect.gen(function* () {
       roles: payload.roles,
       installs: payload.installs,
     });
+
+    /**
+     * Отправка логов (`agent.logs`) — отдельный RPC от отчётов (спека:
+     * пачки строк не должны стоять в одной очереди с отчётами и задерживать
+     * их). `sendLock` не даёт фоновому циклу `shipLogs` и команде `FlushLogs`
+     * слать пачки одновременно — иначе они могли бы перемешаться на одном
+     * WebSocket, и последняя пачка с `flushed` перестала бы быть последней.
+     */
+    const sendLock = yield* Semaphore.make(1);
+    /** Старый оркестратор не умеет `agent.logs` — отправка выключена до переподключения. */
+    let logsDisabled = false;
+
+    /**
+     * `"disabled"` — оркестратор не знает `agent.logs` (отправка выключена
+     * этим самым вызовом, предупреждение надо залогировать один раз);
+     * `"skip"` — отправка уже была выключена раньше, этот вызов ничего не
+     * брал из `sink` и не слал (чтобы не терять строки без предупреждения
+     * на каждом тике); `"retry"` — отказ не по причине незнакомого RPC,
+     * строки возвращены в `sink`, стоит подождать перед следующей попыткой.
+     */
+    type SendOutcome = "ok" | "disabled" | "retry" | "skip";
+
+    /**
+     * Взять из `sink` очередную пачку (не больше `max`) и отправить одним
+     * RPC-вызовом. Взятие, вызов и, при отказе, возврат строк в `sink` —
+     * одна непрерываемая операция: `Effect.exit(...).pipe(Effect.flatMap(...))`
+     * (как было раньше) не гарантирует, что `putBack` выполнится при
+     * прерывании (обрыв соединения, пока `agent.logs` висит без ответа) —
+     * continuation после `flatMap` сам является точкой, которую можно
+     * прервать, и может не запуститься вовсе, унеся пачку безвозвратно
+     * (ревью round 1, finding #1). `sink.take()` — первая синхронная
+     * инструкция внутри маски, без зазора перед ней, где взятые строки уже
+     * нельзя потерять. Прерываемый — только сам RPC-вызов (`restore`),
+     * иначе переподключение ждало бы ответа оркестратора до 5 с.
+     *
+     * Пустую пачку не шлём вовсе — кроме самого последнего вызова
+     * `FlushLogs` (`flushId` задан и строк больше не осталось): туда нужно
+     * доставить метку `flushed`, даже если новых строк с прошлой пачки нет.
+     */
+    const takeAndSend = (
+      max: number,
+      flushId?: string,
+    ): Effect.Effect<{
+      readonly outcome: SendOutcome;
+      readonly wasLast: boolean;
+    }> =>
+      Effect.gen(function* () {
+        if (logsDisabled)
+          return { outcome: "skip" as SendOutcome, wasLast: false };
+        return yield* Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            const lines = sink.take(max);
+            const wasLast = sink.pending() === 0;
+            const isFlushMarker = flushId !== undefined && wasLast;
+            if (lines.length === 0 && !isFlushMarker)
+              return { outcome: "ok" as SendOutcome, wasLast };
+            return yield* restore(
+              client["agent.logs"]({
+                lines,
+                ...(isFlushMarker && { flushed: flushId }),
+              }),
+            ).pipe(
+              Effect.matchCause({
+                onFailure: (cause) => {
+                  if (isUnknownRpc(cause)) {
+                    logsDisabled = true;
+                    return { outcome: "disabled" as SendOutcome, wasLast };
+                  }
+                  sink.putBack(lines);
+                  return { outcome: "retry" as SendOutcome, wasLast };
+                },
+                onSuccess: () => ({ outcome: "ok" as SendOutcome, wasLast }),
+              }),
+            );
+          }),
+        );
+      });
+
+    /** Один тик: пачка не больше `LOG_BATCH_MAX_LINES`. */
+    const shipTick = takeAndSend(LOG_BATCH_MAX_LINES).pipe(sendLock.withPermit);
+
+    /**
+     * Раз в 1 с или сразу же, если накопилась целая пачка. Предупреждение о
+     * выключении — только на самом переходе (outcome `"disabled"`, не
+     * `"skip"`), иначе оно бы повторялось на каждом тике. Ошибки тика
+     * поглощаются (не только трезво обработанные в `takeAndSend`, но и
+     * любой неожиданный дефект) — доставка логов не должна прерывать
+     * соединение.
+     */
+    const shipLogs = Effect.gen(function* () {
+      while (true) {
+        const result = yield* shipTick.pipe(
+          Effect.catchCause(() =>
+            Effect.succeed({ outcome: "ok" as SendOutcome, wasLast: true }),
+          ),
+        );
+        if (result.outcome === "disabled") {
+          yield* Effect.logWarning(
+            "Orchestrator does not accept logs, sending disabled until reconnect",
+          );
+        } else if (result.outcome === "retry") {
+          yield* Effect.sleep(Duration.seconds(5));
+        }
+        if (!logsDisabled && sink.pending() >= LOG_BATCH_MAX_LINES) continue;
+        yield* Effect.sleep(Duration.seconds(1));
+      }
+    });
+
+    /** `FlushLogs`: досылает всё накопленное, последняя (возможно пустая) пачка — с `flushed`. */
+    const flushLogs = (flushId: string) =>
+      Effect.gen(function* () {
+        while (!logsDisabled) {
+          const { outcome, wasLast } = yield* takeAndSend(
+            LOG_BATCH_MAX_LINES,
+            flushId,
+          );
+          if (outcome === "disabled") {
+            yield* Effect.logWarning(
+              "Orchestrator does not accept logs, sending disabled until reconnect",
+            );
+          } else if (outcome === "retry") {
+            yield* Effect.sleep(Duration.seconds(5));
+          }
+          if (wasLast) return;
+        }
+      }).pipe(sendLock.withPermit);
 
     const route = (command: AgentCommand) => {
       switch (command._tag) {
@@ -158,6 +299,8 @@ export const run = Effect.gen(function* () {
           return FiberSet.run(tunnelFibers, tunnels.open(command)).pipe(
             Effect.asVoid,
           );
+        case "FlushLogs":
+          return flushLogs(command.flushId);
         default:
           return supervisor.handle(command);
       }
@@ -174,11 +317,17 @@ export const run = Effect.gen(function* () {
                 ? command.sessionId
                 : "jobId" in command
                   ? command.jobId
-                  : command.appId,
+                  : "flushId" in command
+                    ? command.flushId
+                    : command.appId,
           },
         ).pipe(Effect.andThen(route(command))),
       ),
     );
+
+    // Доставка логов живёт весь скоуп соединения, но не входит в raceFirst —
+    // ошибка или зависание отправки не должно рвать соединение с командами.
+    yield* Effect.forkScoped(shipLogs);
 
     /**
      * Первый принятый отчёт соединения — признак, что оркестратор принял
@@ -246,4 +395,5 @@ export const layer: Layer.Layer<
   | ProfileCommitter
   | WorkerMonitor
   | TunnelClient
+  | LogSink
 > = Layer.effectDiscard(run.pipe(Effect.forkScoped));

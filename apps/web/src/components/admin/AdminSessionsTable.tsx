@@ -4,6 +4,8 @@
 // пока оценка места ещё не считалась («оцениваем…», тот же текст, что увидит игрок, см.
 // `global-constraints.md`), у остальных состояний — «—» (сессия сейчас не в очереди).
 import type { AdminSession } from "@cg/rpc";
+import { Link } from "@tanstack/react-router";
+import { logsLink } from "@/components/admin/logsSearch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,6 +72,7 @@ export function AdminSessionsTable({
             <th className={th}>Очередь</th>
             <th className={th}>Идёт</th>
             <th className={th}>Ввод</th>
+            <th className={th} aria-label="Логи" />
             {onStop && <th className={th} aria-label="Действия" />}
           </tr>
         </thead>
@@ -96,6 +99,20 @@ export function AdminSessionsTable({
                 {session.lastInputAt === null
                   ? "—"
                   : formatAgo(now - Date.parse(session.lastInputAt))}
+              </td>
+              <td className={cn(td, "whitespace-nowrap")}>
+                <Button variant="ghost" size="sm" asChild>
+                  <Link
+                    to="/admin"
+                    search={logsLink(
+                      { session: session.id },
+                      session.createdAt,
+                      session.endedAt,
+                    )}
+                  >
+                    Логи
+                  </Link>
+                </Button>
               </td>
               {onStop && (
                 <td className={cn(td, "text-right")}>
