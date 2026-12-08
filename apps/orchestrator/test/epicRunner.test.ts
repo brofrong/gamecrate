@@ -16,7 +16,7 @@ import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Redacted, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { EpicClient, EpicError, type EpicTokenSet } from "../src/epic/EpicClient";
-import { EpicRunner } from "../src/epic/EpicRunner";
+import { EpicRunner, MAX_ACTIVE_LOGINS } from "../src/epic/EpicRunner";
 import { EpicTokens } from "../src/epic/EpicTokens";
 import { seal } from "../src/Sealed";
 import { makeFakeEpicClient } from "./fakeEpicClient";
@@ -79,9 +79,16 @@ const run = <A, E>(body: Effect.Effect<A, E, Env>, clientLayer: Layer.Layer<Epic
 /** Раннер с коротким интервалом тика — все тесты продвигают время сами через `TestClock.adjust`. */
 const startRunner = () => Layer.build(EpicRunner.layerWith({ interval: "20 millis" }));
 
-/** Ждёт условие настоящим временем (не дольше ~1.5 c): `TestClock.adjust` отпускает виртуальный
- * сон в фоновом fiber'е, но его обращения к Postgres — настоящий async, которому нужно дать
- * настоящие же такты цикла событий, а не виртуальные. */
+/** Ждёт условие, на каждой непройденной попытке понемногу продвигая и `TestClock` (20 мс — тик
+ * раннера в тестах), и настоящее время (не дольше ~1.5 c всего): один большой `TestClock.adjust`
+ * перед `waitFor`, рассчитанный на то, чтобы разбудить сон фонового fiber'а, может случиться до
+ * того, как этот fiber успел этот сон зарегистрировать (он сначала пишет строку в Postgres —
+ * настоящий async — и только потом вызывает `Effect.sleep`); тогда сон считает себя от уже
+ * продвинутого времени, и штатного продвижения не хватает, чтобы его разбудить (Fix round 1,
+ * п. 4f). Маленький шаг на каждой итерации этого избежать не может: даже если несколько первых
+ * шагов происходят до регистрации сна (впустую), цикл просто продолжает добавлять время на
+ * следующих попытках, пока условие не выполнится. Шаг не делается, если условие уже выполнено —
+ * это не портит тесты, которые ожидают точных границ интервалов. */
 const waitFor = <A, E, R>(
   read: Effect.Effect<A, E, R>,
   done: (value: A) => boolean,
@@ -91,6 +98,7 @@ const waitFor = <A, E, R>(
     for (let i = 0; i < 300; i++) {
       const value = yield* read;
       if (done(value)) return value;
+      yield* TestClock.adjust("20 millis");
       yield* Effect.promise(() => Bun.sleep(5));
     }
     return yield* Effect.die(new Error(`timed out waiting for ${what}`));
@@ -183,6 +191,22 @@ const revocationExists = (id: string) =>
     return row !== undefined;
   });
 
+const revocationRow = (id: string) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const [row] = yield* db.select().from(epicRevocations).where(eq(epicRevocations.id, id));
+    if (row === undefined) return yield* Effect.die(new Error(`no revocation ${id}`));
+    return row;
+  });
+
+/** Прямая правка `retry_at` — как `updateAccountRaw` для `syncRequestedAt`: отодвигает отсрочку в
+ * прошлое без настоящего продвижения `TestClock` на 30 минут. */
+const updateRevocationRaw = (id: string, values: Partial<typeof epicRevocations.$inferInsert>) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db.update(epicRevocations).set(values).where(eq(epicRevocations.id, id));
+  });
+
 /** Число вызовов метода `name` фейка с первым аргументом — `Redacted`-значением `value` (например,
  * чтобы различить вызов `refresh` для разных пользователей по их refresh-токену). */
 const callsWithToken = (fake: ReturnType<typeof makeFakeEpicClient>, name: string, value: string): number =>
@@ -214,7 +238,9 @@ describe("EpicRunner", () => {
         expect(waiting.expiresAt).not.toBeNull();
 
         // interval(1 c), но не меньше MIN_POLL_INTERVAL (5 c) — первый опрос через 5 секунд.
-        yield* TestClock.adjust("5 seconds");
+        // Продвижение времени не делаем одним большим `adjust` перед `waitFor` (гонка с
+        // регистрацией сна в фоновом fiber'е, Fix round 1 п. 4f) — `waitFor` сам продвигает
+        // `TestClock` маленькими шагами на каждой непройденной попытке.
         const done = yield* waitFor(loginRow(loginId), (row) => row.state !== "waiting", "login outcome");
         expect(done.state).toBe("done");
         expect(done.reason).toBeNull();
@@ -250,7 +276,7 @@ describe("EpicRunner", () => {
         yield* TestClock.adjust("20 millis");
         yield* waitFor(loginRow(loginId), (row) => row.state !== "pending", "waiting pickup");
 
-        yield* TestClock.adjust("5 seconds");
+        // `waitFor` продвигает `TestClock` сам (Fix round 1 п. 4f) — без отдельного `adjust`.
         const row = yield* waitFor(loginRow(loginId), (row2) => row2.state !== "waiting", "login outcome");
         expect(row.state).toBe("expired");
         expect(row.reason).toBeNull();
@@ -307,7 +333,7 @@ describe("EpicRunner", () => {
         yield* TestClock.adjust("20 millis");
         yield* waitFor(loginRow(loginId), (row) => row.state !== "pending", "waiting pickup");
 
-        yield* TestClock.adjust("5 seconds");
+        // `waitFor` продвигает `TestClock` сам (Fix round 1 п. 4f) — без отдельного `adjust`.
         const row = yield* waitFor(loginRow(loginId), (row2) => row2.state !== "waiting", "login outcome");
         expect(row.state).toBe("failed");
         expect(row.reason).toBe(epicAccountTakenReason);
@@ -342,7 +368,8 @@ describe("EpicRunner", () => {
         yield* waitFor(loginRow(loginId), (row) => row.state !== "pending", "waiting pickup");
 
         // Первый опрос — через 5 c (floor), отвечает slow_down: интервал растёт до 10 c.
-        yield* TestClock.adjust("5 seconds");
+        // `waitFor` продвигает `TestClock` сам (Fix round 1 п. 4f) — без отдельного `adjust`
+        // перед ним, чтобы не обогнать регистрацию сна в фоновом fiber'е.
         yield* waitFor(Effect.sync(() => pollCalls), (n) => n >= 1, "first poll");
         expect((yield* loginRow(loginId)).state).toBe("waiting");
         expect(pollCalls).toBe(1);
@@ -354,6 +381,55 @@ describe("EpicRunner", () => {
         expect(pollCalls).toBe(1);
 
         // Добор до полных 10 c — второй опрос, на этот раз успешный.
+        yield* TestClock.adjust("1 seconds");
+        yield* waitFor(Effect.sync(() => pollCalls), (n) => n >= 2, "second poll");
+        const row = yield* waitFor(loginRow(loginId), (row2) => row2.state !== "waiting", "login outcome");
+        expect(row.state).toBe("done");
+        expect(pollCalls).toBe(2);
+      }),
+      fake.layer,
+    );
+  });
+
+  it("rate limited (429) during poll raises the interval like slow_down, not failed", async () => {
+    // Fix round 1, п. 3: `rateLimited` (429) во время опроса кода устройства — не провал, а
+    // тот же +5 c к интервалу, что и `slowDown`, ограниченный `expiresAt` опроса (как и сам
+    // слоу-даун — expiresAt здесь заведомо далёкий, 600 c по умолчанию в `deviceAuth()`).
+    let pollCalls = 0;
+    const fake = makeFakeEpicClient({
+      switchClientToken: () => Effect.succeed(Redacted.make("switch-client-token")),
+      deviceAuthorization: () => Effect.succeed(deviceAuth()),
+      pollDeviceCode: () => {
+        pollCalls += 1;
+        return pollCalls === 1
+          ? Effect.fail(new EpicError({ kind: "rateLimited", status: 429, errorCode: null }))
+          : Effect.succeed(Redacted.make("switch-access-ratelimited"));
+      },
+      exchangeCode: () => Effect.succeed(Redacted.make("exchange-ratelimited")),
+      launcherTokens: () => Effect.succeed(tokenSet({ accountId: "epic-ratelimited" })),
+      killSession: () => Effect.void,
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        const loginId = yield* insertLogin("u1");
+        yield* startRunner();
+        yield* TestClock.adjust("20 millis");
+        yield* waitFor(loginRow(loginId), (row) => row.state !== "pending", "waiting pickup");
+
+        // Первый опрос — через 5 c (floor), отвечает 429: интервал растёт до 10 c, строка
+        // остаётся "waiting" (не "failed").
+        yield* waitFor(Effect.sync(() => pollCalls), (n) => n >= 1, "first poll");
+        expect((yield* loginRow(loginId)).state).toBe("waiting");
+        expect(pollCalls).toBe(1);
+
+        // Прошло ещё 9 c из требуемых 10 — второй опрос пока не наступил.
+        yield* TestClock.adjust("9 seconds");
+        yield* Effect.promise(() => Bun.sleep(30));
+        expect((yield* loginRow(loginId)).state).toBe("waiting");
+        expect(pollCalls).toBe(1);
+
+        // Добор до полных 10 c — второй опрос, на этот раз успешный, попытка завершается.
         yield* TestClock.adjust("1 seconds");
         yield* waitFor(Effect.sync(() => pollCalls), (n) => n >= 2, "second poll");
         const row = yield* waitFor(loginRow(loginId), (row2) => row2.state !== "waiting", "login outcome");
@@ -416,6 +492,109 @@ describe("EpicRunner", () => {
     );
   });
 
+  it("kill switch interrupts an in-flight login fiber, makes no further requests", async () => {
+    // CRITICAL (Fix round 1, п. 1): до фикса выключатель проваливал только `pending`-строки
+    // (`EpicRepo.failAllPending`) — fiber уже перешедшей в "waiting" попытки не прерывался и
+    // продолжал бы спать, а затем звонить `pollDeviceCode`/`exchangeCode`/`killSession`, пока
+    // магазин выключен. Здесь попытка уже "waiting" (её fiber спит в `pollFor` между опросами,
+    // виртуальных 5 c ещё не прошло) в момент выключения — проверяем, что тик раннера прерывает
+    // fiber и проваливает строку `epicDisabledReason`, не делая вообще ни одного вызова дальше
+    // `switchClientToken`/`deviceAuthorization`.
+    const fake = makeFakeEpicClient({
+      switchClientToken: () => Effect.succeed(Redacted.make("switch-client-token")),
+      deviceAuthorization: () => Effect.succeed(deviceAuth()),
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        const loginId = yield* insertLogin("u1");
+        yield* startRunner();
+        yield* TestClock.adjust("20 millis");
+        yield* waitFor(loginRow(loginId), (row) => row.state !== "pending", "waiting pickup");
+        expect((yield* loginRow(loginId)).state).toBe("waiting");
+
+        yield* saveEgsSettings({ enabled: false });
+        yield* TestClock.adjust("20 millis");
+        const row = yield* waitFor(loginRow(loginId), (row2) => row2.state !== "waiting", "disabled failure");
+        expect(row.state).toBe("failed");
+        expect(row.reason).toBe(epicDisabledReason);
+
+        // Запас настоящего времени: если бы прерывание не сработало, виртуальных 5 c (floor
+        // интервала опроса) всё равно не хватило бы на новый опрос отсюда, но прямая проверка
+        // счётчиков вызовов — надёжнее догадок о таймингах.
+        yield* Effect.promise(() => Bun.sleep(30));
+        expect(fake.calls.filter((call) => call.name === "pollDeviceCode")).toHaveLength(0);
+        expect(fake.calls.filter((call) => call.name === "exchangeCode")).toHaveLength(0);
+        expect(fake.calls.filter((call) => call.name === "killSession")).toHaveLength(0);
+      }),
+      fake.layer,
+    );
+  });
+
+  it("caps active logins at MAX_ACTIVE_LOGINS; the 21st stays pending", async () => {
+    const fake = makeFakeEpicClient({
+      switchClientToken: () => Effect.succeed(Redacted.make("switch-client-token")),
+      deviceAuthorization: () => Effect.succeed(deviceAuth()),
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        const ids: Array<string> = [];
+        for (let i = 0; i < MAX_ACTIVE_LOGINS + 1; i++) ids.push(yield* insertLogin("u1"));
+
+        yield* startRunner();
+        yield* TestClock.adjust("20 millis");
+        yield* waitFor(
+          Effect.forEach(ids, loginRow),
+          (rows) => rows.filter((row) => row.state === "waiting").length >= MAX_ACTIVE_LOGINS,
+          "cap reached",
+        );
+
+        const rows = yield* Effect.forEach(ids, loginRow);
+        expect(rows.filter((row) => row.state === "waiting")).toHaveLength(MAX_ACTIVE_LOGINS);
+        expect(rows.filter((row) => row.state === "pending")).toHaveLength(1);
+      }),
+      fake.layer,
+    );
+  });
+
+  it("switchClientToken failure fails the attempt with epicLoginRetryReason", async () => {
+    const fake = makeFakeEpicClient({
+      switchClientToken: () => Effect.fail(new EpicError({ kind: "network", status: null, errorCode: null })),
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        const loginId = yield* insertLogin("u1");
+        yield* startRunner();
+        yield* TestClock.adjust("20 millis");
+        const row = yield* waitFor(loginRow(loginId), (row2) => row2.state !== "pending", "attempt outcome");
+        expect(row.state).toBe("failed");
+        expect(row.reason).toBe(epicLoginRetryReason);
+      }),
+      fake.layer,
+    );
+  });
+
+  it("deviceAuthorization failure fails the attempt with epicLoginRetryReason", async () => {
+    const fake = makeFakeEpicClient({
+      switchClientToken: () => Effect.succeed(Redacted.make("switch-client-token")),
+      deviceAuthorization: () => Effect.fail(new EpicError({ kind: "network", status: null, errorCode: null })),
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        const loginId = yield* insertLogin("u1");
+        yield* startRunner();
+        yield* TestClock.adjust("20 millis");
+        const row = yield* waitFor(loginRow(loginId), (row2) => row2.state !== "pending", "attempt outcome");
+        expect(row.state).toBe("failed");
+        expect(row.reason).toBe(epicLoginRetryReason);
+      }),
+      fake.layer,
+    );
+  });
+
   it("sync request is processed once; rate limited sync is retried after 30 min, not every tick", async () => {
     const fake = makeFakeEpicClient({
       refresh: (token) => {
@@ -461,9 +640,16 @@ describe("EpicRunner", () => {
         expect(retryAtMs).toBeGreaterThan(start + 29 * 60_000);
         expect(callsWithToken(fake, "refresh", "refresh-u2")).toBe(1);
 
-        // Несколько тиков подряд, пока отсрочка (30 мин) не истекла — повторной попытки нет.
-        yield* TestClock.adjust("100 millis");
-        yield* Effect.promise(() => Bun.sleep(30));
+        // Несколько тиков подряд (раннер тикает каждые 20 мс), пока отсрочка (30 мин) не истекла
+        // — повторной попытки нет. Маленькими шагами с настоящими паузами между ними, а не одним
+        // большим `adjust`: один большой скачок продвигает виртуальное время сразу до конца окна,
+        // а фоновый цикл успевает реально выполнить после него не больше одного тика — следующий
+        // перерегистрируется уже от нового (уже продвинутого) времени и не окажется «ранее»
+        // (Fix round 1 п. 4g, тот же эффект, что чинит `waitFor` в п. 4f).
+        for (let i = 0; i < 5; i++) {
+          yield* TestClock.adjust("20 millis");
+          yield* Effect.promise(() => Bun.sleep(10));
+        }
         const u2Still = yield* accountRow("u2");
         expect(u2Still.syncRequestedAt?.getTime()).toBe(retryAtMs);
         expect(callsWithToken(fake, "refresh", "refresh-u2")).toBe(1);
@@ -502,6 +688,7 @@ describe("EpicRunner", () => {
     await run(
       Effect.gen(function* () {
         yield* saveEgsSettings({ enabled: true });
+        const start = yield* Clock.currentTimeMillis;
         const okId = yield* insertRevocation(
           "u1",
           "epic-u1-rev",
@@ -517,8 +704,77 @@ describe("EpicRunner", () => {
         yield* TestClock.adjust("20 millis");
 
         yield* waitFor(revocationExists(okId), (exists) => !exists, "u1 revocation deleted");
-        expect(yield* revocationExists(unavailableId)).toBe(true);
+        const unavailable = yield* waitFor(
+          revocationRow(unavailableId),
+          (row) => row.retryAt !== null,
+          "unavailable backed off",
+        );
+        expect(unavailable.retryAt!.getTime()).toBeGreaterThan(start + 29 * 60_000);
         expect(fake.calls.filter((call) => call.name === "killSession")).toHaveLength(1);
+      }),
+      fake.layer,
+    );
+  });
+
+  it("revocation backoff: a failed revocation waits for retry_at without blocking a newer one", async () => {
+    // Fix round 1, п. 2: любая неудача отзыва (сеть/5xx/429 — внутри `EpicTokens.revoke`
+    // `invalidGrant` уже превращён в успех и сюда не доходит) откладывает повтор на
+    // `SYNC_RETRY_AFTER` (30 мин), а не повторяется каждый тик; `EpicRepo.revocations` берёт
+    // только строки с `retryAt === null` или уже прошедшим — более новая запись, пришедшая
+    // позже отложенной старой, при этом не блокируется её отсрочкой.
+    const fake = makeFakeEpicClient({
+      refresh: (token) => {
+        const value = Redacted.value(token);
+        if (value === "refresh-old") return Effect.fail(new EpicError({ kind: "network", status: null, errorCode: null }));
+        if (value === "refresh-new") return Effect.succeed(tokenSet({ accessToken: Redacted.make("access-new") }));
+        return Effect.die(new Error("unexpected refresh token"));
+      },
+      killSession: () => Effect.void,
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        const start = yield* Clock.currentTimeMillis;
+        const oldId = yield* insertRevocation(
+          "u-old",
+          "epic-old",
+          sealRefreshToken("u-old", "epic-old", "refresh-old"),
+        );
+
+        yield* startRunner();
+        yield* TestClock.adjust("20 millis");
+
+        const oldRow = yield* waitFor(revocationRow(oldId), (row) => row.retryAt !== null, "old backed off");
+        expect(oldRow.retryAt!.getTime()).toBeGreaterThan(start + 29 * 60_000);
+        expect(callsWithToken(fake, "refresh", "refresh-old")).toBe(1);
+
+        // Более новый отзыв, пришедший после старого, не блокируется его отсрочкой.
+        const newId = yield* insertRevocation(
+          "u-new",
+          "epic-new",
+          sealRefreshToken("u-new", "epic-new", "refresh-new"),
+        );
+        yield* waitFor(revocationExists(newId), (exists) => !exists, "new revocation processed");
+        expect(yield* revocationExists(oldId)).toBe(true);
+
+        // Несколько тиков подряд (маленькими шагами с настоящими паузами — Fix round 1 п. 4g/4f),
+        // пока отсрочка старого отзыва не истекла — повторной попытки по нему нет.
+        for (let i = 0; i < 5; i++) {
+          yield* TestClock.adjust("20 millis");
+          yield* Effect.promise(() => Bun.sleep(10));
+        }
+        expect(callsWithToken(fake, "refresh", "refresh-old")).toBe(1);
+
+        // Отсрочка истекла — следующий тик пробует старый отзыв снова. Саму отсрочку не продвигаем
+        // через TestClock на настоящие 30 минут (десятки тысяч тиков) — отодвигаем `retry_at`
+        // напрямую в прошлое, как `updateAccountRaw` для синхронизаций.
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* updateRevocationRaw(oldId, { retryAt: new Date(nowMs - 1_000) });
+        yield* waitFor(
+          Effect.sync(() => callsWithToken(fake, "refresh", "refresh-old")),
+          (n) => n >= 2,
+          "old retried",
+        );
       }),
       fake.layer,
     );

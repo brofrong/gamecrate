@@ -2,15 +2,21 @@
 // аккаунта по коду устройства (`epic_logins`) от `pending` до итога, разбирает очередь
 // синхронизаций библиотеки (`epic_accounts.syncRequestedAt`, задача 8 — `EpicLibrary.syncLibrary`)
 // и очередь отзывов refresh-токена (`epic_revocations`, задача 2). Магазин выключен
-// (`loadEgsSettings().enabled === false`) — ни одного запроса к Epic: `pending`-попытки падают
-// `epicDisabledReason`, синхронизации и отзывы просто ждут следующего включения.
+// (`loadEgsSettings().enabled === false`) — ни одного запроса к Epic: `pending` и `waiting`
+// попытки падают `epicDisabledReason` (fiber'ы `waiting`-попыток сначала прерываются — Fix
+// round 1, иначе они бы продолжали опрос/обмен в фоне, пока магазин выключен), синхронизации
+// и отзывы просто ждут следующего включения, неудачный отзыв — ещё и отступает на
+// `SYNC_RETRY_AFTER` (`EpicRepo.markRevocationRetry`), чтобы не долбить Epic каждый тик.
 //
 // Устройство попытки входа — как `SteamLoginRunner`: раннер подхватывает `pending`-строки раз в
 // `EPIC_RUNNER_INTERVAL`, на каждую — свой fiber в scope слоя, который сам ведёт её до конца
 // (код устройства → ожидание подтверждения опросом → обмен → привязка → закрытие Switch-сессии).
 // `device_code` живёт только в памяти этого fiber'а, поэтому при перезапуске оркестратора все
 // `waiting`-попытки предыдущего процесса безнадёжны — `failWaitingOnStart` проваливает их сразу
-// (Review Focus 1, «Оркестратор перезапустился посреди входа по коду»).
+// (Review Focus 1, «Оркестратор перезапустился посреди входа по коду»). Fiber каждой попытки
+// отслеживается в `active` (не только для подсчёта `MAX_ACTIVE_LOGINS`, но и чтобы выключатель
+// мог их прервать), поэтому при выключении магазина это не только запись в БД, но и настоящая
+// остановка фонового опроса/обмена.
 import { Db, loadEgsSettings } from "@cg/db";
 import {
   epicAccountTakenReason,
@@ -18,7 +24,8 @@ import {
   epicExchangeFailedReason,
   epicLoginRetryReason,
 } from "@cg/rpc";
-import { Cause, Data, DateTime, Duration, Effect, Layer, Redacted, Result, Schedule, Scope } from "effect";
+import type { EgsSettings } from "@cg/rpc";
+import { Cause, Data, DateTime, Duration, Effect, Fiber, Layer, Redacted, Result, Schedule, Scope } from "effect";
 import { EpicClient } from "./EpicClient";
 import { syncLibrary } from "./EpicLibrary";
 import * as EpicRepo from "./EpicRepo";
@@ -62,8 +69,13 @@ const make = (options: EpicRunnerOptions) =>
     const client = yield* EpicClient;
     const epicTokens = yield* EpicTokens;
     const scope = yield* Scope.Scope;
-    /** Попытки привязки, которые ведёт этот процесс. */
-    const active = new Set<string>();
+    /**
+     * Попытки привязки, которые ведёт этот процесс — id попытки → её fiber.
+     * Храним сам fiber (не только id, как раньше), чтобы выключатель
+     * (`processLogins`, магазин выключен) мог реально прервать опрос/обмен
+     * в фоне, а не только пометить строку в БД (Fix round 1, п. 1).
+     */
+    const active = new Map<string, Fiber.Fiber<void, never>>();
 
     const staleWaiting = yield* EpicRepo.failWaitingOnStart(epicLoginRetryReason);
     if (staleWaiting.length > 0)
@@ -74,11 +86,16 @@ const make = (options: EpicRunnerOptions) =>
     /**
      * Опрос кода устройства раз в `pollInterval`, пока Epic не ответит итогом
      * или код не истечёт. Перед каждым опросом — проверка строки попытки:
-     * строки нет или она `cancelled` — стоп без запроса к Epic; `expiresAt`
-     * истёк — `expired`. `pending` (игрок ещё не подтвердил) — опрос снова тем
-     * же интервалом; `slow_down` — тот же опрос, но интервал растёт на
-     * `SLOW_DOWN_STEP` (Review Focus 5). Прочие ошибки Epic (сеть/5xx/429/
-     * просрочен сам код устройства иначе, чем через `not_found`) — `failed`.
+     * строки нет или её состояние — любое, кроме `waiting` (отмена, выключение
+     * магазина — второй рубеж выключателя вдобавок к прерыванию fiber'а самим
+     * `processLogins`, Fix round 1, п. 1 — и т.п.) — стоп без запроса к Epic;
+     * `expiresAt` истёк — `expired`. `pending` (игрок ещё не подтвердил) —
+     * опрос снова тем же интервалом; `slow_down` и `rateLimited` (429 во время
+     * самого опроса — не сбой, Epic просит подождать) — тот же опрос, но
+     * интервал растёт на `SLOW_DOWN_STEP` (Review Focus 5), ограничено сроком
+     * кода устройства (проверка `expiresAt` выше на каждой итерации). Прочие
+     * ошибки Epic (сеть/5xx/просрочен сам код устройства иначе, чем через
+     * `not_found`) — `failed`.
      */
     const pollFor = (
       attempt: EpicRepo.PendingEpicLogin,
@@ -88,7 +105,7 @@ const make = (options: EpicRunnerOptions) =>
       Effect.gen(function* () {
         yield* Effect.sleep(pollInterval);
         const row = yield* EpicRepo.loginState(attempt.id);
-        if (row === undefined || row.state === "cancelled")
+        if (row === undefined || row.state !== "waiting")
           return yield* Effect.fail(new AttemptStopped());
         const now = yield* DateTime.nowAsDate;
         if (row.expiresAt !== null && now.getTime() >= row.expiresAt.getTime()) {
@@ -101,6 +118,7 @@ const make = (options: EpicRunnerOptions) =>
           case "pending":
             return yield* pollFor(attempt, deviceCode, pollInterval);
           case "slowDown":
+          case "rateLimited":
             return yield* pollFor(attempt, deviceCode, Duration.sum(pollInterval, SLOW_DOWN_STEP));
           case "expired":
             yield* EpicRepo.finishLogin(attempt.id, "expired", null);
@@ -136,9 +154,29 @@ const make = (options: EpicRunnerOptions) =>
           Duration.max(Duration.seconds(deviceAuth.interval), MIN_POLL_INTERVAL),
         );
 
+        // Третий рубеж выключателя (первый — прерывание fiber'а самим
+        // `processLogins`, второй — проверка состояния строки в `pollFor`):
+        // между успешным опросом и обменом кода магазин мог выключиться —
+        // перепроверяем прямо перед первым оставшимся запросом к Epic
+        // (`exchangeCode`). Выключен — вообще никакого запроса, даже
+        // `killSession`: Switch-токен просто протухнет сам (Fix round 1, п. 1).
+        const settingsNow = yield* loadEgsSettings;
+        if (!settingsNow.enabled) return yield* Effect.fail(new AttemptStopped());
+
+        // Switch-токен закрывается при любом исходе отсюда (успех, неудача
+        // обмена/токенов лаунчера или отмена привязки прямо перед `link`,
+        // Fix round 1, п. 4b/4c) — кроме самого выключателя выше: тот не
+        // делает вообще ни одного запроса к Epic.
+        const killSwitchSession = client.killSession(switchAccessToken).pipe(
+          Effect.catchTag("EpicError", (error) =>
+            Effect.logWarning("Epic killSession (Switch) failed", { errorKind: error.kind }),
+          ),
+        );
+
         const exchangeCodeValue = yield* client.exchangeCode(switchAccessToken).pipe(
           Effect.catchTag("EpicError", () =>
             EpicRepo.finishLogin(attempt.id, "failed", epicExchangeFailedReason).pipe(
+              Effect.andThen(killSwitchSession),
               Effect.andThen(Effect.fail(new AttemptStopped())),
             ),
           ),
@@ -146,10 +184,22 @@ const make = (options: EpicRunnerOptions) =>
         const tokens = yield* client.launcherTokens(exchangeCodeValue).pipe(
           Effect.catchTag("EpicError", () =>
             EpicRepo.finishLogin(attempt.id, "failed", epicExchangeFailedReason).pipe(
+              Effect.andThen(killSwitchSession),
               Effect.andThen(Effect.fail(new AttemptStopped())),
             ),
           ),
         );
+
+        // Между опросом и этим местом строку могли отменить (RPC игрока) или
+        // выключатель (следующим тиком) — перечитываем перед привязкой: не
+        // `waiting` — привязки не делаем, только закрываем Switch-сессию и
+        // останавливаемся (Fix round 1, п. 4c).
+        const current = yield* EpicRepo.loginState(attempt.id);
+        if (current === undefined || current.state !== "waiting") {
+          yield* killSwitchSession;
+          return yield* Effect.fail(new AttemptStopped());
+        }
+
         const linkResult = yield* epicTokens.link(attempt.userId, tokens);
         yield* linkResult === "taken"
           ? EpicRepo.finishLogin(attempt.id, "failed", epicAccountTakenReason)
@@ -157,11 +207,7 @@ const make = (options: EpicRunnerOptions) =>
         // Switch-токен сделал своё дело (обмен кода прошёл) — закрываем его
         // сессию у Epic независимо от итога привязки; неудача здесь не меняет
         // итог попытки, только лог.
-        yield* client.killSession(switchAccessToken).pipe(
-          Effect.catchTag("EpicError", (error) =>
-            Effect.logWarning("Epic killSession (Switch) failed", { errorKind: error.kind }),
-          ),
-        );
+        yield* killSwitchSession;
       }).pipe(
         Effect.catchTag("AttemptStopped", () => Effect.void),
         Effect.catchTag("EpicError", () =>
@@ -180,24 +226,34 @@ const make = (options: EpicRunnerOptions) =>
       );
 
     /**
-     * Магазин выключен — все `pending`-попытки падают `epicDisabledReason`,
-     * ни одного запроса к Epic; иначе подхватить новые `pending`-попытки, не
-     * больше `MAX_ACTIVE_LOGINS` всего, каждая — свой fiber в scope слоя.
+     * Магазин выключен — сначала прерываем все fiber'ы попыток, которые ведёт
+     * этот процесс (ни одного запроса к Epic из них дальше, даже если один из
+     * них сейчас спит между опросами или только что получил успешный опрос —
+     * `pollFor`/`runLoginAttempt` и сами перепроверяют состояние/настройки,
+     * это запасной рубеж, а не единственный), затем все `pending` и `waiting`
+     * попытки падают `epicDisabledReason`. Иначе — подхватить новые
+     * `pending`-попытки, не больше `MAX_ACTIVE_LOGINS` всего, каждая — свой
+     * fiber в scope слоя, отслеживаемый в `active` до своего завершения.
      */
-    const processLogins = Effect.gen(function* () {
-      const settings = yield* loadEgsSettings;
-      if (!settings.enabled) {
-        const failed = yield* EpicRepo.failAllPending(epicDisabledReason);
-        if (failed.length > 0)
-          yield* Effect.logInfo("Epic logins failed: store disabled", { attempts: failed });
-        return;
-      }
-      const fresh = yield* EpicRepo.pendingLogins(MAX_ACTIVE_LOGINS - active.size, [...active]);
-      for (const attempt of fresh) {
-        active.add(attempt.id);
-        yield* Effect.forkIn(runLoginAttempt(attempt), scope);
-      }
-    }).pipe(logFailure("Picking up Epic logins failed"));
+    const processLogins = (settings: EgsSettings) =>
+      Effect.gen(function* () {
+        if (!settings.enabled) {
+          const fibers = [...active.values()];
+          active.clear();
+          if (fibers.length > 0) yield* Fiber.interruptAll(fibers);
+          const failed = yield* EpicRepo.failAllPending(epicDisabledReason);
+          if (failed.length > 0)
+            yield* Effect.logInfo("Epic logins failed: store disabled", { attempts: failed });
+          return;
+        }
+        const fresh = yield* EpicRepo.pendingLogins(MAX_ACTIVE_LOGINS - active.size, [
+          ...active.keys(),
+        ]);
+        for (const attempt of fresh) {
+          const fiber = yield* Effect.forkIn(runLoginAttempt(attempt), scope);
+          active.set(attempt.id, fiber);
+        }
+      }).pipe(logFailure("Picking up Epic logins failed"));
 
     const retryAt = (now: Date): Date => new Date(now.getTime() + Duration.toMillis(SYNC_RETRY_AFTER));
 
@@ -206,7 +262,11 @@ const make = (options: EpicRunnerOptions) =>
      * аккаунт уже помечен и ждёт новой привязки игроком; любая другая
      * неудача (сеть/5xx/429 у `EpicTokens`/`EpicClient`) откладывает
      * следующую попытку на `SYNC_RETRY_AFTER` (Review Focus 5). Успех
-     * отмечает `EpicRepo.markSynced` сама `syncLibrary`.
+     * отмечает `EpicRepo.markSynced` сама `syncLibrary`. Дефект (не
+     * `EpicTokenError`/`EpicError`, например ошибка самого кода) — тоже
+     * откладывается на `SYNC_RETRY_AFTER`, а не роняет соседнюю параллельную
+     * синхронизацию в том же `Effect.forEach` (Fix round 1, п. 4a); прерывание
+     * фибера (выключатель цикла/остановка слоя) пропускается как есть.
      */
     const syncOne = (userId: string, now: Date) =>
       syncLibrary(userId, now).pipe(
@@ -219,11 +279,17 @@ const make = (options: EpicRunnerOptions) =>
         Effect.catchTag("EpicError", (error) =>
           EpicRepo.markSyncFailed(userId, error.kind, retryAt(now)),
         ),
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logError("Epic sync crashed", Cause.pretty(cause)).pipe(
+                Effect.andThen(EpicRepo.markSyncFailed(userId, "defect", retryAt(now))),
+              ),
+        ),
       );
 
-    const processSyncQueue = (now: Date) =>
+    const processSyncQueue = (settings: EgsSettings, now: Date) =>
       Effect.gen(function* () {
-        const settings = yield* loadEgsSettings;
         if (!settings.enabled) return;
         const queue = yield* EpicRepo.syncQueue(SYNC_CONCURRENCY, now);
         yield* Effect.forEach(queue, (userId) => syncOne(userId, now), {
@@ -233,31 +299,39 @@ const make = (options: EpicRunnerOptions) =>
 
     /**
      * Отзывы refresh-токена: `EpicTokens.revoke` (успех = Epic подтвердил или
-     * токен уже был мёртв), затем `deleteRevocation`. Сбой (сеть/5xx/429) —
-     * строка остаётся в очереди, следующий тик попробует снова.
+     * токен уже был мёртв — это она сама превращает `invalidGrant` в успех,
+     * сюда такая ошибка не попадает), затем `deleteRevocation`. Сбой
+     * (сеть/5xx/429) — строка остаётся в очереди, но следующая попытка не
+     * раньше `SYNC_RETRY_AFTER` (`markRevocationRetry`, Fix round 1, п. 2):
+     * иначе она долбила бы Epic каждый тик и как самый старый отзыв
+     * (`revocations` берёт по `createdAt`) блокировала бы более новые.
      */
-    const processRevocations = Effect.gen(function* () {
-      const settings = yield* loadEgsSettings;
-      if (!settings.enabled) return;
-      const rows = yield* EpicRepo.revocations(SYNC_CONCURRENCY);
-      yield* Effect.forEach(
-        rows,
-        (row) =>
-          epicTokens.revoke(row).pipe(
-            Effect.andThen(EpicRepo.deleteRevocation(row.id)),
-            Effect.catchTag("EpicError", (error) =>
-              Effect.logWarning("Epic revocation failed", { errorKind: error.kind }),
+    const processRevocations = (settings: EgsSettings, now: Date) =>
+      Effect.gen(function* () {
+        if (!settings.enabled) return;
+        const rows = yield* EpicRepo.revocations(SYNC_CONCURRENCY, now);
+        yield* Effect.forEach(
+          rows,
+          (row) =>
+            epicTokens.revoke(row).pipe(
+              Effect.andThen(EpicRepo.deleteRevocation(row.id)),
+              Effect.catchTag("EpicError", (error) =>
+                Effect.logWarning("Epic revocation failed", { errorKind: error.kind }).pipe(
+                  Effect.andThen(EpicRepo.markRevocationRetry(row.id, retryAt(now))),
+                ),
+              ),
             ),
-          ),
-        { concurrency: SYNC_CONCURRENCY },
-      );
-    }).pipe(logFailure("Processing Epic revocations failed"));
+          { concurrency: SYNC_CONCURRENCY },
+        );
+      }).pipe(logFailure("Processing Epic revocations failed"));
 
+    /** Настройки — один раз за тик (Fix round 1, п. 4d), а не по разу на каждый из трёх шагов. */
     const tick = (now: Date) =>
       Effect.gen(function* () {
-        yield* processLogins;
-        yield* processSyncQueue(now);
-        yield* processRevocations;
+        const settings = yield* loadEgsSettings;
+        yield* processLogins(settings);
+        yield* processSyncQueue(settings, now);
+        yield* processRevocations(settings, now);
       });
 
     yield* DateTime.nowAsDate.pipe(

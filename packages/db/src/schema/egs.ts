@@ -178,7 +178,10 @@ export const epicLogins = pgTable(
  * что `epic_accounts.sealed`) сохраняется здесь, чтобы Task 3 отозвал его у
  * Epic фоновым циклом — отзыв по сети не делаем синхронно в запросе игрока.
  * `userId` без внешнего ключа — пользователь к этому моменту мог быть уже
- * удалён (отвязка аккаунта не блокируется удалением пользователя).
+ * удалён (отвязка аккаунта не блокируется удалением пользователя). `retryAt`
+ * — отзыв не повторять раньше этого момента (сеть/5xx/429 у Epic отложили
+ * его на `SYNC_RETRY_AFTER`, задача 9, Fix round 1); `null` — можно забирать
+ * в любой тик, как и до появления колонки.
  */
 export const epicRevocations = pgTable("epic_revocations", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -186,4 +189,5 @@ export const epicRevocations = pgTable("epic_revocations", {
   accountId: text("account_id").notNull(),
   sealed: text("sealed").notNull(),
   createdAt: timestamptz("created_at").notNull().defaultNow(),
+  retryAt: timestamptz("retry_at"),
 });

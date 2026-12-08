@@ -4,7 +4,7 @@
 // задачи 2 (`packages/db/src/egs.ts`), здесь не повторяются.
 import { Db, epicAccounts, epicLogins, epicRevocations } from "@cg/db";
 import type { EpicAccountState, EpicLoginStatus } from "@cg/rpc";
-import { and, asc, eq, inArray, lte, ne, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, ne, notInArray, or } from "drizzle-orm";
 import { Effect } from "effect";
 
 /** Привязанный аккаунт Epic — ровно то, что нужно `EpicTokens`/`EpicLibrary`. */
@@ -198,9 +198,16 @@ export interface EpicRevocationRow {
   readonly sealed: string;
 }
 
-/** Отзывы в очереди — самые старые первыми (фоновый цикл `EpicRunner`, задача 9). */
+/**
+ * Отзывы в очереди, готовые к попытке прямо сейчас (`retryAt` не выставлен
+ * или уже прошёл) — самые старые первыми. Отзыв, которому отодвинули
+ * `retryAt` (`markRevocationRetry`, неудача не `invalidGrant` — Review
+ * Focus 5, Fix round 1), пропускается, пока отсрочка не истечёт, но не
+ * блокирует более новые отзывы без отсрочки.
+ */
 export const revocations = (
   limit: number,
+  now: Date,
 ): Effect.Effect<ReadonlyArray<EpicRevocationRow>, never, Db> =>
   Effect.gen(function* () {
     if (limit <= 0) return [];
@@ -213,6 +220,7 @@ export const revocations = (
         sealed: epicRevocations.sealed,
       })
       .from(epicRevocations)
+      .where(or(isNull(epicRevocations.retryAt), lte(epicRevocations.retryAt, now)))
       .orderBy(asc(epicRevocations.createdAt))
       .limit(limit);
   }).pipe(Effect.orDie);
@@ -222,6 +230,18 @@ export const deleteRevocation = (id: string): Effect.Effect<void, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
     yield* db.delete(epicRevocations).where(eq(epicRevocations.id, id));
+  }).pipe(Effect.orDie);
+
+/**
+ * Отзыв не удался по причине, не связанной с тем, что токен уже мёртв у Epic
+ * (сеть/5xx/429) — следующая попытка не раньше `retryAt`, чтобы не долбить
+ * Epic каждый тик (Review Focus 5) и не блокировать более новые отзывы
+ * (`revocations` берёт самые старые первыми без учёта отсрочки).
+ */
+export const markRevocationRetry = (id: string, retryAt: Date): Effect.Effect<void, never, Db> =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db.update(epicRevocations).set({ retryAt }).where(eq(epicRevocations.id, id));
   }).pipe(Effect.orDie);
 
 // --- Попытки привязки аккаунта Epic (device code flow, задача 9) ---------
@@ -330,14 +350,20 @@ export const failWaitingOnStart = (reason: string): Effect.Effect<ReadonlyArray<
     return rows.map((row) => row.id);
   }).pipe(Effect.orDie);
 
-/** Магазин выключен: все `pending`-попытки → `failed` с `reason`, без единого запроса к Epic. */
+/**
+ * Магазин выключен: и `pending`, и `waiting` попытки → `failed` с `reason`
+ * (Fix round 1 — раньше трогались только `pending`, а `waiting`-попытки,
+ * у которых уже идёт свой fiber опроса, продолжали стучаться в Epic; теперь
+ * их fiber'ы интерпретирует сам `EpicRunner` до вызова этой функции, здесь —
+ * только финальная запись строки). Без единого запроса к Epic.
+ */
 export const failAllPending = (reason: string): Effect.Effect<ReadonlyArray<string>, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
     const rows = yield* db
       .update(epicLogins)
       .set({ state: "failed", reason })
-      .where(eq(epicLogins.state, "pending"))
+      .where(inArray(epicLogins.state, [...activeLoginStates]))
       .returning({ id: epicLogins.id });
     return rows.map((row) => row.id);
   }).pipe(Effect.orDie);
