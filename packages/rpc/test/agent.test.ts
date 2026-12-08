@@ -10,6 +10,17 @@ import {
 } from "../src/agent";
 import { InstallStage, SessionStage } from "../src/session";
 
+const startSessionBase = {
+  _tag: "StartSession",
+  sessionId: "s1",
+  userId: "u1",
+  appId: 570,
+  slot: 0,
+  udpPort: 59000,
+  profile: null,
+  steamLogin: null,
+} as const;
+
 describe("agent protocol", () => {
   it("decodes InstallGame and InstallProgress round-trip", () => {
     const install = {
@@ -333,6 +344,80 @@ describe("agent protocol", () => {
       }),
     ).toThrow();
   });
+  it("StartSession без streamToken декодируется (старый оркестратор)", () => {
+    const decoded = Schema.decodeUnknownSync(AgentCommand)(startSessionBase);
+    if (decoded._tag !== "StartSession")
+      throw new Error("expected StartSession");
+    expect(decoded.streamToken).toBeUndefined();
+    expect(Schema.encodeSync(AgentCommand)(decoded)).toEqual(startSessionBase);
+  });
+
+  it("streamToken декодируется в Redacted, кодируется обратно в строку", () => {
+    const json = { ...startSessionBase, streamToken: "strm_s3cr3t" } as const;
+    const decoded = Schema.decodeUnknownSync(AgentCommand)(json);
+    if (decoded._tag !== "StartSession")
+      throw new Error("expected StartSession");
+    expect(decoded.streamToken).toBeDefined();
+    expect(Redacted.isRedacted(decoded.streamToken)).toBe(true);
+    expect(String(decoded.streamToken)).not.toContain("strm_s3cr3t");
+    expect(JSON.stringify(decoded)).not.toContain("strm_s3cr3t");
+    expect(Schema.encodeSync(AgentCommand)(decoded)).toEqual(json);
+  });
+
+  it("StreamReady без protected декодируется", () => {
+    const report = {
+      _tag: "StreamReady",
+      sessionId: "s1",
+      streamUrl: "http://cg-session-s1:8080",
+    } as const;
+    const decoded = Schema.decodeUnknownSync(AgentReport)(report);
+    if (decoded._tag !== "StreamReady") throw new Error("expected StreamReady");
+    expect(decoded.protected).toBeUndefined();
+    expect(Schema.encodeSync(AgentReport)(decoded)).toEqual(report);
+
+    const protectedReport = { ...report, protected: true } as const;
+    expect(Schema.decodeUnknownSync(AgentReport)(protectedReport)).toEqual(
+      protectedReport,
+    );
+  });
+
+  it("SetStreamAccess со slot 0 или 5 — ошибка декодирования", () => {
+    const base = {
+      _tag: "SetStreamAccess",
+      sessionId: "s1",
+      version: 1,
+      tokens: [
+        { token: "t1", role: "controller", slot: null, mkControl: false },
+      ],
+    } as const;
+    const decoded = Schema.decodeUnknownSync(AgentCommand)(base);
+    expect(Schema.encodeSync(AgentCommand)(decoded)).toEqual(base);
+    for (const slot of [0, 5]) {
+      expect(() =>
+        Schema.decodeUnknownSync(AgentCommand)({
+          ...base,
+          tokens: [{ ...base.tokens[0], slot }],
+        }),
+      ).toThrow();
+    }
+  });
+
+  it("StreamAccessApplied/Failed в AgentReport", () => {
+    const applied = {
+      _tag: "StreamAccessApplied",
+      sessionId: "s1",
+      version: 1,
+    } as const;
+    expect(Schema.decodeUnknownSync(AgentReport)(applied)).toEqual(applied);
+    const failed = {
+      _tag: "StreamAccessFailed",
+      sessionId: "s1",
+      version: 1,
+      reason: "Selkies не ответил",
+    } as const;
+    expect(Schema.decodeUnknownSync(AgentReport)(failed)).toEqual(failed);
+  });
+
   it("Steam login putAt goes out in the command and back in ProfileCommit", () => {
     const putAt = "2026-10-29T10:00:00.123Z";
     const json = {

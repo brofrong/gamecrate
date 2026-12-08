@@ -6,6 +6,7 @@ import { Rpc, RpcGroup } from "effect/rpc";
 import { AgentLogBatch } from "./logs";
 import { OwnGamePackage } from "./ownGames";
 import { InstallStage, SessionStage } from "./session";
+import { StreamAccessEntry } from "./streamAccess";
 
 const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
@@ -187,10 +188,12 @@ export type WorkerStats = typeof WorkerStats.Type;
  * в сообщении. `RedactedFromValue`, а не `Redacted` — значение приходит с
  * провода простой строкой (см. `SteamLoginSeed`).
  *
- * `capabilities` — что умеет агент сверх базового протокола (пока только
+ * `capabilities` — что умеет агент сверх базового протокола:
  * `LOGS_CAPABILITY = "logs"` — шлёт `agent.logs`, спека 2026-12-07 «Логи в
- * админке»); нет поля — старый агент, логи не ждём. Оркестратор шлёт
- * `FlushLogs` только агенту с этой способностью.
+ * админке»; `STREAM_ACCESS_CAPABILITY = "stream-access"` — принимает
+ * `SetStreamAccess`, спека «Ссылка на сессию». Нет поля — старый агент, ни
+ * логи, ни токены стрима не ждём. Оркестратор шлёт `FlushLogs`/
+ * `SetStreamAccess` только агенту с соответствующей способностью.
  */
 export const AgentConnect = Schema.Struct({
   token: Schema.RedactedFromValue(Schema.String),
@@ -314,6 +317,16 @@ export type EgsInstall = typeof EgsInstall.Type;
  * `FlushLogs` — дослать буфер логов до конца и подтвердить (`agent.logs` с
  * `flushed: flushId`) перед удалением облачного сервера (спека 2026-12-07
  * §«Загрузка облачного сервера»); только агенту с `LOGS_CAPABILITY`.
+ * `StartSession.streamToken` — токен владельца, с которым агент сразу
+ * заводит Selkies в secure mode (спека «Ссылка на сессию»); нет поля —
+ * старый оркестратор, сессия идёт без токенов (как раньше). Таблицу гостей
+ * агент получает потом, отдельной командой.
+ * `SetStreamAccess` — вся таблица токенов секции сессии целиком (не дельта):
+ * оркестратор шлёт её при каждом изменении состава гостей, `version` растёт
+ * монотонно — агент отбрасывает версию старше уже применённой (случай двух
+ * команд в полёте одновременно). Отчёт — `StreamAccessApplied`/
+ * `StreamAccessFailed` с тем же `version`. Только агенту с
+ * `STREAM_ACCESS_CAPABILITY`.
  */
 export const AgentCommand = Schema.Union([
   Schema.TaggedStruct("StartSession", {
@@ -331,6 +344,7 @@ export const AgentCommand = Schema.Union([
     ownGame: Schema.optional(OwnGamePackage),
     maxBitrateMbps: Schema.optional(Schema.Int),
     egs: Schema.optional(EgsLaunch),
+    streamToken: Schema.optional(Schema.RedactedFromValue(Schema.String)),
   }),
   Schema.TaggedStruct("StopSession", { sessionId: Schema.String }),
   Schema.TaggedStruct("InstallGame", {
@@ -350,6 +364,11 @@ export const AgentCommand = Schema.Union([
     sessionId: Schema.String,
   }),
   Schema.TaggedStruct("FlushLogs", { flushId: Schema.String }),
+  Schema.TaggedStruct("SetStreamAccess", {
+    sessionId: Schema.String,
+    version: NonNegativeInt,
+    tokens: Schema.Array(StreamAccessEntry),
+  }),
 ]);
 export type AgentCommand = typeof AgentCommand.Type;
 
@@ -408,11 +427,18 @@ export const containerGoneReason = "Игровой сервер неожидан
  * (`InstallStage`) — экран загрузки, прогресс/итог установки, контейнер
  * остановлен (`cloudSynced` — Steam Cloud успел синхронизироваться,
  * `profileSaved` — профиль выгружен и принят), сбой с причиной.
+ *
+ * `StreamReady.protected` — Selkies поднят в secure mode, с `streamToken`
+ * (спека «Ссылка на сессию»); нет поля — старый агент или сессия без токена,
+ * как раньше (публичный доступ по URL). `StreamAccessApplied`/
+ * `StreamAccessFailed` — итог `SetStreamAccess` с тем же `version`, что в
+ * команде (оркестратор отбрасывает отчёт с версией старее уже примененной).
  */
 export const AgentReport = Schema.Union([
   Schema.TaggedStruct("StreamReady", {
     sessionId: Schema.String,
     streamUrl: Schema.String,
+    protected: Schema.optional(Schema.Boolean),
   }),
   /**
    * Процесс игры запущен/завершился. `end` — при `running: false`: чем
@@ -485,6 +511,17 @@ export const AgentReport = Schema.Union([
   Schema.TaggedStruct("GameDeleted", { appId: Schema.Int }),
   Schema.TaggedStruct("GameDeleteFailed", {
     appId: Schema.Int,
+    reason: Schema.String,
+  }),
+  /** `SetStreamAccess` применена Selkies (`POST /api/tokens` принял таблицу). */
+  Schema.TaggedStruct("StreamAccessApplied", {
+    sessionId: Schema.String,
+    version: NonNegativeInt,
+  }),
+  /** `SetStreamAccess` не применилась (Selkies не ответил, контейнер упал и т. п.). */
+  Schema.TaggedStruct("StreamAccessFailed", {
+    sessionId: Schema.String,
+    version: NonNegativeInt,
     reason: Schema.String,
   }),
 ]);

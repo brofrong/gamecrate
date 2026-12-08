@@ -457,6 +457,15 @@ const make = (options: SessionRunnerOptions) =>
               case "GameDeleteFailed":
                 // Удаление игры к сессиям не относится (обработка — не здесь).
                 return Effect.void;
+              case "StreamAccessApplied":
+              case "StreamAccessFailed":
+                // TODO(задача со стороны оркестратора): записать
+                // access_applied_version / разобрать отказ. Ветка-заглушка —
+                // только чтобы switch по AgentReport остался исчерпывающим.
+                return Effect.logWarning(
+                  "Stream access report received, orchestrator side not implemented yet",
+                  { workerId, tag: report._tag, version: report.version },
+                );
             }
           })();
           return effect.pipe(

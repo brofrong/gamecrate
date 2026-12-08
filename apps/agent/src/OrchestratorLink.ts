@@ -301,6 +301,15 @@ export const run = Effect.gen(function* () {
           );
         case "FlushLogs":
           return flushLogs(command.flushId);
+        case "SetStreamAccess":
+          // TODO(задача со стороны агента): применить таблицу токенов к
+          // Selkies (`POST /api/tokens`) и отчитаться `StreamAccessApplied`/
+          // `StreamAccessFailed`. Пока только лог — ветка нужна, чтобы
+          // `default` ниже не терял исчерпанность `SessionCommand`.
+          return Effect.logWarning(
+            "SetStreamAccess received, agent side not implemented yet",
+            { sessionId: command.sessionId, version: command.version },
+          );
         default:
           return supervisor.handle(command);
       }
