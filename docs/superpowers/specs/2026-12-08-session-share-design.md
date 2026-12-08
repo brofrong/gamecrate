@@ -235,12 +235,9 @@ INSERT в `session_guests` и UPDATE `name/slot/mk_control/kicked_at` (не `las
 - **токен апстриму:** прокси по-прежнему режет `cookie` и `authorization` браузера и ставит свой
   `Authorization: Bearer <токен этого человека>` на каждый HTTP-запрос и на открытие WebSocket к relay
   (`Socket.makeWebSocket(..., { headers })`). Relay оркестратора и тоннель агента `Authorization`
-  пропускают (проверено по коду: в их списках отбрасываемых заголовков его нет). На путях WebSocket
-  (`/api/webrtc/signaling`, `/api/ws`, `/api/websockets`, `stream_server.py:699`) Bearer не проверяется
-  в сигналинге (`stream_server.py:1871`, `1891`). Вместо этого прокси переписывает `client_token` в
-  первом HELLO-кадре (текст, формат `HELLO client {<json с client_token, client_type, ...>}`,
-  `webrtc_signaling_server.py:709–747`): если кадр не парсится как HELLO или не JSON — прокси закрывает
-  сокет кодом 1002. Это обеспечивает, что роль приходит из идентификации прокси, не из броузера.
+  пропускают (проверено по коду: в их списках отбрасываемых заголовков его нет).
+  - **На путях WebSocket в WebRTC-режиме** (`/api/webrtc/signaling` и `/api/ws`, `webrtc_mode.py:3090–3092`): оба используют один обработчик `rtc_ws_handler` → `signaling_handler` из `webrtc_signaling_server.py:1795`. Bearer не проверяется (`stream_server.py:1871`, `1891`). Вместо этого прокси переписывает поле `client_token` в первом HELLO-кадре (текст, формат `HELLO client {"client_token":"<токен>",…}`, остальные поля JSON проходят как есть, `webrtc_signaling_server.py:709–747`, role берётся оттуда на 801 и 640–651): если кадр не парсится как HELLO или JSON невалиден — сервер закрывает с 1002 (`webrtc_signaling_server.py:1755–1782`), прокси может пропустить или закрыть рано. `client_token` — единственное место, откуда сигналинг читает роль; `selkies_token` cookie используется только для HTTP (`stream_server.py:1700`).
+  - **На пути `/api/websockets`** (WebSockets-режим, не используется в нашей конфигурации `SELKIES_MODE=webrtc`): другой обработчик в `websockets_mode.py:6030`, другой протокол, роль из параметров (не HELLO), прокси там не требуется.
 - **`?token=` в адресе** остаётся (`url.search` уходит апстриму как есть) — он нужен клиенту Selkies
   для рукопожатия. Страницы сами строят адрес iframe: владелец —
   `/stream/<id>/?token=<stream_token>`, гость — `/stream/<id>/?token=<свой токен>#shared`;
