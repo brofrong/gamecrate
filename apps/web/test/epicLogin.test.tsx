@@ -1,13 +1,19 @@
-// Привязка Epic Games в профиле (Task 13): экран кода с телефона (`EpicLoginPanel`) и
-// строка «Epic Games» в `LoginMethods` (показ/скрытие, подключено/требует переподключения).
-// Сам опрос `epic.linkStatus` (`EpicLoginDialog`) не тестируется здесь отдельно — он
-// просто подключает реальные атомы `@/rpc` к `EpicLoginPanel`, как `SteamQrLogin` к
-// `SteamQrLoginView` (см. комментарий в `steamQrLogin.test.tsx`); в `LoginMethods` он
-// подменяется DI-пропом `EpicLogin`, как `QrLogin` в `profile.test.tsx`.
+// Привязка Epic Games в профиле (Task 13): экран кода с телефона (`EpicLoginPanel`),
+// логика заведения попытки и опроса (`EpicLoginScreen`) и строка «Epic Games» в
+// `LoginMethods` (показ/скрытие, подключено/требует переподключения).
+// `EpicLoginScreen` принимает `start`/`status`/`cancel` как простые функции — фейковый
+// RPC-клиент, как `SteamQrLoginView` в `steamQrLogin.test.tsx` — поэтому тестируется
+// прямо, без настоящего сокета. `EpicLoginDialog` (подключает сюда реальные атомы
+// `@/rpc`) отдельно не тестируется — в `LoginMethods` он подменяется DI-пропом
+// `EpicLogin`, как `QrLogin` в `profile.test.tsx`.
 import { describe, expect, it, mock } from "bun:test";
 import type { AuthProviders, CurrentUserShape, EpicLoginView } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { EpicLoginPanel } from "../src/components/EpicLogin";
+import {
+  EpicLoginPanel,
+  EpicLoginScreen,
+  type EpicLoginStatusResult,
+} from "../src/components/EpicLogin";
 import {
   type LinkedAccount,
   LoginMethods,
@@ -21,6 +27,9 @@ const view = (patch: Partial<EpicLoginView> = {}): EpicLoginView => ({
   reason: null,
   ...patch,
 });
+
+/** Короткий интервал опроса — тест не ждёт настоящую секунду на каждый шаг. */
+const POLL_MS = 5;
 
 describe("EpicLoginPanel", () => {
   it("waiting shows QR svg, user code and warning", async () => {
@@ -65,6 +74,236 @@ describe("EpicLoginPanel", () => {
     );
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it("expired shows «Время вышло» even with no reason", () => {
+    render(
+      <EpicLoginPanel
+        view={view({ status: "expired", userCode: null, verifyUrl: null })}
+        onRetry={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("Время вышло")).toBeTruthy();
+  });
+
+  it("cancelled with no reason shows a neutral message, not «Время вышло»", () => {
+    render(
+      <EpicLoginPanel
+        view={view({
+          status: "cancelled",
+          userCode: null,
+          verifyUrl: null,
+          reason: null,
+        })}
+        onRetry={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("Вход не завершён")).toBeTruthy();
+    expect(screen.queryByText("Время вышло")).toBeNull();
+  });
+
+  it("failed with a reason shows the reason, not «Время вышло»", () => {
+    render(
+      <EpicLoginPanel
+        view={view({
+          status: "failed",
+          userCode: null,
+          verifyUrl: null,
+          reason: "Сначала отвяжите текущий Epic",
+        })}
+        onRetry={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("Сначала отвяжите текущий Epic")).toBeTruthy();
+    expect(screen.queryByText("Время вышло")).toBeNull();
+  });
+});
+
+describe("EpicLoginScreen", () => {
+  const pendingView = (patch: Partial<EpicLoginView> = {}): EpicLoginView => ({
+    status: "pending",
+    userCode: null,
+    verifyUrl: null,
+    expiresAt: null,
+    reason: null,
+    ...patch,
+  });
+
+  it("opening calls start exactly once", async () => {
+    const start = mock(async () => pendingView());
+    const status = mock(
+      async (): Promise<EpicLoginStatusResult> => ({
+        kind: "view",
+        view: pendingView(),
+      }),
+    );
+    render(
+      <EpicLoginScreen
+        onDone={() => {}}
+        start={start}
+        status={status}
+        cancel={() => {}}
+        pollMs={POLL_MS}
+      />,
+    );
+
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    // Не зовётся снова сам по себе (не от последующих опросов).
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS * 5));
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("retry (after a terminal status) calls start exactly once more", async () => {
+    let n = 0;
+    const start = mock(async (): Promise<EpicLoginView> => {
+      n += 1;
+      return n === 1 ? view({ status: "expired" }) : pendingView();
+    });
+    const status = mock(
+      async (): Promise<EpicLoginStatusResult> => ({
+        kind: "view",
+        view: pendingView(),
+      }),
+    );
+    render(
+      <EpicLoginScreen
+        onDone={() => {}}
+        start={start}
+        status={status}
+        cancel={() => {}}
+        pollMs={POLL_MS}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText("Время вышло")).toBeTruthy());
+    expect(start).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Получить новый код" }));
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+  });
+
+  it("polling stops on a terminal status", async () => {
+    const start = mock(async () => pendingView());
+    const status = mock(
+      async (): Promise<EpicLoginStatusResult> => ({
+        kind: "view",
+        view: view({ status: "done" }),
+      }),
+    );
+    render(
+      <EpicLoginScreen
+        onDone={() => {}}
+        start={start}
+        status={status}
+        cancel={() => {}}
+        pollMs={POLL_MS}
+      />,
+    );
+
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+    const callsAtDone = status.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS * 10));
+    expect(status.mock.calls.length).toBe(callsAtDone);
+  });
+
+  it("polling stops on unmount", async () => {
+    const start = mock(async () => pendingView());
+    const status = mock(
+      async (): Promise<EpicLoginStatusResult> => ({
+        kind: "view",
+        view: pendingView(),
+      }),
+    );
+    const { unmount } = render(
+      <EpicLoginScreen
+        onDone={() => {}}
+        start={start}
+        status={status}
+        cancel={() => {}}
+        pollMs={POLL_MS}
+      />,
+    );
+
+    await waitFor(() => expect(status.mock.calls.length).toBeGreaterThan(0));
+    unmount();
+    const callsAtUnmount = status.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS * 10));
+    expect(status.mock.calls.length).toBe(callsAtUnmount);
+  });
+
+  it("closing (unmounting) while pending/waiting calls cancel", async () => {
+    const start = mock(async () => pendingView());
+    const status = mock(
+      async (): Promise<EpicLoginStatusResult> => ({
+        kind: "view",
+        view: pendingView(),
+      }),
+    );
+    const cancel = mock(() => {});
+    const { unmount } = render(
+      <EpicLoginScreen
+        onDone={() => {}}
+        start={start}
+        status={status}
+        cancel={cancel}
+        pollMs={POLL_MS}
+      />,
+    );
+
+    await waitFor(() => expect(status.mock.calls.length).toBeGreaterThan(0));
+    unmount();
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("closing (unmounting) after done does not call cancel", async () => {
+    const start = mock(async () => pendingView());
+    const status = mock(
+      async (): Promise<EpicLoginStatusResult> => ({
+        kind: "view",
+        view: view({ status: "done" }),
+      }),
+    );
+    const cancel = mock(() => {});
+    const { unmount } = render(
+      <EpicLoginScreen
+        onDone={() => {}}
+        start={start}
+        status={status}
+        cancel={cancel}
+        pollMs={POLL_MS}
+      />,
+    );
+
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+    unmount();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("done calls onDone exactly once", async () => {
+    const start = mock(async () => pendingView());
+    const status = mock(
+      async (): Promise<EpicLoginStatusResult> => ({
+        kind: "view",
+        view: view({ status: "done" }),
+      }),
+    );
+    const onDone = mock(() => {});
+    render(
+      <EpicLoginScreen
+        onDone={onDone}
+        start={start}
+        status={status}
+        cancel={() => {}}
+        pollMs={POLL_MS}
+      />,
+    );
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS * 10));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -194,7 +194,9 @@ export function LoginMethods({
                   disabled={busy === "epic" || epicStatus.account.syncing}
                   onClick={onEpicRefresh}
                 >
-                  Обновить библиотеку
+                  {epicStatus.account.syncing
+                    ? "Обновляем…"
+                    : "Обновить библиотеку"}
                 </Button>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>

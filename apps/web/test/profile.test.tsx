@@ -14,6 +14,8 @@ import {
   within,
 } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
+import { Exit } from "effect";
+import { toast } from "sonner";
 import * as auth from "../src/auth";
 import { AppHeader } from "../src/components/AppHeader";
 import { AccountSummary } from "../src/components/profile/AccountSummary";
@@ -22,7 +24,11 @@ import {
   type LinkedAccount,
   LoginMethods,
 } from "../src/components/profile/LoginMethods";
-import { handleLink, handleUnlink } from "../src/routes/profile";
+import {
+  handleLink,
+  handleUnlink,
+  reportEpicFailure,
+} from "../src/routes/profile";
 import { testRouter } from "./router";
 
 const providers: AuthProviders = {
@@ -227,6 +233,50 @@ describe("LoginMethods", () => {
     await handleLink("telegram");
     expect(linkProvider).toHaveBeenCalledWith("telegram");
     linkProvider.mockRestore();
+  });
+});
+
+describe("reportEpicFailure", () => {
+  it("success does not show a toast", () => {
+    const toastError = spyOn(toast, "error").mockImplementation(
+      () => "" as never,
+    );
+    reportEpicFailure(Exit.succeed(undefined), "запасное");
+    expect(toastError).not.toHaveBeenCalled();
+    toastError.mockRestore();
+  });
+
+  it("EpicNotLinked shows «Epic Games не подключён»", () => {
+    const toastError = spyOn(toast, "error").mockImplementation(
+      () => "" as never,
+    );
+    reportEpicFailure(
+      Exit.fail({ _tag: "EpicNotLinked" } as const),
+      "запасное",
+    );
+    expect(toastError).toHaveBeenCalledWith("Epic Games не подключён");
+    toastError.mockRestore();
+  });
+
+  it("EpicDisabled shows «Магазин Epic Games выключен»", () => {
+    const toastError = spyOn(toast, "error").mockImplementation(
+      () => "" as never,
+    );
+    reportEpicFailure(Exit.fail({ _tag: "EpicDisabled" } as const), "запасное");
+    expect(toastError).toHaveBeenCalledWith("Магазин Epic Games выключен");
+    toastError.mockRestore();
+  });
+
+  it("a network/other failure falls back to the given message", () => {
+    const toastError = spyOn(toast, "error").mockImplementation(
+      () => "" as never,
+    );
+    reportEpicFailure(
+      Exit.fail({ _tag: "RpcClientError" } as const),
+      "Не удалось отключить Epic Games",
+    );
+    expect(toastError).toHaveBeenCalledWith("Не удалось отключить Epic Games");
+    toastError.mockRestore();
   });
 });
 
