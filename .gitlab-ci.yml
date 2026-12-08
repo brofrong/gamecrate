@@ -41,6 +41,9 @@ check:
     # bun test --env-file=../../.env (см. package.json этих пакетов) — остальной конфиг тестам
     # не нужен, поэтому в .env только эти две переменные.
     - printf 'DATABASE_URL=%s\nTEST_DATABASE_URL=%s\n' "${DATABASE_URL}" "${TEST_DATABASE_URL}" > .env
+    # Тесты скриптов EGS (apps/agent/test/egsScripts.test.ts) запускают настоящий
+    # images/session/cg-egs-meta на python3 — в oven/bun:1.4 (Debian) его нет.
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
     - bun install --frozen-lockfile
     - bun run check
     # `bun lint` (скрипты lint пакетов) — встроенный линтер есть только в canary-сборках Bun;
