@@ -1,5 +1,6 @@
 // Содержимое меню сессии (спека §2.3): шапка с игрой и игровым временем, «Качество» (Авто / битрейт / разрешение), «Отладка»,
-// «Клавиатура» (печатать на своей раскладке), подсказка про захват мыши (§2.5) и «Закончить игру». Правки применяются сразу через `onChange`; ползунок — по отпусканию;
+// «Клавиатура» (печатать на своей раскладке), подсказка про захват мыши (§2.5), «Поделиться» (спека
+// «Ссылка на сессию» §7, только если маршрут подал `share`) и «Закончить игру». Правки применяются сразу через `onChange`; ползунок — по отпусканию;
 // разрешение только сохраняется — применится со следующего запуска (§4.1). Обход меню (правка
 // владельца 2026-11-05): по разделу за шаг — подсвечен, остальные приглушены, под ним короткая фраза,
 // «Пропустить» и «Дальше»; шаг ведёт `SessionControls`.
@@ -19,6 +20,8 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatClock } from "@/lib/formatTime";
 import { cn } from "@/lib/utils";
+import { SharePanel } from "./SharePanel";
+import type { ShareController } from "./useShare";
 
 const resolutions: ReadonlyArray<StreamResolution> = ["720p", "1080p", "1440p"];
 
@@ -160,6 +163,7 @@ export function SessionMenu({
   limits = noQualityLimits,
   tourStep = null,
   onTourStep = () => {},
+  share,
 }: {
   gameName: string;
   played: PlayedClock;
@@ -173,6 +177,8 @@ export function SessionMenu({
   tourStep?: number | null;
   /** Следующий шаг; `null` — обход закончен («Пропустить», «Понятно»). */
   onTourStep?: (next: number | null) => void;
+  /** «Поделиться»; нет (или представление ещё не пришло) — раздела нет. */
+  share?: ShareController;
 }) {
   const ids = useId();
   // Значение под пальцем, пока ползунок тянут; отпустили — `null`, на экране снова `settings`.
@@ -187,7 +193,7 @@ export function SessionMenu({
   const touring =
     tourStep === null ? null : (menuTour[tourStep]?.section ?? null);
   // Раздел в обходе: текущий — с кольцом и плашкой шага, остальные приглушены.
-  const spot = (section: TourSection | "debug") =>
+  const spot = (section: TourSection | "debug" | "share") =>
     touring === null
       ? undefined
       : touring === section
@@ -367,6 +373,18 @@ export function SessionMenu({
         </p>
         {callout("mouse")}
       </section>
+
+      {share !== undefined && share.view !== null && (
+        <section
+          className={cn("grid gap-3", spot("share"))}
+          aria-labelledby={`${ids}-share`}
+        >
+          <h3 id={`${ids}-share`} className={sectionTitle}>
+            Поделиться
+          </h3>
+          <SharePanel share={share} />
+        </section>
+      )}
 
       <div className={cn("grid gap-3", spot("end"))}>
         {tourRing("end")}

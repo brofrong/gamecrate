@@ -1,0 +1,38 @@
+// Постоянная плашка поверх стрима владельца (спека «Ссылка на сессию» §7), пока клавиатура и мышь
+// у гостя: «Клавиатура и мышь у гостя {имя} · Вернуть себе» (имя не склоняем — «у гостя Маша»).
+// Слева сверху: по центру — предупреждение о лимите, справа — «Меню». Esc-меню владельца не
+// меняется — плашка только напоминает, почему клавиши не доходят до игры.
+import { Keyboard, Mouse } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import type { ShareController } from "./useShare";
+
+export function InputTakenBar({ share }: { share: ShareController }) {
+  const holder = share.view?.guests.find((guest) => guest.mkControl);
+  if (holder === undefined) return null;
+  return (
+    // Сквозной контейнер: клики берёт только сама плашка, а не полоса над игрой.
+    <div className="pointer-events-none absolute top-3 left-3 z-30 max-w-[calc(100%-5rem)]">
+      <div
+        data-testid="input-taken-bar"
+        className="pointer-events-auto flex items-center gap-2 rounded-lg border border-white/15 bg-black/75 py-1 pr-1 pl-3 text-sm text-brand-text shadow-lg"
+      >
+        <Keyboard aria-hidden className="size-4 shrink-0" />
+        <Mouse aria-hidden className="-ml-1 size-4 shrink-0" />
+        <span className="min-w-0 truncate">
+          Клавиатура и мышь у гостя {holder.name}
+        </span>
+        <span aria-hidden className="text-muted-foreground">
+          ·
+        </span>
+        <Button
+          size="sm"
+          variant="secondary"
+          className="h-7 shrink-0"
+          onClick={share.takeBack}
+        >
+          Вернуть себе
+        </Button>
+      </div>
+    </div>
+  );
+}

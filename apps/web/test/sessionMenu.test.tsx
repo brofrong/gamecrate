@@ -25,6 +25,7 @@ import {
 } from "@testing-library/react";
 import { Player } from "../src/components/Player";
 import { afterBreak } from "../src/components/session/SessionControls";
+import type { ShareController } from "../src/components/session/useShare";
 import type { SelkiesBridge } from "../src/lib/selkiesBridge";
 import type { StreamSettingsControl } from "../src/lib/useStreamSettings";
 
@@ -83,6 +84,7 @@ type Props = {
   onExit?: () => void;
   onFrameLoad?: (frame: HTMLIFrameElement) => void;
   qualityLimits?: { maxResolution: StreamResolution; maxBitrateMbps: number };
+  share?: ShareController;
 };
 
 const ui = (props: Props) => (
@@ -96,6 +98,7 @@ const ui = (props: Props) => (
     bridge={props.bridge ?? fakeBridge()}
     {...(props.onFrameLoad ? { onFrameLoad: props.onFrameLoad } : {})}
     {...(props.qualityLimits ? { qualityLimits: props.qualityLimits } : {})}
+    {...(props.share ? { share: props.share } : {})}
   />
 );
 
@@ -403,6 +406,42 @@ describe("session menu", () => {
     update.mockClear();
     fireEvent.click(screen.getByRole("radio", { name: "Выкл" }));
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it("раздел «Поделиться» над «Закончить игру»", async () => {
+    const share: ShareController = {
+      view: {
+        canShare: true,
+        unavailable: null,
+        code: null,
+        guests: [],
+        pending: false,
+      },
+      revoked: false,
+      create: noop,
+      revoke: noop,
+      setGuest: noop,
+      kick: noop,
+      takeBack: noop,
+    };
+    renderPlayer({
+      streamSettings: control({ menuTourSeen: true }),
+      share,
+    });
+    await clickMenu();
+    const heading = screen.getByRole("heading", { name: "Поделиться" });
+    const endGame = screen.getByRole("button", { name: "Закончить игру" });
+    expect(
+      heading.compareDocumentPosition(endGame) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Создать ссылку" })).toBeTruthy();
+  });
+
+  it("без share раздела «Поделиться» нет", async () => {
+    renderPlayer({ streamSettings: control({ menuTourSeen: true }) });
+    await clickMenu();
+    expect(screen.queryByRole("heading", { name: "Поделиться" })).toBeNull();
   });
 
   it("end game asks for confirmation", async () => {

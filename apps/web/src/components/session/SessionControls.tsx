@@ -56,6 +56,7 @@ import {
   type QualityLimits,
   SessionMenu,
 } from "./SessionMenu";
+import type { ShareController } from "./useShare";
 
 /**
  * Полупрозрачная квадратная кнопка поверх игры: ярче при наведении и фокусе. Клики берут
@@ -106,6 +107,7 @@ export function SessionControls({
   frameRef,
   returning = false,
   limits = noQualityLimits,
+  share,
 }: {
   control: StreamSettingsControl;
   gameName: string;
@@ -120,6 +122,8 @@ export function SessionControls({
   returning?: boolean;
   /** Потолок качества тарифа (меню «Качество»); план не загрузился — `noQualityLimits`. */
   limits?: QualityLimits;
+  /** «Поделиться» в меню (спека «Ссылка на сессию» §7); нет — раздела нет. */
+  share?: ShareController;
 }) {
   const { settings, loaded, update } = control;
   const fullscreen = useIsFullscreen();
@@ -351,6 +355,7 @@ export function SessionControls({
                   }}
                   tourStep={tourStep}
                   onTourStep={setTourStep}
+                  {...(share !== undefined ? { share } : {})}
                 />
               </PopoverContent>
             </Popover>

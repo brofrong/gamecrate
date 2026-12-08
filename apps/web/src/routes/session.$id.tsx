@@ -12,6 +12,7 @@ import { FullscreenLoader } from "@/components/FullscreenLoader";
 import { Player } from "@/components/Player";
 import { ServerUnreachable } from "@/components/ServerUnreachable";
 import { SessionMissing } from "@/components/SessionStatus";
+import { useShare } from "@/components/session/useShare";
 import { Button } from "@/components/ui/button";
 import { homePath } from "@/lib/desktop";
 import { useDesktopGameStatus } from "@/lib/desktopStatus";
@@ -142,6 +143,7 @@ function SessionPage() {
   const start = useAtomSet(startSessionAtom, { mode: "promiseExit" });
   const input = useInputActivity();
   const streamSettings = useStreamSettings();
+  const share = useShare(id);
   const plan = useAtomValue(accountPlanAtom);
   const { monetization } = useBrand();
   const qualityLimits = AsyncResult.isSuccess(plan)
@@ -238,6 +240,7 @@ function SessionPage() {
         onPlayAgain={() => void onPlayAgain()}
         streamSettings={streamSettings}
         higherTariffExists={higherTariffExists}
+        share={share}
         {...(qualityLimits !== undefined ? { qualityLimits } : {})}
       />
       {stalled && (

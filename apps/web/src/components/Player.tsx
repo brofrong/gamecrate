@@ -13,15 +13,18 @@ import { createSelkiesBridge, type SelkiesBridge } from "@/lib/selkiesBridge";
 import { useStreamStats } from "@/lib/useStreamStats";
 import type { StreamSettingsControl } from "@/lib/useStreamSettings";
 import { revealDue, showsLoading } from "@/lib/loadingSteps";
+import { streamFrameSrc } from "@/lib/streamSrc";
 import { IdlePrompt } from "./IdlePrompt";
 import { LoadingScreen } from "./LoadingScreen";
 import {
   afterBreak,
   SessionControls,
 } from "./session/SessionControls";
+import { InputTakenBar } from "./session/InputTakenBar";
 import { LimitWarning } from "./session/LimitWarning";
 import { noQualityLimits, type QualityLimits } from "./session/SessionMenu";
 import { StatsOverlay } from "./session/StatsOverlay";
+import type { ShareController } from "./session/useShare";
 import { SessionStatus } from "./SessionStatus";
 import { SteamQrLogin, type SteamQrLoginComponent } from "./SteamQrLogin";
 
@@ -97,18 +100,30 @@ const frameStatus = (frame: HTMLIFrameElement): number | undefined => {
   }
 };
 
-function StreamFrame({
+/**
+ * Iframe стрима Selkies (владелец — `Player`, гость — страница `/w/$code`). Адрес —
+ * `streamFrameSrc`: с токеном защищённой сессии и `#shared` у зрителя; повтор после 5xx
+ * не теряет ни того, ни другого.
+ */
+export function StreamFrame({
   sessionId,
+  token,
+  viewer,
   hidden,
   onLoad,
   ref,
 }: {
   sessionId: string;
+  /** Токен Selkies (`SessionView.streamToken` у владельца) или `null` — сессия без защиты. */
+  token: string | null;
+  /** Гость-зритель: адрес с `#shared`. */
+  viewer: boolean;
   /** Под экраном загрузки: без фокуса и ввода — Tab не уводит клавиши в скрытый стол. */
   hidden: boolean;
   onLoad: (frame: HTMLIFrameElement) => void;
   ref: RefObject<HTMLIFrameElement | null>;
 }) {
+  const src = streamFrameSrc(sessionId, token, viewer);
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(retry.current), []);
 
@@ -126,7 +141,7 @@ function StreamFrame({
     <iframe
       ref={ref}
       title="Игра"
-      src={`/stream/${sessionId}/`}
+      src={src}
       allow="autoplay; fullscreen; gamepad; clipboard-read; clipboard-write"
       inert={hidden}
       aria-hidden={hidden || undefined}
@@ -137,11 +152,14 @@ function StreamFrame({
         const status = frameStatus(frame);
         if (status !== undefined && status >= 500) {
           clearTimeout(retry.current);
+          // 5xx — страница ошибки прокси, скрипты Selkies не запускались и адрес документа не
+          // трогали: перезагрузка оставляет `?token=` и `#shared`. Окно недоступно — тот же
+          // адрес заново (не голый `/stream/<id>/`: без токена защищённый стрим не пустит).
           retry.current = setTimeout(() => {
             try {
               frame.contentWindow?.location.reload();
             } catch {
-              frame.src = `/stream/${sessionId}/`;
+              frame.src = src;
             }
           }, STREAM_RETRY_MS);
         }
@@ -199,6 +217,7 @@ export function Player({
   bridge: bridgeProp,
   qualityLimits = noQualityLimits,
   higherTariffExists = false,
+  share,
 }: {
   view: SessionView;
   /** Пользователь подтвердил «Закончить игру» (или «Отменить» на экране загрузки). */
@@ -223,6 +242,8 @@ export function Player({
   qualityLimits?: QualityLimits;
   /** В тарифе игрока есть открытый тариф выше — подсказка на экране загрузки (`LoadingScreen`). */
   higherTariffExists?: boolean;
+  /** «Поделиться» (спека «Ссылка на сессию» §7): раздел меню и плашка «Вернуть себе»; нет — без них. */
+  share?: ShareController;
 }) {
   const { settings } = streamSettings;
   const settingsRef = useRef(settings);
@@ -289,6 +310,8 @@ export function Player({
         <StreamFrame
           ref={frameRef}
           sessionId={view.id}
+          token={view.streamToken}
+          viewer={false}
           hidden={loading}
           onLoad={onLoad}
         />
@@ -313,6 +336,7 @@ export function Player({
       {!loading && debug !== "off" && (
         <StatsOverlay mode={debug} snapshot={stats} />
       )}
+      {!loading && share !== undefined && <InputTakenBar share={share} />}
       {!loading && (
         <SessionControls
           control={streamSettings}
@@ -327,6 +351,7 @@ export function Player({
           frameRef={frameRef}
           returning={afterBreak(view.previousPlayedAt, Date.now())}
           limits={qualityLimits}
+          {...(share !== undefined ? { share } : {})}
         />
       )}
     </main>

@@ -131,6 +131,43 @@ export const sessionWatchAtom = Atom.family((sessionId: string) =>
   ),
 );
 
+/**
+ * «Поделиться» владельца (спека «Ссылка на сессию» §7): поток `share.watch` — ссылка, гости
+ * и `pending`; сервер шлёт новое значение при каждом изменении и раз в 5 с. Обрыв сокета и
+ * перезапуск сервера — переподписка через 3 с (`retryStreamUnless`, как `activeSessionAtom`);
+ * `SessionNotFound` (сессия кончилась) и `Unauthorized` — без повтора. Не keepAlive: ушли со
+ * страницы сессии — подписка отменяется.
+ */
+export const shareWatchAtom = Atom.family((sessionId: string) =>
+  Api.runtime.atom(
+    retryStreamUnless(
+      () =>
+        Stream.unwrap(
+          Api.use((client) =>
+            Effect.succeed(client("share.watch", { sessionId })),
+          ),
+        ),
+      (error) =>
+        error._tag === "SessionNotFound" || error._tag === "Unauthorized",
+    ),
+  ),
+);
+
+/** Завести ссылку («Создать ссылку», «Новая ссылка»). */
+export const shareCreateAtom = Api.mutation("share.create");
+
+/** Отозвать ссылку: код сбрасывается, все гости выгнаны. */
+export const shareRevokeAtom = Api.mutation("share.revoke");
+
+/** Права гостя: геймпад и/или клавиатура с мышью. */
+export const shareSetGuestAtom = Api.mutation("share.setGuest");
+
+/** Выгнать гостя (✕ в строке). */
+export const shareKickAtom = Api.mutation("share.kick");
+
+/** «Вернуть себе» клавиатуру и мышь. */
+export const shareTakeBackAtom = Api.mutation("share.takeBackInput");
+
 /** Heartbeat страницы сессии (`inputAgeMs` — мс с последнего ввода). */
 export const heartbeatAtom = Api.mutation("session.heartbeat");
 
