@@ -169,8 +169,15 @@ const upstreamUrl = (base: URL, rest: string, search: string) => {
  */
 const helloPaths = new Set(["/api/webrtc/signaling", "/api/ws"]);
 
-/** Первый кадр сигналинга: `HELLO <тип пира> <JSON>` (сырой JSON, не base64). */
-const helloFrame = /^HELLO (\S+) ([\s\S]*)$/;
+/**
+ * Первый кадр сигналинга: `HELLO <тип пира> <JSON>` (сырой JSON, не base64).
+ * Формат строгий: `HELLO`, ASCII-пробел, тип пира (буквы/цифры/дефис/подчёркивание),
+ * ASCII-пробел, JSON-объект, начинающийся с `{`. Гарантирует, что прокси и Selkies
+ * одинаково расщепляют кадр (Selkies в `webrtc_signaling_server.py:747` может использовать
+ * `split()` или поиск по первому `{`, оба методы дадут одинаковый результат при
+ * строгом формате, защита от `\x1c` и прочих управляющих символов).
+ */
+const helloFrame = /^HELLO ([A-Za-z0-9_-]+) (\{[\s\S]*)$/;
 
 /**
  * Первый кадр клиента с `client_token` = `token`: тип пира и прочие поля JSON
@@ -192,7 +199,9 @@ export const rewriteHello = (
   }
   if (typeof body !== "object" || body === null || Array.isArray(body))
     return null;
-  return `HELLO ${match[1]} ${JSON.stringify({ ...body, client_token: token })}`;
+  const peerType = match[1];
+  // Выход строгого формата: `HELLO <peerType> <JSON>` (пробелы — ASCII 0x20).
+  return `HELLO ${peerType} ${JSON.stringify({ ...body, client_token: token })}`;
 };
 
 /** Причина в лог без значений `token=` (адрес запроса бывает в тексте ошибки). */

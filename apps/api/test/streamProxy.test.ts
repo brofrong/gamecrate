@@ -1104,6 +1104,76 @@ describe("stream proxy", () => {
     expect(await socket.next()).toBe(frame);
     socket.ws.close(1000);
   });
+
+  it("HELLO: control char or special char in peer type gets 1008, nothing upstream", async () => {
+    for (const peer of [
+      "client\x1c", // Unicode control char U+001C (^\)
+      "client\x85", // Unicode NEL U+0085
+      "a{", // Special JSON char
+      'a"',
+      "a:",
+    ]) {
+      const socket = await openStreamWs(
+        ids.prot,
+        "/api/webrtc/signaling",
+        "sid=gina",
+      );
+      const closed = new Promise<number>((resolve) =>
+        socket.ws.addEventListener("close", (event) => resolve(event.code)),
+      );
+      socket.ws.send(`HELLO ${peer} {}`);
+      expect(await closed).toBe(1008);
+      const deadline = Date.now() + 3000;
+      const path = socket.path;
+      while (
+        !seen.closedPaths.some((p) => p.endsWith(path)) &&
+        Date.now() < deadline
+      )
+        await Bun.sleep(20);
+      expect(seen.closedPaths.some((p) => p.endsWith(path))).toBe(true);
+      expect(seen.messages.filter((m) => m.path.endsWith(path))).toEqual([]);
+    }
+  });
+
+  it("HELLO: double space or tab separator gets 1008", async () => {
+    for (const sep of ["  ", "\t"]) {
+      const socket = await openStreamWs(
+        ids.prot,
+        "/api/webrtc/signaling",
+        "sid=gina",
+      );
+      const closed = new Promise<number>((resolve) =>
+        socket.ws.addEventListener("close", (event) => resolve(event.code)),
+      );
+      socket.ws.send(`HELLO${sep}client{}`);
+      expect(await closed).toBe(1008);
+      const deadline = Date.now() + 3000;
+      const path = socket.path;
+      while (
+        !seen.closedPaths.some((p) => p.endsWith(path)) &&
+        Date.now() < deadline
+      )
+        await Bun.sleep(20);
+      expect(seen.closedPaths.some((p) => p.endsWith(path))).toBe(true);
+      expect(seen.messages.filter((m) => m.path.endsWith(path))).toEqual([]);
+    }
+  });
+
+  it("HELLO: strict format still works (control)", async () => {
+    const socket = await openStreamWs(
+      ids.prot,
+      "/api/webrtc/signaling",
+      "sid=gina",
+    );
+    socket.ws.send(`HELLO client_v1 {"client_token":"x","x":1}`);
+    const hello = parseHello(await socket.next());
+    expect(hello.peerType).toBe("client_v1");
+    expect(hello.body).toEqual({
+      client_token: ownerToken,
+      x: 1,
+    });
+    socket.ws.close(1000);
+  });
 });
 
 describe("stream proxy default upstream", () => {
