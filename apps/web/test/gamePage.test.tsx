@@ -288,6 +288,7 @@ describe("GamePage", () => {
       limit: null,
       stopRequested: true,
       installExpected: false,
+      streamToken: null,
     };
     startSessionCalls = 0;
     const router = testRouter(<GamePage appId={1086940} />);

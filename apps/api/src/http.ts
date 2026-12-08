@@ -21,6 +21,7 @@ import { LibraryRpcHandlers } from "./library/rpc";
 import { SessionEvents } from "./session/SessionEvents";
 import { SessionRpcHandlers } from "./session/rpc";
 import { StreamProxyRoute } from "./session/streamProxy";
+import { ShareRpcHandlers } from "./share/rpc";
 import { SteamLoginRpcHandlers } from "./steamLogin/rpc";
 import { StreamSettingsRpcHandlers } from "./streamSettings/rpc";
 import { TimeRpcHandlers } from "./time/rpc";
@@ -55,6 +56,7 @@ export const RpcHandlers = Layer.mergeAll(
   EpicRpcHandlers,
   LibraryRpcHandlers,
   SessionRpcHandlers.pipe(Layer.provide(SessionEvents.layer)),
+  ShareRpcHandlers.pipe(Layer.provide(SessionEvents.layer)),
   TimeRpcHandlers,
   SteamLoginRpcHandlers,
   StreamSettingsRpcHandlers,

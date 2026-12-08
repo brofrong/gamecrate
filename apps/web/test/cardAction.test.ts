@@ -23,6 +23,7 @@ const session: SessionView = {
   limit: null,
   stopRequested: false,
   installExpected: false,
+  streamToken: null,
 };
 
 const basePlay: LibraryPlay = {

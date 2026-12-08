@@ -173,6 +173,11 @@ export type SessionLimitView = typeof SessionLimitView.Type;
  *   не `Ready` — почти наверняка перед запуском придётся ставить игру (экран
  *   загрузки может сразу показать шаг установки); иначе `false` (в т. ч. всегда
  *   для своих игр — их облачный статус всегда `Ready`).
+ * - `streamToken` — токен владельца для защищённого стрима (спека «Ссылка на
+ *   сессию»): `sessions.stream_token`, только пока `sessions.stream_protected`
+ *   (у старой сессии без секретного режима — null, даже если токен в колонке
+ *   уже есть). Только владелец сессии видит это поле — чужим `SessionView`
+ *   api не отдаёт вовсе (`SessionNotFound`).
  */
 export const SessionView = Schema.Struct({
   id: Schema.String,
@@ -196,6 +201,7 @@ export const SessionView = Schema.Struct({
   limit: Schema.NullOr(SessionLimitView),
   stopRequested: Schema.Boolean,
   installExpected: Schema.Boolean,
+  streamToken: Schema.NullOr(Schema.String),
 });
 export type SessionView = typeof SessionView.Type;
 

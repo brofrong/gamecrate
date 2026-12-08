@@ -21,6 +21,7 @@ const base: SessionView = {
   limit: null,
   stopRequested: false,
   installExpected: false,
+  streamToken: null,
 };
 
 describe("isFinishing", () => {

@@ -38,6 +38,7 @@ const view: SessionView = {
   limit: null,
   stopRequested: false,
   installExpected: false,
+  streamToken: null,
 };
 
 const noop = () => {};

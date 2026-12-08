@@ -48,6 +48,7 @@ import { DateTime, Effect } from "effect";
 import { loadSessionSettings } from "../admin/settings";
 import * as EgsRepo from "../library/EgsRepo";
 import * as CloudRepo from "../library/CloudRepo";
+import { newStreamToken } from "../share/tokens";
 import * as StageNorms from "./StageNorms";
 
 // Состояния в `@cg/db` и `@cg/rpc` — один и тот же список строк.
@@ -99,6 +100,8 @@ const sessionWithGame = {
   queueCloudSince: sessions.queueCloudSince,
   limitGraceUntil: sessions.limitGraceUntil,
   stopRequestedAt: sessions.stopRequestedAt,
+  streamToken: sessions.streamToken,
+  streamProtected: sessions.streamProtected,
 };
 
 type SessionWithGame = {
@@ -122,6 +125,8 @@ type SessionWithGame = {
   readonly queueCloudSince: Date | null;
   readonly limitGraceUntil: Date | null;
   readonly stopRequestedAt: Date | null;
+  readonly streamToken: string | null;
+  readonly streamProtected: boolean;
 };
 
 /**
@@ -402,6 +407,7 @@ const toView = (row: SessionWithGame) =>
       limit: yield* limitOf(row, now),
       stopRequested: row.stopRequestedAt !== null,
       installExpected: yield* installExpectedOf(row),
+      streamToken: row.streamProtected ? row.streamToken : null,
     } satisfies SessionView;
   });
 
@@ -581,6 +587,7 @@ export const startSession = (
           appId,
           state: "queued",
           queuePriority: balance.tariff.queuePriority,
+          streamToken: newStreamToken(),
         })
         .onConflictDoNothing()
         .returning({ id: sessions.id });

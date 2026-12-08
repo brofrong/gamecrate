@@ -177,6 +177,44 @@ describe("session rpc", () => {
     expect(typeof result.a.createdAt).toBe("string");
   });
 
+  it("session.start кладёт stream_token из 32 символов base64url", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const rpc = yield* client;
+        const started = yield* rpc["session.start"]({ appId: 10 });
+        return yield* sessionRow(started.id);
+      }),
+    );
+    expect(result.streamToken).toMatch(/^[A-Za-z0-9_-]{32}$/);
+  });
+
+  it("SessionView.streamToken null, пока stream_protected false", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const rpc = yield* client;
+        const started = yield* rpc["session.start"]({ appId: 10 });
+        const db = yield* Db;
+        yield* db
+          .update(sessions)
+          .set({ streamProtected: true })
+          .where(eq(sessions.id, started.id));
+        const protectedView = yield* rpc["session.active"]();
+        yield* db
+          .update(sessions)
+          .set({ streamProtected: false })
+          .where(eq(sessions.id, started.id));
+        const unprotectedView = yield* rpc["session.active"]();
+        const row = yield* sessionRow(started.id);
+        return { protectedView, unprotectedView, row };
+      }),
+    );
+    expect(result.unprotectedView?.streamToken).toBeNull();
+    expect(result.protectedView?.streamToken).toBe(result.row.streamToken);
+    expect(result.row.streamToken).not.toBeNull();
+  });
+
   it("start for a game not in library fails GameNotOwned", async () => {
     const result = await run(
       Effect.gen(function* () {

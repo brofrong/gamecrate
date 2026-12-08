@@ -39,6 +39,7 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}): SessionVie
   limit: null,
   stopRequested: false,
   installExpected: false,
+  streamToken: null,
   ...patch,
 });
 

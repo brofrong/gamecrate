@@ -50,6 +50,7 @@ const view = (patch: Partial<SessionView> = {}): SessionView => ({
   limit: null,
   stopRequested: false,
   installExpected: false,
+  streamToken: null,
   ...patch,
 });
 

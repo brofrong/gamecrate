@@ -96,6 +96,7 @@ const stopping: SessionView = {
   limit: null,
   stopRequested: true,
   installExpected: false,
+  streamToken: null,
 };
 
 // Заглушки соседних страниц: проверяется только, куда ушёл переход.

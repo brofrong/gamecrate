@@ -61,6 +61,7 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}) =>
     limit: null,
     stopRequested: false,
     installExpected: false,
+    streamToken: null,
     ...patch,
   }) satisfies SessionView;
 

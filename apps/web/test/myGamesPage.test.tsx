@@ -567,6 +567,7 @@ describe("активная сессия в узком окне и на план�
     limit: null,
     stopRequested: false,
     installExpected: false,
+    streamToken: null,
   };
   const library = ready([
     entry({ appId: 1, name: "Balatro", cloud: { _tag: "Ready" } }),

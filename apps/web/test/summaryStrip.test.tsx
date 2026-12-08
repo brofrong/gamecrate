@@ -72,6 +72,7 @@ const installingSession: SessionView = {
   limit: null,
   stopRequested: false,
   installExpected: false,
+  streamToken: null,
 };
 
 const renderStrip = (ui: React.ReactElement) =>

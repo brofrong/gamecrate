@@ -51,6 +51,7 @@ export function pendingLaunchView(game: {
     limit: null,
     stopRequested: false,
     installExpected: game.cloud._tag !== "Ready",
+    streamToken: null,
   };
 }
 

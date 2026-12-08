@@ -5,6 +5,7 @@ import { AuthRpcs, PublicAuthRpcs } from "./auth";
 import { EpicRpcs } from "./egs";
 import { LibraryRpcs } from "./library";
 import { SessionRpcs } from "./session";
+import { ShareRpcs } from "./share";
 import { SteamLoginRpcs } from "./steamLogin";
 import { StreamSettingsRpcs } from "./streamSettings";
 import { AccountRpcs } from "./tariffs";
@@ -23,6 +24,7 @@ export * from "./logs";
 export * from "./ownGames";
 export * from "./session";
 export * from "./settings";
+export * from "./share";
 export * from "./steamLogin";
 export * from "./streamAccess";
 export * from "./streamBody";
@@ -40,6 +42,7 @@ export const AppRpcs = AuthRpcs.merge(
   EpicRpcs,
   LibraryRpcs,
   SessionRpcs,
+  ShareRpcs,
   TimeRpcs,
   SteamLoginRpcs,
   StreamSettingsRpcs,
