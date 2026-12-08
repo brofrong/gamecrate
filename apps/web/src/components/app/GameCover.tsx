@@ -3,7 +3,7 @@
 // вертикальная обложка → заглушка с именем.
 // Заполняет родителя (`size-full`) — размер, форму и обрезку (aspect-ratio,
 // `overflow-hidden`, скругление) задаёт обёртка вызывающего компонента.
-import { isOwnAppId, ownGameAssetUrl } from "@cg/rpc";
+import { isEgsAppId, isOwnAppId, ownGameAssetUrl } from "@cg/rpc";
 import { Gamepad2 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -34,7 +34,11 @@ export function GameCover({
   /** Заглушка показывает название игры — выключено в компактной `ActiveSessionPanel`. */
   showNameInPlaceholder?: boolean;
 }) {
-  const [art, setArt] = useState<Art>("header");
+  // У EGS нет Steam-шапки (`headerUrl` угадал бы несуществующий CDN-адрес по
+  // искусственному appId) — сразу вертикальная обложка из `coverUrl` записи.
+  const [art, setArt] = useState<Art>(() =>
+    isEgsAppId(game.appId) ? "cover" : "header",
+  );
 
   if (art === "none") {
     return (

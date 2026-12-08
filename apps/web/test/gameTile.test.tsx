@@ -4,7 +4,13 @@
 // полоса установки и тег Proton; кнопок на плитке нет («Играть»/«Установить» — только
 // на странице игры), цепочка заглушек обложки.
 import { describe, expect, it } from "bun:test";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import type { CloudStatus } from "@cg/rpc";
 import { GameTile, type TileGame } from "../src/components/app/GameTile";
@@ -159,6 +165,47 @@ describe("GameTile", () => {
     await screen.findByRole("link", { name: "Игра: Portal 2" });
     expect(screen.queryByTestId("proton-tag")).toBeNull();
     expect(screen.queryByText("gold")).toBeNull();
+  });
+
+  it("EGS tile shows Epic badge; notRunnable tile has caption and no action", async () => {
+    renderTile(
+      <GameTile game={game({ appId: 1800000001, name: "Alan Wake 2" })} />,
+    );
+    expect(await screen.findByText("Epic")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+
+    // Размонтировать первую плитку — иначе её «готова» останется в DOM и
+    // смешается с проверками второй.
+    cleanup();
+    renderTile(
+      <GameTile
+        game={game({
+          appId: 1800000002,
+          name: "Control",
+          notRunnable: "Эта игра не запускается в GameCrate",
+        })}
+      />,
+    );
+    expect(
+      await screen.findByText("Эта игра не запускается в GameCrate"),
+    ).toBeTruthy();
+    expect(screen.queryByText("готова")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("обложка EGS не угадывает Steam CDN", async () => {
+    renderTile(
+      <GameTile
+        game={game({
+          appId: 1800000003,
+          name: "Hades",
+          coverUrl: "https://egs-cdn.example.com/hades-cover.jpg",
+        })}
+      />,
+    );
+    const cover = (await screen.findByAltText("Hades")) as HTMLImageElement;
+    expect(cover.src).toBe("https://egs-cdn.example.com/hades-cover.jpg");
+    expect(cover.src).not.toContain("steamstatic.com");
   });
 });
 

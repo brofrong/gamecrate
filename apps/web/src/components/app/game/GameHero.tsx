@@ -130,10 +130,21 @@ export function GameHero({
   const [heroFailed, setHeroFailed] = useState(false);
   const cloud = cloudChip(game.cloud);
   const hours = formatHoursShort(game.playtimeMinutes);
+  // У EGS своя картинка шапки (`egs.heroUrl`, запас — обложка записи `coverUrl`) —
+  // угадать Steam CDN нельзя, appId искусственный, и запасной `header.jpg` тоже нет.
+  const egsHero =
+    game.egs !== undefined
+      ? game.egs.heroUrl ?? (game.coverUrl === "" ? null : game.coverUrl)
+      : null;
+  const steamHero = heroUrl(game.appId);
 
   return (
     <header className="relative h-[180px] overflow-hidden rounded-[18px] bg-[#1a1d26] md:h-[280px]">
-      {heroFailed ? (
+      {game.egs !== undefined ? (
+        egsHero !== null && (
+          <img src={egsHero} alt="" className="size-full object-cover" />
+        )
+      ) : heroFailed || steamHero === null ? (
         <img
           src={headerUrl(game.appId)}
           alt=""
@@ -141,7 +152,7 @@ export function GameHero({
         />
       ) : (
         <img
-          src={heroUrl(game.appId)}
+          src={steamHero}
           alt=""
           className="size-full object-cover"
           onError={() => setHeroFailed(true)}
@@ -158,6 +169,7 @@ export function GameHero({
           </h1>
           <div className="flex flex-wrap gap-2">
             <Chip text={cloud.text} tone={cloud.tone} />
+            {game.egs !== undefined && <Chip text="Epic Games Store" />}
             {game.protonTier !== "pending" && (
               <Chip text={`ProtonDB: ${game.protonTier}`} />
             )}

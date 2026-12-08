@@ -10,6 +10,7 @@ import {
   type Filters,
   libraryGames,
   parseSearch,
+  steamCounts,
   toSearch,
 } from "../src/lib/libraryFilters";
 
@@ -350,5 +351,45 @@ describe("own games", () => {
     expect(libraryGames([portal, own(1900000001, "Ocarina of Time")])).toEqual([
       portal,
     ]);
+  });
+});
+
+describe("EGS games", () => {
+  const egs = (overrides: Partial<LibraryEntry> & { appId: number; name: string }) =>
+    entry({ coverUrl: "", ...overrides });
+
+  it("EGS game of a user without Steam profile is not in noprofile", () => {
+    const game = egs({ appId: 1800000001, name: "Alan Wake 2" });
+    const result = applyFilters([game], DEFAULT_FILTERS, {
+      steamProfile: false,
+    });
+    expect(result.map((g) => g.section)).not.toContain("noprofile");
+    expect(result[0]?.section).toBe("ready");
+    expect(result[0]?.entries.map((e) => e.appId)).toEqual([1800000001]);
+  });
+
+  it("relink puts EGS games into epicRelink", () => {
+    const game = egs({ appId: 1800000002, name: "Control" });
+    const result = applyFilters([game], DEFAULT_FILTERS, {
+      steamProfile: true,
+      epic: { state: "relink", syncing: false },
+    });
+    expect(result.map((g) => g.section)).toEqual(["epicRelink"]);
+  });
+
+  it("counts include EGS games", () => {
+    const portal = entry({ appId: 620, name: "Portal 2" });
+    const game = egs({ appId: 1800000003, name: "Fortnite" });
+    expect(libraryGames([portal, game])).toEqual([portal, game]);
+  });
+
+  it("steamCounts не считает игры EGS", () => {
+    const portal = entry({ appId: 620, name: "Portal 2", cloud: { _tag: "Ready" } });
+    const game = egs({
+      appId: 1800000004,
+      name: "Hades",
+      cloud: { _tag: "Ready" },
+    });
+    expect(steamCounts([portal, game])).toEqual({ total: 1, ready: 1 });
   });
 });

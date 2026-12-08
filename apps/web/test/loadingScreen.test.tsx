@@ -808,3 +808,33 @@ describe("own game loading screen", () => {
       ).toBeTruthy();
     }));
 });
+
+describe("EGS game loading screen", () => {
+  const egs = (state: SessionState, patch: Partial<SessionView> = {}) =>
+    view(state, {
+      appId: 1800000001,
+      gameName: "Alan Wake 2",
+      ...patch,
+    });
+
+  it("loading steps for an EGS appId have no steam/login", () => {
+    expect(loadingSteps(egs("starting", { stage: "computer" }))).toEqual([
+      { label: "Готовим компьютер", status: "now" },
+      { label: "Входим в Epic и готовим игру", status: "next" },
+      { label: "Запускаем игру", status: "next" },
+    ]);
+    expect(loadingSteps(egs("playing", { stage: "loading" }))).toEqual([
+      { label: "Готовим компьютер", status: "done" },
+      { label: "Входим в Epic и готовим игру", status: "done" },
+      { label: "Запускаем игру", status: "now" },
+    ]);
+
+    // Без `timing` у Steam-игры в `starting` подсказка про QR есть всегда — у EGS нет.
+    renderPlayer(egs("starting", { stage: "computer", streamReady: true }));
+    expect(screen.getByText("Готовим компьютер")).toBeTruthy();
+    expect(screen.queryByText("Запускаем Steam")).toBeNull();
+    expect(screen.queryByText("Входим в аккаунт")).toBeNull();
+    expect(screen.queryByText(qrHint)).toBeNull();
+    expect(reveal()).toBeTruthy();
+  });
+});

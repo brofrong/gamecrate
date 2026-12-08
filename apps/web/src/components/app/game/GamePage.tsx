@@ -4,19 +4,21 @@
 // `details` остаются шапка, совместимость, ссылка на Steam и короткая заметка.
 // Своя игра (`own`) — `OwnGamePanel` вместо медиа и описания Steam, без
 // достижений и совместимости. `GameNotFound` — экран «Этой игры нет в твоей библиотеке».
+import type { EgsGameInfo } from "@cg/rpc";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { Gamepad2 } from "lucide-react";
+import { BookOpen, Gamepad2 } from "lucide-react";
 import { StickySlot } from "@/components/app/AppShell";
-import { Panel } from "@/components/app/Panel";
+import { Panel, PanelHeader } from "@/components/app/Panel";
 import { AboutPanel } from "@/components/app/game/AboutPanel";
 import { AchievementsPanel } from "@/components/app/game/AchievementsPanel";
 import { CompatPanel } from "@/components/app/game/CompatPanel";
 import { FactsPanel } from "@/components/app/game/FactsPanel";
 import { GameHero, HeroButton } from "@/components/app/game/GameHero";
+import { KeyValueList } from "@/components/app/game/KeyValueList";
 import { MediaStrip } from "@/components/app/game/MediaStrip";
-import { OwnGamePanel } from "@/components/app/game/OwnGamePanel";
+import { OwnGamePanel, paragraphs } from "@/components/app/game/OwnGamePanel";
 import { SessionsPanel } from "@/components/app/game/SessionsPanel";
 import { ServerUnreachable } from "@/components/ServerUnreachable";
 import { Button } from "@/components/ui/button";
@@ -49,6 +51,38 @@ function NotFound() {
         <Link to="/app">К моим играм</Link>
       </Button>
     </div>
+  );
+}
+
+/**
+ * Игра EGS вместо медиа/описания Steam (задача 14 интеграции Epic Games Store):
+ * описание абзацами, как у своей игры, и разработчик, если его дал Epic. Без
+ * достижений и ссылки на Steam — их у EGS нет.
+ */
+function EgsGamePanel({ egs }: { egs: EgsGameInfo }) {
+  const text = egs.description ?? "";
+  return (
+    <Panel>
+      <PanelHeader icon={<BookOpen className="size-4" />} title="Об игре" />
+      {paragraphs(text).length > 0 ? (
+        paragraphs(text).map((paragraph, i) => (
+          <p
+            // Абзацы не переставляются — индекс в ключе безопасен.
+            key={i}
+            className="text-sm leading-relaxed text-[#cfd3e6] first:text-[#eef1ff]"
+          >
+            {paragraph}
+          </p>
+        ))
+      ) : (
+        <p className="text-sm text-[#8a90a8]">
+          Epic Games Store не дал описание этой игры
+        </p>
+      )}
+      {egs.developer !== null && (
+        <KeyValueList rows={[{ label: "Разработчик", value: egs.developer }]} />
+      )}
+    </Panel>
   );
 }
 
@@ -88,6 +122,8 @@ export function GamePage({ appId }: { appId: number }) {
         <div className="flex min-w-0 flex-col gap-6">
           {game.own !== null ? (
             <OwnGamePanel own={game.own} />
+          ) : game.egs !== undefined ? (
+            <EgsGamePanel egs={game.egs} />
           ) : (
             <>
               {game.details !== null && (

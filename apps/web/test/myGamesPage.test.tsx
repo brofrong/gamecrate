@@ -12,6 +12,7 @@
 import { describe, expect, it } from "bun:test";
 import type {
   CurrentUserShape,
+  EpicStatus,
   LibraryEntry,
   LibraryView,
   RecentEntry,
@@ -42,6 +43,9 @@ const activeSessionAtom = Atom.make(
   AsyncResult.initial<SessionView | null, { readonly _tag: string }>(),
 );
 const providersAtom = Atom.make(AsyncResult.initial());
+const epicStatusAtom = Atom.make(
+  AsyncResult.initial<EpicStatus, { readonly _tag: string }>(),
+);
 const trendingAtom = Atom.make(AsyncResult.initial());
 const adminPingAtom = Atom.make(AsyncResult.initial());
 const sessionSettingsAtom = Atom.make(AsyncResult.initial());
@@ -91,6 +95,7 @@ mock.module("../src/rpc", () => ({
   ...rpcStub(),
   meAtom,
   providersAtom,
+  epicStatusAtom,
   libraryAtom,
   refreshLibraryAtom,
   refreshLibraryArgs: { payload: undefined, reactivityKeys: ["library"] },
@@ -178,6 +183,7 @@ function renderMyGames(
     library?: LibraryView;
     recent?: ReadonlyArray<RecentEntry>;
     active?: SessionView | null;
+    epicStatus?: EpicStatus;
   } = {},
 ) {
   const router = createRouter({
@@ -191,6 +197,12 @@ function renderMyGames(
         [libraryAtom, AsyncResult.success(values.library ?? ready([]))],
         [recentAtom, AsyncResult.success(values.recent ?? [])],
         [activeSessionAtom, AsyncResult.success(values.active ?? null)],
+        [
+          epicStatusAtom,
+          AsyncResult.success(
+            values.epicStatus ?? { enabled: false, account: null },
+          ),
+        ],
       ]}
     >
       <RouterProvider router={router} />
@@ -509,5 +521,93 @@ describe("активная сессия в узком окне и на план�
     renderMyGames("/app", { library });
     await screen.findByRole("heading", { name: /^Готовы к запуску/ });
     expect(screen.queryByTestId("tablet-session")).toBeNull();
+  });
+});
+
+describe("панель Epic Games на MyGamesPage", () => {
+  it("выключенный магазин Epic — панели нет", async () => {
+    renderMyGames("/app", {
+      library: ready([entry({ appId: 1, name: "A", cloud: { _tag: "Ready" } })]),
+      epicStatus: { enabled: false, account: null },
+    });
+    await screen.findByRole("heading", { name: /^Готовы к запуску/ });
+    expect(screen.queryByText("Epic Games")).toBeNull();
+  });
+
+  it("не подключён — «Подключить Epic Games» ведёт в профиль", async () => {
+    renderMyGames("/app", {
+      library: ready([entry({ appId: 1, name: "A", cloud: { _tag: "Ready" } })]),
+      epicStatus: { enabled: true, account: null },
+    });
+    const link = await screen.findByRole("link", {
+      name: "Подключить Epic Games",
+    });
+    expect(link.getAttribute("href")).toBe("/profile");
+  });
+
+  it("epic.syncing — подпись «Загружаем библиотеку Epic…» и перезапрос раз в 3 с", async () => {
+    const egsEntry = entry({
+      appId: 1800000001,
+      name: "Alan Wake 2",
+      cloud: { _tag: "Ready" },
+      coverUrl: "",
+    });
+    renderMyGames("/app", {
+      library: ready([egsEntry], { epic: { state: "ok", syncing: true } }),
+      epicStatus: {
+        enabled: true,
+        account: {
+          displayName: "Player",
+          state: "ok",
+          syncedAt: null,
+          syncing: true,
+        },
+      },
+    });
+    expect(
+      await screen.findByText("Загружаем библиотеку Epic…"),
+    ).toBeTruthy();
+  });
+
+  it("нужна повторная привязка Epic — отдельный раздел сетки", async () => {
+    const egsEntry = entry({
+      appId: 1800000002,
+      name: "Control",
+      cloud: { _tag: "Ready" },
+      coverUrl: "",
+    });
+    renderMyGames("/app", {
+      library: ready(
+        [entry({ appId: 1, name: "A", cloud: { _tag: "Ready" } }), egsEntry],
+        { epic: { state: "relink", syncing: false } },
+      ),
+      epicStatus: {
+        enabled: true,
+        account: {
+          displayName: "Player",
+          state: "relink",
+          syncedAt: null,
+          syncing: false,
+        },
+      },
+    });
+    expect(
+      await screen.findByRole("heading", {
+        name: /^Нужно переподключить Epic/,
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Игра: Control" }),
+    ).toBeTruthy();
+  });
+
+  it("пустая библиотека с включённым Epic — «Подключите Steam или Epic Games»", async () => {
+    renderMyGames("/app", {
+      library: ready([], { syncedAt: "2026-10-23T10:00:00.000Z" }),
+      epicStatus: { enabled: true, account: null },
+    });
+    expect(
+      await screen.findByText("Подключите Steam или Epic Games"),
+    ).toBeTruthy();
   });
 });
