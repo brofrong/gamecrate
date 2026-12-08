@@ -95,6 +95,14 @@ export const truncateLine = (
 const SECRET_KEYS =
   "password|passwd|token|secret|refresh_token|access_token|api_key";
 
+/**
+ * То же `SECRET_KEYS`, но как проверка имени ключа объекта (`toSafeValue`,
+ * review M2) — а не формы `ключ=значение`/`"ключ":"значение"` в тексте.
+ * Матчится как подстрока без учёта регистра, поэтому ловит и camelCase
+ * (`apiToken`), и префиксы с `_` (`SELECTEL_PASSWORD`).
+ */
+const secretKeyRe = new RegExp(`(?:${SECRET_KEYS})`, "i");
+
 /** JWT (`eyJ…`) и refresh-токен Steam (`eyAid…`) — три точкой разделённые части. */
 const jwtOrSteamRefreshRe =
   /\bey[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g;
@@ -107,9 +115,15 @@ const jsonKeyValueRe = new RegExp(
   `("(?:${SECRET_KEYS})"\\s*:\\s*)"[^"]*"`,
   "gi",
 );
-/** `password=значение` / `passwd: значение` — значение до `,`/`;`/`&`/`"`/пробела/конца строки. */
+/**
+ * `password=значение` / `passwd: значение` — значение до `,`/`;`/`&`/`"`/пробела/конца строки.
+ * Слева — не `\b` (он не видит границу между `_` и буквой), а негативный
+ * lookbehind на букву/цифру: ловит ключ и с префиксом переменной окружения
+ * (`SELECTEL_PASSWORD=…`, `CG_REGISTRY_PASSWORD=…`, `WORKER_TOKEN=…`,
+ * review M1), и голый (`password=…`).
+ */
 const plainKeyValueRe = new RegExp(
-  `(\\b(?:${SECRET_KEYS})\\s*[:=]\\s*)[^,;&"\\s]+`,
+  `((?<![A-Za-z0-9])(?:${SECRET_KEYS})\\s*[:=]\\s*)[^,;&"\\s]+`,
   "gi",
 );
 
@@ -176,7 +190,13 @@ const toSafeValue = (
     for (const [key, item] of Object.entries(
       value as Record<string, unknown>,
     )) {
-      result[key] = toSafeValue(item, extra, depth + 1);
+      // M2: по имени ключа, а не только по форме значения — ключ вроде
+      // `password`/`apiToken` прячет строковое значение целиком, даже если
+      // оно не похоже по форме ни на одно из известных масок.
+      result[key] =
+        typeof item === "string" && secretKeyRe.test(key)
+          ? "***"
+          : toSafeValue(item, extra, depth + 1);
     }
     return result;
   }

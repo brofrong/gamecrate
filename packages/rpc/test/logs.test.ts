@@ -32,6 +32,21 @@ describe("maskSecrets", () => {
     expect(masked).not.toContain("s3cr3tValue");
     expect(masked).toContain("abc");
   });
+
+  it("hides prefixed env-style keys (M1) but keeps a non-key suffix match untouched", () => {
+    expect(maskSecrets("SELECTEL_PASSWORD=hunter22")).toBe(
+      "SELECTEL_PASSWORD=***",
+    );
+    expect(maskSecrets("CG_REGISTRY_PASSWORD=hunter22")).toBe(
+      "CG_REGISTRY_PASSWORD=***",
+    );
+    expect(maskSecrets(`WORKER_TOKEN=${"a".repeat(10)}`)).toBe(
+      "WORKER_TOKEN=***",
+    );
+    // Текущие правила: ключ должен сразу продолжаться `:`/`=` — "password"
+    // внутри "passwordless" не считается ключом, это поведение не менялось.
+    expect(maskSecrets("passwordless=true")).toBe("passwordless=true");
+  });
 });
 
 describe("truncateLine", () => {
@@ -74,6 +89,19 @@ describe("safeFields", () => {
       l1: { l2: { l3: { l4: { token: workerToken } } } },
     });
     expect(JSON.stringify(result)).not.toContain(workerToken);
+  });
+
+  it("masks by key name regardless of value shape (M2)", () => {
+    const result = safeFields({
+      password: "hunter22",
+      nested: { apiToken: "x" },
+      appId: 1,
+    });
+    expect(result).toEqual({
+      password: "***",
+      nested: { apiToken: "***" },
+      appId: 1,
+    });
   });
 });
 
