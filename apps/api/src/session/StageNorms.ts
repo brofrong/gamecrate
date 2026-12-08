@@ -10,7 +10,7 @@ import {
   type SessionStage,
   sessionStages,
 } from "@cg/db";
-import { OWN_APP_ID_MIN } from "@cg/rpc";
+import { EGS_APP_ID_MIN, OWN_APP_ID_MIN } from "@cg/rpc";
 import { Clock, Effect } from "effect";
 
 /** PgClient под drizzle: его шаблон `sql` — параметризованный запрос. */
@@ -55,6 +55,23 @@ const failureCacheMs = 5_000;
 /** Псевдоэтап «весь запуск» в выборке запуска (`visible − computer`). */
 const total = "total";
 
+/** Верхняя граница любого диапазона `appId` — выше неё игр не бывает. */
+const maxAppId = 2_147_483_647;
+
+/**
+ * Пул, с которым усредняется норма запуска игры `appId` (три пула не
+ * пересекаются и не искажают нормы друг друга — у каждого свои типичные этапы
+ * и время): Steam (`appId` ниже `EGS_APP_ID_MIN`), EGS (план «Epic Games
+ * Store», диапазон `EGS_APP_ID_MIN..OWN_APP_ID_MIN - 1`) и свои игры (`appId
+ * >= OWN_APP_ID_MIN`). Своя норма игры (`own_*` в `launchQuery`) считается
+ * как обычно независимо от пула.
+ */
+const poolRangeOf = (appId: number): readonly [number, number] => {
+  if (appId >= OWN_APP_ID_MIN) return [OWN_APP_ID_MIN, maxAppId];
+  if (appId >= EGS_APP_ID_MIN) return [EGS_APP_ID_MIN, OWN_APP_ID_MIN - 1];
+  return [0, EGS_APP_ID_MIN - 1];
+};
+
 type Row = {
   readonly stage: string;
   readonly own_count: number;
@@ -72,12 +89,13 @@ type Row = {
  * часы здесь не участвуют, но `greatest(0, …)` на случай отметки назад во
  * времени — обратный шаг часов между отметками, отметка из ручной правки БД).
  * По каждому этапу — медиана и число последних `window` замеров этой игры
- * (`own_*`) и всех игр (`all_*`) не старше `historyDays`; «последние» — по
- * моменту отметки начала этапа. Свои игры (`app_id >= OWN_APP_ID_MIN`) в
- * общий пул не входят: у них другие этапы и времена (нет Steam), они
- * исказили бы норму Steam-игр; своя норма у такой игры считается как обычно.
+ * (`own_*`) и всех игр её пула (`all_*`, `poolMin..poolMax` — `poolRangeOf`)
+ * не старше `historyDays`; «последние» — по моменту отметки начала этапа.
+ * Игры другого пула (Steam/EGS/свои — у каждого другие типичные этапы и
+ * время) в `all_*` не входят, они искажали бы норму; своя норма игры считается
+ * как обычно независимо от пула.
  */
-const launchQuery = (sql: Sql, appId: number) => sql<Row>`
+const launchQuery = (sql: Sql, appId: number, poolMin: number, poolMax: number) => sql<Row>`
   with marks as (
     select m.stage, m.at, s.app_id,
       lead(m.at) over (partition by m.session_id order by m.at) as next_at
@@ -100,9 +118,9 @@ const launchQuery = (sql: Sql, appId: number) => sql<Row>`
       and c.at > now() - ${historyDays} * interval '1 day'
   ), ranked as (
     select stage, ms, app_id = ${appId} as own,
-      app_id < ${OWN_APP_ID_MIN} as pooled,
+      app_id between ${poolMin} and ${poolMax} as pooled,
       row_number() over (
-        partition by stage, app_id < ${OWN_APP_ID_MIN} order by at desc
+        partition by stage, app_id between ${poolMin} and ${poolMax} order by at desc
       ) as all_rn,
       row_number() over (
         partition by stage, app_id = ${appId} order by at desc
@@ -167,9 +185,10 @@ const emptyInstall: Partial<Record<InstallStage, number>> = {};
 const computeLaunch = (appId: number) =>
   Effect.gen(function* () {
     const db = yield* Db;
+    const [poolMin, poolMax] = poolRangeOf(appId);
     // Сырой SQL — через PgClient под drizzle (`execute` drizzle 1.0 rc
     // типизирован массивом строк, а возвращает `{ rows }`).
-    const rows = yield* launchQuery(db.$client, appId);
+    const rows = yield* launchQuery(db.$client, appId, poolMin, poolMax);
     const launch: Partial<Record<SessionStage, number>> = {};
     let launchTotal: number | null = null;
     for (const row of rows) {

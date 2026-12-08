@@ -3,6 +3,7 @@ import type { Db } from "@cg/db";
 import { CurrentUser, LibraryRpcs } from "@cg/rpc";
 import { DateTime, Effect, FiberSet } from "effect";
 import type { ProtonDb } from "../steam/ProtonDb";
+import * as EgsRepo from "./EgsRepo";
 import { gameView } from "./GameService";
 import {
   libraryView,
@@ -31,7 +32,9 @@ export const LibraryRpcHandlers = LibraryRpcs.toLayer(
 
     return LibraryRpcs.of({
       // Только из БД; при первом обращении Steam-пользователя — сначала синхронизация.
-      // Steam недоступен — отдаём то, что есть в БД.
+      // Steam недоступен — отдаём то, что есть в БД. Синхронизация Epic (план
+      // «Epic Games Store») — только запрос фоновому циклу, не поход в сеть
+      // здесь: `requestSyncIfStale` сама решает, нужен ли он сейчас.
       "library.list": () =>
         Effect.gen(function* () {
           const current = yield* CurrentUser;
@@ -44,6 +47,8 @@ export const LibraryRpcHandlers = LibraryRpcs.toLayer(
                 }),
               ),
             );
+          const now = yield* DateTime.nowAsDate;
+          yield* EgsRepo.requestSyncIfStale(current.id, now);
           return yield* libraryView(current.id);
         }),
       // Steam недоступен — `SteamUnavailable`, сохранённая библиотека не меняется.

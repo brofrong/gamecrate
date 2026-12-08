@@ -1,6 +1,6 @@
 // Блок «В тренде» на главной /app: сейчас играют и за неделю — по числу
 // сессий (now) и разных пользователей (week) на игру.
-import { Db, games, sessions } from "@cg/db";
+import { Db, games, loadEgsSettings, sessions } from "@cg/db";
 import type { TrendingEntry, TrendingView } from "@cg/rpc";
 import {
   and,
@@ -61,6 +61,7 @@ export const trending = (
   Effect.gen(function* () {
     const db = yield* Db;
     const weekAgo = new Date(now.getTime() - weekMillis);
+    const egsSettings = yield* loadEgsSettings;
 
     const [nowRows, weekRows, ownedAppIds, published] = yield* Effect.all([
       db
@@ -74,7 +75,7 @@ export const trending = (
         .where(
           and(
             notInArray(sessions.state, ["ended", "failed"]),
-            OwnGamesRepo.shownToPlayers(sessions.appId),
+            OwnGamesRepo.shownToPlayers(sessions.appId, egsSettings.enabled),
           ),
         )
         .groupBy(games.appId, games.name)
@@ -92,7 +93,7 @@ export const trending = (
           and(
             gte(sessions.createdAt, weekAgo),
             ne(sessions.state, "failed"),
-            OwnGamesRepo.shownToPlayers(sessions.appId),
+            OwnGamesRepo.shownToPlayers(sessions.appId, egsSettings.enabled),
           ),
         )
         .groupBy(games.appId, games.name)

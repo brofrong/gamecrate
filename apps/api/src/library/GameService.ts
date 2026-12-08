@@ -7,6 +7,8 @@
 // Steam Store и достижений.
 import {
   Db,
+  egsGameOf,
+  egsNotRunnable,
   gameAvailable,
   games,
   gamestoreApps,
@@ -21,6 +23,7 @@ import {
   GameNotFound,
   type GameSessionEntry,
   type GameView,
+  isEgsAppId,
   isOwnAppId,
   ownGameAssetUrl,
   ProtonTier,
@@ -242,6 +245,64 @@ const ownGameView = (
     };
   });
 
+/**
+ * Страница игры Epic Games Store (план «Epic Games Store»): нет строки
+ * каталога (`egs_games`) — `GameNotFound`. В отличие от своей игры, в
+ * библиотеке — только когда есть строка `user_games` (магазин EGS не открыт
+ * всем сразу, в отличие от своих игр) — поэтому `inLibrary` считаем настоящей
+ * проверкой, а не ставим `true`. Описание — из каталога Epic (`egs`), без
+ * Steam Store и достижений Steam; облако и размер — как у своей игры
+ * (`ownGameView`, задача 11 не трогает `CloudRepo`/`gamestoreApps` для EGS).
+ */
+const egsGameView = (
+  userId: string,
+  appId: number,
+  now: Date,
+): Effect.Effect<GameView, GameNotFound, Db> =>
+  Effect.gen(function* () {
+    const row = yield* egsGameOf(appId);
+    if (row === undefined) return yield* new GameNotFound({ appId });
+    const db = yield* Db;
+    const [owned, playtime, sessionList, available] = yield* Effect.all(
+      [
+        db
+          .select({ appId: userGames.appId })
+          .from(userGames)
+          .where(
+            and(eq(userGames.userId, userId), eq(userGames.appId, appId)),
+          )
+          .pipe(Effect.orDie),
+        OwnGamesRepo.ownPlaytimeMinutes(userId, [appId]),
+        userSessions(userId, appId, now),
+        gameAvailable(userId, appId, now),
+      ],
+      { concurrency: "unbounded" },
+    );
+    return {
+      appId,
+      name: row.title,
+      coverUrl: row.coverUrl ?? coverUrl(appId),
+      cloud: { _tag: "Ready" },
+      protonTier: "pending",
+      inLibrary: owned.length > 0,
+      playtimeMinutes: playtime.get(appId) ?? 0,
+      sizeBytes: null,
+      lastSession: sessionList[0] ?? null,
+      sessions: sessionList,
+      details: null,
+      achievements: { _tag: "None" },
+      available,
+      own: null,
+      egs: {
+        appName: row.appName,
+        developer: row.developer,
+        description: row.description,
+        heroUrl: row.heroUrl,
+        notRunnable: egsNotRunnable(row),
+      },
+    };
+  });
+
 export const gameView = (
   userId: string,
   steamId: string | null,
@@ -254,6 +315,7 @@ export const gameView = (
 > =>
   Effect.gen(function* () {
     if (isOwnAppId(appId)) return yield* ownGameView(userId, appId, now);
+    if (isEgsAppId(appId)) return yield* egsGameView(userId, appId, now);
     const db = yield* Db;
     const [gameRow] = yield* db
       .select({ name: games.name, protonTier: games.protonTier })

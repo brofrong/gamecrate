@@ -1,5 +1,5 @@
 // Последние игры пользователя для блока «Недавние» на главной /app.
-import { Db, games, playSegments, sessions } from "@cg/db";
+import { Db, games, loadEgsSettings, playSegments, sessions } from "@cg/db";
 import type { RecentEntry } from "@cg/rpc";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
@@ -54,6 +54,7 @@ export const recentGames = (
 ): Effect.Effect<ReadonlyArray<RecentEntry>, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
+    const egsSettings = yield* loadEgsSettings;
 
     const recentSessions = yield* db
       .select({
@@ -67,7 +68,7 @@ export const recentGames = (
         and(
           eq(sessions.userId, userId),
           ne(sessions.state, "failed"),
-          shownToPlayers(sessions.appId),
+          shownToPlayers(sessions.appId, egsSettings.enabled),
         ),
       )
       .orderBy(desc(sessions.createdAt))

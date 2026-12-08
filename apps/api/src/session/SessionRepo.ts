@@ -21,6 +21,7 @@ import {
 } from "@cg/db";
 import {
   type CloudStage,
+  isEgsAppId,
   isOwnAppId,
   isSessionId,
   type SessionLimitView,
@@ -45,6 +46,7 @@ import {
 } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { loadSessionSettings } from "../admin/settings";
+import * as EgsRepo from "../library/EgsRepo";
 import * as StageNorms from "./StageNorms";
 
 // Состояния в `@cg/db` и `@cg/rpc` — один и тот же список строк.
@@ -437,32 +439,68 @@ const ownsGame = (userId: string, appId: number) =>
   });
 
 /**
+ * Результат `startSession` для игры Epic Games Store (план «Epic Games
+ * Store»), которую прямо сейчас не запустить: магазин выключен, аккаунт Epic
+ * не привязан или протух, либо сама игра не запускается в GameCrate
+ * (сторонний лаунчер или пометка админа). `reason` — готовый русский текст
+ * (`EgsRepo.unavailableReason`), его и показывает экран запуска.
+ */
+export interface EpicUnavailableResult {
+  readonly _tag: "EpicUnavailable";
+  readonly reason: string;
+}
+
+/** Различает `EpicUnavailableResult` среди прочих результатов `startSession`. */
+export const isEpicUnavailableResult = (
+  value: unknown,
+): value is EpicUnavailableResult =>
+  typeof value === "object" &&
+  value !== null &&
+  (value as { readonly _tag?: unknown })._tag === "EpicUnavailable";
+
+/**
  * Активная сессия пользователя: существующая (любой игры) или новая `queued`
  * для `appId`. Пользователь заблокирован (`user.blocked_at`) — `"Blocked"`
- * (проверяется до владения игрой — блокировка важнее отсутствия игры). Игры
- * нет в библиотеке — `"NotOwned"`. Минут по тарифу не осталось
- * (`loadBalance`, `@cg/db`, спека §3) — `"NoMinutes"` (проверяется только
- * когда активной сессии ещё нет — уже идущую игру нехватка минут не
- * прерывает, это сделает отдельный тик оркестратора). Игра недоступна — нет
- * сейчас ни одного подходящего воркера (`gameAvailable`, спека §3) —
- * `"NoServer"`; уже активная сессия (любой игры) возвращается как есть, без
- * проверок минут/доступности — игра могла стать недоступной или минуты
- * кончиться уже после запуска. Новая сессия сохраняет приоритет очереди
- * (`queuePriority`) действующего тарифа на момент постановки — тариф может
- * поменяться позже, сессия приоритет не пересчитывает. Гонка двух вызовов
- * решается частичным уникальным индексом: вставка без конфликта не проходит
- * (`ON CONFLICT DO NOTHING`), и проигравший читает сессию победителя.
+ * (проверяется до владения игрой — блокировка важнее отсутствия игры). Игра
+ * Epic Games Store (план «Epic Games Store», `isEgsAppId`), которую сейчас не
+ * запустить (магазин выключен, нужна привязка/повторная привязка аккаунта
+ * Epic, игра заблокирована или несовместима) — `EpicUnavailableResult`, тоже
+ * до проверки владения: игрок мог никогда не владеть игрой, но причина
+ * недоступности самого магазина важнее этого различия (та же игра у другого
+ * игрока недоступна по той же причине). Игры нет в библиотеке — `"NotOwned"`.
+ * Минут по тарифу не осталось (`loadBalance`, `@cg/db`, спека §3) —
+ * `"NoMinutes"` (проверяется только когда активной сессии ещё нет — уже
+ * идущую игру нехватка минут не прерывает, это сделает отдельный тик
+ * оркестратора). Игра недоступна — нет сейчас ни одного подходящего воркера
+ * (`gameAvailable`, спека §3) — `"NoServer"`; уже активная сессия (любой
+ * игры) возвращается как есть, без проверок минут/доступности — игра могла
+ * стать недоступной или минуты кончиться уже после запуска. Новая сессия
+ * сохраняет приоритет очереди (`queuePriority`) действующего тарифа на
+ * момент постановки — тариф может поменяться позже, сессия приоритет не
+ * пересчитывает. Гонка двух вызовов решается частичным уникальным индексом:
+ * вставка без конфликта не проходит (`ON CONFLICT DO NOTHING`), и
+ * проигравший читает сессию победителя.
  */
 export const startSession = (
   userId: string,
   appId: number,
 ): Effect.Effect<
-  SessionView | "NotOwned" | "Blocked" | "NoServer" | "NoMinutes",
+  | SessionView
+  | "NotOwned"
+  | "Blocked"
+  | "NoServer"
+  | "NoMinutes"
+  | EpicUnavailableResult,
   never,
   Db
 > =>
   Effect.gen(function* () {
     if (yield* isBlocked(userId)) return "Blocked" as const;
+    if (isEgsAppId(appId)) {
+      const reason = yield* EgsRepo.unavailableReason(appId, userId);
+      if (reason !== null)
+        return { _tag: "EpicUnavailable", reason } as const;
+    }
     if (!(yield* ownsGame(userId, appId))) return "NotOwned" as const;
     const db = yield* Db;
     // Активная сессия может закончиться между вставкой и чтением — тогда ещё попытка.
