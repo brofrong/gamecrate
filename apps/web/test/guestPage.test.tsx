@@ -278,12 +278,11 @@ describe("страница гостя /w/$code: вход", () => {
 
   it("join: 409 full — «Все места заняты, попробуйте позже»; 403 kicked — «Владелец отключил вас от сессии»", async () => {
     joinAnswer = { status: 409, body: { state: "full" } };
-    await renderAt();
+    const first = await renderAt();
     await join();
     expect(screen.getByText("Все места заняты, попробуйте позже")).toBeTruthy();
-    act(() => {
-      document.body.innerHTML = "";
-    });
+    // Размонтировать, а не чистить `body`: тосты — портал в `body`, React убирает его сам.
+    first.unmount();
 
     joinAnswer = { status: 403, body: { state: "kicked" } };
     await renderAt();
@@ -349,6 +348,51 @@ describe("страница гостя: плашка над стримом", () =
     expect(screen.getByText("Вы смотрите · Вася")).toBeTruthy();
     act(() => jest.advanceTimersByTime(4_100));
     expect(screen.queryByText("Вы смотрите · Вася")).toBeNull();
+  });
+
+  it("захваченная мышь (pointer lock) — pointermove плашку не показывает, ни в странице, ни в iframe", async () => {
+    await renderJoined(view({ mkControl: true }));
+    const label = "У вас клавиатура и мышь — кликните по игре";
+    // Документ iframe: happy-dom страницы iframe не грузит — подменяем contentDocument
+    // (плашке нужны только подписка на события и `pointerLockElement`).
+    const frameDoc = Object.assign(new EventTarget(), {
+      pointerLockElement: null as Element | null,
+    });
+    Object.defineProperty(frame(), "contentDocument", {
+      configurable: true,
+      get: () => frameDoc,
+    });
+    fireEvent.load(frame());
+    act(() => jest.advanceTimersByTime(4_100));
+    expect(screen.queryByText(label)).toBeNull();
+
+    const moveInFrame = () =>
+      act(() => {
+        frameDoc.dispatchEvent(new Event("pointermove"));
+      });
+    const lockPage = (element: Element | null) =>
+      Object.defineProperty(document, "pointerLockElement", {
+        configurable: true,
+        get: () => element,
+      });
+    try {
+      frameDoc.pointerLockElement = document.body;
+      moveInFrame();
+      expect(screen.queryByText(label)).toBeNull();
+      frameDoc.pointerLockElement = null;
+      lockPage(frame());
+      fireEvent.pointerMove(document);
+      moveInFrame();
+      expect(screen.queryByText(label)).toBeNull();
+      lockPage(null);
+      // Мышь отпустили — движение снова показывает плашку.
+      moveInFrame();
+      expect(screen.getByText(label)).toBeTruthy();
+    } finally {
+      delete (document as unknown as Record<string, unknown>)[
+        "pointerLockElement"
+      ];
+    }
   });
 
   it("место 2 — «Вы игрок 2 — нажмите любую кнопку геймпада»", async () => {

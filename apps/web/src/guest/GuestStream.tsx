@@ -112,8 +112,15 @@ function useGuestHeartbeat(enabled: boolean, inputAgeMs: () => number) {
 }
 
 /**
- * Видна ли плашка: после монтирования и каждого движения мыши (в странице и в документе iframe)
- * — `GUEST_BAR_MS`, потом гаснет. Возвращает видимость, «показать сейчас» и подписку на документ
+ * Мышь захвачена (pointer lock в игре — гость с клавиатурой и мышью): `pointermove` идёт
+ * непрерывно от любого движения, плашку он не показывает. Смотрим и документ iframe, и страницу.
+ */
+const pointerLocked = (doc: Document) =>
+  doc.pointerLockElement != null || document.pointerLockElement != null;
+
+/**
+ * Видна ли плашка: после монтирования и каждого движения мыши (в странице и в документе iframe,
+ * кроме захваченной мыши — `pointerLocked`) — `GUEST_BAR_MS`, потом гаснет. Возвращает видимость, «показать сейчас» и подписку на документ
  * загруженного iframe (мышь над игрой до страницы не доходит).
  */
 function useBarVisible() {
@@ -129,7 +136,9 @@ function useBarVisible() {
 
   useEffect(() => {
     show();
-    const onMove = () => show();
+    const onMove = () => {
+      if (!pointerLocked(document)) show();
+    };
     document.addEventListener("pointermove", onMove, { passive: true });
     return () => {
       document.removeEventListener("pointermove", onMove);
@@ -145,7 +154,9 @@ function useBarVisible() {
       try {
         const doc = frame.contentDocument;
         if (doc === null) return;
-        const onMove = () => show();
+        const onMove = () => {
+          if (!pointerLocked(doc)) show();
+        };
         doc.addEventListener("pointermove", onMove, { passive: true });
         detachFrame.current = () =>
           doc.removeEventListener("pointermove", onMove);

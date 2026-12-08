@@ -210,7 +210,13 @@ function LinkRow({ link }: { link: string }) {
 
 export function SharePanel({ share }: { share: ShareController }) {
   // Какую иконку нажали последней (`<id гостя>:<вид>`): на ней спиннер, пока `pending`.
+  // Правка применилась (`pending` снялся) — забываем: иначе следующий `pending` (выгон,
+  // «Вернуть себе») крутил бы спиннер на иконке, которую давно отжали.
   const [pressed, setPressed] = useState<string | null>(null);
+  const pending = share.view?.pending ?? false;
+  useEffect(() => {
+    if (!pending) setPressed(null);
+  }, [pending]);
   const { view } = share;
   if (view === null) return null;
 
@@ -267,7 +273,10 @@ export function SharePanel({ share }: { share: ShareController }) {
                     setPressed(mine(kind));
                     share.setGuest(guest.id, gamepad, mkControl);
                   }}
-                  onKick={() => share.kick(guest.id)}
+                  onKick={() => {
+                    setPressed(null);
+                    share.kick(guest.id);
+                  }}
                 />
               );
             })}
@@ -284,7 +293,10 @@ export function SharePanel({ share }: { share: ShareController }) {
             size="sm"
             variant="outline"
             className="shrink-0"
-            onClick={share.takeBack}
+            onClick={() => {
+              setPressed(null);
+              share.takeBack();
+            }}
           >
             Вернуть себе
           </Button>

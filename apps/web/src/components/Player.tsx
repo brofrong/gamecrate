@@ -352,7 +352,9 @@ export function Player({
       {!loading && debug !== "off" && (
         <StatsOverlay mode={debug} snapshot={stats} />
       )}
-      {!loading && share !== undefined && <InputTakenBar share={share} />}
+      {!loading && share !== undefined && (
+        <InputTakenBar share={share} frameRef={frameRef} />
+      )}
       {!loading && (
         <SessionControls
           control={streamSettings}

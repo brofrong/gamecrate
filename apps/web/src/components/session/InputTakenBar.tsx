@@ -1,14 +1,28 @@
 // Постоянная плашка поверх стрима владельца (спека «Ссылка на сессию» §7), пока клавиатура и мышь
 // у гостя: «Клавиатура и мышь у гостя {имя} · Вернуть себе» (имя не склоняем — «у гостя Маша»).
 // Слева сверху: по центру — предупреждение о лимите, справа — «Меню». Esc-меню владельца не
-// меняется — плашка только напоминает, почему клавиши не доходят до игры.
+// меняется — плашка только напоминает, почему клавиши не доходят до игры. После «Вернуть себе»
+// фокус — снова в iframe стрима (`frameRef`), иначе он остаётся на кнопке и клавиши владельца не
+// доходят до игры.
 import { Keyboard, Mouse } from "lucide-react";
+import type { RefObject } from "react";
 import { Button } from "@/components/ui/button";
+import { focusStream } from "@/lib/fullscreen";
 import type { ShareController } from "./useShare";
 
-export function InputTakenBar({ share }: { share: ShareController }) {
+export function InputTakenBar({
+  share,
+  frameRef,
+}: {
+  share: ShareController;
+  frameRef: RefObject<HTMLIFrameElement | null>;
+}) {
   const holder = share.view?.guests.find((guest) => guest.mkControl);
   if (holder === undefined) return null;
+  const takeBack = () => {
+    share.takeBack();
+    focusStream(frameRef.current);
+  };
   return (
     // Сквозной контейнер: клики берёт только сама плашка, а не полоса над игрой.
     <div className="pointer-events-none absolute top-3 left-3 z-30 max-w-[calc(100%-5rem)]">
@@ -28,7 +42,7 @@ export function InputTakenBar({ share }: { share: ShareController }) {
           size="sm"
           variant="secondary"
           className="h-7 shrink-0"
-          onClick={share.takeBack}
+          onClick={takeBack}
         >
           Вернуть себе
         </Button>

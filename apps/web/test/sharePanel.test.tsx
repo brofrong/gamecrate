@@ -80,6 +80,24 @@ const shareView = (patch: Partial<ShareOwnerView> = {}): ShareOwnerView => ({
   ...patch,
 });
 
+/**
+ * iframe стрима для «Вернуть себе»: только то, что трогает `focusStream` (happy-dom не грузит
+ * страницы настоящих iframe). `focused` — сколько раз фокус уходил в iframe и в его окно.
+ */
+const focused = { frame: 0, window: 0 };
+const frameRef = {
+  current: {
+    focus: () => {
+      focused.frame += 1;
+    },
+    contentWindow: {
+      focus: () => {
+        focused.window += 1;
+      },
+    },
+  } as unknown as HTMLIFrameElement,
+};
+
 /** Раздел и плашка над настоящим `useShare`; `api.push` — следующее значение `share.watch`. */
 function Harness({ api }: { api: { push?: (v: ShareOwnerView) => void } }) {
   const set = useAtomSet(shareWatchAtom(sessionId));
@@ -88,7 +106,7 @@ function Harness({ api }: { api: { push?: (v: ShareOwnerView) => void } }) {
   return (
     <>
       <SharePanel share={share} />
-      <InputTakenBar share={share} />
+      <InputTakenBar share={share} frameRef={frameRef} />
     </>
   );
 }
@@ -112,6 +130,8 @@ const rowButton = (name: string, label: string) =>
 beforeEach(() => {
   calls = [];
   fails.clear();
+  focused.frame = 0;
+  focused.window = 0;
 });
 
 describe("раздел «Поделиться»", () => {
@@ -393,6 +413,39 @@ describe("раздел «Поделиться»", () => {
     expect(screen.queryByLabelText("Применяется")).toBeNull();
   });
 
+  it("спиннер не переезжает: после применения правки выгон и «Вернуть себе» его не показывают", async () => {
+    const guests = [
+      guest({ id: "g1", name: "Вася" }),
+      guest({ id: "g2", name: "Петя", mkControl: true }),
+    ];
+    const { push } = renderShare(shareView({ guests }));
+    fireEvent.click(rowButton("Вася", "Геймпад"));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const withPad = [guest({ id: "g1", name: "Вася", slot: 2 }), guests[1]!];
+    push(shareView({ guests: withPad, pending: true }));
+    expect(screen.getAllByLabelText("Применяется")).toHaveLength(1);
+    push(shareView({ guests: withPad }));
+    expect(screen.queryByLabelText("Применяется")).toBeNull();
+
+    // «Вернуть себе» → снова pending: спиннера на геймпаде Васи нет.
+    const panelTakeBack = screen
+      .getAllByRole("button", { name: "Вернуть себе" })
+      .find(
+        (button) => button.closest("[data-testid='input-taken-bar']") === null,
+      );
+    fireEvent.click(panelTakeBack!);
+    push(shareView({ guests: withPad, pending: true }));
+    expect(screen.queryByLabelText("Применяется")).toBeNull();
+    push(shareView({ guests: withPad }));
+
+    // Нажали иконку, но pending так и не пришёл (ошибка) — выгон другого гостя
+    // спиннер на ней не показывает.
+    fireEvent.click(rowButton("Вася", "Только смотреть"));
+    fireEvent.click(rowButton("Петя", "Отключить Петя"));
+    push(shareView({ guests: withPad, pending: true }));
+    expect(screen.queryByLabelText("Применяется")).toBeNull();
+  });
+
   it("новый гость в потоке — toast «Вася подключился»; первое значение — без тоста", () => {
     const toastSuccess = spyOn(toast, "success").mockImplementation(() => "");
     try {
@@ -422,7 +475,7 @@ describe("раздел «Поделиться»", () => {
     }
   });
 
-  it("клавиатура у гостя — плашка поверх стрима с «Вернуть себе» → share.takeBackInput", async () => {
+  it("клавиатура у гостя — плашка поверх стрима с «Вернуть себе» → share.takeBackInput, фокус — в стрим", async () => {
     const { push } = renderShare(
       shareView({ guests: [guest({ id: "g1", name: "Маша" })] }),
     );
@@ -440,5 +493,7 @@ describe("раздел «Поделиться»", () => {
         { rpc: "share.takeBackInput", payload: { sessionId } },
       ]),
     );
+    // Клавиши владельца — снова в игру, а не в кнопку.
+    expect(focused).toEqual({ frame: 1, window: 1 });
   });
 });
