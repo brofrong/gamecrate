@@ -329,6 +329,20 @@ describe("ActiveSessionPanel", () => {
     expect(screen.getByText("устанавливается 63 %")).toBeTruthy();
   });
 
+  it("hides the components percent: it is not the game's", () => {
+    render(
+      <ActiveSessionPanel
+        session={session({
+          state: "installing",
+          installStage: "components",
+          installPercent: 80,
+        })}
+        onResume={() => {}}
+      />,
+    );
+    expect(screen.getByText("устанавливается")).toBeTruthy();
+  });
+
   it("shows the generic label without a known percent", () => {
     render(
       <ActiveSessionPanel
@@ -415,6 +429,19 @@ describe("InstallsPanel", () => {
     );
     expect(screen.getByText("Baldur's Gate 3")).toBeTruthy();
     expect(screen.getByText("63 %")).toBeTruthy();
+  });
+
+  it("shows an ellipsis while Steam installs its components", () => {
+    render(
+      <InstallsPanel
+        session={session({
+          state: "installing",
+          installStage: "components",
+          installPercent: 80,
+        })}
+      />,
+    );
+    expect(screen.getByText("…")).toBeTruthy();
   });
 
   it("shows an ellipsis when the percent is not known yet", () => {

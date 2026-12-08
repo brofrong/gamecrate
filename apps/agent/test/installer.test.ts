@@ -1114,6 +1114,40 @@ describe("Installer", () => {
     );
   });
 
+  it("install progress speed follows the downloading dir when the manifest lags", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          // Манифест на прод-Selectel стоял на нуле, каталог загрузки рос.
+          const downloading = join(upperOf(h.fake), "downloading", "736260");
+          for (const size of [60, 120, 180]) {
+            write(downloading, { "part.bin": "x".repeat(size) });
+            yield* h.tick("1 minute");
+          }
+          const progress = logs.filter((line) =>
+            line.text.includes("Install progress"),
+          );
+          expect(progress).toHaveLength(3);
+          for (const line of progress)
+            expect(line.text).toContain("bytesPerMinute: 60");
+        }),
+      {
+        setup: (fake) => {
+          fake.state.manifest = acf({
+            appid: "736260",
+            StateFlags: "1026",
+            BytesToDownload: "1000",
+            BytesDownloaded: "0",
+          });
+        },
+        logs,
+      },
+    );
+  });
+
   it("stalled install logs last manifest state before abort", () => {
     const logs: Array<{ level: string; text: string }> = [];
     return run(
@@ -2558,6 +2592,113 @@ describe("Installer stages", () => {
         steamInstalls(h.fake);
         yield* h.tick("2 seconds");
         expect(stagesOf(yield* h.drainAll)).toEqual([["j1", "moving"]]);
+      }),
+    ));
+
+  it("reports components with dependency progress before the game download", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        yield* h.drainAll;
+        // Steam сначала ставит Steam Linux Runtime (свой манифест): загрузка,
+        // затем распаковка; у цели размера ещё нет.
+        const dependency = (fields: Record<string, string>) => {
+          h.fake.state.allManifests = [
+            `${STEAMAPPS}/appmanifest_736260.acf:\t"StateFlags"\t\t"1026"`,
+            ...Object.entries(fields).map(
+              ([key, value]) =>
+                `${STEAMAPPS}/appmanifest_1070560.acf:\t"${key}"\t\t"${value}"`,
+            ),
+            "",
+          ].join("\n");
+        };
+        dependency({
+          StateFlags: "1026",
+          BytesToDownload: "100",
+          BytesDownloaded: "40",
+          BytesToStage: "300",
+          BytesStaged: "0",
+        });
+        yield* h.tick("2 seconds");
+        // Процент компонентов — загрузка и распаковка вместе: 40 из 400.
+        expect(yield* h.drainAll).toEqual([
+          { _tag: "InstallStage", jobId: "j1", stage: "components" },
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 40,
+            bytesTotal: 400,
+          },
+        ]);
+        dependency({
+          StateFlags: "1026",
+          BytesToDownload: "100",
+          BytesDownloaded: "100",
+          BytesToStage: "300",
+          BytesStaged: "200",
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drainAll).toEqual([
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 300,
+            bytesTotal: 400,
+          },
+        ]);
+        // Компонент встал (StateFlags 4) — остаётся в сумме: 100 %, а не пусто.
+        dependency({
+          StateFlags: "4",
+          BytesToDownload: "100",
+          BytesDownloaded: "100",
+          BytesToStage: "300",
+          BytesStaged: "300",
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drainAll).toEqual([
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 400,
+            bytesTotal: 400,
+          },
+        ]);
+        // Пошла загрузка игры: свой этап и свой счёт байтов с нуля.
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "88",
+          BytesDownloaded: "0",
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drainAll).toEqual([
+          { _tag: "InstallStage", jobId: "j1", stage: "downloading" },
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 0,
+            bytesTotal: 88,
+          },
+        ]);
+      }),
+    ));
+
+  it("ignores components installed before this job", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        yield* h.drainAll;
+        // Манифест Proton из общей библиотеки: давно стоит, байты остались.
+        h.fake.state.allManifests = [
+          `${STEAMAPPS}/appmanifest_1493710.acf:\t"StateFlags"\t\t"4"`,
+          `${STEAMAPPS}/appmanifest_1493710.acf:\t"BytesToDownload"\t\t"500"`,
+          `${STEAMAPPS}/appmanifest_1493710.acf:\t"BytesDownloaded"\t\t"500"`,
+          "",
+        ].join("\n");
+        for (let i = 0; i < 3; i++) yield* h.tick("2 seconds");
+        expect(yield* h.drainAll).toEqual([]);
       }),
     ));
 

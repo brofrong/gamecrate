@@ -249,6 +249,52 @@ export { parseAppManifest };
 const count = (value: string | undefined) =>
   value !== undefined && /^\d{1,15}$/.test(value) ? Number(value) : undefined;
 
+/**
+ * Ход общих компонентов (Steam Linux Runtime, Proton…) по выводу `grep -H`
+ * манифестов (`readActivity`): компонент — любой манифест, кроме цели, который
+ * в этой задаче хоть раз был в работе (`StateFlags` не 4 и есть байты загрузки
+ * или распаковки); `seen` накапливает их между опросами, чтобы вставший
+ * компонент оставался в сумме (иначе процент проваливался бы в ноль). Байты —
+ * загрузка и распаковка вместе: у рантаймов распаковка дольше загрузки.
+ * Компонентов в работе ещё не было — `undefined`.
+ */
+export const componentProgress = (
+  activity: string,
+  targetAppId: number,
+  seen: Set<number>,
+): { readonly bytesDone: number; readonly bytesTotal: number } | undefined => {
+  const manifests = new Map<number, Record<string, string>>();
+  for (const line of activity.split("\n")) {
+    const match = /appmanifest_(\d+)\.acf:\s*"(\w+)"\s+"([^"]*)"/.exec(line);
+    if (match === null) continue;
+    const appId = Number(match[1]);
+    if (appId === targetAppId) continue;
+    const fields = manifests.get(appId) ?? {};
+    fields[match[2] as string] = match[3] as string;
+    manifests.set(appId, fields);
+  }
+  const bytesOf = (fields: Record<string, string>) => ({
+    done:
+      (count(fields.BytesDownloaded) ?? 0) + (count(fields.BytesStaged) ?? 0),
+    total:
+      (count(fields.BytesToDownload) ?? 0) + (count(fields.BytesToStage) ?? 0),
+  });
+  for (const [appId, fields] of manifests)
+    if (fields.StateFlags !== "4" && bytesOf(fields).total > 0) seen.add(appId);
+  let bytesDone = 0;
+  let bytesTotal = 0;
+  for (const appId of seen) {
+    const fields = manifests.get(appId);
+    if (fields === undefined) continue;
+    const { done, total } = bytesOf(fields);
+    bytesDone += Math.min(done, total);
+    bytesTotal += total;
+  }
+  return seen.size === 0 || bytesTotal === 0
+    ? undefined
+    : { bytesDone, bytesTotal };
+};
+
 const lstat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 
 /** Ошибка `Effect.try` из-за отсутствующего каталога (`ENOENT`). */
@@ -541,15 +587,22 @@ const make = Effect.gen(function* () {
       let lastActivity: string | undefined;
       let lastReported: number | undefined;
       let downloadStarted = false;
+      // Общие компоненты до загрузки игры (`componentProgress`).
+      const components = new Set<number>();
+      let componentsStarted = false;
+      let lastComponentBytes: string | undefined;
       let changedAt = yield* Clock.currentTimeMillis;
       // Раз в минуту — «Install progress»; bytesPerMinute считаем от
-      // предыдущего такого лога (а не от каждого опроса манифеста).
+      // предыдущего такого лога (а не от каждого опроса манифеста) по большему
+      // из байтов манифеста и каталога загрузки: манифест обновляется редко и
+      // может стоять на месте, пока каталог растёт.
       let lastLoggedAt = changedAt;
       let lastLoggedBytes: number | undefined;
       let loggedBaseline = false;
       while (true) {
         const fields = yield* readManifest(job);
         if (fields?.StateFlags === "4") return fields;
+        const activity = yield* readActivity(job);
         const now = yield* Clock.currentTimeMillis;
         const manifestBytes = count(fields?.BytesDownloaded);
         const bytesTotal = count(fields?.BytesToDownload);
@@ -557,7 +610,10 @@ const make = Effect.gen(function* () {
           // Точка отсчёта для bytesPerMinute — байты на старте опроса, а не
           // на первом логе (иначе первая строка всегда была бы без скорости).
           loggedBaseline = true;
-          lastLoggedBytes = manifestBytes;
+          lastLoggedBytes = Math.max(
+            manifestBytes ?? 0,
+            yield* measureDownloading(downloadingDir(job)),
+          );
         }
         // Поля манифеста для «Install progress»/«Install stalled»; манифеста
         // нет — везде null.
@@ -586,7 +642,8 @@ const make = Effect.gen(function* () {
             lastReported = bytesDownloaded;
           }
           const bytes = `${bytesDownloaded}/${bytesTotal}`;
-          if (bytes !== lastBytes) {
+          // Пока идут компоненты, нули цели не перебивают их процент.
+          if (bytes !== lastBytes && (downloadStarted || !componentsStarted)) {
             lastBytes = bytes;
             yield* emit({
               _tag: "InstallProgress",
@@ -596,6 +653,29 @@ const make = Effect.gen(function* () {
             });
           }
         }
+        if (!downloadStarted && activity !== undefined) {
+          const progress = componentProgress(activity, job.appId, components);
+          if (progress !== undefined) {
+            if (!componentsStarted) {
+              componentsStarted = true;
+              yield* emit({
+                _tag: "InstallStage",
+                jobId: job.jobId,
+                stage: "components",
+              });
+            }
+            const bytes = `${progress.bytesDone}/${progress.bytesTotal}`;
+            if (bytes !== lastComponentBytes) {
+              lastComponentBytes = bytes;
+              yield* emit({
+                _tag: "InstallProgress",
+                jobId: job.jobId,
+                bytesDownloaded: progress.bytesDone,
+                bytesTotal: progress.bytesTotal,
+              });
+            }
+          }
+        }
         if (
           now - lastLoggedAt >=
           Duration.toMillis(INSTALL_PROGRESS_LOG_EVERY)
@@ -603,10 +683,9 @@ const make = Effect.gen(function* () {
           const downloadingBytesNow = yield* measureDownloading(
             downloadingDir(job),
           );
+          const loggedBytes = Math.max(manifestBytes ?? 0, downloadingBytesNow);
           const bytesPerMinute =
-            manifestBytes !== undefined && lastLoggedBytes !== undefined
-              ? manifestBytes - lastLoggedBytes
-              : null;
+            lastLoggedBytes !== undefined ? loggedBytes - lastLoggedBytes : null;
           yield* Effect.logInfo("Install progress", {
             jobId: job.jobId,
             appId: job.appId,
@@ -615,7 +694,7 @@ const make = Effect.gen(function* () {
             bytesPerMinute,
           });
           lastLoggedAt = now;
-          lastLoggedBytes = manifestBytes;
+          lastLoggedBytes = loggedBytes;
         }
         if (fields !== undefined) {
           const state = [
@@ -630,7 +709,6 @@ const make = Effect.gen(function* () {
             changedAt = now;
           }
         }
-        const activity = yield* readActivity(job);
         if (activity !== undefined && activity !== lastActivity) {
           lastActivity = activity;
           changedAt = now;

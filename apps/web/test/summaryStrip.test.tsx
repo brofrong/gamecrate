@@ -142,6 +142,18 @@ describe("SummaryStrip", () => {
     expect(await screen.findByText("Установка · 63 %")).toBeTruthy();
   });
 
+  it("the install tile has no percent while Steam installs its components", async () => {
+    renderStrip(
+      <SummaryStrip
+        user={user}
+        view={readyView}
+        monthMinutes={0}
+        activeSession={{ ...installingSession, installStage: "components" }}
+      />,
+    );
+    expect(await screen.findByText("Установка")).toBeTruthy();
+  });
+
   it("hides the install tile otherwise", async () => {
     renderStrip(<SummaryStrip user={user} view={readyView} monthMinutes={0} />);
     await screen.findByText(/Steam/);

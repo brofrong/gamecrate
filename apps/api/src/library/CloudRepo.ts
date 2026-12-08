@@ -47,6 +47,7 @@ export const cloudStatuses = (
         appId: installJobs.appId,
         bytesDownloaded: installJobs.bytesDownloaded,
         bytesTotal: installJobs.bytesTotal,
+        stage: installJobs.stage,
       })
       .from(installJobs)
       .where(
@@ -59,7 +60,11 @@ export const cloudStatuses = (
       if (!status.has(row.appId))
         status.set(row.appId, {
           _tag: "Installing",
-          percent: installPercent(row.bytesDownloaded, row.bytesTotal),
+          // На этапе `components` байты — компонентов Steam, не игры.
+          percent:
+            row.stage === "components"
+              ? null
+              : installPercent(row.bytesDownloaded, row.bytesTotal),
         });
 
     return status;

@@ -28,8 +28,26 @@ export type LoadingStep = {
 /** Этапы запуска до появления окна игры (`visible` — уже не этап, а конец экрана). */
 type LaunchStage = Exclude<SessionStage, "visible">;
 
-/** Этапы установки, у которых доля полоски — по времени (скачивание — по проценту). */
-type TimedInstallStage = Exclude<InstallStage, "downloading">;
+/**
+ * Этапы установки, у которых доля полоски — по проценту (`installPercent`):
+ * компоненты Steam — по их байтам, скачивание — по байтам игры.
+ */
+const percentInstallStages: ReadonlySet<InstallStage> = new Set([
+  "components",
+  "downloading",
+]);
+
+/**
+ * Процент установки самой игры для панелей вне экрана загрузки: на этапе
+ * `components` `installPercent` — байты компонентов Steam (экран загрузки
+ * подписывает его этапом), а голый процент рядом с игрой вводил бы в
+ * заблуждение (80 % → 0 % на старте загрузки) — тогда null, как «ещё неизвестен».
+ */
+export const gameInstallPercent = (session: SessionView): number | null =>
+  session.installStage === "components" ? null : session.installPercent;
+
+/** Этапы установки, у которых доля полоски — по времени. */
+type TimedInstallStage = Exclude<InstallStage, "components" | "downloading">;
 
 /**
  * Ориентировочные длительности этапов, мс (замеры 2026-10-27: запуск — 20 Minutes
@@ -95,6 +113,7 @@ export const installSteps: ReadonlyArray<readonly [InstallStage, string]> = [
   ["preparing", "Готовим установщик"],
   ["login", "Входим в Steam"],
   ["library", "Steam готовит загрузку"],
+  ["components", "Ставим компоненты Steam"],
   ["downloading", "Скачиваем игру"],
   ["moving", "Переносим игру в библиотеку"],
 ];
@@ -219,19 +238,20 @@ function groupPlans(
     status: installing ? "now" : view.hadInstall ? "done" : "next",
     rows: installSteps.map(([stage, label]) => ({
       label:
-        installing && stage === "downloading" && installStage === "downloading"
+        installing &&
+        stage === installStage &&
+        percentInstallStages.has(installStage)
           ? `${label} · ${percent} %`
           : label,
       stage: { kind: "install", stage },
     })),
     current: installSteps.findIndex(([key]) => key === installStage),
-    fraction:
-      installStage === "downloading"
-        ? () => percent / 100
-        : timed(
-            { kind: "install", stage: installStage },
-            STAGE_MS.install[installStage],
-          ),
+    fraction: percentInstallStages.has(installStage)
+      ? () => percent / 100
+      : timed(
+          { kind: "install", stage: installStage },
+          STAGE_MS.install[installStage as TimedInstallStage],
+        ),
     from: SERVER_END,
     to: INSTALL_END,
   };
@@ -392,7 +412,7 @@ const msIn = (mark: StageTiming, nowServerMs: number) =>
 
 /**
  * Норма этапа, мс: с сервера (`normMs`), иначе ориентировочная `STAGE_MS`; у
- * скачивания нормы нет (там процент) — null.
+ * компонентов и скачивания нормы нет (там процент) — null.
  */
 export function stageNormMs(
   timing: SessionTiming,
@@ -404,7 +424,7 @@ export function stageNormMs(
   if (kind === "launch") {
     return STAGE_MS.launch[stage as LaunchStage] ?? null;
   }
-  return stage === "downloading"
+  return percentInstallStages.has(stage as InstallStage)
     ? null
     : (STAGE_MS.install[stage as TimedInstallStage] ?? null);
 }

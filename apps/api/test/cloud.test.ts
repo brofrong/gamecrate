@@ -102,8 +102,8 @@ describe("cloud status and steam profile in library.list", () => {
       Effect.gen(function* () {
         const db = yield* Db;
         yield* insertUser(db);
-        yield* insertGames(db, [1, 2, 3, 4]);
-        yield* insertOwned(db, cloudUser.id, [1, 2, 3, 4]);
+        yield* insertGames(db, [1, 2, 3, 4, 5]);
+        yield* insertOwned(db, cloudUser.id, [1, 2, 3, 4, 5]);
         // Библиотека своя у каждого сервера (спека §5) — нужен владелец строки.
         yield* db
           .insert(workers)
@@ -129,6 +129,16 @@ describe("cloud status and steam profile in library.list", () => {
             userId: cloudUser.id,
             state: "queued",
           },
+          // Байты компонентов Steam, а не игры — процента игры ещё нет.
+          {
+            id: crypto.randomUUID(),
+            appId: 5,
+            userId: cloudUser.id,
+            state: "running",
+            stage: "components",
+            bytesDownloaded: 80,
+            bytesTotal: 100,
+          },
         ]);
         return yield* (yield* client)["library.list"]();
       }),
@@ -140,6 +150,7 @@ describe("cloud status and steam profile in library.list", () => {
     expect(byId.get(2)).toEqual({ _tag: "Installing", percent: 50 });
     expect(byId.get(3)).toEqual({ _tag: "Installing", percent: null });
     expect(byId.get(4)).toEqual({ _tag: "Missing" });
+    expect(byId.get(5)).toEqual({ _tag: "Installing", percent: null });
   });
 
   it("done install jobs do not count as installing", async () => {

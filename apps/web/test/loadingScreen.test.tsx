@@ -167,6 +167,7 @@ describe("loading screen", () => {
       "Готовим установщик",
       "Входим в Steam",
       "Steam готовит загрузку",
+      "Ставим компоненты Steam",
       "Скачиваем игру",
       "Переносим игру в библиотеку",
     ]);
@@ -190,6 +191,7 @@ describe("loading screen", () => {
       { label: "Готовим установщик", status: "done" },
       { label: "Входим в Steam", status: "done" },
       { label: "Steam готовит загрузку", status: "done" },
+      { label: "Ставим компоненты Steam", status: "done" },
       { label: "Скачиваем игру · 42 %", status: "now" },
       { label: "Переносим игру в библиотеку", status: "next" },
     ]);
@@ -324,6 +326,7 @@ describe("loading screen", () => {
       "preparing",
       "login",
       "library",
+      "components",
       "downloading",
       "moving",
     ];
@@ -351,6 +354,28 @@ describe("loading screen", () => {
       );
     expect(at(42)).toBeGreaterThan(at(10));
     expect(at(10)).toBeGreaterThan(at(0));
+    // Компоненты Steam — тоже по проценту (их байты).
+    const components = (installPercent: number) =>
+      loadingProgress(
+        view("installing", { installStage: "components", installPercent }),
+        0,
+      );
+    expect(components(60)).toBeGreaterThan(components(10));
+  });
+
+  it("components: Steam installs its runtimes with their own percent", () => {
+    const components = view("installing", {
+      installStage: "components",
+      installPercent: 30,
+    });
+    expect(stepsOf(components, "install")).toEqual([
+      { label: "Готовим установщик", status: "done" },
+      { label: "Входим в Steam", status: "done" },
+      { label: "Steam готовит загрузку", status: "done" },
+      { label: "Ставим компоненты Steam · 30 %", status: "now" },
+      { label: "Скачиваем игру", status: "next" },
+      { label: "Переносим игру в библиотеку", status: "next" },
+    ]);
   });
 
   it("library: Steam prepares the download, the bar creeps without a percent", () => {
@@ -362,6 +387,7 @@ describe("loading screen", () => {
       { label: "Готовим установщик", status: "done" },
       { label: "Входим в Steam", status: "done" },
       { label: "Steam готовит загрузку", status: "now" },
+      { label: "Ставим компоненты Steam", status: "next" },
       { label: "Скачиваем игру", status: "next" },
       { label: "Переносим игру в библиотеку", status: "next" },
     ]);
@@ -705,6 +731,7 @@ describe("loading screen timers", () => {
     expect(stageNormMs(timing(), "install", "login")).toBe(45_000);
     // У скачивания нормы нет — там процент.
     expect(stageNormMs(t, "install", "downloading")).toBeNull();
+    expect(stageNormMs(t, "install", "components")).toBeNull();
   });
 
   it("steps show done durations and the current stage's norm and elapsed", () => {

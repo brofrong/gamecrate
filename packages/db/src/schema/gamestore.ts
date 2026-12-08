@@ -67,6 +67,7 @@ export const installStages = [
   "preparing",
   "login",
   "library",
+  "components",
   "downloading",
   "moving",
 ] as const;

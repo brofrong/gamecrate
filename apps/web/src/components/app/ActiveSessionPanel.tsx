@@ -13,16 +13,19 @@ import { Gamepad2, Loader2 } from "lucide-react";
 import { GameCover, headerUrl } from "@/components/app/GameCover";
 import { Panel, PanelHeader } from "@/components/app/Panel";
 import { Button } from "@/components/ui/button";
+import { gameInstallPercent } from "@/lib/loadingSteps";
 
 /** Русская подпись состояния сессии (спека §4.4). */
 function stateLabel(session: SessionView): string {
   switch (session.state) {
     case "playing":
       return "играет";
-    case "installing":
-      return session.installPercent === null
+    case "installing": {
+      const percent = gameInstallPercent(session);
+      return percent === null
         ? "устанавливается"
-        : `устанавливается ${session.installPercent} %`;
+        : `устанавливается ${percent} %`;
+    }
     case "starting":
       return "запускается";
     case "queued":

@@ -10,6 +10,7 @@ import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { currentMonth, formatMinutes, formatMonth } from "@/lib/formatTime";
 import { steamCounts } from "@/lib/libraryFilters";
+import { gameInstallPercent } from "@/lib/loadingSteps";
 
 function Tile({ children }: { children: React.ReactNode }) {
   return (
@@ -35,7 +36,9 @@ export function SummaryStrip({
   );
   const month = formatMonth(currentMonth(new Date()));
   const installPercent =
-    activeSession?.state === "installing" ? activeSession.installPercent : null;
+    activeSession?.state === "installing"
+      ? gameInstallPercent(activeSession)
+      : null;
 
   return (
     <div className="flex gap-2 md:hidden">
