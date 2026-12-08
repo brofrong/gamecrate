@@ -547,7 +547,7 @@ describe("EGS session lifecycle", () => {
         });
         yield* h.tick("0 seconds");
         expect(yield* h.drain).toEqual([
-          { _tag: "StreamReady", sessionId: "s1", streamUrl },
+          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
         ]);
         expect(callsFrom(h.fake, "create cg-session-s1")).toEqual([
           "create cg-session-s1",
