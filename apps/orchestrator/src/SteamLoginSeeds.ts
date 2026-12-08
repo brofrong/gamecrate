@@ -14,20 +14,18 @@
 // без присмотра даже без активности.
 // Никогда не логировать содержимое (`SteamLoginSeed.accountName`/`refreshToken`
 // — `Redacted`, но сам факт put/clear/порчи логировать можно только по `userId`).
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { Db, steamLoginSeeds } from "@cg/db";
 import type { SteamLoginSeed } from "@cg/rpc";
 import { and, eq, lt, lte, sql } from "drizzle-orm";
 import { Clock, Context, Duration, Effect, Layer, Redacted } from "effect";
 import { OrchestratorConfig } from "./config";
+import { open, seal } from "./Sealed";
 
 /** Срок жизни посеянного входа без использования (спека §4). */
 export const SEED_TTL = Duration.hours(24);
 
-/** Длина ключа AES-256, IV (96 бит — рекомендация NIST) и тега GCM. */
+/** Длина ключа AES-256. */
 const KEY_LENGTH = 32;
-const IV_LENGTH = 12;
-const TAG_LENGTH = 16;
 
 export interface SteamLoginSeedsShape {
   /** Положить (или заменить) вход пользователя; срок — `SEED_TTL` от этого момента. */
@@ -69,50 +67,11 @@ interface Secret {
 
 /** Привязка шифротекста к строке: без совпадения `userId`/`steamId` не расшифруется. */
 const aadOf = (userId: string, steamId: string) =>
-  Buffer.from(JSON.stringify([userId, steamId]), "utf8");
+  JSON.stringify([userId, steamId]);
 
-const seal = (
-  key: Buffer,
-  userId: string,
-  steamId: string,
-  secret: Secret,
-): string => {
-  const iv = randomBytes(IV_LENGTH);
-  const cipher = createCipheriv("aes-256-gcm", key, iv, {
-    authTagLength: TAG_LENGTH,
-  });
-  cipher.setAAD(aadOf(userId, steamId));
-  const ciphertext = Buffer.concat([
-    cipher.update(JSON.stringify(secret), "utf8"),
-    cipher.final(),
-  ]);
-  return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString(
-    "base64",
-  );
-};
-
-/** Расшифровать `sealed`; другой ключ, чужая строка или порча — `null`. */
-const open = (
-  key: Buffer,
-  userId: string,
-  steamId: string,
-  sealed: string,
-): Secret | null => {
+/** Разобрать расшифрованный текст в `Secret`; неожиданная форма — `null` (как порча). */
+const parseSecret = (plaintext: string): Secret | null => {
   try {
-    const raw = Buffer.from(sealed, "base64");
-    if (raw.length <= IV_LENGTH + TAG_LENGTH) return null;
-    const decipher = createDecipheriv(
-      "aes-256-gcm",
-      key,
-      raw.subarray(0, IV_LENGTH),
-      { authTagLength: TAG_LENGTH },
-    );
-    decipher.setAAD(aadOf(userId, steamId));
-    decipher.setAuthTag(raw.subarray(IV_LENGTH, IV_LENGTH + TAG_LENGTH));
-    const plaintext = Buffer.concat([
-      decipher.update(raw.subarray(IV_LENGTH + TAG_LENGTH)),
-      decipher.final(),
-    ]).toString("utf8");
     const value: unknown = JSON.parse(plaintext);
     if (
       typeof value === "object" &&
@@ -150,10 +109,11 @@ const make = (seedKey: Redacted.Redacted<string>) =>
         const expiresAt = new Date(
           putAt.getTime() + Duration.toMillis(SEED_TTL),
         );
-        const sealed = seal(key, userId, seed.steamId, {
+        const secret: Secret = {
           accountName: Redacted.value(seed.accountName),
           refreshToken: Redacted.value(seed.refreshToken),
-        });
+        };
+        const sealed = seal(key, aadOf(userId, seed.steamId), JSON.stringify(secret));
         yield* db
           .delete(steamLoginSeeds)
           .where(lte(steamLoginSeeds.expiresAt, putAt));
@@ -185,7 +145,8 @@ const make = (seedKey: Redacted.Redacted<string>) =>
             );
           return null;
         }
-        const secret = open(key, userId, row.steamId, row.sealed);
+        const plaintext = open(key, aadOf(userId, row.steamId), row.sealed);
+        const secret = plaintext === undefined ? null : parseSecret(plaintext);
         if (secret === null) {
           yield* Effect.logWarning(
             "Steam login seed cannot be decrypted, dropped",
