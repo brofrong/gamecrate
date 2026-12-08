@@ -37,6 +37,16 @@
 # 3. Каталоги владельца uid 1000 и временный /opt/cloud-gaming/.env с путями install.sh
 #    (deploy/worker/install.sh, /srv/cloud-gaming/...), затем сборка шаблона клиента Steam
 #    (deploy/worker/build-steam-client.sh, копируется по scp).
+# 3a. Рантаймы Steam в библиотеку /srv/cloud-gaming/library — то, что иначе первая установка
+#    игры на свежем облачном сервере качает этапом «Ставим компоненты Steam» (прод 2026-12-08):
+#    Steam Linux Runtime 1.0 scout (1070560), 2.0 soldier (1391110), Proton Experimental
+#    (1493710), ~2,4 ГБ. steamcmd анонимно (lib32gcc-s1 из apt, после — удаляется), в отдельный
+#    каталог; в библиотеку переносятся только полностью установленные (StateFlags 4) манифесты и
+#    их каталоги common/. Не берём: Steam Linux Runtime 4.0 (4183110) — анонимно «No
+#    subscription»; Steamworks Common Redistributables (228980) — анонимно ставится пустой
+#    манифест без депо, клиент с аккаунтом может счесть его установленным. Сбой этого шага не
+#    роняет сборку: каталог steamcmd удаляется, в лог — предупреждение, образ собирается без
+#    рантаймов (их, как раньше, докачает первая установка).
 # 4. Зачистка следов: сеть cg-sessions (build-steam-client.sh создаёт её с подсетью по умолчанию
 #    Docker — на реальном сервере install.sh откажется её переиспользовать с другой подсетью,
 #    поэтому удаляем здесь и проверяем, что сеть действительно исчезла, — иначе падаем сами, не
@@ -65,7 +75,8 @@
 # api.selcloud.ru, зона <регион>a (ZONE переопределяет), тип тома universal2.<зона>. Флейвор
 # FLAVOR по умолчанию — GPU-флейвор пула ru-6; в другом регионе его, возможно, придётся задать.
 #
-# Сервер существует и стоит денег 10–30 минут (время сборки шаблона Steam). Образ после сборки —
+# Сервер существует и стоит денег 10–30 минут (время сборки шаблона Steam) плюс несколько минут на
+# рантаймы Steam (п. 3a). Образ после сборки —
 # как обычный образ Selectel, тоже занимает место (тариф за хранение) — старые стоит удалять
 # вручную в панели, когда вышел новый релиз. Долгие удалённые шаги (ожидание cloud-init,
 # docker pull, сборка шаблона Steam) ограничены таймаутом на стороне гостя — зависший шаг роняет
@@ -662,6 +673,53 @@ timeout 3600 bash /opt/cloud-gaming/build-steam-client.sh --env-file /opt/cloud-
   echo "ОШИБКА: build-steam-client.sh упал или не успел за 60 минут" >&2
   exit 1
 }
+echo "==> рантаймы Steam в библиотеку (steamcmd анонимно, таймаут 30 мин)"
+runtimes=(1070560 1391110 1493710)
+stage=/srv/cloud-gaming-scratch/cg-runtimes
+steamcmd_dir=/root/cg-steamcmd
+library=/srv/cloud-gaming/library/steamapps
+runtimes_ok=1
+rm -rf "$stage" "$steamcmd_dir"
+mkdir -p "$stage" "$steamcmd_dir"
+export DEBIAN_FRONTEND=noninteractive
+updates=()
+for id in "${runtimes[@]}"; do updates+=(+app_update "$id"); done
+if ! dpkg --add-architecture i386 ||
+  ! timeout 600 apt-get update -qq ||
+  ! timeout 600 apt-get install -y -qq lib32gcc-s1 >/dev/null; then
+  echo "ПРЕДУПРЕЖДЕНИЕ: lib32gcc-s1 не встал — образ без рантаймов Steam" >&2
+  runtimes_ok=0
+elif ! curl -fsSL --max-time 300 https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz |
+  tar xz -C "$steamcmd_dir"; then
+  echo "ПРЕДУПРЕЖДЕНИЕ: steamcmd не скачался — образ без рантаймов Steam" >&2
+  runtimes_ok=0
+elif ! HOME="$steamcmd_dir" timeout 1800 "$steamcmd_dir/steamcmd.sh" +force_install_dir "$stage" \
+  +login anonymous "${updates[@]}" +quit </dev/null >"$steamcmd_dir/run.log" 2>&1; then
+  echo "ПРЕДУПРЕЖДЕНИЕ: steamcmd упал или не успел за 30 мин — образ без рантаймов Steam:" >&2
+  grep -a -E 'ERROR|Error|Success|Update state' "$steamcmd_dir/run.log" | tail -5 >&2 || true
+  runtimes_ok=0
+fi
+if [ "$runtimes_ok" = 1 ]; then
+  for id in "${runtimes[@]}"; do
+    manifest="$stage/steamapps/appmanifest_$id.acf"
+    dir=$(sed -n 's/^[[:space:]]*"installdir"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$manifest" 2>/dev/null)
+    if grep -q '"StateFlags"[[:space:]]*"4"' "$manifest" 2>/dev/null && [ -n "$dir" ] &&
+      [ -d "$stage/steamapps/common/$dir" ]; then
+      mkdir -p "$library/common"
+      rm -rf "${library:?}/common/$dir"
+      mv "$stage/steamapps/common/$dir" "$library/common/$dir"
+      mv "$manifest" "$library/appmanifest_$id.acf"
+      echo "    $id ($dir): $(du -sh "$library/common/$dir" | cut -f1)"
+    else
+      echo "ПРЕДУПРЕЖДЕНИЕ: рантайм $id не установился полностью — без него" >&2
+    fi
+  done
+  chown -R 1000:1000 /srv/cloud-gaming/library
+fi
+rm -rf "$stage" "$steamcmd_dir"
+apt-get purge -y -qq lib32gcc-s1 >/dev/null 2>&1 || true
+apt-get autoremove -y -qq >/dev/null 2>&1 || true
+dpkg --remove-architecture i386 2>/dev/null || true
 echo "==> зачистка следов"
 docker network rm cg-sessions >/dev/null 2>&1 || true
 if docker network inspect cg-sessions >/dev/null 2>&1; then
