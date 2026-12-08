@@ -11,7 +11,16 @@
 import { open as openAsync, stat as statAsync } from "node:fs/promises";
 import { join } from "node:path";
 import type { LogLine } from "@cg/rpc";
-import { Cause, Duration, Effect, Fiber, Option, Scope, Stream } from "effect";
+import {
+  Cause,
+  Duration,
+  Effect,
+  Fiber,
+  Option,
+  Schedule,
+  Scope,
+  Stream,
+} from "effect";
 import {
   compareDockerTs,
   DockerClient,
@@ -34,6 +43,13 @@ export const TAIL_POLL: Duration.Input = "1 second";
  * не должны держать удаление контейнера/сессии дольше разумного.
  */
 export const TAIL_FINISH_TIMEOUT: Duration.Input = Duration.seconds(10);
+
+/**
+ * Пауза перед новым follow вывода контейнера после обрыва потока (прод
+ * 2026-12-08: «The operation timed out.» после ~5 мин тишины в stdout — без
+ * переподключения весь дальнейший вывод контейнера терялся).
+ */
+export const TAIL_RECONNECT: Duration.Input = "5 seconds";
 
 export interface FileTailState {
   readonly offset: number;
@@ -306,21 +322,41 @@ export const startTails = (
     );
 
     const since = spec.fromNow ? Date.now() / 1000 : undefined;
-    const followFiber = yield* Effect.forkIn(
-      docker
+    // Одно соединение follow; после обрыва — с последней отданной строки:
+    // `since` у Docker — целые секунды, поэтому строки не новее последней
+    // (они уже отданы) отсекаем, как и в `finish`.
+    const followOnce = Effect.suspend(() => {
+      const after = lastContainerAt;
+      const from =
+        after !== undefined ? Math.floor(Date.parse(after) / 1000) : since;
+      return docker
         .logLines(spec.container, {
           follow: true,
-          ...(since !== undefined ? { since } : {}),
+          ...(from !== undefined ? { since: from } : {}),
         })
         .pipe(
-          Stream.runForEach(pushContainerLine),
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Container output tail failed", {
-              container: spec.container,
-              error: String(cause),
-            }),
+          Stream.filter(
+            (line) => after === undefined || compareDockerTs(line.at, after) > 0,
           ),
+          Stream.runForEach(pushContainerLine),
+        );
+    });
+    const followFiber = yield* Effect.forkIn(
+      followOnce.pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Container output tail broke, reconnecting", {
+            container: spec.container,
+            error: error.message,
+          }),
         ),
+        Effect.retry({ schedule: Schedule.spaced(TAIL_RECONNECT) }),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Container output tail failed", {
+            container: spec.container,
+            error: String(cause),
+          }),
+        ),
+      ),
       scope,
     );
 

@@ -21,6 +21,7 @@ import { TestClock } from "effect/testing";
 import {
   DockerClient,
   type DockerClientShape,
+  DockerError,
   type DockerLogLine,
 } from "../src/DockerClient";
 import { LogSink, type LogSinkShape } from "../src/logs/LogSink";
@@ -30,6 +31,7 @@ import {
   recoverFromSetupFailure,
   startTails,
   TAIL_FINISH_TIMEOUT,
+  TAIL_RECONNECT,
 } from "../src/logs/tails";
 import type { Overlays } from "../src/Overlay";
 import { unusedDocker } from "./fakes";
@@ -217,6 +219,72 @@ describe("startTails", () => {
 
       const lines = sink.take(100).map((l) => l.message);
       expect(lines).toEqual(["extra1", "extra2", "new1", "new2"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("a broken follow reconnects after the last line without duplicates", async () => {
+    const { root, overlays } = prepOverlays();
+    try {
+      const sink = LogSink.make();
+      const t0 = "2026-12-07T10:00:00.500000000Z";
+      const t1 = "2026-12-07T10:00:00.900000000Z";
+      const follows: Array<number | undefined> = [];
+      const boot: DockerLogLine = { stream: "stdout", at: t0, text: "boot" };
+      const after: DockerLogLine = { stream: "stdout", at: t1, text: "after" };
+      const docker: DockerClientShape = {
+        ...unusedDocker,
+        logLines: (_name, opts) => {
+          if (!opts.follow) return Stream.empty;
+          follows.push(opts.since);
+          // Первое соединение рвётся после простоя (прод 2026-12-08:
+          // «The operation timed out.» после ~5 мин тишины в stdout).
+          if (follows.length === 1)
+            return Stream.concat(
+              Stream.make(boot),
+              Stream.fail(
+                new DockerError({
+                  operation: "logLines",
+                  message: "The operation timed out.",
+                }),
+              ),
+            );
+          // `since` — целые секунды: Docker отдаёт и уже показанную строку.
+          return Stream.concat(
+            Stream.make(boot, after),
+            Stream.never,
+          );
+        },
+      };
+
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const handle = yield* startTails({
+              container: "cg-session-s1",
+              overlays,
+              files: [],
+              meta: {},
+              fromNow: false,
+            });
+            const settle = Effect.promise(() => Bun.sleep(30));
+            yield* settle;
+            // До паузы переподключения второго соединения нет.
+            expect(follows).toEqual([undefined]);
+            yield* TestClock.adjust(TAIL_RECONNECT);
+            yield* settle;
+            yield* handle.finish;
+          }),
+        ).pipe(
+          Effect.provideService(DockerClient, docker),
+          Effect.provideService(LogSink, sink),
+          Effect.provide(TestClock.layer()),
+        ),
+      );
+
+      expect(follows).toEqual([undefined, 1796637600]);
+      expect(sink.take(100).map((l) => l.message)).toEqual(["boot", "after"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
