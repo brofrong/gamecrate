@@ -1,9 +1,7 @@
 // Epic Games Store как второй магазин (план «Epic Games Store», 2026-12-07):
 // диапазон appId каталога, настройки включения магазина и протокол привязки
-// аккаунта Epic (device code), группа `epic.*`. Обработчики и включение в
-// `AppRpcs` — отдельная задача (здесь только протокол, см. ruling контролёра
-// задачи): иначе `RpcHandlers` (`apps/api/src/http.ts`) потребовал бы
-// заглушки раньше времени.
+// аккаунта Epic (device code), группа `epic.*`. Обработчики — в
+// `apps/api/src/epic/rpc.ts`, включены в `AppRpcs` (`packages/rpc/src/index.ts`).
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AuthMiddleware } from "./auth";
@@ -151,8 +149,7 @@ export class EpicLoginNotFound extends Schema.TaggedError<EpicLoginNotFound>()(
  * Группа `epic.*` (привязка и статус аккаунта Epic Games, экран настроек
  * аккаунта) — по образцу `steamLogin.ts`, но привязка аккаунта целиком, а не
  * разовый вход для контейнера, поэтому без `attemptId`: у пользователя не
- * больше одной попытки одновременно. Обработчики и добавление в `AppRpcs` —
- * отдельная задача.
+ * больше одной попытки одновременно.
  * - `epic.status` — включён ли магазин и привязанный аккаунт игрока.
  * - `epic.linkStart` — начать привязку (запросить device code у Epic);
  *   магазин выключен — `EpicDisabled`.

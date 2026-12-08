@@ -2,6 +2,7 @@
 // сервера и SPA, и протокол агента `AgentRpcs` (только оркестратор, не входит в `AppRpcs`).
 import { AdminRpcs } from "./admin";
 import { AuthRpcs, PublicAuthRpcs } from "./auth";
+import { EpicRpcs } from "./egs";
 import { LibraryRpcs } from "./library";
 import { SessionRpcs } from "./session";
 import { SteamLoginRpcs } from "./steamLogin";
@@ -33,6 +34,7 @@ export const AppRpcs = AuthRpcs.merge(
   PublicAuthRpcs,
   AccountRpcs,
   AdminRpcs,
+  EpicRpcs,
   LibraryRpcs,
   SessionRpcs,
   TimeRpcs,

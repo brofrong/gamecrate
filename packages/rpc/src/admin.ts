@@ -13,7 +13,7 @@ import {
   CloudServerState,
   CloudSettings,
 } from "./cloud";
-import { EpicAccountState } from "./egs";
+import { EgsSettings, EpicAccountState } from "./egs";
 import { InstallStage, SessionStage, SessionState } from "./session";
 import { SessionSettings } from "./settings";
 import { HourPack, HourPackInput, Tariff, TariffInput } from "./tariffs";
@@ -154,9 +154,7 @@ export type AdminGame = typeof AdminGame.Type;
  * игру игрокам (`admin.games.setEgsBlocked`), текст — причина, показывается
  * вместо кнопки запуска (`null` — не закрыта); `thirdParty` — DRM/лончер
  * поверх EGS (EAC, Denuvo online и т. п., если игра требует его отдельно от
- * Legendary), `null` — нет. Включение этого типа в `AdminGames.games`/
- * `AdminGames.egs` и обработчик `admin.games.setEgsBlocked` — отдельная
- * задача (здесь только тип, см. ruling контролёра задачи 1).
+ * Legendary), `null` — нет.
  */
 export const AdminEgsGame = Schema.Struct({
   workerId: Schema.String,
@@ -209,11 +207,16 @@ export type AdminOwnGame = typeof AdminOwnGame.Type;
  * никогда не удаляют; `null` — у воркера `gamestore` ещё нет снимка
  * библиотеки (или такого воркера нет вовсе). `own` — свои сборки
  * («Свои сборки», по имени), отдельный раздел вкладки «Игры», без удаления
- * и установки.
+ * и установки. `egs` — игры каталога Epic Games Store (appId из диапазона
+ * EGS; та же пара сервер–игра, что в `games`, выделена отдельным разделом,
+ * план «Epic Games Store»); закрыть игру игрокам —
+ * `admin.games.setEgsBlocked`, самого удаления с сервера эта вкладка не
+ * предлагает (как `own`).
  */
 export const AdminGames = Schema.Struct({
   games: Schema.Array(AdminGame),
   own: Schema.Array(AdminOwnGame),
+  egs: Schema.Array(AdminEgsGame),
   service: Schema.NullOr(
     Schema.Struct({
       count: Schema.Int,
@@ -223,6 +226,19 @@ export const AdminGames = Schema.Struct({
   ),
 });
 export type AdminGames = typeof AdminGames.Type;
+
+/**
+ * Привязанный аккаунт Epic Games пользователя для карточки в админке (план
+ * «Epic Games Store»): `state` — `ok`/`relink` (`EpicAccountState`),
+ * `syncedAt` — ISO 8601 последней синхронизации библиотеки Epic, `null` —
+ * ещё не было.
+ */
+export const AdminUserEpic = Schema.Struct({
+  displayName: Schema.String,
+  state: EpicAccountState,
+  syncedAt: Schema.NullOr(Schema.String),
+});
+export type AdminUserEpic = typeof AdminUserEpic.Type;
 
 /**
  * Пользователь для админки (вкладка «Пользователи»). `email` — настоящий
@@ -239,7 +255,9 @@ export type AdminGames = typeof AdminGames.Type;
  * оркестратор это обработает (Task 3). `activeSession` — есть сессия под
  * `isActive`. `tariffName` — имя действующего тарифа (спека §2): последняя
  * действующая выдача, иначе тариф по умолчанию, иначе «Базовый» — подзапрос
- * SQL в `userColumns` (`apps/api/src/admin/users.ts`), без N+1.
+ * SQL в `userColumns` (`apps/api/src/admin/users.ts`), без N+1. `epic` —
+ * привязанный аккаунт Epic Games (`AdminUserEpic`), `null` — не привязан;
+ * сбросить привязку — `admin.users.resetEpic`.
  */
 export const AdminUser = Schema.Struct({
   id: Schema.String,
@@ -257,22 +275,9 @@ export const AdminUser = Schema.Struct({
   steamLoginResetPending: Schema.Boolean,
   activeSession: Schema.Boolean,
   tariffName: Schema.String,
+  epic: Schema.NullOr(AdminUserEpic),
 });
 export type AdminUser = typeof AdminUser.Type;
-
-/**
- * Привязанный аккаунт Epic Games пользователя для карточки в админке (план
- * «Epic Games Store»): `state` — `ok`/`relink` (`EpicAccountState`),
- * `syncedAt` — ISO 8601 последней синхронизации библиотеки Epic, `null` —
- * ещё не было. Включение в `AdminUser.epic` и `admin.users.resetEpic` —
- * отдельная задача (см. ruling контролёра задачи 1).
- */
-export const AdminUserEpic = Schema.Struct({
-  displayName: Schema.String,
-  state: EpicAccountState,
-  syncedAt: Schema.NullOr(Schema.String),
-});
-export type AdminUserEpic = typeof AdminUserEpic.Type;
 
 /**
  * Тариф, остаток минут и история выдач/начислений пользователя (карточка
@@ -573,6 +578,22 @@ export type AdminCloudView = typeof AdminCloudView.Type;
 // (повтор — не ошибка, значение не трогается); нет такой «живой» строки —
 // `"notFound"`. Сам сервер удаляет цикл автомасштабирования, когда он
 // освободится (`CloudScaler`/`teardown`).
+//
+// `admin.egs.get`/`admin.egs.update` — включён ли магазин Epic Games Store
+// целиком (`EgsSettings`, план «Epic Games Store»), как `admin.settings.*`
+// для сессий; выключение не отзывает уже привязанные аккаунты — оно только
+// запрещает новые `epic.linkStart`/`epic.refresh` и показывает игрокам
+// `epicDisabledReason` вместо запуска/установки EGS-игр.
+// `admin.games.setEgsBlocked` — закрыть/открыть конкретную игру EGS игрокам
+// (`egs_games.blocked_reason`, вкладка «Игры» → EGS): `reason` — текст
+// причины (показывается вместо кнопки запуска), `null` — снять блокировку;
+// нет такой строки каталога — не ошибка, просто не находит строк для
+// обновления.
+// `admin.users.resetEpic` — отвязать аккаунт Epic Games пользователя
+// (карточка пользователя, кнопка рядом со сбросом Steam): тот же `unlink`,
+// что и у игрока (`epic.unlink`) — сохраняет `sealed` в `epic_revocations`
+// для оркестратора и удаляет EGS-строки библиотеки; нет привязки — не
+// ошибка (`EpicLoginRepo.unlink` — no-op).
 export const AdminRpcs = RpcGroup.make(
   Rpc.make("admin.ping", { success: Schema.Literal("pong") }),
   Rpc.make("admin.settings.get", { success: SessionSettings }),
@@ -781,6 +802,20 @@ export const AdminRpcs = RpcGroup.make(
   Rpc.make("admin.cloud.deleteServer", {
     payload: Schema.Struct({ id: Schema.String }),
     success: Schema.Literals(["ok", "notFound"]),
+  }),
+  Rpc.make("admin.egs.get", { success: EgsSettings }),
+  Rpc.make("admin.egs.update", {
+    payload: EgsSettings,
+    success: EgsSettings,
+  }),
+  Rpc.make("admin.games.setEgsBlocked", {
+    payload: Schema.Struct({
+      appId: Schema.Int,
+      reason: Schema.NullOr(Schema.String),
+    }),
+  }),
+  Rpc.make("admin.users.resetEpic", {
+    payload: Schema.Struct({ userId: Schema.String }),
   }),
 )
   .middleware(AdminMiddleware)

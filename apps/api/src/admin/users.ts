@@ -3,6 +3,8 @@
 import {
   account,
   Db,
+  type EpicAccountState,
+  epicAccounts,
   playSegments,
   profiles,
   sessions,
@@ -11,9 +13,10 @@ import {
   type Role,
   user,
 } from "@cg/db";
-import { type AdminUser, isSyntheticEmail } from "@cg/rpc";
+import { type AdminUser, type AdminUserEpic, isSyntheticEmail } from "@cg/rpc";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
+import * as EpicLoginRepo from "../epic/EpicLoginRepo";
 import { isActive, requestStopAt } from "../session/SessionRepo";
 
 /** Алфавитный список способов входа (`account.provider_id`, без дублей). */
@@ -71,6 +74,9 @@ const userColumns = (now: Date) => ({
   playedSeconds: playedSecondsSql,
   activeSession: activeSessionSql,
   tariffName: tariffNameSql(now),
+  epicDisplayName: epicAccounts.displayName,
+  epicState: epicAccounts.state,
+  epicSyncedAt: epicAccounts.syncedAt,
 });
 
 /** Строка `userColumns`. */
@@ -90,7 +96,20 @@ type UserRow = {
   readonly playedSeconds: number;
   readonly activeSession: boolean;
   readonly tariffName: string;
+  readonly epicDisplayName: string | null;
+  readonly epicState: EpicAccountState | null;
+  readonly epicSyncedAt: Date | null;
 };
+
+/** Поля `epic*` строки `userColumns` → `AdminUserEpic`, нет привязки — `null`. */
+const epicOf = (row: UserRow): AdminUserEpic | null =>
+  row.epicDisplayName === null || row.epicState === null
+    ? null
+    : {
+        displayName: row.epicDisplayName,
+        state: row.epicState,
+        syncedAt: row.epicSyncedAt?.toISOString() ?? null,
+      };
 
 /** `UserRow` → `AdminUser`; синтетическая почта (Steam/Telegram) → `null`. */
 const toAdminUser = (row: UserRow): AdminUser => ({
@@ -109,6 +128,7 @@ const toAdminUser = (row: UserRow): AdminUser => ({
   steamLoginResetPending: row.steamLoginResetAt !== null,
   activeSession: row.activeSession,
   tariffName: row.tariffName,
+  epic: epicOf(row),
 });
 
 /** Все пользователи, новые сверху (`created_at desc`), одним запросом. */
@@ -121,6 +141,7 @@ export const listUsers = (
       .select(userColumns(now))
       .from(user)
       .leftJoin(profiles, eq(profiles.userId, user.id))
+      .leftJoin(epicAccounts, eq(epicAccounts.userId, user.id))
       .orderBy(sql`${user.createdAt} desc`);
     return rows.map(toAdminUser);
   }).pipe(Effect.orDie);
@@ -214,3 +235,14 @@ export const resetSteamLogin = (
       .returning({ id: user.id });
     return updated.length > 0;
   }).pipe(Effect.orDie);
+
+/**
+ * Сбросить привязку Epic пользователя (админка, `admin.users.resetEpic`,
+ * задача 12) — то же самое, что игрок делает сам (`epic.unlink`):
+ * `EpicLoginRepo.unlink` одной транзакцией переносит запечатанный
+ * refresh-токен в `epic_revocations` (оркестратор отозвать его у Epic позже)
+ * и удаляет EGS-строки `userGames` этого пользователя. Нет привязанного
+ * аккаунта — не ошибка, просто ничего не делает.
+ */
+export const resetEpic = (userId: string): Effect.Effect<void, never, Db> =>
+  EpicLoginRepo.unlink(userId);

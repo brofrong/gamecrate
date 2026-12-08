@@ -8,6 +8,7 @@
 // переключатель «Открыта игрокам» (`setPublished`).
 import {
   Db,
+  egsGames,
   games,
   gamestoreApps,
   hasPackage,
@@ -16,7 +17,12 @@ import {
   sessions,
   workers,
 } from "@cg/db";
-import { type AdminGame, type AdminGames, type AdminOwnGame } from "@cg/rpc";
+import {
+  type AdminEgsGame,
+  type AdminGame,
+  type AdminGames,
+  type AdminOwnGame,
+} from "@cg/rpc";
 import {
   type AnyColumn,
   and,
@@ -65,7 +71,13 @@ const activeSessionsSqlFor = (appId: AnyColumn, workerId?: AnyColumn) =>
 /** Активная (`queued`/`running`) задача установки этой игры на сервер строки. */
 const installingSql = sql<boolean>`exists (select 1 from ${installJobs} where ${installJobs.appId} = ${gamestoreApps.appId} and ${installJobs.workerId} = ${gamestoreApps.workerId} and ${installJobs.state} in ('queued', 'running'))`;
 
-/** Столбцы `AdminGame` одним select'ом (без N+1 по играм). */
+/**
+ * Столбцы `AdminGame` одним select'ом (без N+1 по играм) + столбцы EGS
+ * (`appName`/`blockedReason`/`thirdParty`, `null` — строка Steam) через
+ * `leftJoin` на `egs_games` (задача 12, план «Epic Games Store»): `listGames`
+ * делит результат на `games` (Steam, `appName === null`) и `egs`
+ * (`appName !== null`) одним запросом.
+ */
 const gameColumns = {
   workerId: gamestoreApps.workerId,
   appId: gamestoreApps.appId,
@@ -81,6 +93,9 @@ const gameColumns = {
     gamestoreApps.workerId,
   ),
   installing: installingSql,
+  appName: egsGames.appName,
+  blockedReason: egsGames.blockedReason,
+  thirdParty: egsGames.thirdParty,
 };
 
 /** Строка `gameColumns`. */
@@ -96,6 +111,9 @@ type GameRow = {
   readonly lastLaunchAt: Date | null;
   readonly activeSessions: number;
   readonly installing: boolean;
+  readonly appName: string | null;
+  readonly blockedReason: string | null;
+  readonly thirdParty: string | null;
 };
 
 /** `GameRow` → `AdminGame`. */
@@ -111,6 +129,16 @@ const toAdminGame = (row: GameRow): AdminGame => ({
   installing: row.installing,
   deleting: row.deletingAt !== null,
   deleteError: row.deleteError,
+});
+
+/** `GameRow` (строка EGS, `appName !== null`) → `AdminEgsGame`. */
+const toAdminEgsGame = (
+  row: GameRow & { readonly appName: string },
+): AdminEgsGame => ({
+  ...toAdminGame(row),
+  appName: row.appName,
+  blockedReason: row.blockedReason,
+  thirdParty: row.thirdParty,
 });
 
 /** Столбцы строки «Свои сборки» одним select'ом (без N+1 по играм). */
@@ -195,10 +223,14 @@ const listOwnGames = (): Effect.Effect<
 /**
  * Игры библиотек серверов — по строке на пару (сервер, игра), по размеру
  * убыв., при равном — по серверу и appid — + служебные пакеты + свои сборки
- * (`own`, по имени). `service` — часть библиотеки первого по `id` воркера с
- * ролью `gamestore`, которой нет в его строках `gamestore_apps` (Proton,
- * Steam Linux Runtime и т. п.); нет снимка его библиотеки (или такого
- * воркера вовсе нет) — `null`. Полный обзор по серверам — задача 9.
+ * (`own`, по имени) + игры EGS (`egs`, задача 12, `leftJoin` на `egs_games`
+ * делит общий запрос `gamestore_apps`/`install_jobs` на Steam-строки
+ * (`appName === null` → `games`) и EGS-строки (`appName !== null` → `egs`),
+ * без отдельного запроса на EGS). `service` — часть библиотеки первого по
+ * `id` воркера с ролью `gamestore`, которой нет в его строках
+ * `gamestore_apps` (Proton, Steam Linux Runtime и т. п.); нет снимка его
+ * библиотеки (или такого воркера вовсе нет) — `null`. Полный обзор по
+ * серверам — задача 9.
  */
 export const listGames = (): Effect.Effect<AdminGames, never, Db> =>
   Effect.gen(function* () {
@@ -207,6 +239,7 @@ export const listGames = (): Effect.Effect<AdminGames, never, Db> =>
       .select(gameColumns)
       .from(gamestoreApps)
       .innerJoin(games, eq(gamestoreApps.appId, games.appId))
+      .leftJoin(egsGames, eq(gamestoreApps.appId, egsGames.appId))
       .orderBy(
         desc(gamestoreApps.sizeBytes),
         asc(gamestoreApps.workerId),
@@ -231,8 +264,14 @@ export const listGames = (): Effect.Effect<AdminGames, never, Db> =>
     );
 
     return {
-      games: rows.map(toAdminGame),
+      games: rows.filter((row) => row.appName === null).map(toAdminGame),
       own,
+      egs: rows
+        .filter(
+          (row): row is GameRow & { readonly appName: string } =>
+            row.appName !== null,
+        )
+        .map(toAdminEgsGame),
       service:
         serviceApps === undefined
           ? null
@@ -245,6 +284,26 @@ export const listGames = (): Effect.Effect<AdminGames, never, Db> =>
               names: serviceApps.map((app) => app.name),
             },
     };
+  }).pipe(Effect.orDie);
+
+/**
+ * Скрывает/открывает игру EGS в библиотеках игроков (пометка видна только
+ * админке, задача 12): `blockedReason = null` — снова видна (установленным
+ * игрокам), непустая строка — `egsNotRunnable` в клиентской библиотеке
+ * (`library/rpc.ts`) показывает её как «недоступна» с этой причиной. Строки
+ * `egs_games` без соответствующей — не ошибка, просто `0` обновлённых строк
+ * (игра исчезла из каталога раньше, чем админ успел её скрыть).
+ */
+export const setEgsBlocked = (
+  appId: number,
+  reason: string | null,
+): Effect.Effect<void, never, Db> =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db
+      .update(egsGames)
+      .set({ blockedReason: reason })
+      .where(eq(egsGames.appId, appId));
   }).pipe(Effect.orDie);
 
 /**

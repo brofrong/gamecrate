@@ -16,6 +16,7 @@ import { BrandedStaticRoute } from "./brand/route";
 import { AppConfig, rpcAllowedOrigins } from "./config";
 import { DesktopReleases } from "./download/DesktopReleases";
 import { DesktopRoutes, DesktopUpload } from "./download/routes";
+import { EpicRpcHandlers } from "./epic/rpc";
 import { LibraryRpcHandlers } from "./library/rpc";
 import { SessionEvents } from "./session/SessionEvents";
 import { SessionRpcHandlers } from "./session/rpc";
@@ -51,6 +52,7 @@ export const RpcHandlers = Layer.mergeAll(
   PublicAuthRpcHandlers,
   AccountRpcHandlers,
   AdminRpcHandlers,
+  EpicRpcHandlers,
   LibraryRpcHandlers,
   SessionRpcHandlers.pipe(Layer.provide(SessionEvents.layer)),
   TimeRpcHandlers,
