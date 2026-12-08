@@ -257,6 +257,8 @@ export const versionsWithSteamClient: WorkerVersions = {
   sessionImage: "cg-session:test",
   driver: null,
   steamClientBuiltAt: "2026-11-01T00:00:00.000Z",
+  // Агент этой ветки умеет игры EGS (`hasEgsSupport`); старый — `connectWorker(…, { egs: false })`.
+  egs: true,
 };
 
 /**
@@ -298,6 +300,8 @@ export const installOn = (
  * умолчанию Dota 2, `570`, — большинство тестов размещают именно её).
  * `steamClient: false` — шаблон клиента Steam не собран
  * (`versions.steamClientBuiltAt = null`), Steam-игр сервер не берёт.
+ * `egs: false` — агент старше EGS (в `versions` нет `egs`): игры Epic Games
+ * Store ему не дают (план «Epic Games Store», итоговое ревью F3).
  */
 export const connectWorker = (
   fake: FakeHub,
@@ -310,6 +314,7 @@ export const connectWorker = (
     readonly roles?: AgentRoles;
     readonly library?: ReadonlyArray<number>;
     readonly steamClient?: boolean;
+    readonly egs?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -326,10 +331,13 @@ export const connectWorker = (
         classId,
         roles: [...roles],
         hardware: opts.hardware ?? null,
-        versions:
-          opts.steamClient === false
-            ? { ...versionsWithSteamClient, steamClientBuiltAt: null }
-            : versionsWithSteamClient,
+        versions: (() => {
+          const { egs: _egs, ...withoutEgs } = versionsWithSteamClient;
+          const base = opts.egs === false ? withoutEgs : versionsWithSteamClient;
+          return opts.steamClient === false
+            ? { ...base, steamClientBuiltAt: null }
+            : base;
+        })(),
         stats: opts.ownGames === undefined ? null : statsWith(opts.ownGames),
       })
       .onConflictDoNothing();

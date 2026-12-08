@@ -6,6 +6,7 @@ import {
   AgentReport,
   ProfileCommit,
   WorkerStats,
+  WorkerVersions,
 } from "../src/agent";
 import { InstallStage, SessionStage } from "../src/session";
 
@@ -289,6 +290,24 @@ describe("agent protocol", () => {
     const decoded = Schema.decodeUnknownSync(AgentConnect)(withCaps);
     expect(decoded.capabilities).toEqual(["logs"]);
     expect(Schema.encodeSync(AgentConnect)(decoded)).toEqual(withCaps);
+  });
+
+  it("WorkerVersions: egs необязателен — старый агент без поля и новый с egs: true", () => {
+    const old = {
+      agentCommit: "abc1234",
+      sessionImage: "cg-session:latest",
+      driver: null,
+      steamClientBuiltAt: null,
+    } as const;
+    const oldDecoded = Schema.decodeUnknownSync(WorkerVersions)(old);
+    expect(oldDecoded.egs).toBeUndefined();
+    expect(Schema.encodeSync(WorkerVersions)(oldDecoded)).toEqual(old);
+    const withEgs = { ...old, egs: true } as const;
+    expect(
+      Schema.encodeSync(WorkerVersions)(
+        Schema.decodeUnknownSync(WorkerVersions)(withEgs),
+      ),
+    ).toEqual(withEgs);
   });
 
   it("AgentCommand FlushLogs round-trips", () => {

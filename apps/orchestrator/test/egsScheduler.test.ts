@@ -12,6 +12,7 @@ import {
   installJobs,
   saveEgsSettings,
   sessions,
+  workers,
 } from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import {
@@ -264,6 +265,72 @@ describe("egs scheduler: размещение, установка и запус�
           const job = yield* onlyJob();
           like(job, { appId: EGS_APP, workerId: "gs" });
           like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+        }),
+      { u1: "code-u1" },
+    ));
+
+  it("worker of an agent without EGS support is not eligible for an egs game; a Steam game is still placed on it", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1", "u2");
+          yield* seedEgsGame(EGS_APP);
+          yield* linkEpicAccount("u1");
+          // Агент старше EGS: про `egs` в StartSession/InstallGame он не знает
+          // и принял бы такую команду за Steam-игру.
+          yield* connectWorker(fake, "gs", 2, { roles: GAME_SERVER, egs: false });
+          yield* insertSession({ id: "s-egs", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* insertSession({ id: "s-steam", userId: "u2", appId: 570, createdAt: at(t0, 1) });
+
+          yield* Scheduler.tick(at(t0, 2));
+
+          like(yield* sessionRow("s-egs"), { state: "queued", workerId: null, installJobId: null });
+          expect(yield* jobs()).toEqual([]);
+          like(yield* sessionRow("s-steam"), { state: "starting", workerId: "gs" });
+          expect(fake.sent.map((s) => [s.workerId, s.command._tag])).toEqual([
+            ["gs", "StartSession"],
+          ]);
+        }),
+      { u1: "code-u1" },
+    ));
+
+  it("queued EGS install job is not dispatched to an agent without EGS support; a Steam job on it still is", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          const db = yield* Db;
+          const dispatcher = yield* InstallDispatcher;
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1", "u2");
+          yield* seedEgsGame(EGS_APP);
+          yield* linkEpicAccount("u1");
+          yield* connectWorker(fake, "gs", 2, { roles: GAME_SERVER, library: [] });
+          yield* insertSession({ id: "s-egs", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* insertSession({ id: "s-steam", userId: "u2", appId: 570, createdAt: at(t0, 1) });
+          yield* Scheduler.tick(at(t0, 2));
+          const queued = yield* jobs();
+          expect(queued.map((job) => job.appId)).toEqual([EGS_APP, 570]);
+
+          // Агент сервера откатили на версию без EGS (переподключился со
+          // старыми `versions`, без `egs`) — задача EGS уже стоит на нём.
+          const { egs: _egs, ...oldVersions } = (yield* db
+            .select({ versions: workers.versions })
+            .from(workers)
+            .where(eq(workers.id, "gs")))[0]!.versions!;
+          yield* db.update(workers).set({ versions: oldVersions }).where(eq(workers.id, "gs"));
+
+          yield* dispatcher.tick(at(t0, 3));
+
+          expect(
+            installCommands(fake).map((s) =>
+              s.command._tag === "InstallGame" ? s.command.appId : s.command._tag,
+            ),
+          ).toEqual([570]);
+          const after = yield* jobs();
+          like(after.find((job) => job.appId === EGS_APP)!, { state: "queued" });
         }),
       { u1: "code-u1" },
     ));

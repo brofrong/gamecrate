@@ -101,7 +101,11 @@ export type WorkerHardware = typeof WorkerHardware.Type;
  * `nvidia-smi` недоступен; `steamClientBuiltAt` — mtime `STEAM_CLIENT_DIR`
  * (ISO), `null` — каталог не смонтирован или недоступен. `agentVersion` —
  * `CG_VERSION` агента (деплой ставит тег релиза, по умолчанию `dev`);
- * `optional` — поля нет у агента до задачи 4.
+ * `optional` — поля нет у агента до задачи 4. `egs: true` — агент умеет
+ * ставить и запускать игры Epic Games Store (Legendary, план «Epic Games
+ * Store»); поля нет у старого агента — он принял бы игру EGS за Steam,
+ * поэтому оркестратор не даёт ему ни сессий, ни установок EGS. `optional` —
+ * старый оркестратор лишнее поле просто не читает.
  */
 export const WorkerVersions = Schema.Struct({
   agentCommit: Schema.String,
@@ -109,6 +113,7 @@ export const WorkerVersions = Schema.Struct({
   driver: Schema.NullOr(Schema.String),
   steamClientBuiltAt: Schema.NullOr(Schema.String),
   agentVersion: Schema.optional(Schema.String),
+  egs: Schema.optional(Schema.Boolean),
 });
 export type WorkerVersions = typeof WorkerVersions.Type;
 

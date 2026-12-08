@@ -215,6 +215,9 @@ const make = Effect.gen(function* () {
       driver: gpus[0]?.driver ?? null,
       steamClientBuiltAt: builtAt?.toISOString() ?? null,
       agentVersion: config.cgVersion,
+      // Агент этой сборки умеет игры EGS (Legendary): без флага оркестратор
+      // не даёт воркеру ни сессий, ни установок EGS.
+      egs: true,
     } satisfies WorkerVersions;
 
     return {

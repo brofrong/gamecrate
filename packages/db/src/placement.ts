@@ -89,6 +89,14 @@ export const hasPackage = (
 export const hasSteamClient = (versions: WorkerVersions | null): boolean =>
   (versions?.steamClientBuiltAt ?? null) !== null;
 
+/**
+ * Умеет ли агент воркера игры EGS (`versions.egs` из `agent.connect`, план
+ * «Epic Games Store»): поля нет у старого агента — он принял бы старт или
+ * установку EGS за Steam, такие воркеры для игр EGS не годятся.
+ */
+export const hasEgsSupport = (versions: WorkerVersions | null): boolean =>
+  versions?.egs === true;
+
 /** Класс воркера в порядке силы (`rank desc`): сильнейший первым. */
 export type WorkerClassRow = {
   readonly id: string;
@@ -148,7 +156,8 @@ export type EligibleWorker = {
  * запустить; `versions = null` (агент ещё не подключался) — тоже не годится.
  * Своим играм клиент Steam не нужен, для них это не проверяется. Играм EGS
  * (`isEgsAppId`, план «Epic Games Store», задача 10) клиент Steam тоже не
- * нужен — запуск и установка идут через Legendary, а не Steam.
+ * нужен — запуск и установка идут через Legendary, а не Steam; зато агент
+ * должен уметь EGS (`hasEgsSupport`), иначе сервер для них не годится.
  */
 export const eligibleWorkers = (
   userId: string,
@@ -194,7 +203,7 @@ export const eligibleWorkers = (
     const withPackage = ownGamePackage
       ? candidates.filter((w) => hasPackage(w.stats, ownGamePackage!))
       : isEgsAppId(appId)
-        ? candidates
+        ? candidates.filter((w) => hasEgsSupport(w.versions))
         : candidates.filter((w) => hasSteamClient(w.versions));
 
     const [req] = yield* db

@@ -23,6 +23,8 @@ import {
 } from "@cg/db";
 import {
   type ProfileRef,
+  EGS_APP_ID_MAX,
+  EGS_APP_ID_MIN,
   accessDeniedReason,
   egsNotRunnableReason,
   epicDisabledReason,
@@ -38,7 +40,9 @@ import {
   inArray,
   isNotNull,
   isNull,
+  notBetween,
   notExists,
+  or,
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -230,6 +234,9 @@ export const claimNext = (candidates: ReadonlyArray<string>, now: Date) =>
                 isNull(installJobs.cancelRequestedAt),
                 inArray(installJobs.workerId, [...candidates]),
                 // Не в обслуживании (`draining`) — такие новых установок не берут.
+                // Установку игры EGS — только агенту, который умеет EGS
+                // (`versions.egs`, как `hasEgsSupport`): старый принял бы её
+                // за Steam; задача ждёт в очереди, Steam-задачи идут мимо неё.
                 exists(
                   db
                     .select({ id: workers.id })
@@ -238,6 +245,14 @@ export const claimNext = (candidates: ReadonlyArray<string>, now: Date) =>
                       and(
                         eq(workers.id, installJobs.workerId),
                         eq(workers.draining, false),
+                        or(
+                          notBetween(
+                            installJobs.appId,
+                            EGS_APP_ID_MIN,
+                            EGS_APP_ID_MAX,
+                          ),
+                          sql`(${workers.versions} ->> 'egs') = 'true'`,
+                        ),
                       ),
                     ),
                 ),

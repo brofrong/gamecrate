@@ -615,7 +615,10 @@ const runSession = <A, E>(
 };
 const sessionClient = RpcTest.makeClient(SessionRpcs);
 
-/** Воркер, которому годится любая игра (класс «Стандарт», подключён недавно). */
+/**
+ * Воркер, которому годится игра EGS (класс «Стандарт», подключён недавно,
+ * агент сообщил `versions.egs`).
+ */
 const seedWorker = Effect.gen(function* () {
   const db = yield* Db;
   const [cls] = yield* db.select().from(workerClasses);
@@ -626,6 +629,13 @@ const seedWorker = Effect.gen(function* () {
     roles: ["worker"],
     classId: cls!.id,
     lastSeenAt: new Date(),
+    versions: {
+      agentCommit: "abc1234",
+      sessionImage: "cg-session:test",
+      driver: null,
+      steamClientBuiltAt: null,
+      egs: true,
+    },
   });
 });
 
