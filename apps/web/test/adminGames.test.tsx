@@ -619,6 +619,116 @@ describe("GamesTab EGS games section", () => {
     expect(within(outRow).getByText(/есть обновление/)).toBeTruthy();
   });
 
+  it("shows only the installed version and no update hint when the catalog has no latest version", async () => {
+    // M (folded): прямой тест ветки `latestVersion === null` — отдельно от «версии
+    // совпадают» выше, это другая причина не показывать подсказку об обновлении.
+    const noLatest = egsGame({
+      appId: 1800000006,
+      name: "No Latest Version",
+      installedVersion: "2.0",
+      latestVersion: null,
+    });
+    renderGames({ games: [], service: null, egs: [noLatest] });
+
+    const row = (await screen.findByText("No Latest Version")).closest("tr");
+    if (row === null) throw new Error("row not found");
+    expect(within(row).getByText("2.0")).toBeTruthy();
+    expect(within(row).queryByText(/есть обновление/)).toBeNull();
+    expect(within(row).queryByText(/→/)).toBeNull();
+  });
+
+  it("I2: on + empty reason disables Save and does not call setEgsBlocked", async () => {
+    const game = egsGame({
+      appId: 1800000007,
+      name: "Empty Reason Game",
+    });
+    renderGames({ games: [], service: null, egs: [game] });
+
+    const row = (await screen.findByText("Empty Reason Game")).closest("tr");
+    if (row === null) throw new Error("row not found");
+
+    fireEvent.click(
+      within(row).getByRole("switch", { name: "Не запускается в GameCrate" }),
+    );
+    const reasonInput = within(row).getByLabelText(
+      "Причина блокировки",
+    ) as HTMLInputElement;
+    fireEvent.change(reasonInput, { target: { value: "   " } });
+
+    const saveButton = within(row).getByRole("button", {
+      name: "Сохранить",
+    }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(true);
+    expect(
+      within(row).getByText(/Укажите причину/),
+    ).toBeTruthy();
+
+    const callsBefore = setEgsBlockedCalls.length;
+    fireEvent.click(saveButton);
+    expect(setEgsBlockedCalls.length).toBe(callsBefore);
+  });
+
+  it("I2: on + reason sends setEgsBlocked with the trimmed reason", async () => {
+    const game = egsGame({
+      appId: 1800000008,
+      name: "Trim Reason Game",
+    });
+    renderGames({ games: [], service: null, egs: [game] });
+
+    const row = (await screen.findByText("Trim Reason Game")).closest("tr");
+    if (row === null) throw new Error("row not found");
+
+    fireEvent.click(
+      within(row).getByRole("switch", { name: "Не запускается в GameCrate" }),
+    );
+    const reasonInput = within(row).getByLabelText(
+      "Причина блокировки",
+    ) as HTMLInputElement;
+    fireEvent.change(reasonInput, { target: { value: "  не работает мышь  " } });
+
+    const saveButton = within(row).getByRole("button", {
+      name: "Сохранить",
+    }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(false);
+    fireEvent.click(saveButton);
+
+    await waitFor(() => {
+      expect(setEgsBlockedCalls.at(-1)).toEqual({
+        payload: { appId: 1800000008, reason: "не работает мышь" },
+        reactivityKeys: ["admin"],
+      });
+    });
+  });
+
+  it("I2: off sends setEgsBlocked with null (unblocks)", async () => {
+    const game = egsGame({
+      appId: 1800000009,
+      name: "Already Blocked Game",
+      blockedReason: "старая причина",
+    });
+    renderGames({ games: [], service: null, egs: [game] });
+
+    const row = (await screen.findByText("Already Blocked Game")).closest(
+      "tr",
+    );
+    if (row === null) throw new Error("row not found");
+
+    const switchEl = within(row).getByRole("switch", {
+      name: "Не запускается в GameCrate",
+    });
+    expect(switchEl.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(switchEl);
+
+    fireEvent.click(within(row).getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => {
+      expect(setEgsBlockedCalls.at(-1)).toEqual({
+        payload: { appId: 1800000009, reason: null },
+        reactivityKeys: ["admin"],
+      });
+    });
+  });
+
   it("delete button reuses the Steam delete flow (admin.games.delete)", async () => {
     const game = egsGame({
       appId: 1800000005,

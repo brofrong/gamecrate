@@ -9,6 +9,7 @@
 // заглушка там тихо ломает ветку `Unauthorized` → «landing».
 import { describe, expect, it, mock, spyOn } from "bun:test";
 import { epicRelinkReason, type AdminUser, type CurrentUserShape } from "@cg/rpc";
+import { formatShortDate } from "../src/lib/adminFormat";
 import {
   fireEvent,
   render,
@@ -414,7 +415,8 @@ describe("UsersTab", () => {
     });
   });
 
-  it("shows the Epic account row: name and state when linked, «не привязан» otherwise", async () => {
+  it("shows the Epic account row: name, state and sync time when linked, «не привязан» otherwise", async () => {
+    const syncedAt = new Date("2026-11-01T10:00:00Z").toISOString();
     const linked = baseUser({
       id: "u4",
       name: "Dave",
@@ -422,7 +424,7 @@ describe("UsersTab", () => {
       epic: {
         displayName: "DaveEpic",
         state: "relink",
-        syncedAt: new Date("2026-11-01T10:00:00Z").toISOString(),
+        syncedAt,
       },
     });
     renderUsers([selfRow, blockedWithPocketId, plain, linked]);
@@ -436,6 +438,12 @@ describe("UsersTab", () => {
     expect(
       within(daveEpicCell as HTMLElement).getByText(/нужна повторная привязка/),
     ).toBeTruthy();
+    // I1: время синхронизации Epic — брифу «Epic (имя, состояние, время синхронизации)».
+    expect(
+      within(daveEpicCell as HTMLElement).getByText(
+        new RegExp(formatShortDate(syncedAt).replace(".", "\\.")),
+      ),
+    ).toBeTruthy();
 
     const bobRow = screen.getByText("Bob").closest("tr");
     if (bobRow === null) throw new Error("row not found");
@@ -443,6 +451,32 @@ describe("UsersTab", () => {
     const bobEpicCell = bobCells[3];
     if (bobEpicCell === undefined) throw new Error("epic cell not found");
     expect(within(bobEpicCell as HTMLElement).getByText("не привязан")).toBeTruthy();
+  });
+
+  it("I1: shows «ещё не синхронизирован» for a linked Epic account that never synced", async () => {
+    const neverSynced = baseUser({
+      id: "u5",
+      name: "Eve",
+      email: "eve@example.test",
+      epic: {
+        displayName: "EveEpic",
+        state: "ok",
+        syncedAt: null,
+      },
+    });
+    renderUsers([selfRow, blockedWithPocketId, plain, neverSynced]);
+
+    const eveRow = (await screen.findByText("Eve")).closest("tr");
+    if (eveRow === null) throw new Error("row not found");
+    const eveCells = eveRow.querySelectorAll("td");
+    const eveEpicCell = eveCells[3];
+    if (eveEpicCell === undefined) throw new Error("epic cell not found");
+    expect(
+      within(eveEpicCell as HTMLElement).getByText(/EveEpic/),
+    ).toBeTruthy();
+    expect(
+      within(eveEpicCell as HTMLElement).getByText(/ещё не синхронизирован/),
+    ).toBeTruthy();
   });
 
   it("reset Epic asks for confirmation and calls resetEpic", async () => {

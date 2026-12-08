@@ -36,6 +36,15 @@ function VersionCell({ game }: { game: AdminEgsGame }) {
  * Флажок «Не запускается в GameCrate» (`blockedReason !== null`) с полем причины —
  * само поле причины показывается, только когда флажок включён, «Сохранить» видна
  * всегда (снятие блокировки — выключить флажок и сохранить, отправится `null`).
+ *
+ * I2: флажок включён и причина пустая/из пробелов — «Сохранить» недоступна, иначе
+ * расхождение «флажок включён, причина пустая» молча уходило бы как `reason: null`
+ * (разблокировка при видимом «включено» — игроки снова увидят игру без причины).
+ * Выключенный флажок сохраняет как раньше — `null` (разблокировка).
+ * Локальное состояние синхронизируется с `game.blockedReason`: после успешного
+ * сохранения вкладка перечитывает список игр (`reactivityKeys: ["admin"]`), и
+ * флажок должен показывать подтверждённое сервером состояние, а не только то, что
+ * админ успел понажимать.
  */
 function EgsBlockCell({
   game,
@@ -48,8 +57,14 @@ function EgsBlockCell({
   const [reason, setReason] = React.useState(
     game.blockedReason ?? egsNotRunnableReason,
   );
+  React.useEffect(() => {
+    setChecked(game.blockedReason !== null);
+    setReason(game.blockedReason ?? egsNotRunnableReason);
+  }, [game.blockedReason]);
   const switchId = `egs-blocked-${game.workerId}-${game.appId}`;
   const reasonId = `egs-reason-${game.workerId}-${game.appId}`;
+  const trimmedReason = reason.trim();
+  const canSave = !checked || trimmedReason !== "";
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -72,15 +87,18 @@ function EgsBlockCell({
           />
         </div>
       )}
+      {checked && trimmedReason === "" && (
+        <p className="text-xs text-destructive">
+          Укажите причину — её увидят игроки
+        </p>
+      )}
       <div>
         <Button
           variant="outline"
           size="sm"
+          disabled={!canSave}
           onClick={() =>
-            onSave(
-              game.appId,
-              checked && reason.trim() !== "" ? reason : null,
-            )
+            onSave(game.appId, checked ? trimmedReason : null)
           }
         >
           Сохранить

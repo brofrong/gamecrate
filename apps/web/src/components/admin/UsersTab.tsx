@@ -97,15 +97,21 @@ function steamLabel(u: AdminUser): string {
 }
 
 /**
- * «DaveEpic · нужна повторная привязка» при `state: "relink"` (Epic Guard сбросил
- * сессию — нужна новая привязка в настройках аккаунта), иначе просто имя аккаунта;
- * нет привязки — «не привязан».
+ * «DaveEpic · нужна повторная привязка · синхронизирован 01.11 10:00» при
+ * `state: "relink"` (Epic Guard сбросил сессию — нужна новая привязка в
+ * настройках аккаунта) и известном времени синхронизации; без этого времени —
+ * «ещё не синхронизирован» (брифу «Epic (имя, состояние, время синхронизации)»,
+ * I1); нет привязки — «не привязан».
  */
 function epicLabel(u: AdminUser): string {
   if (u.epic === null) return "не привязан";
-  return u.epic.state === "relink"
-    ? `${u.epic.displayName} · нужна повторная привязка`
-    : u.epic.displayName;
+  const state =
+    u.epic.state === "relink" ? " · нужна повторная привязка" : "";
+  const synced =
+    u.epic.syncedAt === null
+      ? "ещё не синхронизирован"
+      : `синхронизирован ${formatShortDate(u.epic.syncedAt)}`;
+  return `${u.epic.displayName}${state} · ${synced}`;
 }
 
 /** «1,2 МБ · v3», нет снимка облачного профиля — «—». */
