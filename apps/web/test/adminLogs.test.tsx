@@ -18,7 +18,14 @@ import type {
   AdminSession,
   CurrentUserShape,
 } from "@cg/rpc";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   createMemoryHistory,
   createRouter,
@@ -52,15 +59,27 @@ const adminSessionsAtom = Atom.family((_failedOnly: boolean) =>
 
 const logsCalls: AdminLogsQuery[] = [];
 let nextPage: AdminLogsPage = { lines: [], hasOlder: false };
+// Тест гонки фильтров должен отвечать на запросы не в порядке их отправки — пока
+// `manualLogsResponses` включён, ответ копится в `pendingLogsCalls` и тест резолвит
+// его сам, вместо немедленного `Effect.sync`, который используют остальные тесты.
+let manualLogsResponses = false;
+let pendingLogsCalls: Array<{
+  payload: AdminLogsQuery;
+  resolve: (page: AdminLogsPage) => void;
+}> = [];
 // `useAtomSet(…)(arg)` передаёт в `Atom.fn` весь `{ payload, reactivityKeys }`, не
 // только `payload` — как и настоящий `Api.mutation` (см. `adminStopSessionArgs` и т.п.
 // в `rpc.ts`, вызываемые через такой же объект).
-const adminLogsListAtom = Atom.fn((arg: { payload: AdminLogsQuery }) =>
-  Effect.sync(() => {
-    logsCalls.push(arg.payload);
-    return nextPage;
-  }),
-);
+const adminLogsListAtom = Atom.fn((arg: { payload: AdminLogsQuery }) => {
+  logsCalls.push(arg.payload);
+  if (!manualLogsResponses) return Effect.sync(() => nextPage);
+  return Effect.promise(
+    () =>
+      new Promise<AdminLogsPage>((resolve) => {
+        pendingLogsCalls.push({ payload: arg.payload, resolve });
+      }),
+  );
+});
 
 const errorTag = (cause: Cause.Cause<{ readonly _tag: string }>) =>
   Option.getOrUndefined(
@@ -266,5 +285,111 @@ describe("LogsTab", () => {
     const link = within(row as HTMLElement).getByRole("link", { name: "Логи" });
     expect(link.getAttribute("href")).toContain("tab=logs");
     expect(link.getAttribute("href")).toContain("session=s1");
+  });
+
+  it("applying a second filter before the first resolves shows only the second filter's lines", async () => {
+    logsCalls.length = 0;
+    manualLogsResponses = true;
+    pendingLogsCalls = [];
+    try {
+      nextPage = { lines: [], hasOlder: false };
+      renderAdmin("/admin?tab=logs&worker=initial");
+
+      // Начальная загрузка — отвечаем сразу, чтобы форма фильтров отрисовалась.
+      await waitFor(() => expect(pendingLogsCalls).toHaveLength(1));
+      await act(async () => {
+        pendingLogsCalls[0]?.resolve({ lines: [], hasOlder: false });
+        await Promise.resolve();
+      });
+      await screen.findByText("Логов за этот период нет");
+      pendingLogsCalls = [];
+
+      const serverInput = screen.getByLabelText("Сервер") as HTMLInputElement;
+      const apply = screen.getByRole("button", { name: "Применить" });
+
+      // Фильтр A.
+      fireEvent.change(serverInput, { target: { value: "wA" } });
+      fireEvent.click(apply);
+      await waitFor(() => expect(pendingLogsCalls).toHaveLength(1));
+      const callA = pendingLogsCalls[0];
+      expect(callA?.payload.workerId).toBe("wA");
+
+      // Фильтр B применён до ответа на A.
+      fireEvent.change(serverInput, { target: { value: "wB" } });
+      fireEvent.click(apply);
+      await waitFor(() => expect(pendingLogsCalls).toHaveLength(2));
+      const callB = pendingLogsCalls[1];
+      expect(callB?.payload.workerId).toBe("wB");
+
+      // B отвечает первым...
+      await act(async () => {
+        callB?.resolve({
+          lines: [line({ id: 20, message: "строка B" })],
+          hasOlder: false,
+        });
+        await Promise.resolve();
+      });
+      expect(await screen.findByText("строка B")).toBeTruthy();
+
+      // ...A отвечает позже — его ответ устарел и не должен ничего перезаписать.
+      await act(async () => {
+        callA?.resolve({
+          lines: [line({ id: 10, message: "строка A" })],
+          hasOlder: false,
+        });
+        await Promise.resolve();
+      });
+
+      expect(screen.getByText("строка B")).toBeTruthy();
+      expect(screen.queryByText("строка A")).toBeNull();
+    } finally {
+      manualLogsResponses = false;
+      pendingLogsCalls = [];
+    }
+  });
+
+  it("scrolling the list to the top loads older lines and stops once hasOlder is false", async () => {
+    logsCalls.length = 0;
+    nextPage = {
+      lines: [
+        line({ id: 10, at: "2026-12-08T10:00:00.000Z", message: "база" }),
+      ],
+      hasOlder: true,
+    };
+    renderAdmin("/admin?tab=logs");
+    await screen.findByText("база");
+
+    const list = screen.getByText("база").closest(".overflow-y-auto");
+    expect(list).not.toBeNull();
+
+    nextPage = {
+      lines: [
+        line({ id: 5, at: "2026-12-08T09:59:00.000Z", message: "старая" }),
+      ],
+      hasOlder: false,
+    };
+    logsCalls.length = 0;
+    await act(async () => {
+      fireEvent.scroll(list as HTMLElement);
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("старая")).toBeTruthy();
+    const rows = screen.getAllByText(/база|старая/);
+    expect(rows.map((el) => el.textContent)).toEqual(["старая", "база"]);
+
+    expect(logsCalls).toHaveLength(1);
+    expect(logsCalls[0]?.before).toEqual({
+      at: "2026-12-08T10:00:00.000Z",
+      id: 10,
+    });
+
+    // `hasOlder` теперь false — повторная прокрутка наверх больше не шлёт запрос.
+    logsCalls.length = 0;
+    await act(async () => {
+      fireEvent.scroll(list as HTMLElement);
+      await Promise.resolve();
+    });
+    expect(logsCalls).toHaveLength(0);
   });
 });

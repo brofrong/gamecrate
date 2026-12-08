@@ -4,12 +4,8 @@
 // полем и периодом с запасом в обе стороны — событие прямо на границе периода объекта
 // (старт/конец воркера, сессии, установки, облачного сервера) всё равно должно быть
 // видно; `mergeLines` склеивает страницы без дублей для «следить» и подгрузки старых строк.
-import type {
-  AdminLogLine,
-  AdminLogsQuery,
-  LogLevelName,
-  LogSource,
-} from "@cg/rpc";
+import type { AdminLogLine, AdminLogsQuery } from "@cg/rpc";
+import { LogLevelName, LogSource } from "@cg/rpc";
 
 export type LogsSearch = {
   worker?: string;
@@ -32,19 +28,18 @@ export const LOGS_FOLLOW_INTERVAL_MS = 3000;
 /** Нет фильтра по периоду (`toQuery`) — за столько до текущего момента. */
 const DEFAULT_PERIOD_MS = 3600_000;
 
-const LOG_SOURCES: ReadonlyArray<string> = [
-  "agent",
-  "steam",
-  "container",
-  "boot",
-  "orchestrator",
-];
-const LOG_LEVELS: ReadonlyArray<string> = ["Info", "Warn", "Error", "Fatal"];
+/**
+ * Источники и уровни логов — те же литералы, что в схеме `@cg/rpc` (`LogSource`/
+ * `LogLevelName`), а не отдельный список: единственное место, где они перечислены,
+ * чтобы форма фильтра (`LogsTab.tsx`) и разбор адреса (ниже) не могли разойтись.
+ */
+export const LOG_SOURCES: ReadonlyArray<LogSource> = LogSource.literals;
+export const LOG_LEVELS: ReadonlyArray<LogLevelName> = LogLevelName.literals;
 
 const isLogSource = (value: string): value is LogSource =>
-  LOG_SOURCES.includes(value);
+  (LOG_SOURCES as ReadonlyArray<string>).includes(value);
 const isLogLevel = (value: string): value is LogLevelName =>
-  LOG_LEVELS.includes(value);
+  (LOG_LEVELS as ReadonlyArray<string>).includes(value);
 
 const asString = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;

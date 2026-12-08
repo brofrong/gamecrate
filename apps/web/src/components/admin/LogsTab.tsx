@@ -14,28 +14,17 @@ import { Exit } from "effect";
 import * as React from "react";
 import { LogsRow } from "@/components/admin/LogsRow";
 import {
+  LOG_LEVELS,
+  LOG_SOURCES,
   LOGS_FOLLOW_INTERVAL_MS,
   type LogsSearch,
   mergeLines,
   toQuery,
 } from "@/components/admin/logsSearch";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { adminLogsListAtom } from "@/rpc";
 import { adminRoute } from "@/routes/admin";
-
-const LOG_SOURCES: ReadonlyArray<LogSource> = [
-  "agent",
-  "steam",
-  "container",
-  "boot",
-  "orchestrator",
-];
-const LOG_LEVELS: ReadonlyArray<LogLevelName> = [
-  "Info",
-  "Warn",
-  "Error",
-  "Fatal",
-];
 
 /** Как близко к низу/верху списка считать «пользователь там», в пикселях. */
 const SCROLL_EDGE_PX = 32;
@@ -272,7 +261,14 @@ export function LogsTab() {
   const listRef = React.useRef<HTMLDivElement | null>(null);
   const atBottomRef = React.useRef(true);
   const loadingOlderRef = React.useRef(false);
+  const pollingRef = React.useRef(false);
   const pendingScrollRef = React.useRef<PendingScroll>(null);
+  // Счётчик «текущего» фильтра: растёт на каждую (пере)загрузку с нуля (смена фильтра,
+  // «Повторить»). Каждый запрос запоминает значение на момент отправки — если к моменту
+  // ответа счётчик уже другой, ответ отбрасывается без `setState`: иначе быстрая смена
+  // фильтра A → B до ответа на A может затереть строки B его более поздним ответом, а
+  // «следить», запущенный ещё при старом фильтре, подмешает в новый вид чужие строки.
+  const generationRef = React.useRef(0);
 
   React.useEffect(() => {
     linesRef.current = state.lines;
@@ -280,9 +276,11 @@ export function LogsTab() {
 
   /** (Пере)загрузка текущего фильтра с нуля — открытие вкладки, смена фильтра, «Повторить». */
   const load = React.useCallback(() => {
+    const generation = ++generationRef.current;
     setState({ lines: [], hasOlder: false, loading: true, error: false });
     pendingScrollRef.current = { kind: "bottom" };
     void fetchLogs({ payload: toQuery(filter, new Date()) }).then((exit) => {
+      if (generationRef.current !== generation) return;
       setState(
         Exit.isSuccess(exit)
           ? {
@@ -309,6 +307,7 @@ export function LogsTab() {
     if (loadingOlderRef.current || !state.hasOlder) return;
     const first = linesRef.current[0];
     if (first === undefined) return;
+    const generation = generationRef.current;
     loadingOlderRef.current = true;
     const el = listRef.current;
     const previousHeight = el?.scrollHeight ?? 0;
@@ -320,6 +319,7 @@ export function LogsTab() {
     void fetchLogs({ payload: query }).then((exit) => {
       loadingOlderRef.current = false;
       if (!Exit.isSuccess(exit)) return;
+      if (generationRef.current !== generation) return;
       pendingScrollRef.current = {
         kind: "preserve",
         previousHeight,
@@ -334,15 +334,26 @@ export function LogsTab() {
     });
   }, [filter, fetchLogs, state.hasOlder]);
 
-  /** Опрос «следить»: новые строки после максимального текущего id. */
+  /**
+   * Опрос «следить»: новые строки после максимального (не последнего по порядку в
+   * массиве) текущего id — строка от агента может прийти с опозданием и получить
+   * больший id, но более раннее `at`, чем уже показанные строки. Пока предыдущий опрос
+   * не ответил, следующий тик пропускается (`pollingRef`), чтобы не плодить параллельные
+   * запросы одного и того же фильтра.
+   */
   const poll = React.useCallback(() => {
+    if (pollingRef.current) return Promise.resolve();
     const current = linesRef.current;
-    const last = current.length > 0 ? current[current.length - 1] : undefined;
+    const maxId = current.reduce((max, l) => Math.max(max, l.id), 0);
+    const generation = generationRef.current;
+    pollingRef.current = true;
     const query = {
       ...toQuery(filter, new Date()),
-      ...(last === undefined ? {} : { afterId: last.id }),
+      ...(current.length === 0 ? {} : { afterId: maxId }),
     };
     return fetchLogs({ payload: query }).then((exit) => {
+      pollingRef.current = false;
+      if (generationRef.current !== generation) return;
       if (!Exit.isSuccess(exit) || exit.value.lines.length === 0) return;
       pendingScrollRef.current = atBottomRef.current
         ? { kind: "bottom" }
@@ -387,40 +398,45 @@ export function LogsTab() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <FiltersForm value={filter} onApply={onApplyFilters} />
+    <Card>
+      <CardHeader>
+        <CardTitle>Логи</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <FiltersForm value={filter} onApply={onApplyFilters} />
 
-      <label className="flex items-center gap-2 self-start text-sm">
-        <input
-          type="checkbox"
-          checked={follow}
-          onChange={(e) => setFollow(e.currentTarget.checked)}
-        />
-        следить
-      </label>
+        <label className="flex items-center gap-2 self-start text-sm">
+          <input
+            type="checkbox"
+            checked={follow}
+            onChange={(e) => setFollow(e.currentTarget.checked)}
+          />
+          следить
+        </label>
 
-      {state.error ? (
-        <div className="flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground">
-          <p>Не удалось загрузить логи</p>
-          <Button variant="outline" size="sm" onClick={load}>
-            Повторить
-          </Button>
-        </div>
-      ) : state.lines.length === 0 && !state.loading ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">
-          Логов за этот период нет
-        </p>
-      ) : (
-        <div
-          ref={listRef}
-          onScroll={onScroll}
-          className="h-[60vh] overflow-y-auto rounded-md border bg-muted/20 p-2 font-mono text-xs"
-        >
-          {state.lines.map((line) => (
-            <LogsRow key={line.id} line={line} />
-          ))}
-        </div>
-      )}
-    </div>
+        {state.error ? (
+          <div className="flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground">
+            <p>Не удалось загрузить логи</p>
+            <Button variant="outline" size="sm" onClick={load}>
+              Повторить
+            </Button>
+          </div>
+        ) : state.lines.length === 0 && !state.loading ? (
+          <p className="py-10 text-center text-sm text-muted-foreground">
+            Логов за этот период нет
+          </p>
+        ) : (
+          <div
+            ref={listRef}
+            onScroll={onScroll}
+            className="h-[60vh] overflow-y-auto rounded-md border bg-muted/20 p-2 font-mono text-xs"
+          >
+            {state.lines.map((line) => (
+              <LogsRow key={line.id} line={line} />
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
