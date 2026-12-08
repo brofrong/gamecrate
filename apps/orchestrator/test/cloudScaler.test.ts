@@ -3,6 +3,9 @@
 // `ready`, удаление в две фазы, пауза после ошибок Selectel. Selectel — фейк
 // в памяти (`makeFakeSelectel`), хаб — фейковый (`makeFakeHub`).
 import { describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   cloudServers,
   Db,
@@ -32,7 +35,7 @@ import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Logger, References } from "effect";
 import * as CloudScaler from "../src/cloud/CloudScaler";
 import { type Selectel, SelectelError } from "../src/cloud/Selectel";
-import { stampLines, userData } from "../src/cloud/userData";
+import { netProbe, stampLines, steamProbeHosts, userData } from "../src/cloud/userData";
 import type { OrchestratorConfig } from "../src/config";
 import {
   at,
@@ -259,6 +262,67 @@ describe("userData", () => {
     expect(text).toContain("dpkg-deb --fsys-tarfile");
     expect(text).not.toContain("apt-get");
     expect(text).not.toContain("dpkg -i");
+  });
+
+  it("probes Steam Cloud and CDN hosts after install.sh, from the host and from the sessions network", async () => {
+    const text = userData({ publicUrl: "https://game.example.ru", code: "ABCD2345", publicIp: "198.51.100.7" });
+    expect(text.indexOf("cg-net")).toBeGreaterThan(text.indexOf("/agent/install.sh"));
+    expect(steamProbeHosts).toContain("steamcloudsweden.blob.core.windows.net");
+    expect(steamProbeHosts).toContain("steamcloud-finland.storage.googleapis.com");
+
+    const dir = mkdtempSync(join(tmpdir(), "cg-netprobe-"));
+    try {
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      const tool = (name: string, body: string) =>
+        writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      // Хранилища Steam Cloud висят по таймауту (как на проде 2026-12-08), остальное отвечает.
+      tool(
+        "curl",
+        `case "$*" in *blob.core.windows.net*) printf '000 dns=0.01 tcp=0.05 tls=0.000 total=15.0'; exit 28;; esac
+printf '200 dns=0.01 tcp=0.02 tls=0.05 total=0.10'`,
+      );
+      // docker: сеть сессий есть; run выполняет переданный sh -c прямо тут.
+      tool(
+        "docker",
+        `[ "$1" = network ] && exit 0
+[ "$1" = run ] || exit 1
+echo "$*" > "${dir}/docker-run"
+while [ "$1" != -c ]; do shift; done
+shift; exec sh -c "$@"`,
+      );
+      tool(
+        "ip",
+        `printf '1: lo: <LOOPBACK> mtu 65536 qdisc noqueue\\n2: eth0: <UP> mtu 1450 qdisc fq\\n3: br-cg: <UP> mtu 1500 qdisc noqueue\\n9: veth1@if8: <UP> mtu 1500 qdisc noqueue\\n'`,
+      );
+      const envFile = join(dir, ".env");
+      writeFileSync(envFile, "CG_TOKEN=secret\nSESSION_IMAGE=reg/cg-session:595-v1\n");
+
+      const proc = Bun.spawn(["sh", "-c", netProbe(envFile)], {
+        stdout: "pipe",
+        env: { PATH: `${bin}:/usr/bin:/bin` },
+      });
+      const out = await new Response(proc.stdout).text();
+      expect(await proc.exited).toBe(0);
+      const lines = out.trim().split("\n");
+
+      expect(lines).toContain("cg-net mtu eth0=1450 br-cg=1500");
+      expect(lines).toContain(
+        "cg-net host steamcloudsweden.blob.core.windows.net 000 dns=0.01 tcp=0.05 tls=0.000 total=15.0 exit=28",
+      );
+      expect(lines).toContain(
+        "cg-net session steamcloud-finland.storage.googleapis.com 200 dns=0.01 tcp=0.02 tls=0.05 total=0.10 exit=0",
+      );
+      for (const where of ["host", "session"])
+        expect(lines.filter((l) => l.startsWith(`cg-net ${where} `))).toHaveLength(steamProbeHosts.length);
+      // Контейнер — образ сессии из .env, в сети сессий; секреты .env наружу не попадают.
+      const run = readFileSync(join(dir, "docker-run"), "utf8");
+      expect(run).toContain("--network cg-sessions");
+      expect(run).toContain("reg/cg-session:595-v1");
+      expect(out).not.toContain("secret");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

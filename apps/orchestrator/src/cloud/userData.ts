@@ -63,9 +63,47 @@ const composePlugin = (publicUrl: string): string => {
 export const stampLines = `while IFS= read -r l || [ -n "$l" ]; do printf '%s %s\\n' "$(date -u +%T)" "$l"; done`;
 
 /**
+ * Хосты сетевой пробы (`netProbe`): хранилища Steam Cloud, куда на Selectel
+ * не уходили сохранения (2026-12-08: `cloudSynced: false`, таймауты в логах
+ * Steam), CDN Steam («No Connection» там же), API Steam и, для сравнения,
+ * зеркало самого Selectel.
+ */
+export const steamProbeHosts = [
+  "steamcloud-finland.storage.googleapis.com",
+  "steamcloud-eu-fra.storage.googleapis.com",
+  "steamcloudsweden.blob.core.windows.net",
+  "steamcloudams2.blob.core.windows.net",
+  "cache1-sto2.steamcontent.com",
+  "cdn.steamusercontent.com",
+  "api.steampowered.com",
+  "mirror.selectel.ru",
+] as const;
+
+/**
+ * Сетевая проба после install.sh: MTU интерфейсов (кроме lo и veth) и HTTPS
+ * к `steamProbeHosts` (код ответа, время DNS/TCP/TLS, код выхода curl) — с
+ * хоста и из контейнера образа сессии в сети `cg-sessions`, где работает
+ * Steam. Так видно, чья беда: сети Selectel (с хоста тоже не идёт) или сети
+ * сессий (MTU моста, правила изоляции). Строки `cg-net …` уходят в консоль и
+ * в логи загрузки в админке. Из `.env` берётся только `SESSION_IMAGE`.
+ * Не мешает установке: идёт последней, каждый запрос — не дольше 15 с.
+ */
+export const netProbe = (envFile = "/opt/cloud-gaming/.env"): string => {
+  const hosts = steamProbeHosts.join(" ");
+  const loop = `for h in "$@"; do r=$(curl -s -o /dev/null -m 15 -w "%{http_code} dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} total=%{time_total}" "https://$h/"); echo "cg-net $0 $h $r exit=$?"; done`;
+  return [
+    `echo "cg-net mtu $(ip -o link | awk '$2 !~ /^(lo|veth)/ { sub(/:$/, "", $2); printf "%s%s=%s", sep, $2, $5; sep=" " }')"`,
+    `cg_probe='${loop}'`,
+    `sh -c "$cg_probe" host ${hosts}`,
+    `cg_img=$(sed -n 's/^SESSION_IMAGE=//p' ${envFile} 2>/dev/null)`,
+    `if [ -n "$cg_img" ] && docker network inspect cg-sessions >/dev/null 2>&1; then docker run --rm --network cg-sessions --entrypoint sh "$cg_img" -c "$cg_probe" session ${hosts}; else echo "cg-net session skipped"; fi`,
+  ].join("; ");
+};
+
+/**
  * `#cloud-config` с одной командой `runcmd`: поставить плагин compose, если
  * его нет (`composePlugin`), затем скачать и выполнить `<publicUrl>/agent/install.sh` с кодом
- * и `--public-ip`. Весь вывод, с временем UTC в начале строк (`stampLines`), — в
+ * и `--public-ip`, затем сетевая проба (`netProbe`). Весь вывод, с временем UTC в начале строк (`stampLines`), — в
  * `/var/log/cg-install.log` и на
  * последовательную консоль (`/dev/ttyS0`): входящий доступ к новому серверу
  * работает не всегда, а консоль читается через API Selectel
@@ -81,7 +119,7 @@ export const userData = (opts: {
   return [
     "#cloud-config",
     "runcmd:",
-    `  - ${yamlQuoted(`{ ${composePlugin(opts.publicUrl)}; ${install}; } 2>&1 | ${stampLines} | tee -a /var/log/cg-install.log > /dev/ttyS0`)}`,
+    `  - ${yamlQuoted(`{ ${composePlugin(opts.publicUrl)}; ${install}; ${netProbe()}; } 2>&1 | ${stampLines} | tee -a /var/log/cg-install.log > /dev/ttyS0`)}`,
     "",
   ].join("\n");
 };
