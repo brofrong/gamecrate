@@ -108,6 +108,11 @@ const Server = Layer.mergeAll(
 ).pipe(
   Layer.provide(Sessions),
   Layer.provide(SelectelLayer),
+  // Задача 10 («Epic Games Store»): `Scheduler` и `InstallDispatcher` из
+  // `Sessions` читают `EpicTokens` безусловно (не только `EpicRunner`, у
+  // которого свой `Layer.provide` этого же слоя выше) — без него граф слоёв
+  // не собрался бы.
+  Layer.provide(EpicTokensLayer),
   Layer.provide(Tunnels.layer),
   Layer.provide(WorkerAuth.layer),
   Layer.provide(AgentHub.layer),

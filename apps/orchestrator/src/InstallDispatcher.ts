@@ -1,9 +1,17 @@
 // Установки игр: раз в 2 с выдаёт задачи из очереди агентам их серверов (задача
 // привязана к серверу, роль gamestore), отменяет брошенные и валит потерянные; отчёты агентов об установке (прогресс,
 // итог) переводит в задачи и ждущие их сессии.
-import { Db } from "@cg/db";
-import { Context, DateTime, Effect, Layer, PubSub, Schedule } from "effect";
+import { Db, egsGameOf, gamestoreApps } from "@cg/db";
+import {
+  type AgentCommand,
+  epicExchangeFailedReason,
+  epicRelinkReason,
+  isEgsAppId,
+} from "@cg/rpc";
+import { and, eq } from "drizzle-orm";
+import { Context, DateTime, Effect, Layer, PubSub, Result, Schedule } from "effect";
 import { AgentHub, type AgentHubEvent } from "./AgentHub";
+import { EpicTokens } from "./epic/EpicTokens";
 import * as InstallRepo from "./InstallRepo";
 import { AGENT_TIMEOUT_MS } from "./lifecycle";
 import * as SessionRepo from "./SessionRepo";
@@ -53,6 +61,7 @@ const make = (options: InstallDispatcherOptions) =>
     const db = yield* Db;
     const hub = yield* AgentHub;
     const seeds = yield* SteamLoginSeeds;
+    const epic = yield* EpicTokens;
     const startedAt = options.startedAt ?? (yield* DateTime.nowAsDate);
 
     /**
@@ -345,6 +354,79 @@ const make = (options: InstallDispatcherOptions) =>
      * отправкой, задачу провалит сверка при переподключении агента или
      * таймаут его молчания.
      */
+    /**
+     * Задача установки EGS-игры: код обмена владельца задачи в момент
+     * отправки (план «Epic Games Store», задача 10) — свежий при каждой
+     * попытке, в отличие от Steam-входа, который сеется заранее. Неудача —
+     * задача проваливается без повтора (`InstallRepo.fail`, причина игроку —
+     * `epicRelinkReason`/`epicExchangeFailedReason`, как в `Scheduler.tick`).
+     * `update` — у сервера уже есть строка `gamestore_apps` этой игры
+     * (неважно, свежая или устаревшая: Legendary сам решит, что докачивать)
+     * — определяется прямо тут, в момент отправки, а не в `Scheduler`.
+     */
+    const dispatchEgsInstall = (
+      job: { readonly id: string; readonly appId: number; readonly userId: string },
+      workerId: string,
+      now: Date,
+    ) =>
+      Effect.gen(function* () {
+        const gameRow = yield* withDb(egsGameOf(job.appId));
+        if (gameRow === undefined)
+          return yield* Effect.die(
+            `egs game ${job.appId} vanished from catalog`,
+          );
+        const code = yield* withDb(
+          epic.exchangeCode(job.userId).pipe(Effect.result),
+        );
+        if (Result.isFailure(code)) {
+          const userReason =
+            code.failure.kind === "relink"
+              ? epicRelinkReason
+              : epicExchangeFailedReason;
+          const waiters = yield* withDb(
+            InstallRepo.fail(job.id, userReason, now, { workerId }),
+          );
+          yield* logFinished(job.id, waiters, {
+            workerId,
+            result: "failed",
+            reason: userReason,
+          });
+          return { _tag: "Failed" } as const;
+        }
+        const existing = yield* withDb(
+          Effect.gen(function* () {
+            const db = yield* Db;
+            const [row] = yield* db
+              .select({ workerId: gamestoreApps.workerId })
+              .from(gamestoreApps)
+              .where(
+                and(
+                  eq(gamestoreApps.workerId, workerId),
+                  eq(gamestoreApps.appId, job.appId),
+                ),
+              );
+            return row;
+          }),
+        );
+        return {
+          _tag: "Command",
+          command: {
+            _tag: "InstallGame",
+            jobId: job.id,
+            appId: job.appId,
+            userId: job.userId,
+            profile: null,
+            steamLogin: null,
+            steamLoginTimeoutSeconds: 0,
+            egs: {
+              appName: gameRow.appName,
+              exchangeCode: code.success,
+              update: existing !== undefined,
+            },
+          } satisfies AgentCommand,
+        } as const;
+      });
+
     const dispatch = (now: Date) =>
       Effect.gen(function* () {
         let candidates = [...hub.connected()].filter(
@@ -357,6 +439,28 @@ const make = (options: InstallDispatcherOptions) =>
           if (claim === undefined) return;
           const { job, workerId, profile, steamLoginResetAt } = claim;
           candidates = candidates.filter((id) => id !== workerId);
+
+          if (isEgsAppId(job.appId)) {
+            const egsOutcome = yield* dispatchEgsInstall(job, workerId, now);
+            if (egsOutcome._tag === "Failed") continue;
+            const sent = yield* hub.send(workerId, egsOutcome.command);
+            if (sent) {
+              dispatchedAt.set(job.id, now);
+              yield* Effect.logInfo("Install job dispatched", {
+                jobId: job.id,
+                appId: job.appId,
+                workerId,
+              });
+            } else {
+              yield* withDb(InstallRepo.unclaim(claim));
+              yield* Effect.logWarning(
+                "InstallGame not delivered, job stays queued",
+                { jobId: job.id, workerId },
+              );
+            }
+            continue;
+          }
+
           // Вход, посеянный до сброса админом, устарел: не отправляем и забываем.
           if (steamLoginResetAt !== null)
             yield* seeds.clearOlderThan(job.userId, steamLoginResetAt);
@@ -434,13 +538,16 @@ export class InstallDispatcher extends Context.Service<
   /** Сервис без фоновых циклов (тесты вызывают `handle`/`tick` сами). */
   static readonly layerWithoutLoops = (
     options: InstallDispatcherOptions = {},
-  ): Layer.Layer<InstallDispatcher, never, Db | AgentHub | SteamLoginSeeds> =>
-    Layer.effect(InstallDispatcher, make(options));
+  ): Layer.Layer<
+    InstallDispatcher,
+    never,
+    Db | AgentHub | SteamLoginSeeds | EpicTokens
+  > => Layer.effect(InstallDispatcher, make(options));
 
   /** Сервис + подписка на события хаба + проход раз в 2 с. */
   static readonly layer: Layer.Layer<
     InstallDispatcher,
     never,
-    Db | AgentHub | SteamLoginSeeds
+    Db | AgentHub | SteamLoginSeeds | EpicTokens
   > = Layer.effect(InstallDispatcher, make({}).pipe(Effect.tap(startLoops)));
 }

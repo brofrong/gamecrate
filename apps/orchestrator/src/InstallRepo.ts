@@ -24,6 +24,8 @@ import {
 import {
   type ProfileRef,
   accessDeniedReason,
+  epicExchangeFailedReason,
+  epicRelinkReason,
   steamLoginRequiredReason,
 } from "@cg/rpc";
 import {
@@ -66,6 +68,27 @@ export const installedOn = (appId: number) =>
       .orderBy(asc(gamestoreApps.workerId))
       .for("share");
     return rows.map((r) => r.workerId);
+  });
+
+/**
+ * Серверы, на которых игра `appId` стоит и не удаляется, со своей версией
+ * сборки (`workerId → buildId`, план «Epic Games Store», задача 10): для
+ * EGS-игр сравнение версии решает, устарела ли копия — `installedOn` знает
+ * только «стоит/не стоит». По образцу `installedOn` (`FOR SHARE`, тот же
+ * порядок).
+ */
+export const installedBuilds = (appId: number) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const rows = yield* db
+      .select({ workerId: gamestoreApps.workerId, buildId: gamestoreApps.buildId })
+      .from(gamestoreApps)
+      .where(
+        and(eq(gamestoreApps.appId, appId), isNull(gamestoreApps.deletingAt)),
+      )
+      .orderBy(asc(gamestoreApps.workerId))
+      .for("share");
+    return new Map(rows.map((r) => [r.workerId, r.buildId] as const));
   });
 
 /**
@@ -494,7 +517,8 @@ export const fail = (
             },
             now,
           );
-        // Нужен вход в Steam или владелец заблокирован — это про владельца
+        // Нужен вход в Steam, владелец заблокирован или не прошёл код обмена
+        // Epic (план «Epic Games Store», задача 10) — это про владельца
         // задачи: ему причина как есть, остальным ждущим — общая (их профиль
         // и доступ ни при чём).
         return yield* notifyWaiters(
@@ -505,7 +529,9 @@ export const fail = (
                 _tag: "InstallFailed",
                 reason: error,
                 ...((error === steamLoginRequiredReason ||
-                  error === accessDeniedReason) &&
+                  error === accessDeniedReason ||
+                  error === epicRelinkReason ||
+                  error === epicExchangeFailedReason) &&
                   row.userId === job.userId && { userReason: error }),
               }),
           now,

@@ -1,0 +1,498 @@
+// Планировщик и диспетчер установки для игр Epic Games Store (план «Epic
+// Games Store», задача 10): размещение без клиента Steam, свежая/устаревшая
+// копия библиотеки сервера (`buildId` против `egs_games.buildVersion`), код
+// обмена Legendary перед `StartSession`/`InstallGame`, выключатель и причины
+// отказа («Подключите Epic Games заново» и т. п.).
+import { describe, expect, it } from "bun:test";
+import {
+  Db,
+  egsGames,
+  epicAccounts,
+  games,
+  installJobs,
+  saveEgsSettings,
+  sessions,
+} from "@cg/db";
+import { DbTest } from "@cg/db/test";
+import {
+  type AgentRoles,
+  epicDisabledReason,
+  epicExchangeFailedReason,
+  epicRelinkReason,
+} from "@cg/rpc";
+import { asc, eq } from "drizzle-orm";
+import { Effect, Layer, Redacted, References, type Scope } from "effect";
+import { AgentHub } from "../src/AgentHub";
+import { Selectel } from "../src/cloud/Selectel";
+import { EpicTokens } from "../src/epic/EpicTokens";
+import { InstallDispatcher } from "../src/InstallDispatcher";
+import * as Scheduler from "../src/Scheduler";
+import { SessionRunner } from "../src/SessionRunner";
+import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
+import { SteamLoginSeedsTest } from "./seedKey";
+import {
+  at,
+  connectWorker,
+  type FakeHub,
+  insertSession,
+  installOn,
+  like,
+  makeFakeHub,
+  seedUsers,
+} from "./support";
+
+type Env =
+  | Db
+  | AgentHub
+  | EpicTokens
+  | InstallDispatcher
+  | SessionRunner
+  | SteamLoginSeeds
+  | Selectel
+  | Scope.Scope;
+
+/**
+ * Окружение теста: как в `install.test.ts`, но код(-ы) обмена Epic — свои на
+ * каждый тест (`codes`), а не общий пустой фейк из `support.ts`/`install.test.ts`
+ * (там он нужен лишь как заглушка для не-EGS тестов).
+ */
+const run = <A, E>(
+  body: (fake: FakeHub) => Effect.Effect<A, E, Env>,
+  codes: Readonly<Record<string, string | "relink" | "unavailable">> = {},
+) => {
+  const fake = makeFakeHub();
+  return Effect.runPromise(
+    Effect.scoped(body(fake)).pipe(
+      Effect.provideService(References.MinimumLogLevel, "Error"),
+      Effect.provide(
+        Layer.mergeAll(
+          InstallDispatcher.layerWithoutLoops(),
+          SessionRunner.layerWithoutLoops(),
+        ).pipe(
+          Layer.provideMerge(Layer.succeed(AgentHub, fake.hub)),
+          Layer.provideMerge(SteamLoginSeedsTest),
+          Layer.provideMerge(EpicTokens.fake(codes)),
+          Layer.provideMerge(Selectel.notConfigured),
+          Layer.provideMerge(DbTest),
+          Layer.provide(Layer.succeed(References.MinimumLogLevel, "Warn")),
+        ),
+      ),
+    ),
+  );
+};
+
+/** Роли игрового сервера: и сессии, и установки в свою библиотеку. */
+const GAME_SERVER: AgentRoles = ["worker", "gamestore"];
+
+/** appId каталога EGS в тестах (диапазон `isEgsAppId`). */
+const EGS_APP = 1_800_000_321;
+
+/** Строка каталога EGS (`egs_games`); заводит также `games`, на которую ссылается `appId`. */
+const seedEgsGame = (
+  appId: number,
+  overrides: Partial<typeof egsGames.$inferInsert> = {},
+) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db
+      .insert(games)
+      .values({ appId, name: overrides.title ?? `game-${appId}` })
+      .onConflictDoNothing();
+    yield* db
+      .insert(egsGames)
+      .values({
+        appId,
+        appName: `app-${appId}`,
+        namespace: `ns-${appId}`,
+        catalogItemId: `cat-${appId}`,
+        title: `game-${appId}`,
+        buildVersion: "1",
+        ...overrides,
+      });
+  });
+
+/** Привязанный аккаунт Epic пользователя (`epic_accounts`); `sealed` тут не важен — тесты не ходят к Epic. */
+const linkEpicAccount = (
+  userId: string,
+  overrides: Partial<typeof epicAccounts.$inferInsert> = {},
+) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db.insert(epicAccounts).values({
+      userId,
+      accountId: `epic-acc-${userId}`,
+      displayName: "Player",
+      sealed: "irrelevant-for-this-test",
+      refreshExpiresAt: new Date("2099-01-01T00:00:00Z"),
+      state: "ok",
+      ...overrides,
+    });
+  });
+
+const sessionRow = (id: string) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const [row] = yield* db.select().from(sessions).where(eq(sessions.id, id));
+    if (row === undefined) return yield* Effect.die(`no session ${id}`);
+    return row;
+  });
+
+const jobs = () =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    return yield* db
+      .select()
+      .from(installJobs)
+      .orderBy(asc(installJobs.createdAt));
+  });
+
+const onlyJob = () =>
+  Effect.gen(function* () {
+    const all = yield* jobs();
+    expect(all).toHaveLength(1);
+    const [job] = all;
+    if (job === undefined) return yield* Effect.die("no job");
+    return job;
+  });
+
+/** Отправленные команды установки (без StartSession). */
+const installCommands = (fake: FakeHub) =>
+  fake.sent.filter(
+    (s) =>
+      s.command._tag === "InstallGame" || s.command._tag === "CancelInstall",
+  );
+
+describe("egs scheduler: размещение, установка и запуск игр Epic Games Store", () => {
+  it("egs session without a copy starts an EGS install and InstallGame carries appName and code", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          const dispatcher = yield* InstallDispatcher;
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "1" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1", displayName: "Hero" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+          const job = yield* onlyJob();
+          like(job, { appId: EGS_APP, userId: "u1", state: "queued", workerId: "gs" });
+          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+          // Нет копии — не требуется вход в Steam (это игра EGS, а не Steam).
+          expect(fake.sent).toEqual([]);
+
+          yield* dispatcher.tick(at(t0, 1));
+          expect(installCommands(fake)).toEqual([
+            {
+              workerId: "gs",
+              command: {
+                _tag: "InstallGame",
+                jobId: job.id,
+                appId: EGS_APP,
+                userId: "u1",
+                profile: null,
+                steamLogin: null,
+                steamLoginTimeoutSeconds: 0,
+                egs: {
+                  appName: "mytown",
+                  exchangeCode: Redacted.make("code-u1"),
+                  update: false,
+                },
+              },
+            },
+          ]);
+        }),
+      { u1: "code-u1" },
+    ));
+
+  it("worker without Steam client is eligible for an egs game", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP);
+          yield* linkEpicAccount("u1");
+          // Клиент Steam не собран — обычную Steam-игру сервер бы не взял.
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+            steamClient: false,
+          });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+
+          const job = yield* onlyJob();
+          like(job, { appId: EGS_APP, workerId: "gs" });
+          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+        }),
+      { u1: "code-u1" },
+    ));
+
+  it("fresh copy → StartSession with egs fields, steamLogin null, no steamLoginResetAt", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "1" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1", displayName: "Hero" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* installOn("gs", EGS_APP, { buildId: "1" });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+
+          like(yield* sessionRow("s1"), { state: "starting", workerId: "gs", slot: 0 });
+          expect(fake.sent).toEqual([
+            {
+              workerId: "gs",
+              command: {
+                _tag: "StartSession",
+                sessionId: "s1",
+                userId: "u1",
+                appId: EGS_APP,
+                slot: 0,
+                udpPort: 59000,
+                profile: null,
+                steamLogin: null,
+                display: { width: 1920, height: 1080 },
+                maxBitrateMbps: 40,
+                egs: {
+                  appName: "mytown",
+                  accountId: "acc-1",
+                  displayName: "Hero",
+                  exchangeCode: Redacted.make("code-u1"),
+                },
+              },
+            },
+          ]);
+          const sent = fake.sent[0]!;
+          expect("steamLoginResetAt" in sent.command).toBe(false);
+          expect("ownGame" in sent.command).toBe(false);
+        }),
+      { u1: "code-u1" },
+    ));
+
+  it("stale copy on an idle worker starts an update install (update: true)", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          const dispatcher = yield* InstallDispatcher;
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          // Версия у игры «2», на сервере стоит «1» — копия устарела.
+          yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "2" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* installOn("gs", EGS_APP, { buildId: "1" });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+
+          const job = yield* onlyJob();
+          like(job, { appId: EGS_APP, workerId: "gs", state: "queued" });
+          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+
+          yield* dispatcher.tick(at(t0, 1));
+          expect(installCommands(fake)).toEqual([
+            {
+              workerId: "gs",
+              command: {
+                _tag: "InstallGame",
+                jobId: job.id,
+                appId: EGS_APP,
+                userId: "u1",
+                profile: null,
+                steamLogin: null,
+                steamLoginTimeoutSeconds: 0,
+                egs: {
+                  appName: "mytown",
+                  exchangeCode: Redacted.make("code-u1"),
+                  update: true,
+                },
+              },
+            },
+          ]);
+        }),
+      { u1: "code-u1" },
+    ));
+
+  it("stale copy with a running session keeps the session queued and creates no job", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1", "u-busy");
+          yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "2" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* connectWorker(fake, "gs", 2, { roles: GAME_SERVER, library: [] });
+          yield* installOn("gs", EGS_APP, { buildId: "1" });
+          // Сервер уже занят активной сессией этой же игры — обновление
+          // (переустановка на него) не начинается, пока она идёт.
+          yield* insertSession({
+            id: "busy",
+            userId: "u-busy",
+            appId: EGS_APP,
+            workerId: "gs",
+            slot: 0,
+            state: "playing",
+          });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+
+          like(yield* sessionRow("s1"), { state: "queued", installJobId: null });
+          expect(yield* jobs()).toEqual([]);
+          expect(fake.sent).toEqual([]);
+        }),
+      { u1: "code-u1" },
+    ));
+
+  it("disabled switch fails the session with epicDisabledReason", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          // Настройка не включена — по умолчанию выключено (`EgsSettings.enabled: false`).
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP);
+          yield* linkEpicAccount("u1");
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+
+          like(yield* sessionRow("s1"), { state: "failed", failReason: epicDisabledReason });
+          expect(yield* jobs()).toEqual([]);
+          expect(fake.sent).toEqual([]);
+        }),
+      { u1: "code-u1" },
+    ));
+
+  it("relink or unlinked user fails the session with epicRelinkReason and makes no Epic call", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u-unlinked", "u-relink");
+          yield* seedEgsGame(EGS_APP);
+          // u-unlinked: нет строки epic_accounts вообще.
+          yield* linkEpicAccount("u-relink", { accountId: "acc-relink", state: "relink" });
+          yield* connectWorker(fake, "gs", 2, { roles: GAME_SERVER, library: [] });
+          yield* insertSession({ id: "s1", userId: "u-unlinked", appId: EGS_APP, createdAt: t0 });
+          yield* insertSession({
+            id: "s2",
+            userId: "u-relink",
+            appId: EGS_APP,
+            createdAt: at(t0, 1),
+          });
+
+          // Код обмена, которым сессия не должна воспользоваться: до него
+          // дело не доходит — обе сессии проваливаются на предпроверке.
+          yield* Scheduler.tick(t0);
+
+          like(yield* sessionRow("s1"), { state: "failed", failReason: epicRelinkReason });
+          like(yield* sessionRow("s2"), { state: "failed", failReason: epicRelinkReason });
+          expect(yield* jobs()).toEqual([]);
+          expect(fake.sent).toEqual([]);
+        }),
+      { "u-unlinked": "unused-code", "u-relink": "unused-code" },
+    ));
+
+  it("blocked or third-party game fails with its reason", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          const reason = "Игру временно сняли с публикации";
+          yield* seedEgsGame(EGS_APP, { blockedReason: reason });
+          yield* linkEpicAccount("u1");
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+
+          like(yield* sessionRow("s1"), { state: "failed", failReason: reason });
+          expect(yield* jobs()).toEqual([]);
+          expect(fake.sent).toEqual([]);
+        }),
+      { u1: "code-u1" },
+    ));
+
+  it("exchange code failure fails the session once; the next tick does not retry", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          // Копия свежая — размещение дошло бы до старта сессии, если бы не
+          // код обмена.
+          yield* installOn("gs", EGS_APP, { buildId: "1" });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          // u1 нет в `codes` фейка — `EpicTokenError.kind === "notLinked"`,
+          // это не `relink`, значит причина — общая `epicExchangeFailedReason`.
+          yield* Scheduler.tick(t0);
+
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: epicExchangeFailedReason,
+          });
+          expect(fake.sent).toEqual([]);
+
+          yield* Scheduler.tick(at(t0, 5));
+
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: epicExchangeFailedReason,
+          });
+          expect(fake.sent).toEqual([]);
+        }),
+      {},
+    ));
+
+  it("install dispatch exchange failure fails the job with the user reason", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          const dispatcher = yield* InstallDispatcher;
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+          const job = yield* onlyJob();
+          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+
+          // u1 нет в `codes` — обмен провалится при выдаче задачи агенту.
+          yield* dispatcher.tick(at(t0, 1));
+
+          like(yield* onlyJob(), { state: "failed", error: epicExchangeFailedReason });
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: epicExchangeFailedReason,
+          });
+          expect(installCommands(fake)).toEqual([]);
+        }),
+      {},
+    ));
+});

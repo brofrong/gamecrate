@@ -10,17 +10,25 @@ import {
   cloudWorkerIds,
   currentTariff,
   Db,
+  egsGameOf,
+  egsNotRunnable,
   eligibleWorkers,
   installJobs,
   LIVE_CLOUD_STATES,
   cloudCanCreate,
   loadCloudSettings,
   loadCloudStatus,
+  loadEgsSettings,
   ownGames,
   sessions,
   user,
 } from "@cg/db";
 import {
+  egsNotRunnableReason,
+  epicDisabledReason,
+  epicExchangeFailedReason,
+  epicRelinkReason,
+  isEgsAppId,
   isOwnAppId,
   type OwnGamePackage,
   type ProfileRef,
@@ -37,9 +45,11 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { Cause, DateTime, Effect, Layer, Schedule } from "effect";
+import { Cause, DateTime, Effect, Layer, Redacted, Result, Schedule } from "effect";
 import { AgentHub, type WorkerInfo } from "./AgentHub";
 import { Selectel } from "./cloud/Selectel";
+import * as EpicRepo from "./epic/EpicRepo";
+import { EpicTokens } from "./epic/EpicTokens";
 import * as InstallRepo from "./InstallRepo";
 import * as SessionRepo from "./SessionRepo";
 import { holdsSlot } from "./SessionRepo";
@@ -78,6 +88,19 @@ interface Placement {
    * нет поля — обычный запуск Steam.
    */
   readonly ownGame?: OwnGamePackage;
+  /**
+   * Аккаунт Epic, которым запускается EGS-игра (план «Epic Games Store»,
+   * задача 10): `appName` — код приложения каталога EGS, `accountId`/
+   * `displayName` — привязанный аккаунт игрока. Код обмена сюда не входит —
+   * его берёт `tick`, прямо перед отправкой агенту (`EpicTokens.exchangeCode`,
+   * не раньше: код одноразовый и короткоживущий). Нет поля — обычная
+   * Steam-игра или своя игра.
+   */
+  readonly egs?: {
+    readonly appName: string;
+    readonly accountId: string;
+    readonly displayName: string;
+  };
 }
 
 /**
@@ -224,6 +247,55 @@ const blockedFailure = (now: Date, sessionId: string) =>
   });
 
 /**
+ * Сессия EGS-игры не может пойти дальше без обращения к Epic (выключатель,
+ * игра не запускается в GameCrate, нет привязки или её нужно обновить, план
+ * «Epic Games Store», задача 10, Review Focus 3): `Failed` с `reason`
+ * вместо размещения или установки — без единого обращения к Epic (по
+ * образцу `blockedFailure`). Итог `Retry` — следующая сессия очереди
+ * разбирается в том же проходе.
+ */
+const egsFailure = (now: Date, sessionId: string, reason: string) =>
+  Effect.gen(function* () {
+    const settings = yield* SessionRepo.loadSettings();
+    yield* SessionRepo.transition(sessionId, now, settings, (row) =>
+      row.state === "queued" ? { _tag: "Failed", reason } : null,
+    );
+    yield* Effect.logInfo("Queued EGS session failed before placement", {
+      sessionId,
+      reason,
+    });
+    return { _tag: "Retry" } as const;
+  });
+
+/**
+ * Воркеры из `workerIds`, где прямо сейчас есть держащая слот сессия игры
+ * `appId` (`holdsSlot`, как держащие сессии в `placeOne`): устаревшая копия
+ * EGS-игры на таком сервере — ни разместить (копия старая), ни начать
+ * обновление (сервер занят самой этой игрой) прямо сейчас.
+ */
+const workersWithActiveSessionOf = (
+  appId: number,
+  workerIds: ReadonlyArray<string>,
+) =>
+  Effect.gen(function* () {
+    if (workerIds.length === 0) return new Set<string>();
+    const db = yield* Db;
+    const rows = yield* db
+      .select({ workerId: sessions.workerId })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.appId, appId),
+          inArray(sessions.workerId, [...workerIds]),
+          holdsSlot,
+        ),
+      );
+    return new Set(
+      rows.flatMap((r) => (r.workerId === null ? [] : [r.workerId])),
+    );
+  });
+
+/**
  * Сессия игры, которой нет в библиотеке ни одного из серверов `eligible`
  * (годные ей подключённые воркеры, спека 2026-11-09 §5, или один выбранный
  * для новой копии сервер, см. `placeOne`): задача установки — активная этой
@@ -271,6 +343,39 @@ export const startInstall = (
     const jobId =
       locked?.id ??
       (yield* InstallRepo.createJob(target!, session.appId, session.userId));
+    yield* db
+      .update(sessions)
+      .set({ installJobId: jobId })
+      .where(eq(sessions.id, session.id));
+    const settings = yield* SessionRepo.loadSettings();
+    yield* SessionRepo.transition(session.id, now, settings, (row) =>
+      row.state === "queued" ? { _tag: "InstallStarted" } : null,
+    );
+    return { _tag: "Installing", sessionId: session.id, jobId } as const;
+  });
+
+/**
+ * Обновление устаревшей копии EGS-игры на сервере `workerId` (план «Epic
+ * Games Store», задача 10): воркер уже прошёл проверку «не занят активной
+ * сессией этой игры» (`workersWithActiveSessionOf`, вызывающий код). В
+ * отличие от `startInstall`, не считает существующую строку библиотеки
+ * поводом для `Retry` — у EGS «есть строка» и «нужно обновление» не
+ * противоречат друг другу, обновление — это и есть установка в уже
+ * существующую строку.
+ */
+const startEgsUpdate = (
+  now: Date,
+  session: { readonly id: string; readonly userId: string; readonly appId: number },
+  workerId: string,
+) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const locked = yield* InstallRepo.lockActiveJob(session.appId, [workerId]);
+    if (locked !== undefined && locked.cancelRequestedAt !== null)
+      return { _tag: "Retry" } as const;
+    const jobId =
+      locked?.id ??
+      (yield* InstallRepo.createJob(workerId, session.appId, session.userId));
     yield* db
       .update(sessions)
       .set({ installJobId: jobId })
@@ -419,6 +524,34 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
           if (session.userBlocked)
             return yield* blockedFailure(now, session.id);
 
+          // Игра EGS (план «Epic Games Store», задача 10): выключатель,
+          // запускаемость в GameCrate и привязка аккаунта проверяются до
+          // Steam-пути и без единого обращения к Epic (Review Focus 3) —
+          // `egsFailure` валит сессию тем же образом, что `blockedFailure`.
+          let egsInfo: Placement["egs"];
+          let egsBuildVersion: string | null = null;
+          if (isEgsAppId(session.appId)) {
+            const egsSettings = yield* loadEgsSettings;
+            if (!egsSettings.enabled)
+              return yield* egsFailure(now, session.id, epicDisabledReason);
+            const gameRow = yield* egsGameOf(session.appId);
+            const notRunnable =
+              gameRow === undefined
+                ? egsNotRunnableReason
+                : egsNotRunnable(gameRow);
+            if (notRunnable !== null)
+              return yield* egsFailure(now, session.id, notRunnable);
+            const account = yield* EpicRepo.accountOf(session.userId);
+            if (account === undefined || account.state === "relink")
+              return yield* egsFailure(now, session.id, epicRelinkReason);
+            egsInfo = {
+              appName: gameRow!.appName,
+              accountId: account.accountId,
+              displayName: account.displayName,
+            };
+            egsBuildVersion = gameRow!.buildVersion;
+          }
+
           /** Размещение на `workerId`/`slot` (резерв сессии обнуляется). */
           const place = (
             workerId: string,
@@ -440,10 +573,11 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
                 })
                 .where(eq(sessions.id, session.id));
               const profile = yield* SessionRepo.profileOf(session.userId);
-              // Своя игра не входит в Steam — ни читать, ни сбрасывать её вход
-              // не нужно (ниже, в `tick`, это и держит `steamLogin: null`).
+              // Своя игра и игра EGS не входят в Steam — ни читать, ни
+              // сбрасывать их вход не нужно (ниже, в `tick`, это и держит
+              // `steamLogin: null`).
               const steamLoginResetAt =
-                ownGame === undefined
+                ownGame === undefined && egsInfo === undefined
                   ? yield* SessionRepo.steamLoginResetAt(session.userId)
                   : null;
               return {
@@ -455,14 +589,47 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
                 profile,
                 steamLoginResetAt,
                 ...(ownGame !== undefined && { ownGame }),
+                ...(egsInfo !== undefined && { egs: egsInfo }),
               } satisfies Placement;
             });
 
-          const eligible = (yield* eligibleWorkers(
+          let eligible = (yield* eligibleWorkers(
             session.userId,
             session.appId,
             { workerIds: candidates },
           )).map((w) => w.id);
+
+          // EGS: своя версия сборки на каждом сервере (план «Epic Games
+          // Store», задача 10) — установленной считается копия с
+          // `buildId === egs_games.buildVersion` (или `buildVersion` не
+          // задан — тогда годится любая); устаревшая копия — как
+          // неустановленная, но сервер с ней занят активной сессией этой же
+          // игры прямо сейчас — такой сервер вовсе не годится в этом
+          // проходе (копию обновить нельзя, разместить на ней — тоже).
+          const egsBuilds =
+            egsInfo !== undefined
+              ? yield* InstallRepo.installedBuilds(session.appId)
+              : undefined;
+          const egsIsFresh = (id: string) => {
+            const buildId = egsBuilds?.get(id);
+            return (
+              buildId !== undefined &&
+              (egsBuildVersion === null || buildId === egsBuildVersion)
+            );
+          };
+          const egsIsStale = (id: string) =>
+            egsBuilds?.has(id) === true && !egsIsFresh(id);
+          if (egsBuilds !== undefined) {
+            const stale = eligible.filter(egsIsStale);
+            if (stale.length > 0) {
+              const busy = yield* workersWithActiveSessionOf(
+                session.appId,
+                stale,
+              );
+              if (busy.size > 0) eligible = eligible.filter((id) => !busy.has(id));
+            }
+          }
+
           if (eligible.length === 0) {
             // Резерв на сервер, который сессии больше не годится, не держит
             // его (в том числе от удаления облачного сервера).
@@ -492,7 +659,9 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
           }
 
           const installed = new Set(
-            yield* InstallRepo.installedOn(session.appId),
+            egsBuilds === undefined
+              ? yield* InstallRepo.installedOn(session.appId)
+              : eligible.filter((id) => egsIsFresh(id)),
           );
 
           // a. Резерв места.
@@ -535,6 +704,17 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
             const free = freeSlotOf(workerId, session.id);
             if (free !== undefined)
               return yield* place(workerId, free.slot, free.info);
+          }
+
+          // EGS: обновление устаревшей копии вместо новой установки с нуля —
+          // нашёлся воркер со старой сборкой, который прошёл проверку выше
+          // (не занят активной сессией этой же игры). Как и `startInstall`,
+          // любой итог (`Installing` или `Retry`, например отменяемая
+          // задача) завершает этот проход `placeOne`.
+          if (egsBuilds !== undefined) {
+            const staleWorker = eligible.find(egsIsStale);
+            if (staleWorker !== undefined)
+              return (yield* startEgsUpdate(now, session, staleWorker)) as Outcome;
           }
 
           // c. Новая копия на свободный сервер с резервом места.
@@ -647,6 +827,7 @@ export const tick = (now: Date) =>
   Effect.gen(function* () {
     const hub = yield* AgentHub;
     const seeds = yield* SteamLoginSeeds;
+    const epic = yield* EpicTokens;
     let candidates = [...hub.connected()].filter(
       (id) => hub.info(id)?.roles.includes("worker") ?? false,
     );
@@ -671,15 +852,46 @@ export const tick = (now: Date) =>
         profile,
         steamLoginResetAt,
         ownGame,
+        egs,
       } = placement;
+
+      // Игра EGS: код обмена — здесь и сейчас, перед самой отправкой (план
+      // «Epic Games Store», задача 10) — в отличие от входа Steam, который
+      // сеется заранее отдельным процессом. Неудача — сессия проваливается
+      // без повтора: `relink` — нужна новая привязка, иначе — временная
+      // недоступность Epic (`epicExchangeFailedReason`).
+      let exchangeCode: Redacted.Redacted<string> | undefined;
+      if (egs !== undefined) {
+        const code = yield* epic.exchangeCode(session.userId).pipe(Effect.result);
+        if (Result.isFailure(code)) {
+          const reason =
+            code.failure.kind === "relink"
+              ? epicRelinkReason
+              : epicExchangeFailedReason;
+          const settings = yield* SessionRepo.loadSettings();
+          yield* SessionRepo.transition(session.id, now, settings, (row) =>
+            row.state === "starting" ? { _tag: "Failed", reason } : null,
+          );
+          placed++;
+          yield* Effect.logWarning(
+            "EGS exchange code failed, session failed without retry",
+            { sessionId: session.id, kind: code.failure.kind },
+          );
+          continue;
+        }
+        exchangeCode = code.success;
+      }
+
       // Вход, посеянный до сброса админом, устарел: не отправляем и забываем.
-      // Своя игра не входит в Steam (`steamLoginResetAt` для неё всегда
-      // `null`, см. `placeOne`) — эта ветка для неё не выполняется.
+      // Своя игра и игра EGS не входят в Steam (`steamLoginResetAt` для них
+      // всегда `null`, см. `placeOne`) — эта ветка для них не выполняется.
       if (steamLoginResetAt !== null)
         yield* seeds.clearOlderThan(session.userId, steamLoginResetAt);
-      // Своя игра не читает посеянный вход Steam — он ей не нужен.
+      // Своя игра и игра EGS не читают посеянный вход Steam — он им не нужен.
       const steamLogin =
-        ownGame === undefined ? yield* seeds.get(session.userId) : null;
+        ownGame === undefined && egs === undefined
+          ? yield* seeds.get(session.userId)
+          : null;
       const display = yield* SessionRepo.displaySizeFor(session.userId, now);
       // Тариф читается отдельно от `displaySizeFor` (своя проверка потолка
       // разрешения там) — здесь нужен только потолок битрейта (Task 8, §2).
@@ -699,6 +911,14 @@ export const tick = (now: Date) =>
           steamLoginResetAt: steamLoginResetAt.toISOString(),
         }),
         ...(ownGame !== undefined && { ownGame }),
+        ...(egs !== undefined && {
+          egs: {
+            appName: egs.appName,
+            exchangeCode: exchangeCode!,
+            accountId: egs.accountId,
+            displayName: egs.displayName,
+          },
+        }),
       });
       if (sent) {
         placed++;
@@ -724,7 +944,7 @@ export const tick = (now: Date) =>
 export const layer: Layer.Layer<
   never,
   never,
-  Db | AgentHub | SteamLoginSeeds | Selectel
+  Db | AgentHub | SteamLoginSeeds | Selectel | EpicTokens
 > = Layer.effectDiscard(
   DateTime.nowAsDate.pipe(
     Effect.flatMap(tick),

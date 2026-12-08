@@ -47,6 +47,7 @@ import {
   SelectelError,
 } from "../src/cloud/Selectel";
 import { OrchestratorConfig } from "../src/config";
+import { EpicTokens } from "../src/epic/EpicTokens";
 import { SessionRunner, type SessionRunnerOptions } from "../src/SessionRunner";
 import type { SteamLoginSeeds } from "../src/SteamLoginSeeds";
 import { SteamLoginSeedsTest, testSeedKey } from "./seedKey";
@@ -144,9 +145,22 @@ export const makeFakeHub = () => {
 export type FakeHub = ReturnType<typeof makeFakeHub>;
 
 export type Env =
-  Db | AgentHub | SessionRunner | SteamLoginSeeds | Selectel | Scope.Scope;
+  | Db
+  | AgentHub
+  | EpicTokens
+  | SessionRunner
+  | SteamLoginSeeds
+  | Selectel
+  | Scope.Scope;
 
-/** Прогоняет тест с фейковым хабом и полным окружением оркестратора. */
+/**
+ * Прогоняет тест с фейковым хабом и полным окружением оркестратора.
+ * `Scheduler.tick` с задачи 10 («Epic Games Store») читает `EpicTokens` даже
+ * для обычных Steam-сессий (разбор EGS-ветки `placeOne` виден типам
+ * безусловно) — здесь это фейк без единой привязки (`EpicTokens.fake({})`);
+ * тестам самой EGS-ветки (`egsScheduler.test.ts`) нужны разные коды на
+ * пользователя — у них свой `run` с этим слоем вместо настроенного здесь.
+ */
 export const run = <A, E>(
   body: (fake: FakeHub) => Effect.Effect<A, E, Env>,
   options: SessionRunnerOptions = {},
@@ -159,6 +173,7 @@ export const run = <A, E>(
         SessionRunner.layerWithoutLoops(options).pipe(
           Layer.provideMerge(Layer.succeed(AgentHub, fake.hub)),
           Layer.provideMerge(SteamLoginSeedsTest),
+          Layer.provideMerge(EpicTokens.fake({})),
           // Selectel без учётных данных (как установка без облака); тесты
           // облака подменяют его фейком (`makeFakeSelectel`).
           Layer.provideMerge(Selectel.notConfigured),
@@ -240,7 +255,7 @@ export const versionsWithSteamClient: WorkerVersions = {
 export const installOn = (
   workerId: string,
   appId: number,
-  opts: { readonly deletingAt?: Date } = {},
+  opts: { readonly deletingAt?: Date; readonly buildId?: string } = {},
 ) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -254,7 +269,7 @@ export const installOn = (
         workerId,
         appId,
         sizeBytes: 1,
-        buildId: "1",
+        buildId: opts.buildId ?? "1",
         deletingAt: opts.deletingAt ?? null,
       })
       .onConflictDoNothing();

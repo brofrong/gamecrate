@@ -3,6 +3,7 @@
 // на воркере шаблон клиента Steam (спека 2026-11-09 §5), а для своих игр —
 // есть ли на воркере активный пакет («Свои игры», спека 2026-11-03).
 import {
+  isEgsAppId,
   isOwnAppId,
   type OwnGamePackage,
   type WorkerHardware,
@@ -145,7 +146,9 @@ export type EligibleWorker = {
  * (`workers.versions.steamClientBuiltAt` не `null`, спека 2026-11-09 §5):
  * шаблон у каждого сервера свой, без него ни сессию, ни установку там не
  * запустить; `versions = null` (агент ещё не подключался) — тоже не годится.
- * Своим играм клиент Steam не нужен, для них это не проверяется.
+ * Своим играм клиент Steam не нужен, для них это не проверяется. Играм EGS
+ * (`isEgsAppId`, план «Epic Games Store», задача 10) клиент Steam тоже не
+ * нужен — запуск и установка идут через Legendary, а не Steam.
  */
 export const eligibleWorkers = (
   userId: string,
@@ -190,7 +193,9 @@ export const eligibleWorkers = (
 
     const withPackage = ownGamePackage
       ? candidates.filter((w) => hasPackage(w.stats, ownGamePackage!))
-      : candidates.filter((w) => hasSteamClient(w.versions));
+      : isEgsAppId(appId)
+        ? candidates
+        : candidates.filter((w) => hasSteamClient(w.versions));
 
     const [req] = yield* db
       .select({
