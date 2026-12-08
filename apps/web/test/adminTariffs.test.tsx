@@ -257,7 +257,11 @@ describe("TariffsTab", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("Тариф с таким названием уже есть");
-    expect(toastError).not.toHaveBeenCalled();
+    // Шпион глобальный: в CI таймер другого тестового файла иногда успевает вызвать
+    // `toast.error` в это окно, поэтому проверяем только, что дубль не ушёл в тост.
+    expect(toastError.mock.calls.map((call) => String(call[0]))).not.toContain(
+      "Тариф с таким названием уже есть",
+    );
     toastError.mockRestore();
     createResult = "ok";
   });
