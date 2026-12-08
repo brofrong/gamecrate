@@ -3,12 +3,15 @@
 // внутренний relay стрима для api на RELAY_PORT.
 import { Db, runMigrations } from "@cg/db";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
-import { Cause, DateTime, Effect, Layer, Schedule } from "effect";
+import { Cause, DateTime, Effect, Layer, Redacted, Schedule } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 import { AgentHub } from "./AgentHub";
 import * as CloudScaler from "./cloud/CloudScaler";
 import { Selectel } from "./cloud/Selectel";
 import { OrchestratorConfig } from "./config";
+import { EpicClient } from "./epic/EpicClient";
+import { EpicRunner } from "./epic/EpicRunner";
+import { EpicTokens } from "./epic/EpicTokens";
 import { GameDeleter } from "./GameDeleter";
 import { HttpApp } from "./http";
 import { InstallDispatcher } from "./InstallDispatcher";
@@ -39,6 +42,21 @@ const SelectelLayer = Layer.unwrap(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 /**
+ * `EpicClient` (Task 7) — чистый HTTP-клиент Epic, зависит только от
+ * `FetchHttpClient`, как и `Selectel` выше. `EpicTokens` (Task 7/8) шифрует
+ * refresh-токен тем же `SEED_KEY`, что `SteamLoginSeeds` (32 байта base64) —
+ * ключ не связан с форматом Steam-посевов, совпадение самого секрета
+ * допустимо и не обязательно.
+ */
+const EpicClientLayer = EpicClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+
+const EpicTokensLayer = Layer.unwrap(
+  OrchestratorConfig.useSync((config) =>
+    EpicTokens.layer(Buffer.from(Redacted.value(config.seedKey), "base64")),
+  ),
+).pipe(Layer.provide(EpicClientLayer));
+
+/**
  * Снимок места в очереди (каждые 5 с, спека 2026-11-10 §5); сбои прохода
  * логируются, как у планировщика.
  */
@@ -57,8 +75,9 @@ const QueueSnapshot = Layer.effectDiscard(
 
 /**
  * Фоновая работа: подписки на хаб, таймеры сессий, планировщик и снимок
- * очереди, установки и удаление игр, входы в Steam по QR, автомасштабирование
- * облачных серверов Selectel.
+ * очереди, установки и удаление игр, входы в Steam по QR, вход/синхронизации/
+ * отзывы Epic (`EpicRunner`, Task 9), автомасштабирование облачных серверов
+ * Selectel.
  */
 const Sessions = Layer.mergeAll(
   SessionRunner.layer,
@@ -67,6 +86,7 @@ const Sessions = Layer.mergeAll(
   InstallDispatcher.layer,
   GameDeleter.layer,
   SteamLoginRunner.layer.pipe(Layer.provide(SteamQr.live)),
+  EpicRunner.layer.pipe(Layer.provide(EpicTokensLayer), Layer.provide(EpicClientLayer)),
   CloudScaler.layer,
 );
 
