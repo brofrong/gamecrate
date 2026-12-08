@@ -797,14 +797,17 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * Один замер контейнера сессии. Сбой любого источника — `null` в его полях
-   * и одно предупреждение на замер; сессию это не трогает. CPU в ядрах —
-   * разность с прошлым снимком `cpu.prev` (`Δcpu / Δsystem × ядер`).
+   * Один замер контейнера сессии. Сбой любого источника — `null` в его полях;
+   * сессию это не трогает. Предупреждение — только когда набор сбойных
+   * источников сменился (`state.failing`): иначе постоянный сбой (например,
+   * `nvidia-smi -d PIDS` на драйвере 595) давал строку каждые 10 с. CPU в
+   * ядрах — разность с прошлым снимком `state.prev`
+   * (`Δcpu / Δsystem × ядер`).
    */
   const takeSample = (
     session: Session,
     baselineBytes: number | null,
-    cpu: { prev: ContainerStats | undefined },
+    state: { prev: ContainerStats | undefined; failing: string },
   ) =>
     Effect.gen(function* () {
       const failed: Array<string> = [];
@@ -824,20 +827,24 @@ const make = Effect.gen(function* () {
       if (gpu.usedBytes === null && gpu.util === null)
         failed.push("nvidia-smi");
       let cpuCores: number | null = null;
-      if (stats !== undefined && cpu.prev !== undefined) {
-        const system = stats.systemNanos - cpu.prev.systemNanos;
-        const used = stats.cpuNanos - cpu.prev.cpuNanos;
+      if (stats !== undefined && state.prev !== undefined) {
+        const system = stats.systemNanos - state.prev.systemNanos;
+        const used = stats.cpuNanos - state.prev.cpuNanos;
         if (system > 0 && used >= 0)
           cpuCores = (used / system) * stats.onlineCpus;
       }
-      if (stats !== undefined) cpu.prev = stats;
+      if (stats !== undefined) state.prev = stats;
       const vram = sessionVram({
         processes: xml === undefined ? undefined : parseGpuProcesses(xml),
         pids,
         gpuUsedBytes: gpu.usedBytes,
         baselineBytes,
       });
-      if (failed.length > 0)
+      // Ключ — имена источников без текста ошибки (он может меняться).
+      const failing = failed.map((reason) => reason.split(":")[0]).join("|");
+      const changed = failing !== state.failing;
+      state.failing = failing;
+      if (failed.length > 0 && changed)
         yield* Effect.logWarning("Session metrics sample failed", {
           sessionId: session.sessionId,
           failed,
@@ -889,11 +896,11 @@ const make = Effect.gen(function* () {
       let nextSampleAt = startedAt + samplePeriod;
       let nextReportAt = startedAt + reportPeriod;
       const baseline = (yield* gpuNow).usedBytes;
-      const cpu = { prev: yield* statsOf(session, []) };
+      const state = { prev: yield* statsOf(session, []), failing: "" };
       while (true) {
         const wait = nextSampleAt - (yield* Clock.currentTimeMillis);
         if (wait > 0) yield* Effect.sleep(Duration.millis(wait));
-        const sample = yield* takeSample(session, baseline, cpu);
+        const sample = yield* takeSample(session, baseline, state);
         // Итог уже отправлен (игра закрылась) — дальше не считаем.
         if (session.metrics !== metrics) return;
         const now = yield* Clock.currentTimeMillis;

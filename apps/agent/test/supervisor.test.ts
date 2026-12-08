@@ -3947,12 +3947,39 @@ describe("session metrics", () => {
               vramSource: "gpu_total",
             },
           ]);
+          // Шесть сбойных замеров подряд с тем же набором источников — одно
+          // предупреждение, а не строка каждые 10 с.
           expect(
             h.fake.state.logged.filter((line) =>
               line.includes("Session metrics sample failed"),
             ).length,
-          ).toBeGreaterThan(0);
+          ).toBe(1);
           expect((yield* h.supervisor.snapshot)[0]?.gameRunning).toBe(true);
+        }),
+      playing,
+    ));
+
+  it("warns again only when the set of failing sources changes", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* startReady(h);
+          h.fake.state.game = true;
+          yield* h.tick("5 seconds");
+          const m = h.fake.state.metrics;
+          const warnings = () =>
+            h.fake.state.logged.filter((line) =>
+              line.includes("Session metrics sample failed"),
+            ).length;
+          m.gpuProcesses = undefined;
+          yield* h.tick("30 seconds");
+          expect(warnings()).toBe(1);
+          m.topFail = true;
+          yield* h.tick("30 seconds");
+          expect(warnings()).toBe(2);
+          m.topFail = false;
+          yield* h.tick("30 seconds");
+          expect(warnings()).toBe(3);
         }),
       playing,
     ));
