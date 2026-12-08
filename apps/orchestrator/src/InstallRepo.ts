@@ -24,6 +24,8 @@ import {
 import {
   type ProfileRef,
   accessDeniedReason,
+  egsNotRunnableReason,
+  epicDisabledReason,
   epicExchangeFailedReason,
   epicRelinkReason,
   steamLoginRequiredReason,
@@ -470,13 +472,14 @@ export const finish = (
 
 /**
  * Задача провалилась (`InstallFailed` агента или агент её потерял): `failed` +
- * `error`, ждущие сессии — `failed` (или `queued`, см. `requeueWaiters`);
- * `steamLoginRequiredReason` и `accessDeniedReason` (владелец заблокирован,
- * `claimNext`) владелец задачи видит как есть. Задача, которую
- * отменил админ (`cancelRequestedAt`), проваливается с `cancelledByAdminError`
- * при любом `error`: ждущие видят эту причину и не возвращаются в очередь.
- * Только активная задача (и, если задан `workerId`, только на этом агенте);
- * иначе `undefined`. Иначе — id сессий, которым отправлено событие.
+ * `error`, ждущие сессии — `failed` (или `queued`, см. `requeueWaiters`/
+ * `requeueOthers`); `steamLoginRequiredReason` и `accessDeniedReason`
+ * (владелец заблокирован, `claimNext`) владелец задачи видит как есть.
+ * Задача, которую отменил админ (`cancelRequestedAt`), проваливается с
+ * `cancelledByAdminError` при любом `error`: ждущие видят эту причину и не
+ * возвращаются в очередь. Только активная задача (и, если задан `workerId`,
+ * только на этом агенте); иначе `undefined`. Иначе — id сессий, которым
+ * отправлено событие.
  */
 export const fail = (
   jobId: string,
@@ -491,6 +494,15 @@ export const fail = (
      * и получат новую задачу, а не проваливаются.
      */
     readonly requeueWaiters?: boolean;
+    /**
+     * Причина — своя у владельца задачи (например, его код обмена Epic не
+     * прошёл, план «Epic Games Store», задача 10, I4): владелец — `failed` с
+     * ней как обычно, а остальные ждущие (у каждого свой аккаунт Epic, им
+     * причина владельца не касается) — назад в очередь (`InstallCancelled`),
+     * а не проваливаются вместе с ним. В отличие от `requeueWaiters`, владельца
+     * это не требует: ему именно провал, не повтор.
+     */
+    readonly requeueOthers?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -517,23 +529,37 @@ export const fail = (
             },
             now,
           );
-        // Нужен вход в Steam, владелец заблокирован или не прошёл код обмена
-        // Epic (план «Epic Games Store», задача 10) — это про владельца
+        // Нужен вход в Steam, владелец заблокирован, не прошёл код обмена
+        // Epic или выключен EGS целиком / игра пропала из каталога EGS (план
+        // «Epic Games Store», задача 10) — первые три это про владельца
         // задачи: ему причина как есть, остальным ждущим — общая (их профиль
-        // и доступ ни при чём).
+        // и доступ ни при чём), а при `requeueOthers` (I4) — назад в очередь,
+        // а не общий провал: каждый мог бы установить своим кодом Epic.
+        // `epicDisabledReason` (I1) и `egsNotRunnableReason` (M1) — не про
+        // владельца, а про задачу целиком: их видят как есть все ждущие, не
+        // только он.
+        const ownerReason =
+          error === steamLoginRequiredReason ||
+          error === accessDeniedReason ||
+          error === epicRelinkReason ||
+          error === epicExchangeFailedReason;
+        const jobWideReason =
+          error === epicDisabledReason || error === egsNotRunnableReason;
         return yield* notifyWaiters(
           jobId,
           options.requeueWaiters === true
             ? { _tag: "InstallCancelled" }
-            : (row) => ({
-                _tag: "InstallFailed",
-                reason: error,
-                ...((error === steamLoginRequiredReason ||
-                  error === accessDeniedReason ||
-                  error === epicRelinkReason ||
-                  error === epicExchangeFailedReason) &&
-                  row.userId === job.userId && { userReason: error }),
-              }),
+            : (row) =>
+                options.requeueOthers === true && row.userId !== job.userId
+                  ? { _tag: "InstallCancelled" }
+                  : {
+                      _tag: "InstallFailed",
+                      reason: error,
+                      ...((jobWideReason ||
+                        (ownerReason && row.userId === job.userId)) && {
+                        userReason: error,
+                      }),
+                    },
           now,
         );
       }),

@@ -706,6 +706,17 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
               return yield* place(workerId, free.slot, free.info);
           }
 
+          // Установку игры отменяет админ (`installCancellingApps`) — ни
+          // обновление устаревшей EGS-копии, ни новая установка с нуля не
+          // присоединяются к отменяемой задаче (иначе бы тут же провалились
+          // её отменой, см. `startInstall`); сессия ждёт в очереди без
+          // записи в БД, а не крутит ту же проверку впустую весь остаток
+          // проходов (план «Epic Games Store», задача 10, I3): проверка
+          // стоит перед обоими путями, а не только перед «c», иначе
+          // `startEgsUpdate` сама не писала бы в БД и следующий `placeOne`
+          // снова выбрал бы эту же сессию первой, не пропуская очередь дальше.
+          if (cancelling.has(session.appId)) continue;
+
           // EGS: обновление устаревшей копии вместо новой установки с нуля —
           // нашёлся воркер со старой сборкой, который прошёл проверку выше
           // (не занят активной сессией этой же игры). Как и `startInstall`,
@@ -718,7 +729,6 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
           }
 
           // c. Новая копия на свободный сервер с резервом места.
-          if (cancelling.has(session.appId)) continue;
           const inLibrary = new Set(
             yield* InstallRepo.libraryWorkersOf(session.appId),
           );
@@ -858,14 +868,15 @@ export const tick = (now: Date) =>
       // Игра EGS: код обмена — здесь и сейчас, перед самой отправкой (план
       // «Epic Games Store», задача 10) — в отличие от входа Steam, который
       // сеется заранее отдельным процессом. Неудача — сессия проваливается
-      // без повтора: `relink` — нужна новая привязка, иначе — временная
-      // недоступность Epic (`epicExchangeFailedReason`).
+      // без повтора: `relink` или отвязка аккаунта между размещением и этим
+      // моментом (`notLinked`) — нужна новая привязка (I2), иначе —
+      // временная недоступность Epic (`epicExchangeFailedReason`).
       let exchangeCode: Redacted.Redacted<string> | undefined;
       if (egs !== undefined) {
         const code = yield* epic.exchangeCode(session.userId).pipe(Effect.result);
         if (Result.isFailure(code)) {
           const reason =
-            code.failure.kind === "relink"
+            code.failure.kind === "relink" || code.failure.kind === "notLinked"
               ? epicRelinkReason
               : epicExchangeFailedReason;
           const settings = yield* SessionRepo.loadSettings();

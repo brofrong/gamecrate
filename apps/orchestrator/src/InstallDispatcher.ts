@@ -1,9 +1,11 @@
 // Установки игр: раз в 2 с выдаёт задачи из очереди агентам их серверов (задача
 // привязана к серверу, роль gamestore), отменяет брошенные и валит потерянные; отчёты агентов об установке (прогресс,
 // итог) переводит в задачи и ждущие их сессии.
-import { Db, egsGameOf, gamestoreApps } from "@cg/db";
+import { Db, egsGameOf, gamestoreApps, loadEgsSettings } from "@cg/db";
 import {
   type AgentCommand,
+  egsNotRunnableReason,
+  epicDisabledReason,
   epicExchangeFailedReason,
   epicRelinkReason,
   isEgsAppId,
@@ -358,8 +360,15 @@ const make = (options: InstallDispatcherOptions) =>
      * Задача установки EGS-игры: код обмена владельца задачи в момент
      * отправки (план «Epic Games Store», задача 10) — свежий при каждой
      * попытке, в отличие от Steam-входа, который сеется заранее. Неудача —
-     * задача проваливается без повтора (`InstallRepo.fail`, причина игроку —
-     * `epicRelinkReason`/`epicExchangeFailedReason`, как в `Scheduler.tick`).
+     * задача проваливается без повтора (`InstallRepo.fail`): владельцу
+     * причина как есть (`relink`/отсутствие привязки → `epicRelinkReason`,
+     * иначе — `epicExchangeFailedReason`, как в `Scheduler.tick`), а другие
+     * ждущие эту же задачу — назад в очередь (`requeueOthers`, I4): их аккаунт
+     * Epic ни при чём, у каждого свой код. Строка каталога `egs_games`
+     * пропала между выдачей задачи и её отправкой агенту (игру сняли из
+     * каталога) — задача тоже проваливается (`egsNotRunnableReason`), а не
+     * падает оркестратор (M1): `claimNext` уже пометил её `running`, и
+     * провал — такой же нормальный итог, как неудачный код обмена.
      * `update` — у сервера уже есть строка `gamestore_apps` этой игры
      * (неважно, свежая или устаревшая: Legendary сам решит, что докачивать)
      * — определяется прямо тут, в момент отправки, а не в `Scheduler`.
@@ -371,20 +380,30 @@ const make = (options: InstallDispatcherOptions) =>
     ) =>
       Effect.gen(function* () {
         const gameRow = yield* withDb(egsGameOf(job.appId));
-        if (gameRow === undefined)
-          return yield* Effect.die(
-            `egs game ${job.appId} vanished from catalog`,
+        if (gameRow === undefined) {
+          const waiters = yield* withDb(
+            InstallRepo.fail(job.id, egsNotRunnableReason, now, { workerId }),
           );
+          yield* logFinished(job.id, waiters, {
+            workerId,
+            result: "failed",
+            reason: egsNotRunnableReason,
+          });
+          return { _tag: "Failed" } as const;
+        }
         const code = yield* withDb(
           epic.exchangeCode(job.userId).pipe(Effect.result),
         );
         if (Result.isFailure(code)) {
           const userReason =
-            code.failure.kind === "relink"
+            code.failure.kind === "relink" || code.failure.kind === "notLinked"
               ? epicRelinkReason
               : epicExchangeFailedReason;
           const waiters = yield* withDb(
-            InstallRepo.fail(job.id, userReason, now, { workerId }),
+            InstallRepo.fail(job.id, userReason, now, {
+              workerId,
+              requeueOthers: true,
+            }),
           );
           yield* logFinished(job.id, waiters, {
             workerId,
@@ -434,6 +453,10 @@ const make = (options: InstallDispatcherOptions) =>
         );
         if (candidates.length === 0) return;
         const settings = yield* withDb(SessionRepo.loadSettings());
+        // Выключатель EGS (план «Epic Games Store», задача 10, I1): читаем
+        // раз на проход — задача, выданная до того, как админ выключил EGS,
+        // проваливается тут же, без единого обращения к Epic.
+        const egsSettings = yield* withDb(loadEgsSettings);
         while (candidates.length > 0) {
           const claim = yield* withDb(InstallRepo.claimNext(candidates, now));
           if (claim === undefined) return;
@@ -441,6 +464,17 @@ const make = (options: InstallDispatcherOptions) =>
           candidates = candidates.filter((id) => id !== workerId);
 
           if (isEgsAppId(job.appId)) {
+            if (!egsSettings.enabled) {
+              const waiters = yield* withDb(
+                InstallRepo.fail(job.id, epicDisabledReason, now, { workerId }),
+              );
+              yield* logFinished(job.id, waiters, {
+                workerId,
+                result: "failed",
+                reason: epicDisabledReason,
+              });
+              continue;
+            }
             const egsOutcome = yield* dispatchEgsInstall(job, workerId, now);
             if (egsOutcome._tag === "Failed") continue;
             const sent = yield* hub.send(workerId, egsOutcome.command);

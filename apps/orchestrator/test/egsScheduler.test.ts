@@ -24,8 +24,9 @@ import { asc, eq } from "drizzle-orm";
 import { Effect, Layer, Redacted, References, type Scope } from "effect";
 import { AgentHub } from "../src/AgentHub";
 import { Selectel } from "../src/cloud/Selectel";
-import { EpicTokens } from "../src/epic/EpicTokens";
+import { EpicTokenError, EpicTokens } from "../src/epic/EpicTokens";
 import { InstallDispatcher } from "../src/InstallDispatcher";
+import * as InstallRepo from "../src/InstallRepo";
 import * as Scheduler from "../src/Scheduler";
 import { SessionRunner } from "../src/SessionRunner";
 import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
@@ -52,13 +53,43 @@ type Env =
   | Scope.Scope;
 
 /**
+ * Как `EpicTokens.fake`, но со счётчиком вызовов `exchangeCode`/`accessToken`
+ * (план «Epic Games Store», задача 10, fix round 1, M4): тесты, где к Epic не
+ * должно быть ни единого обращения (выключатель, отвязка до прохода),
+ * проверяют это прямо счётчиком, а не только по отсутствию задачи/команды.
+ * Дублирует логику `EpicTokens.fake` вместо изменения самого фейка — чтобы
+ * существующие вызовы `EpicTokens.fake` остались как есть.
+ */
+const fakeEpicTokensCounted = (
+  codes: Readonly<Record<string, string | "relink" | "unavailable">>,
+  calls: { count: number },
+): Layer.Layer<EpicTokens> => {
+  const resolve = (userId: string) => {
+    calls.count++;
+    const value = codes[userId];
+    if (value === undefined) return Effect.fail(new EpicTokenError({ kind: "notLinked" }));
+    if (value === "relink") return Effect.fail(new EpicTokenError({ kind: "relink" }));
+    if (value === "unavailable") return Effect.fail(new EpicTokenError({ kind: "unavailable" }));
+    return Effect.succeed(Redacted.make(value));
+  };
+  return Layer.succeed(EpicTokens, {
+    accessToken: resolve,
+    exchangeCode: resolve,
+    link: () => Effect.succeed("linked" as const),
+    revoke: () => Effect.void,
+  });
+};
+
+/**
  * Окружение теста: как в `install.test.ts`, но код(-ы) обмена Epic — свои на
  * каждый тест (`codes`), а не общий пустой фейк из `support.ts`/`install.test.ts`
- * (там он нужен лишь как заглушка для не-EGS тестов).
+ * (там он нужен лишь как заглушка для не-EGS тестов). `calls` (M4) — счётчик
+ * обращений к `EpicTokens` этого запуска для тестов «к Epic не обратились».
  */
 const run = <A, E>(
   body: (fake: FakeHub) => Effect.Effect<A, E, Env>,
   codes: Readonly<Record<string, string | "relink" | "unavailable">> = {},
+  calls?: { count: number },
 ) => {
   const fake = makeFakeHub();
   return Effect.runPromise(
@@ -71,7 +102,11 @@ const run = <A, E>(
         ).pipe(
           Layer.provideMerge(Layer.succeed(AgentHub, fake.hub)),
           Layer.provideMerge(SteamLoginSeedsTest),
-          Layer.provideMerge(EpicTokens.fake(codes)),
+          Layer.provideMerge(
+            calls === undefined
+              ? EpicTokens.fake(codes)
+              : fakeEpicTokensCounted(codes, calls),
+          ),
           Layer.provideMerge(Selectel.notConfigured),
           Layer.provideMerge(DbTest),
           Layer.provide(Layer.succeed(References.MinimumLogLevel, "Warn")),
@@ -356,8 +391,9 @@ describe("egs scheduler: размещение, установка и запус�
       { u1: "code-u1" },
     ));
 
-  it("disabled switch fails the session with epicDisabledReason", () =>
-    run(
+  it("disabled switch fails the session with epicDisabledReason and makes no Epic call", () => {
+    const calls = { count: 0 };
+    return run(
       (fake) =>
         Effect.gen(function* () {
           const t0 = new Date();
@@ -373,12 +409,16 @@ describe("egs scheduler: размещение, установка и запус�
           like(yield* sessionRow("s1"), { state: "failed", failReason: epicDisabledReason });
           expect(yield* jobs()).toEqual([]);
           expect(fake.sent).toEqual([]);
+          expect(calls.count).toBe(0);
         }),
       { u1: "code-u1" },
-    ));
+      calls,
+    );
+  });
 
-  it("relink or unlinked user fails the session with epicRelinkReason and makes no Epic call", () =>
-    run(
+  it("relink or unlinked user fails the session with epicRelinkReason and makes no Epic call", () => {
+    const calls = { count: 0 };
+    return run(
       (fake) =>
         Effect.gen(function* () {
           const t0 = new Date();
@@ -404,9 +444,12 @@ describe("egs scheduler: размещение, установка и запус�
           like(yield* sessionRow("s2"), { state: "failed", failReason: epicRelinkReason });
           expect(yield* jobs()).toEqual([]);
           expect(fake.sent).toEqual([]);
+          expect(calls.count).toBe(0);
         }),
       { "u-unlinked": "unused-code", "u-relink": "unused-code" },
-    ));
+      calls,
+    );
+  });
 
   it("blocked or third-party game fails with its reason", () =>
     run(
@@ -445,8 +488,10 @@ describe("egs scheduler: размещение, установка и запус�
           yield* installOn("gs", EGS_APP, { buildId: "1" });
           yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
 
-          // u1 нет в `codes` фейка — `EpicTokenError.kind === "notLinked"`,
-          // это не `relink`, значит причина — общая `epicExchangeFailedReason`.
+          // u1 помечен «unavailable» — Epic временно недоступен (а не
+          // отвязан/нужна новая привязка), значит причина — общая
+          // `epicExchangeFailedReason` (I2: отсутствие привязки/`relink`
+          // уходят в `epicRelinkReason`, это отдельные тесты).
           yield* Scheduler.tick(t0);
 
           like(yield* sessionRow("s1"), {
@@ -463,7 +508,7 @@ describe("egs scheduler: размещение, установка и запус�
           });
           expect(fake.sent).toEqual([]);
         }),
-      {},
+      { u1: "unavailable" },
     ));
 
   it("install dispatch exchange failure fails the job with the user reason", () =>
@@ -483,7 +528,9 @@ describe("egs scheduler: размещение, установка и запус�
           const job = yield* onlyJob();
           like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
 
-          // u1 нет в `codes` — обмен провалится при выдаче задачи агенту.
+          // u1 помечен «unavailable» — обмен провалится при выдаче задачи
+          // агенту по временной недоступности Epic, а не по отвязке (та
+          // причина проверяется отдельным тестом ниже, Review Focus 3).
           yield* dispatcher.tick(at(t0, 1));
 
           like(yield* onlyJob(), { state: "failed", error: epicExchangeFailedReason });
@@ -493,6 +540,187 @@ describe("egs scheduler: размещение, установка и запус�
           });
           expect(installCommands(fake)).toEqual([]);
         }),
+      { u1: "unavailable" },
+    ));
+
+  it("install dispatch: account unlinked after queueing fails with epicRelinkReason, no InstallGame (Review Focus 3, I2)", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          const dispatcher = yield* InstallDispatcher;
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+          const job = yield* onlyJob();
+          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+
+          // Игрок отвязал Epic уже после постановки задачи в очередь — в
+          // фейке у u1 нет кода ⇒ `EpicTokenError.kind === "notLinked"` (I2):
+          // нужна новая привязка, а не временная недоступность Epic.
+          yield* dispatcher.tick(at(t0, 1));
+
+          like(yield* onlyJob(), { state: "failed", error: epicRelinkReason });
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: epicRelinkReason,
+          });
+          expect(installCommands(fake)).toEqual([]);
+        }),
       {},
+    ));
+
+  it("switch turned off after queueing fails the job at dispatch time with zero Epic calls (I1)", () => {
+    const calls = { count: 0 };
+    return run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          const dispatcher = yield* InstallDispatcher;
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+          const job = yield* onlyJob();
+          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+
+          // Админ выключил EGS уже после того, как задача встала в очередь —
+          // `InstallDispatcher.dispatch` читает настройку заново перед самой
+          // отправкой (I1): задача проваливается без единого обращения к Epic.
+          yield* saveEgsSettings({ enabled: false });
+          yield* dispatcher.tick(at(t0, 1));
+
+          like(yield* onlyJob(), { state: "failed", error: epicDisabledReason });
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: epicDisabledReason,
+          });
+          expect(installCommands(fake)).toEqual([]);
+          expect(calls.count).toBe(0);
+        }),
+      { u1: "code-u1" },
+      calls,
+    );
+  });
+
+  /** Второй appId EGS — отдельная игра, не связанная с `EGS_APP` (I3). */
+  const EGS_APP_2 = 1_800_000_322;
+
+  /** Админ запросил отмену задачи (как пишет api); дублирует `install.test.ts`. */
+  const requestCancel = (jobId: string, when: Date) =>
+    Effect.gen(function* () {
+      const db = yield* Db;
+      yield* db
+        .update(installJobs)
+        .set({ cancelRequestedAt: when })
+        .where(eq(installJobs.id, jobId));
+    });
+
+  it("a queued session of another EGS game still gets placed while this game's stale-copy job is cancelling (I3)", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1", "u2");
+          // Версия у игры «2», на сервере стоит «1» — копия устарела.
+          yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "2" });
+          yield* seedEgsGame(EGS_APP_2, { appName: "other", buildVersion: "1" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* linkEpicAccount("u2", { accountId: "acc-2" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* installOn("gs", EGS_APP, { buildId: "1" });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: at(t0, -9),
+          });
+
+          yield* Scheduler.tick(t0);
+          const jobA = yield* onlyJob();
+          like(jobA, { appId: EGS_APP, state: "queued" });
+          like(yield* sessionRow("s1"), { state: "installing", installJobId: jobA.id });
+
+          yield* requestCancel(jobA.id, at(t0, 1));
+
+          // Другая игра EGS, сессия создана позже начала отмены — она не за
+          // устаревающей копией `EGS_APP`, значит проверка `cancelling` её не
+          // касается: ей заводится своя задача и она уходит в установку в
+          // том же проходе, без затора за отменяемой игрой (I3, по образцу
+          // `install.test.ts`'s "M4" для Steam-пути).
+          yield* insertSession({
+            id: "s2",
+            userId: "u2",
+            appId: EGS_APP_2,
+            createdAt: at(t0, 2),
+          });
+          yield* Scheduler.tick(at(t0, 3));
+
+          const allJobs = yield* jobs();
+          expect(allJobs).toHaveLength(2);
+          const jobB = allJobs.find((j) => j.appId === EGS_APP_2);
+          if (jobB === undefined)
+            return yield* Effect.die("expected a job for the second EGS app");
+          like(jobB, { state: "queued", userId: "u2" });
+          like(yield* sessionRow("s2"), { state: "installing", installJobId: jobB.id });
+
+          // Задачу и сессию первой игры прохождение второй не затронуло.
+          like(allJobs.find((j) => j.appId === EGS_APP), { id: jobA.id, state: "queued" });
+          like(yield* sessionRow("s1"), { state: "installing", installJobId: jobA.id });
+        }),
+      {},
+    ));
+
+  it("exchange failure fails only the job owner; the other waiter on the same job requeues (I4)", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          const dispatcher = yield* InstallDispatcher;
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1", "u2");
+          yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* linkEpicAccount("u2", { accountId: "acc-2" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+          const job = yield* onlyJob();
+          like(job, { appId: EGS_APP, userId: "u1", state: "queued" });
+          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+
+          // Вторая сессия (другой игрок) присоединяется к той же, ещё не
+          // отправленной агенту задаче — у каждого свой аккаунт Epic, но
+          // задача (и код обмена для неё) — общая, владельца.
+          yield* insertSession({ id: "s2", userId: "u2", appId: EGS_APP, createdAt: at(t0, 1) });
+          yield* Scheduler.tick(at(t0, 2));
+          like(yield* sessionRow("s2"), { state: "installing", installJobId: job.id });
+          expect(yield* jobs()).toHaveLength(1);
+
+          // Код обмена владельца (u1) не прошёл — задача проваливается, но
+          // это не касается чужого аккаунта: вторая сессия возвращается в
+          // очередь (`requeueOthers`, I4), а не проваливается вместе с ней.
+          yield* dispatcher.tick(at(t0, 3));
+
+          like(yield* onlyJob(), { state: "failed", error: epicExchangeFailedReason });
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: epicExchangeFailedReason,
+          });
+          like(yield* sessionRow("s2"), { state: "queued" });
+          expect(installCommands(fake)).toEqual([]);
+        }),
+      { u1: "unavailable" },
     ));
 });
