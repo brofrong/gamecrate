@@ -743,12 +743,24 @@ const until = (h: Harness, predicate: () => boolean) =>
     for (let i = 0; i < 50 && !predicate(); i++) yield* h.tick("0 seconds");
   });
 
-/** Старт сессии и ожидание StreamReady (Selkies уже отвечает). */
+/**
+ * Старт сессии и ожидание StreamReady (Selkies уже отвечает). Тикает до 50 раз, как
+ * `until`: с `LogSink` хвосты читают настоящие файлы, и под нагрузкой CI одного
+ * тика не хватало, чтобы StreamReady успел дойти.
+ */
 const startReady = (h: Harness) =>
   Effect.gen(function* () {
     yield* h.supervisor.handle(start);
-    yield* h.tick("0 seconds");
-    expect(yield* h.drain).toEqual([
+    const reports: Array<unknown> = [];
+    const ready = () =>
+      reports.some(
+        (report) => (report as { _tag: string })._tag === "StreamReady",
+      );
+    for (let i = 0; i < 50 && !ready(); i++) {
+      yield* h.tick("0 seconds");
+      reports.push(...(yield* h.drain));
+    }
+    expect(reports).toEqual([
       { _tag: "StreamReady", sessionId: "s1", streamUrl },
     ]);
   });
@@ -2368,6 +2380,9 @@ describe("SessionSupervisor", () => {
           h.fake.state.cloud = 3;
           yield* h.tick("5 seconds");
           yield* h.tick("2 seconds");
+          yield* until(h, () =>
+            h.fake.state.calls.includes("remove cg-session-a"),
+          );
           yield* h.drain;
           expect(h.fake.state.calls).toContain("remove cg-session-a");
 

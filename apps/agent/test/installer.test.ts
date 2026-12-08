@@ -1373,7 +1373,14 @@ describe("Installer", () => {
           yield* h.tick("0 seconds");
           yield* h.installer.cancel("j1");
           yield* h.tick("2 seconds");
-          expect(yield* h.drain).toEqual([failed(installReasons.cancelled)]);
+          // Как в «failed install flushes…»: `finish` хвостов читает настоящие
+          // файлы, под нагрузкой InstallFailed может прийти на тик позже.
+          const reports = [...(yield* h.drain)];
+          for (let i = 0; i < 50 && reports.length === 0; i++) {
+            yield* h.tick("0 seconds");
+            reports.push(...(yield* h.drain));
+          }
+          expect(reports).toEqual([failed(installReasons.cancelled)]);
           sink.take(100);
 
           // Слои удалены отменой (`cleanup`), но файл журнала дописывается
@@ -1666,9 +1673,14 @@ describe("Installer", () => {
           // сотни виртуальных секунд одним прыжком TestClock.
           h.fake.state.gone = true;
           yield* h.tick("2 seconds");
-          expect(yield* h.drain).toEqual([
-            failed(installReasons.containerGone),
-          ]);
+          // `finish` хвостов дочитывает настоящие файлы (node:fs), и под нагрузкой
+          // одного тика не хватает, чтобы InstallFailed успел дойти, — тикаем ещё.
+          const reports = [...(yield* h.drain)];
+          for (let i = 0; i < 50 && reports.length === 0; i++) {
+            yield* h.tick("0 seconds");
+            reports.push(...(yield* h.drain));
+          }
+          expect(reports).toEqual([failed(installReasons.containerGone)]);
 
           const calls = h.fake.state.calls;
           const removeAt = calls.indexOf("remove cg-install-j1");
