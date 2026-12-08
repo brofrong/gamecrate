@@ -24,6 +24,11 @@ import { CloudPanel } from "@/components/admin/CloudPanel";
 import { FailuresCard } from "@/components/admin/FailuresCard";
 import { GamesTab } from "@/components/admin/GamesTab";
 import { InstallsTab } from "@/components/admin/InstallsTab";
+import { LogsTab } from "@/components/admin/LogsTab";
+import {
+  parseLogsSearch,
+  type LogsSearch,
+} from "@/components/admin/logsSearch";
 import { Polled } from "@/components/admin/Polled";
 import { RegionsCard } from "@/components/admin/RegionsCard";
 import { SessionSettingsForm } from "@/components/admin/SessionSettingsForm";
@@ -185,6 +190,7 @@ const ADMIN_TABS = [
   ["sessions", "Сессии"],
   ["games", "Игры"],
   ["installs", "Установки"],
+  ["logs", "Логи"],
   ["users", "Пользователи"],
   ["tariffs", "Тарифы"],
   ["settings", "Настройки"],
@@ -502,6 +508,7 @@ function AdminHome() {
         {tab === "sessions" && <SessionsTab onStop={setStopId} />}
         {tab === "games" && <GamesTab />}
         {tab === "installs" && <InstallsTab />}
+        {tab === "logs" && <LogsTab />}
         {tab === "users" && <UsersTab />}
         {tab === "tariffs" && <TariffsTab />}
         {tab === "settings" && <SessionSettingsCard />}
@@ -538,11 +545,13 @@ export const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/admin",
   // Вкладка в адресе (`?tab=sessions`), чтобы обновление страницы и ссылка вели туда же;
-  // нет или неизвестная — «Воркеры».
+  // нет или неизвестная — «Воркеры». Для «Логи» туда же кладём и её фильтры
+  // (`LogsSearch`) — так ссылка «Логи» с другой вкладки сразу открывает нужный период.
   validateSearch: (
     search: { tab?: unknown } & SearchSchemaInput,
-  ): { tab: AdminTab } => ({
-    tab: isAdminTab(search.tab) ? search.tab : "workers",
-  }),
+  ): { tab: AdminTab } & LogsSearch => {
+    const tab = isAdminTab(search.tab) ? search.tab : "workers";
+    return tab === "logs" ? { tab, ...parseLogsSearch(search) } : { tab };
+  },
   component: AdminPage,
 });

@@ -4,9 +4,11 @@
 // («Готово» / причина красным бейджем, как у `HistoryStatus` в `SessionsTab`).
 import type { AdminInstall } from "@cg/rpc";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { Link } from "@tanstack/react-router";
 import { Exit } from "effect";
 import * as React from "react";
 import { toast } from "sonner";
+import { logsLink } from "@/components/admin/logsSearch";
 import { Polled } from "@/components/admin/Polled";
 import {
   AlertDialog,
@@ -83,6 +85,7 @@ function ActiveTable({
             <th className={th}>Этап</th>
             <th className={th}>Прогресс</th>
             <th className={th}>Ждут</th>
+            <th className={th} aria-label="Логи" />
             <th className={th} aria-label="Действия" />
           </tr>
         </thead>
@@ -106,6 +109,20 @@ function ActiveTable({
                 )}
               </td>
               <td className={td}>{install.waitingSessions}</td>
+              <td className={td}>
+                <Button variant="ghost" size="sm" asChild>
+                  <Link
+                    to="/admin"
+                    search={logsLink(
+                      { install: install.id },
+                      install.createdAt,
+                      null,
+                    )}
+                  >
+                    Логи
+                  </Link>
+                </Button>
+              </td>
               <td className={cn(td, "text-right")}>
                 <CancelCell install={install} onCancel={onCancel} />
               </td>
@@ -145,6 +162,7 @@ function RecentTable({
             <th className={th}>Чей Steam</th>
             <th className={th}>Итог</th>
             <th className={th}>Когда</th>
+            <th className={th} aria-label="Логи" />
           </tr>
         </thead>
         <tbody>
@@ -159,6 +177,20 @@ function RecentTable({
                 className={cn(td, "whitespace-nowrap text-muted-foreground")}
               >
                 {formatShortDate(install.updatedAt)}
+              </td>
+              <td className={td}>
+                <Button variant="ghost" size="sm" asChild>
+                  <Link
+                    to="/admin"
+                    search={logsLink(
+                      { install: install.id },
+                      install.createdAt,
+                      install.updatedAt,
+                    )}
+                  >
+                    Логи
+                  </Link>
+                </Button>
               </td>
             </tr>
           ))}
