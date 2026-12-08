@@ -287,4 +287,36 @@ describe("sessions", () => {
         }).pipe(Effect.scoped);
       }),
     ));
+
+  it("share_code/access_version/access_applied_version/stream_protected changes emit session_changed", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertUser(db, "u1");
+        yield* insertGame(db);
+        const id = crypto.randomUUID();
+
+        yield* Effect.gen(function* () {
+          const queue = yield* db.$client.listen("session_changed");
+          yield* db.insert(sessions).values({ id, userId: "u1", appId: 570 });
+          expect(
+            (yield* Queue.take(queue).pipe(Effect.timeout("2 seconds")))
+              .payload,
+          ).toBe(id);
+
+          for (const patch of [
+            { shareCode: "k3F9xQ2aAbCd" },
+            { accessVersion: 1 },
+            { accessAppliedVersion: 1 },
+            { streamProtected: true },
+          ]) {
+            yield* db.update(sessions).set(patch).where(eq(sessions.id, id));
+            const notification = yield* Queue.take(queue).pipe(
+              Effect.timeout("2 seconds"),
+            );
+            expect(notification.payload).toBe(id);
+          }
+        }).pipe(Effect.scoped);
+      }),
+    ));
 });

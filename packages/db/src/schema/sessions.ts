@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -283,6 +284,23 @@ export const sessions = pgTable(
     // остаток разом ушёл в ноль (истекла выдача тарифа, админ урезал лимит).
     // Сбрасывается в `null`, когда остаток снова не меньше 2 минут (пополнение).
     limitGraceUntil: timestamptz("limit_grace_until"),
+    // Ссылка на сессию (спека «Ссылка на сессию» §1–2): токен владельца для
+    // защищённого режима Selkies, создаёт api при `session.start`; `null` —
+    // сессии до выкладки (без защищённого режима и кнопки «Поделиться»).
+    streamToken: text("stream_token"),
+    // Код действующей ссылки `/w/<код>`; `null` — ссылки нет (не создана или
+    // отозвана `share.revoke`).
+    shareCode: text("share_code").unique(),
+    // Растёт при любой смене таблицы доступа Selkies (ссылка, гость вошёл/
+    // выгнан, права); слушает оркестратор (`session_access_changed`).
+    accessVersion: integer("access_version").notNull().default(0),
+    // Какую версию `accessVersion` подтвердил агент (`StreamAccessApplied`);
+    // `null` — неизвестно, таблицу нужно отправить.
+    accessAppliedVersion: integer("access_applied_version"),
+    // Стрим сессии реально в защищённом режиме Selkies — пишет оркестратор по
+    // отчёту агента (`StreamReady.protected`), не api. Решает `canShare` и
+    // правило прокси «Bearer владельцу или как раньше».
+    streamProtected: boolean("stream_protected").notNull().default(false),
   },
   (t) => [
     uniqueIndex("sessions_active_user_idx")
@@ -304,6 +322,50 @@ export const sessions = pgTable(
       t.state,
       t.queuePriority.desc(),
       t.createdAt,
+    ),
+  ],
+);
+
+/**
+ * Гость, вошедший по ссылке на сессию (спека «Ссылка на сессию» §2, §4).
+ * `id` — uuid из cookie `cg_guest`. `secretHash` — sha256 секрета из той же
+ * cookie (секрет сам в базе не хранится). `streamToken` — токен Selkies
+ * этого гостя (роль `viewer`), выдаётся при входе. `slot` — его место 2–4
+ * или `null` (только смотрит); частичный уникальный индекс не считает
+ * выгнанных (`kickedAt`), так что их место можно отдать следующему. `mkControl`
+ * — у него клавиатура и мышь; не больше одного не выгнанного гостя на
+ * сессию (частичный уникальный индекс). `joinedAt` — вход по ссылке,
+ * `lastSeenAt` — heartbeat (`share.guestHeartbeat`, раз в 5 с; `null` —
+ * ещё не было), `kickedAt` — владелец отключил (`null` — не выгнан).
+ * Удаление сессии удаляет её гостей (`onDelete: "cascade"`).
+ */
+export const sessionGuests = pgTable(
+  "session_guests",
+  {
+    id: text("id").primaryKey(),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    secretHash: text("secret_hash").notNull(),
+    streamToken: text("stream_token").notNull().unique(),
+    slot: integer("slot"),
+    mkControl: boolean("mk_control").notNull().default(false),
+    joinedAt: timestamptz("joined_at").notNull().defaultNow(),
+    lastSeenAt: timestamptz("last_seen_at"),
+    kickedAt: timestamptz("kicked_at"),
+  },
+  (t) => [
+    uniqueIndex("session_guests_slot_idx")
+      .on(t.sessionId, t.slot)
+      .where(sql`${t.slot} is not null and ${t.kickedAt} is null`),
+    uniqueIndex("session_guests_mk_idx")
+      .on(t.sessionId)
+      .where(sql`${t.mkControl} and ${t.kickedAt} is null`),
+    index("session_guests_session_idx").on(t.sessionId),
+    check(
+      "session_guests_slot_range",
+      sql`${t.slot} is null or (${t.slot} >= 2 and ${t.slot} <= 4)`,
     ),
   ],
 );
