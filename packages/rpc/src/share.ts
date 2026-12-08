@@ -1,10 +1,10 @@
 // Ссылка на сессию (спека «Ссылка на сессию»): сторона владельца — RPC-группа
 // `share.*`, представление владельца (`ShareOwnerView`) и общие константы/
 // ошибки, которыми пользуются и гостевые эндпоинты (задача 8), и сайт.
-import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
-import { AuthMiddleware } from "./auth";
-import { SessionNotFound } from "./session";
+import { Context, Schema } from "effect";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
+import { AuthMiddleware, Unauthorized } from "./auth";
+import { SessionNotFound, SessionState } from "./session";
 
 /** Максимум одновременно подключённых (online) гостей одной сессии. */
 export const MAX_GUESTS_ONLINE = 8;
@@ -132,3 +132,66 @@ export const ShareRpcs = RpcGroup.make(
     error: SessionNotFound,
   }),
 ).middleware(AuthMiddleware);
+
+/** Гость текущего запроса (его кладёт `GuestMiddleware`): id строки `session_guests` и её сессия. */
+export const CurrentGuestShape = Schema.Struct({
+  guestId: Schema.String,
+  sessionId: Schema.String,
+});
+export type CurrentGuestShape = typeof CurrentGuestShape.Type;
+
+/** Гость текущего запроса в хендлерах RPC (его кладёт `GuestMiddleware`). */
+export class CurrentGuest extends Context.Service<
+  CurrentGuest,
+  CurrentGuestShape
+>()("@cg/rpc/CurrentGuest") {}
+
+/** Требует cookie гостя (`cg_guest`, задача 8), даёт `CurrentGuest`. */
+export class GuestMiddleware extends RpcMiddleware.Service<
+  GuestMiddleware,
+  { provides: CurrentGuest }
+>()("@cg/rpc/GuestMiddleware", { error: Unauthorized }) {}
+
+/**
+ * Представление гостя своей сессии (спека «Ссылка на сессию» §4):
+ * - `sessionState`/`streamReady` — состояние сессии и поднят ли стрим.
+ * - `linkActive` — ссылка ещё действует (`share_code` не отозван, и либо
+ *   стрим ещё не поднят, либо он в защищённом режиме) — иначе гостя можно
+ *   отключать (ссылку отозвали на лету).
+ * - `name`/`slot`/`mkControl` — его собственные данные (как в
+ *   `ShareGuestRow` у владельца).
+ * - `kicked` — его выгнали; `streamToken` — его токен Selkies (роль
+ *   `viewer`), только пока `streamReady && stream_protected && linkActive &&
+ *   !kicked` — иначе стрим не открыть или уже нечего.
+ */
+export const ShareGuestView = Schema.Struct({
+  sessionId: Schema.String,
+  sessionState: SessionState,
+  streamReady: Schema.Boolean,
+  linkActive: Schema.Boolean,
+  name: Schema.String,
+  slot: Schema.NullOr(Schema.Int),
+  mkControl: Schema.Boolean,
+  kicked: Schema.Boolean,
+  streamToken: Schema.NullOr(Schema.String),
+});
+export type ShareGuestView = typeof ShareGuestView.Type;
+
+const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+/**
+ * RPC-группа `share.*` (сторона гостя, вошедшего по ссылке, задача 8):
+ * - `share.watchGuest` — поток его представления; сразу текущее, затем при
+ *   каждом изменении (и не реже чем раз в 5 с).
+ * - `share.guestHeartbeat` — на связи; `inputAgeMs` — мс с последнего ввода
+ *   (учитывается только у гостя с местом/клавиатурой — `mkControl`/`slot`).
+ */
+export const ShareGuestRpcs = RpcGroup.make(
+  Rpc.make("share.watchGuest", {
+    success: ShareGuestView,
+    stream: true,
+  }),
+  Rpc.make("share.guestHeartbeat", {
+    payload: Schema.Struct({ inputAgeMs: NonNegativeInt }),
+  }),
+).middleware(GuestMiddleware);

@@ -207,6 +207,8 @@ describe("rpc auth.providers", () => {
     const layer = Layer.mergeAll(PublicAuthRpcHandlers, RpcMiddlewares).pipe(
       Layer.provide(fakeAuth(null)),
       Layer.provide(Layer.succeed(AppConfig, providersConfig({}))),
+      // GuestMiddleware (RpcMiddlewares) теперь требует Db — эта группа её не трогает.
+      Layer.provide(Layer.succeed(Db, {} as Db["Service"])),
     );
     const result = await Effect.runPromise(
       Effect.gen(function* () {

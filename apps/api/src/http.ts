@@ -21,7 +21,8 @@ import { LibraryRpcHandlers } from "./library/rpc";
 import { SessionEvents } from "./session/SessionEvents";
 import { SessionRpcHandlers } from "./session/rpc";
 import { StreamProxyRoute } from "./session/streamProxy";
-import { ShareRpcHandlers } from "./share/rpc";
+import { ShareGuestRpcHandlers, ShareRpcHandlers } from "./share/rpc";
+import { ShareRoute } from "./share/routes";
 import { SteamLoginRpcHandlers } from "./steamLogin/rpc";
 import { StreamSettingsRpcHandlers } from "./streamSettings/rpc";
 import { TimeRpcHandlers } from "./time/rpc";
@@ -57,6 +58,7 @@ export const RpcHandlers = Layer.mergeAll(
   LibraryRpcHandlers,
   SessionRpcHandlers.pipe(Layer.provide(SessionEvents.layer)),
   ShareRpcHandlers.pipe(Layer.provide(SessionEvents.layer)),
+  ShareGuestRpcHandlers.pipe(Layer.provide(SessionEvents.layer)),
   TimeRpcHandlers,
   SteamLoginRpcHandlers,
   StreamSettingsRpcHandlers,
@@ -124,5 +126,6 @@ export const HttpApp = Layer.mergeAll(
   RpcRoute,
   StreamProxyRoute,
   DesktopDownloadRoute,
+  ShareRoute,
   BrandedStaticRoute,
 );
