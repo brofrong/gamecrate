@@ -1566,6 +1566,43 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
+  // Итоговое ревью, Important I1: после "go" повторный тик не должен
+  // запрашивать флаш ещё раз — иначе на мёртвом соединении (Nova убила
+  // сервер без FIN, хаб ещё не заметил) второй запрос снова получит
+  // "wait" и ждёт до LOG_FLUSH_TIMEOUT. Как и соседний тест на консоль —
+  // c общим `memo`, который в проде живёт на весь процесс оркестратора.
+  it("log flush is requested only once per row even while Nova is still deleting", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        sel.state.deleteDelayed = true;
+        const memo = new Set<string>();
+
+        yield* CloudScaler.tick(W, W, memo);
+        expect((yield* onlyRow()).state).toBe("draining");
+
+        // Первый шаг удаления: флаш запрошен (ответ "go"), deleteServer
+        // отправлен, но getServer ещё находит сервер — teardown ждёт
+        // следующего тика.
+        yield* CloudScaler.tick(at(W, 5), W, memo);
+        expect(hub.state.flushCalls).toEqual([ready.workerId!]);
+        expect((yield* onlyRow()).state).toBe("deleting");
+
+        // Свежий запрос вернул бы "wait" и ждал бы 30 с, но строка уже
+        // помечена "flushed" в общем `memo` — повторного запроса нет.
+        hub.state.flush = "wait";
+        yield* CloudScaler.tick(at(W, 10), W, memo);
+        expect(hub.state.flushCalls).toEqual([ready.workerId!]);
+        expect((yield* onlyRow()).state).toBe("deleting");
+
+        sel.state.deleteDelayed = false;
+        yield* CloudScaler.tick(at(W, 15), W, memo);
+        expect(hub.state.flushCalls).toEqual([ready.workerId!]);
+        expect((yield* onlyRow()).state).toBe("deleted");
+      }),
+    ));
+
   it("server that never connected gets boot lines before delete", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
@@ -1692,6 +1729,54 @@ describe("CloudScaler.tick", () => {
         );
         const decisions = logged.filter((m) => m[0] === "Cloud scale decision");
         expect(decisions).toHaveLength(0);
+      }),
+    ));
+
+  // Ревью M4: то же самое решение скейлера не пишется в лог на каждом тике
+  // (цикл раз в 5 с иначе писал бы тысячи одинаковых строк, пока создание
+  // заблокировано — здесь шлюзом «Selectel не настроен», как в соседнем
+  // тесте «tick does not create servers when Selectel credentials are not
+  // configured»), но меняется, когда решение меняется (вырос спрос).
+  // Общий `memo` между тиками — как у теста I1 выше: в проде он живёт на
+  // весь фоновый фибер, не создаётся заново на каждый тик.
+  it("logs the scale decision once, then again only once it changes (M4)", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        sel.state.configured = false;
+        yield* setup();
+        yield* seedUsers("u1", "u2");
+        yield* waiting("s1", "u1");
+
+        const logged: Array<ReadonlyArray<unknown>> = [];
+        const capture = Logger.make(({ message }) => {
+          logged.push(Array.isArray(message) ? message : [message]);
+        });
+        const memo = new Set<string>();
+
+        yield* Effect.gen(function* () {
+          yield* CloudScaler.tick(T0, T0, memo);
+          yield* CloudScaler.tick(at(T0, 5), T0, memo);
+          yield* CloudScaler.tick(at(T0, 10), T0, memo);
+        }).pipe(
+          Effect.provide(Logger.layer([capture])),
+          Effect.provideService(References.MinimumLogLevel, "Info"),
+        );
+        expect(
+          logged.filter((m) => m[0] === "Cloud scale decision"),
+        ).toHaveLength(1);
+        // Ничего не создалось — шлюз держит decision.create > 0 без эффекта,
+        // так что строки выше действительно одинаковы, не только по счёту.
+        expect(sel.callsOf("createServer")).toHaveLength(0);
+
+        // Спрос выше (второй игрок в очереди) — решение изменилось, новая строка.
+        yield* waiting("s2", "u2");
+        yield* CloudScaler.tick(at(T0, 15), T0, memo).pipe(
+          Effect.provide(Logger.layer([capture])),
+          Effect.provideService(References.MinimumLogLevel, "Info"),
+        );
+        expect(
+          logged.filter((m) => m[0] === "Cloud scale decision"),
+        ).toHaveLength(2);
       }),
     ));
 });

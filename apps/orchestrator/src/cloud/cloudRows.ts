@@ -181,13 +181,19 @@ export const failCreating = (
  * Перед первым шагом удаления (спека §«Загрузка облачного сервера»): дать
  * агенту (если он есть) дослать уже накопленные логи — `AgentHub.requestLogFlush`
  * сам решает, ждать ли ("wait") или можно продолжать ("go": нет соединения,
- * нет этой возможности у агента, таймаут дождались); затем, один раз на
- * строку (`memo`, переживает только текущий запуск оркестратора — после
- * перезапуска строка, которую Nova ещё удаляет, прочитается заново, это не
- * вредит, `insertBootLines` дедуплицирует), прочитать консоль — последний
- * шанс увидеть, что происходило на сервере, если агент так и не подключился
- * или подключился, но не успел ничего отправить. `false` — подождать ещё:
- * тик не блокируется, следующая попытка — через `CLOUD_INTERVAL`.
+ * нет этой возможности у агента, таймаут дождались); запрашивается только
+ * один раз на строку (`memo` с ключом `flushed:<rowId>`) — иначе после
+ * `deleteServer` Nova удаляет сервер асинхронно, и следующий тик видит
+ * тот же сервер и тот же hub-коннекшен ещё живым (Bun закрывает мёртвый
+ * socket только по ping/idle-таймауту), и просит повторный флаш, который
+ * ждёт все 30 с `LOG_FLUSH_TIMEOUT` и пишет ложное «Log flush timed out»
+ * (итоговое ревью, Important I1). Затем, один раз на строку (`console:<rowId>`,
+ * переживает только текущий запуск оркестратора — после перезапуска строка,
+ * которую Nova ещё удаляет, прочитается заново, это не вредит,
+ * `insertBootLines` дедуплицирует), прочитать консоль — последний шанс
+ * увидеть, что происходило на сервере, если агент так и не подключился или
+ * подключился, но не успел ничего отправить. `false` — подождать ещё: тик
+ * не блокируется, следующая попытка — через `CLOUD_INTERVAL`.
  */
 export const prepareDelete = (
   ctx: TickContext,
@@ -195,9 +201,13 @@ export const prepareDelete = (
 ): Effect.Effect<boolean, never, Db | Selectel | AgentHub> =>
   Effect.gen(function* () {
     if (row.workerId !== null) {
-      const hub = yield* AgentHub;
-      if ((yield* hub.requestLogFlush(row.workerId, ctx.now)) === "wait")
-        return false;
+      const flushedKey = `flushed:${row.id}`;
+      if (!ctx.memo.has(flushedKey)) {
+        const hub = yield* AgentHub;
+        if ((yield* hub.requestLogFlush(row.workerId, ctx.now)) === "wait")
+          return false;
+        ctx.memo.add(flushedKey);
+      }
     }
     const key = `console:${row.id}`;
     if (!ctx.memo.has(key) && row.osServerId !== null) {

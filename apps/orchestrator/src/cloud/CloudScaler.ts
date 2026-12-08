@@ -615,9 +615,15 @@ export const tick = (
 
       // Решение скейлера в лог (2026-12-07: простой sel-dd65ee разбирали без
       // логов решения) — только когда он что-то делает, иначе цикл раз в 5 с
-      // писал бы одну и ту же «ничего не делаю» строку постоянно.
-      if (decision.create > 0 || decision.drain.length > 0)
-        yield* Effect.logInfo("Cloud scale decision", {
+      // писал бы одну и ту же «ничего не делаю» строку постоянно. Ревью M4:
+      // то же самое решение (те же create/drain и контекст) не пишется
+      // повторно, пока оно не изменится — иначе цикл раз в 5 с писал бы
+      // тысячи одинаковых строк, пока создание заблокировано шлюзом (ниже).
+      // Дедуп — через тот же `ctx.memo`, что у I1 (сброс флагов выгрузки):
+      // старый ключ решения убирается перед добавлением нового, так что в
+      // памяти лежит не больше одного ключа `scaleDecision:` за раз.
+      if (decision.create > 0 || decision.drain.length > 0) {
+        const decisionKey = `scaleDecision:${JSON.stringify({
           create: decision.create,
           drain: decision.drain,
           waiting,
@@ -626,7 +632,23 @@ export const tick = (
           spare: settings.enabled ? settings.spareSlots : 0,
           min: settings.enabled ? settings.minServers : 0,
           max: settings.maxServers,
-        });
+        })}`;
+        if (!ctx.memo.has(decisionKey)) {
+          for (const key of ctx.memo)
+            if (key.startsWith("scaleDecision:")) ctx.memo.delete(key);
+          ctx.memo.add(decisionKey);
+          yield* Effect.logInfo("Cloud scale decision", {
+            create: decision.create,
+            drain: decision.drain,
+            waiting,
+            freeSlots: free,
+            live: live.length,
+            spare: settings.enabled ? settings.spareSlots : 0,
+            min: settings.enabled ? settings.minServers : 0,
+            max: settings.maxServers,
+          });
+        }
+      }
 
       // 5. Создание, по одному; первая ошибка Selectel — пауза и стоп.
       // То же правило, что у планировщика (`cloudCanCreate`).
