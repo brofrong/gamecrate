@@ -7,12 +7,17 @@ import { Db, type Database, logs } from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import { Cause, Duration, Effect, Layer, References } from "effect";
 import * as DbLogger from "../src/logs/DbLogger";
+import { TestOrchestratorConfig, testRelaySecret } from "./support";
 
 /** Прогоняет тест с реальной временной БД и настоящим `DbLogger.layer` сверху. */
 const run = <A, E>(eff: Effect.Effect<A, E, Db>) =>
   Effect.runPromise(
     Effect.scoped(
-      eff.pipe(Effect.provide(DbLogger.layer), Effect.provide(DbTest)),
+      eff.pipe(
+        Effect.provide(DbLogger.layer),
+        Effect.provide(TestOrchestratorConfig),
+        Effect.provide(DbTest),
+      ),
     ),
   );
 
@@ -94,6 +99,25 @@ describe("DbLogger", () => {
       }).pipe(Effect.provideService(References.MinimumLogLevel, "Info")),
     ));
 
+  it("masks an exact config secret value even outside key=value shape (T5a)", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        // Не форма `ключ=значение`/`"ключ":"значение"` — ловится только
+        // точным значением из конфига (`configSecrets`), а не regex по форме
+        // (review M1/`plainKeyValueRe`). Проверяет именно T5a: без точного
+        // списка эта строка осталась бы незамаскированной.
+        yield* Effect.logInfo(
+          `relay handshake failed, saw ${testRelaySecret} in the header`,
+        );
+        const row = yield* waitForRow(db, (r) =>
+          r.message.startsWith("relay handshake failed"),
+        );
+        expect(row.message).not.toContain(testRelaySecret);
+        expect(row.message).toContain("***");
+      }).pipe(Effect.provideService(References.MinimumLogLevel, "Info")),
+    ));
+
   it("a failing insert drops lines and does not recurse", async () => {
     // Db, у которого вставка всегда падает (дефект, не зависание) — проверяет
     // Review Focus 3: писатель не должен сам порождать логи, которые снова
@@ -120,6 +144,7 @@ describe("DbLogger", () => {
         }).pipe(
           Effect.provideService(References.MinimumLogLevel, "Info"),
           Effect.provide(DbLogger.layer),
+          Effect.provide(TestOrchestratorConfig),
           Effect.provide(Layer.succeed(Db, fakeDb)),
         ),
       ),
@@ -158,6 +183,7 @@ describe("DbLogger", () => {
       }).pipe(
         Effect.provideService(References.MinimumLogLevel, "Info"),
         Effect.provide(DbLogger.layer),
+        Effect.provide(TestOrchestratorConfig),
         Effect.provide(Layer.succeed(Db, fakeDb)),
       ),
     );
@@ -184,6 +210,7 @@ describe("DbLogger", () => {
         }).pipe(
           Effect.provideService(References.MinimumLogLevel, "Info"),
           Effect.provide(DbLogger.layer),
+          Effect.provide(TestOrchestratorConfig),
           Effect.provide(Layer.succeed(Db, fakeDb)),
         ),
       ),

@@ -19,9 +19,46 @@ import {
   Layer,
   Logger,
   LogLevel,
+  Option,
+  Redacted,
   Schedule,
 } from "effect";
+import { OrchestratorConfig, type OrchestratorConfigValues } from "../config";
 import { fieldsToColumns } from "./ingest";
+
+/**
+ * Точные значения секретов конфигурации оркестратора (БД, S3, relay,
+ * профили/посев Steam, реестр образов, Selectel) — для `maskSecrets`/
+ * `logMessageParts`, тем же способом, что `configSecrets` у агента
+ * (`apps/agent/src/logs/LogSink.ts`). Без этого `plainKeyValueRe` всё равно
+ * поймал бы `SELECTEL_PASSWORD=…` по форме (review M1), но точный список —
+ * страховка на случай, если значение попадёт в лог не в этой форме (ревью,
+ * triage T5a).
+ */
+const configSecrets = (
+  config: OrchestratorConfigValues,
+): ReadonlyArray<string> => {
+  const secrets: Array<string> = [
+    Redacted.value(config.databaseUrl),
+    Redacted.value(config.relaySecret),
+    Redacted.value(config.s3AccessKey),
+    Redacted.value(config.s3SecretKey),
+    Redacted.value(config.profileKey),
+    Redacted.value(config.seedKey),
+  ];
+  if (Option.isSome(config.registry)) {
+    secrets.push(Redacted.value(config.registry.value.password));
+  }
+  if (Option.isSome(config.selectel)) {
+    const selectel = config.selectel.value;
+    secrets.push(
+      Redacted.value(
+        selectel._tag === "Password" ? selectel.password : selectel.token,
+      ),
+    );
+  }
+  return secrets;
+};
 
 /** Буфер в памяти — не больше стольки строк и стольки байт (спека §DbLogger). */
 const BUFFER_MAX_ITEMS = 5000;
@@ -52,20 +89,27 @@ const rowBytes = (row: NewLogRow): number =>
  * (тот же, что у `agent.logs`), затем `maskSecrets`/`truncateLine` на тексте:
  * `logMessageParts` уже маскирует `fields`/`fields.cause`, но не сам текст
  * сообщения — его прячем здесь отдельно. Колонки (`workerId`/`sessionId`/…) —
- * `fieldsToColumns`, как у приёма логов агента (задача 3).
+ * `fieldsToColumns`, как у приёма логов агента (задача 3). `extra` — точные
+ * значения секретов конфигурации (`configSecrets`, T5a); по умолчанию пусто
+ * (используется напрямую в тестах без конфигурации).
  */
 export const toOrchestratorRow = (
   options: Logger.Options<unknown>,
+  extra: ReadonlyArray<string> = [],
 ): NewLogRow | undefined => {
   if (!LogLevel.isGreaterThanOrEqualTo(options.logLevel, "Info")) {
     return undefined;
   }
-  const { message, fields } = logMessageParts(options.message, options.cause);
+  const { message, fields } = logMessageParts(
+    options.message,
+    options.cause,
+    extra,
+  );
   return {
     at: options.date,
     source: "orchestrator",
     level: options.logLevel as NewLogRow["level"],
-    message: truncateLine(maskSecrets(message)),
+    message: truncateLine(maskSecrets(message, extra)),
     fields,
     ...fieldsToColumns(fields),
   };
@@ -77,6 +121,9 @@ export const toOrchestratorRow = (
  * привязаны к этому же скоупу, то есть живут, пока жив `DbLogger.layer`.
  */
 const make = Effect.gen(function* () {
+  const config = yield* OrchestratorConfig;
+  const secrets = configSecrets(config);
+
   const buffer = new LogBuffer<NewLogRow>({
     maxItems: BUFFER_MAX_ITEMS,
     maxBytes: BUFFER_MAX_BYTES,
@@ -90,7 +137,7 @@ const make = Effect.gen(function* () {
   });
 
   const dbLogger = Logger.make<unknown, void>((options) => {
-    const row = toOrchestratorRow(options);
+    const row = toOrchestratorRow(options, secrets);
     if (row !== undefined) buffer.push(row);
   });
 
@@ -150,8 +197,12 @@ const make = Effect.gen(function* () {
 /**
  * Слой логгера оркестратора: подключается в `main.ts` поверх `Db.layer` и
  * оборачивает фоновые слои (`Sessions`/`CloudScaler`/`AgentHub`/http) —
- * `mergeWithExisting: true` оставляет и консольный вывод.
+ * `mergeWithExisting: true` оставляет и консольный вывод. Требует
+ * `OrchestratorConfig` (T5a — точный список секретов для `maskSecrets`), уже
+ * подаётся в `main.ts` общим `Layer.provide(OrchestratorConfig.layer)` на
+ * всё дерево `Server`.
  */
-export const layer: Layer.Layer<never, never, Db> = Logger.layer([make], {
-  mergeWithExisting: true,
-});
+export const layer: Layer.Layer<never, never, Db | OrchestratorConfig> =
+  Logger.layer([make], {
+    mergeWithExisting: true,
+  });
