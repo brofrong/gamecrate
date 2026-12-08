@@ -8,8 +8,16 @@ import type {
   AdminWorker,
   AdminWorkerClass,
 } from "@cg/rpc";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { RouterProvider } from "@tanstack/react-router";
 import { WorkerCard } from "../src/components/admin/WorkerCard";
+import { testRouter } from "./router";
 
 const GiB = 2 ** 30;
 const now = Date.parse("2026-10-28T12:00:00Z");
@@ -130,17 +138,21 @@ const renderCard = (worker: AdminWorker = brofrong) => {
   const onIssueCode = mock(() => {});
   const onRevoke = mock(() => {});
   render(
-    <WorkerCard
-      worker={worker}
-      now={now}
-      classes={classes}
-      regions={regions}
-      onStop={onStop}
-      onDraining={onDraining}
-      onSetClass={onSetClass}
-      onSetRegion={onSetRegion}
-      onIssueCode={onIssueCode}
-      onRevoke={onRevoke}
+    <RouterProvider
+      router={testRouter(
+        <WorkerCard
+          worker={worker}
+          now={now}
+          classes={classes}
+          regions={regions}
+          onStop={onStop}
+          onDraining={onDraining}
+          onSetClass={onSetClass}
+          onSetRegion={onSetRegion}
+          onIssueCode={onIssueCode}
+          onRevoke={onRevoke}
+        />,
+      )}
     />,
   );
   return { onStop, onDraining, onSetClass, onSetRegion, onIssueCode, onRevoke };
@@ -153,9 +165,9 @@ const rowValue = (label: string) =>
     .map((node) => node.nextElementSibling?.textContent ?? "");
 
 describe("WorkerCard", () => {
-  it("железо, версии, загрузка и слоты brofrong", () => {
+  it("железо, версии, загрузка и слоты brofrong", async () => {
     renderCard();
-    expect(screen.getByText("brofrong")).toBeTruthy();
+    expect(await screen.findByText("brofrong")).toBeTruthy();
     expect(
       screen.getByText(
         "онлайн · сигнал 3 с назад · 37.153.14.138 · сессии + установки",
@@ -183,9 +195,11 @@ describe("WorkerCard", () => {
     expect(screen.queryByText("нет данных")).toBeNull();
   });
 
-  it("выбор класса зовёт onSetClass, без класса — предупреждение", () => {
+  it("выбор класса зовёт onSetClass, без класса — предупреждение", async () => {
     const { onSetClass } = renderCard();
-    const select = screen.getByLabelText("Класс воркера") as HTMLSelectElement;
+    const select = (await screen.findByLabelText(
+      "Класс воркера",
+    )) as HTMLSelectElement;
     expect(select.value).toBe("c-standard");
     expect(screen.queryByText("Без класса — сессий не берёт")).toBeNull();
 
@@ -193,94 +207,107 @@ describe("WorkerCard", () => {
     expect(onSetClass).toHaveBeenCalledWith("c-fast");
 
     renderCard({ ...brofrong, classId: null });
-    expect(screen.getByText("Без класса — сессий не берёт")).toBeTruthy();
+    expect(
+      await screen.findByText("Без класса — сессий не берёт"),
+    ).toBeTruthy();
   });
 
-  it("выбор региона зовёт onSetRegion, без региона — «Без региона»", () => {
+  it("выбор региона зовёт onSetRegion, без региона — «Без региона»", async () => {
     const { onSetRegion } = renderCard({ ...brofrong, regionId: "r-msk" });
-    const select = screen.getByLabelText("Регион сервера") as HTMLSelectElement;
+    const select = (await screen.findByLabelText(
+      "Регион сервера",
+    )) as HTMLSelectElement;
     expect(select.value).toBe("r-msk");
 
     fireEvent.change(select, { target: { value: "r-spb" } });
     expect(onSetRegion).toHaveBeenCalledWith("r-spb");
 
     renderCard({ ...brofrong, regionId: null });
+    await waitFor(() =>
+      expect(screen.getAllByLabelText("Регион сервера")).toHaveLength(2),
+    );
     const withoutRegion = screen.getAllByLabelText(
       "Регион сервера",
     )[1] as HTMLSelectElement;
     expect(withoutRegion.value).toBe("");
   });
 
-  it("lastSeenAt null — бейдж «Ждёт подключения»", () => {
+  it("lastSeenAt null — бейдж «Ждёт подключения»", async () => {
     renderCard({ ...brofrong, lastSeenAt: null });
-    expect(screen.getByText("Ждёт подключения")).toBeTruthy();
+    expect(await screen.findByText("Ждёт подключения")).toBeTruthy();
     cleanup();
 
     renderCard({ ...brofrong, lastSeenAt: ago(1000) });
+    await screen.findByText("brofrong");
     expect(screen.queryByText("Ждёт подключения")).toBeNull();
   });
 
-  it("steamClientBuiltAt пуст — предупреждение «Клиент Steam не собран»", () => {
+  it("steamClientBuiltAt пуст — предупреждение «Клиент Steam не собран»", async () => {
     const versions = brofrong.versions;
     if (versions === null) throw new Error("fixture");
     renderCard({
       ...brofrong,
       versions: { ...versions, steamClientBuiltAt: null },
     });
-    expect(screen.getByText("Клиент Steam не собран")).toBeTruthy();
+    expect(await screen.findByText("Клиент Steam не собран")).toBeTruthy();
     cleanup();
 
     renderCard();
+    await screen.findByText("brofrong");
     expect(screen.queryByText("Клиент Steam не собран")).toBeNull();
   });
 
-  it("versions.agentVersion — строка «Версия»", () => {
+  it("versions.agentVersion — строка «Версия»", async () => {
     const versions = brofrong.versions;
     if (versions === null) throw new Error("fixture");
-    renderCard({ ...brofrong, versions: { ...versions, agentVersion: "1.4.0" } });
-    expect(screen.getByText("Версия 1.4.0")).toBeTruthy();
+    renderCard({
+      ...brofrong,
+      versions: { ...versions, agentVersion: "1.4.0" },
+    });
+    expect(await screen.findByText("Версия 1.4.0")).toBeTruthy();
     cleanup();
 
     renderCard();
+    await screen.findByText("brofrong");
     expect(screen.queryByText(/^Версия /)).toBeNull();
   });
 
-  it("«Новый код подключения» и «Отозвать доступ» зовут колбэки", () => {
+  it("«Новый код подключения» и «Отозвать доступ» зовут колбэки", async () => {
     const { onIssueCode, onRevoke } = renderCard();
     fireEvent.click(
-      screen.getByRole("button", { name: "Новый код подключения" }),
+      await screen.findByRole("button", { name: "Новый код подключения" }),
     );
     expect(onIssueCode).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Отозвать доступ" }));
     expect(onRevoke).toHaveBeenCalledTimes(1);
   });
 
-  it("«Остановить» и «На обслуживание» зовут колбэки", () => {
+  it("«Остановить» и «На обслуживание» зовут колбэки", async () => {
     const { onStop, onDraining } = renderCard();
-    fireEvent.click(screen.getByRole("button", { name: "Остановить" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Остановить" }));
     expect(onStop).toHaveBeenCalledWith("s1");
     fireEvent.click(screen.getByRole("button", { name: "На обслуживание" }));
     expect(onDraining).toHaveBeenCalledWith(true);
   });
 
-  it("на обслуживании — бейдж и «Вернуть в работу»", () => {
+  it("на обслуживании — бейдж и «Вернуть в работу»", async () => {
     const { onDraining } = renderCard({ ...brofrong, draining: true });
-    expect(screen.getByText("на обслуживании")).toBeTruthy();
+    expect(await screen.findByText("на обслуживании")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Вернуть в работу" }));
     expect(onDraining).toHaveBeenCalledWith(false);
   });
 
-  it("нет снимка загрузки — «нет данных» вместо полос", () => {
+  it("нет снимка загрузки — «нет данных» вместо полос", async () => {
     renderCard({ ...brofrong, stats: null });
-    expect(screen.getByText("нет данных")).toBeTruthy();
+    expect(await screen.findByText("нет данных")).toBeTruthy();
     expect(screen.queryByText("scratch и шаблон Steam")).toBeNull();
     expect(screen.queryByText("38 %")).toBeNull();
   });
 
-  it("офлайн — «офлайн · сигнал … назад», полосы не показываются", () => {
+  it("офлайн — «офлайн · сигнал … назад», полосы не показываются", async () => {
     renderCard({ ...brofrong, online: false, lastSeenAt: ago(5 * 60_000) });
     expect(
-      screen.getByText(
+      await screen.findByText(
         "офлайн · сигнал 5 мин назад · 37.153.14.138 · сессии + установки",
       ),
     ).toBeTruthy();
@@ -288,23 +315,25 @@ describe("WorkerCard", () => {
     expect(screen.queryByText("38 %")).toBeNull();
   });
 
-  it("нет GPU — строка GPU «нет данных»", () => {
+  it("нет GPU — строка GPU «нет данных»", async () => {
     const hardware = brofrong.hardware;
     if (hardware === null) throw new Error("fixture");
     renderCard({ ...brofrong, hardware: { ...hardware, gpus: [] } });
+    await screen.findByText("brofrong");
     expect(rowValue("GPU")).toContain("нет данных");
   });
 
-  it("cloud: true — бейдж «облако», cloud: false — без бейджа", () => {
+  it("cloud: true — бейдж «облако», cloud: false — без бейджа", async () => {
     renderCard({ ...brofrong, cloud: true });
-    expect(screen.getByText("облако")).toBeTruthy();
+    expect(await screen.findByText("облако")).toBeTruthy();
     cleanup();
 
     renderCard();
+    await screen.findByText("brofrong");
     expect(screen.queryByText("облако")).toBeNull();
   });
 
-  it("нет снимка железа и версий — «нет данных», карточка не падает", () => {
+  it("нет снимка железа и версий — «нет данных», карточка не падает", async () => {
     renderCard({
       ...brofrong,
       hardware: null,
@@ -314,6 +343,7 @@ describe("WorkerCard", () => {
       online: false,
       sessions: [],
     });
+    await screen.findByText("brofrong");
     expect(screen.getAllByText("нет данных").length).toBe(3);
     expect(screen.getByText("Слоты · занято 0 из 1")).toBeTruthy();
   });

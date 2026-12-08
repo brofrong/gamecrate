@@ -449,6 +449,13 @@ export const adminDeleteCloudServerAtom = Api.mutation(
 export const adminDeleteCloudServerArgs = (id: string) =>
   ({ payload: { id }, reactivityKeys: adminKeys }) as const;
 
+/**
+ * Страница строк лога вкладки «Логи» — вызывается императивно (`useAtomSet(…,
+ * { mode: "promiseExit" })`), а не как реактивный запрос: страницы копятся в
+ * состоянии самой вкладки (`LogsTab.tsx`), `reactivityKeys` ей не нужны.
+ */
+export const adminLogsListAtom = Api.mutation("admin.logs.list");
+
 /** `_tag` типизированной ошибки RPC (`Unauthorized`, `Forbidden`, `SteamUnavailable`, `RpcClientError`…). */
 export const errorTag = (cause: Cause.Cause<{ readonly _tag: string }>) =>
   Option.getOrUndefined(

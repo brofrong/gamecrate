@@ -515,4 +515,40 @@ describe("Selectel", () => {
 
     expect(calls).toEqual([1, 1, 1, 2, 2, 3, 4, 5, 5, 6]);
   });
+
+  it("consoleOutput posts os-getConsoleOutput and 404 returns empty", async () => {
+    const requests: Array<{ method: string; path: string; body: unknown }> = [];
+
+    const client = HttpClient.make((request) => {
+      const url = new URL(request.url);
+      const body = bodyOf(request);
+      requests.push({ method: request.method, path: url.pathname, body });
+      if (url.pathname === "/identity/v3/auth/tokens")
+        return respondJson(
+          request,
+          200,
+          { token: { expires_at: farFuture } },
+          { "X-Subject-Token": "tok" },
+        );
+      if (url.pathname === "/compute/v2.1/servers/srv-1/action")
+        return respondJson(request, 200, { output: "10:15:02 hello\n" });
+      if (url.pathname === "/compute/v2.1/servers/srv-gone/action")
+        return respondText(request, 404, "Not found");
+      throw new Error(`unexpected request ${request.method} ${request.url}`);
+    });
+
+    const program = Effect.gen(function* () {
+      const selectel = yield* Selectel;
+      const output = yield* selectel.consoleOutput("srv-1");
+      const missing = yield* selectel.consoleOutput("srv-gone");
+      return { output, missing };
+    });
+
+    const result = await run(program, Option.some(tokenCredentials("tok")), client);
+    expect(result).toEqual({ output: "10:15:02 hello\n", missing: "" });
+
+    const actionRequest = requests.find((r) => r.path === "/compute/v2.1/servers/srv-1/action");
+    expect(actionRequest!.method).toBe("POST");
+    expect(actionRequest!.body).toEqual({ "os-getConsoleOutput": {} });
+  });
 });

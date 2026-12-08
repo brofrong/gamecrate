@@ -10,6 +10,7 @@ import {
   games,
   LIVE_CLOUD_STATES,
   loadCloudStatus,
+  logs,
   ownGames,
   regions,
   saveCloudSettings,
@@ -1523,6 +1524,259 @@ describe("CloudScaler.tick", () => {
         const status = yield* loadCloudStatus;
         expect(status.error).toContain("токен отозван");
         expect(status.errorKind).toBe("auth");
+      }),
+    ));
+
+  // Task 9 (спека §«Загрузка облачного сервера»): досылка логов агента и
+  // консоль — перед первым шагом удаления.
+  it("idle server delete waits for the agent's log flush, then deletes", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        sel.setConsole(ready.osServerId!, "10:00:00 booted\n");
+        // `readyServer` уже провела сервер через booting → ready: там тоже
+        // читается консоль (CloudScaler.advance) — отдельно от того, что
+        // проверяет этот тест (чтение перед удалением).
+        const afterBoot = sel.callsOf("consoleOutput").length;
+
+        yield* CloudScaler.tick(W, W);
+        expect((yield* onlyRow()).state).toBe("draining");
+
+        hub.state.flush = "wait";
+        yield* CloudScaler.tick(at(W, 5), W);
+        // Строка уже встала на удаление (на то, ждём ли досылку логов, это
+        // не влияет — ждёт только сам следующий шаг удаления).
+        expect((yield* onlyRow()).state).toBe("deleting");
+        expect(sel.callsOf("deleteServer")).toHaveLength(0);
+        expect(sel.callsOf("consoleOutput")).toHaveLength(afterBoot);
+
+        hub.state.flush = "go";
+        yield* CloudScaler.tick(at(W, 10), W);
+        expect(sel.callsOf("consoleOutput")).toHaveLength(afterBoot + 1);
+        expect(sel.callsOf("deleteServer")).toEqual([[ready.osServerId]]);
+        expect((yield* onlyRow()).state).toBe("deleted");
+
+        const db = yield* Db;
+        const logRows = yield* db
+          .select()
+          .from(logs)
+          .where(eq(logs.cloudServer, ready.name));
+        expect(logRows.map((r) => r.message)).toContain("booted");
+      }),
+    ));
+
+  // Итоговое ревью, Important I1: после "go" повторный тик не должен
+  // запрашивать флаш ещё раз — иначе на мёртвом соединении (Nova убила
+  // сервер без FIN, хаб ещё не заметил) второй запрос снова получит
+  // "wait" и ждёт до LOG_FLUSH_TIMEOUT. Как и соседний тест на консоль —
+  // c общим `memo`, который в проде живёт на весь процесс оркестратора.
+  it("log flush is requested only once per row even while Nova is still deleting", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        sel.state.deleteDelayed = true;
+        const memo = new Set<string>();
+
+        yield* CloudScaler.tick(W, W, memo);
+        expect((yield* onlyRow()).state).toBe("draining");
+
+        // Первый шаг удаления: флаш запрошен (ответ "go"), deleteServer
+        // отправлен, но getServer ещё находит сервер — teardown ждёт
+        // следующего тика.
+        yield* CloudScaler.tick(at(W, 5), W, memo);
+        expect(hub.state.flushCalls).toEqual([ready.workerId!]);
+        expect((yield* onlyRow()).state).toBe("deleting");
+
+        // Свежий запрос вернул бы "wait" и ждал бы 30 с, но строка уже
+        // помечена "flushed" в общем `memo` — повторного запроса нет.
+        hub.state.flush = "wait";
+        yield* CloudScaler.tick(at(W, 10), W, memo);
+        expect(hub.state.flushCalls).toEqual([ready.workerId!]);
+        expect((yield* onlyRow()).state).toBe("deleting");
+
+        sel.state.deleteDelayed = false;
+        yield* CloudScaler.tick(at(W, 15), W, memo);
+        expect(hub.state.flushCalls).toEqual([ready.workerId!]);
+        expect((yield* onlyRow()).state).toBe("deleted");
+      }),
+    ));
+
+  it("server that never connected gets boot lines before delete", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        yield* seedUsers("u1");
+        yield* waiting("s1", "u1");
+        yield* CloudScaler.tick(T0, T0);
+        const created = yield* onlyRow();
+        sel.setStatus(created.osServerId!, "ACTIVE");
+        yield* CloudScaler.tick(at(T0, 30), T0);
+        expect((yield* onlyRow()).state).toBe("booting");
+        sel.setConsole(created.osServerId!, "00:00:05 cloud-init starting\n");
+
+        // Агент не подключился дольше enrollTimeoutMinutes (10 мин) от ACTIVE.
+        yield* CloudScaler.tick(at(T0, 30 + 601), T0);
+        expect((yield* rows()).find((r) => r.id === created.id)!.state).toBe(
+          "failed",
+        );
+
+        yield* CloudScaler.tick(at(T0, 30 + 605), T0);
+        expect(sel.callsOf("consoleOutput")).toEqual([[created.osServerId]]);
+        expect(sel.callsOf("deleteServer")).toEqual([[created.osServerId]]);
+        expect((yield* rows()).find((r) => r.id === created.id)!.state).toBe(
+          "deleted",
+        );
+
+        const db = yield* Db;
+        const logRows = yield* db
+          .select()
+          .from(logs)
+          .where(eq(logs.cloudServer, created.name));
+        expect(logRows.map((r) => r.message)).toContain(
+          "cloud-init starting",
+        );
+      }),
+    ));
+
+  it("console is read once per row even while Nova is still deleting", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        sel.setConsole(ready.osServerId!, "10:00:00 ok\n");
+        const afterBoot = sel.callsOf("consoleOutput").length;
+        sel.state.deleteDelayed = true;
+        const memo = new Set<string>();
+
+        yield* CloudScaler.tick(W, W, memo);
+        expect((yield* onlyRow()).state).toBe("draining");
+
+        yield* CloudScaler.tick(at(W, 5), W, memo);
+        expect((yield* onlyRow()).state).toBe("deleting");
+        expect(sel.callsOf("consoleOutput")).toHaveLength(afterBoot + 1);
+
+        yield* CloudScaler.tick(at(W, 10), W, memo);
+        expect(sel.callsOf("consoleOutput")).toHaveLength(afterBoot + 1);
+
+        sel.state.deleteDelayed = false;
+        yield* CloudScaler.tick(at(W, 15), W, memo);
+        expect((yield* onlyRow()).state).toBe("deleted");
+        expect(sel.callsOf("consoleOutput")).toHaveLength(afterBoot + 1);
+      }),
+    ));
+
+  it("booting → ready captures console and logs Cloud server ready", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        yield* seedUsers("u1");
+        yield* waiting("s1", "u1");
+        yield* CloudScaler.tick(T0, T0);
+        const created = yield* onlyRow();
+        sel.setStatus(created.osServerId!, "ACTIVE");
+        yield* CloudScaler.tick(at(T0, 30), T0);
+        sel.setConsole(created.osServerId!, "00:00:10 steam client built\n");
+        yield* agentConnects(hub, created.workerId!);
+
+        const logged: Array<ReadonlyArray<unknown>> = [];
+        const capture = Logger.make(({ message }) => {
+          logged.push(Array.isArray(message) ? message : [message]);
+        });
+        yield* CloudScaler.tick(at(T0, 60), T0).pipe(
+          Effect.provide(Logger.layer([capture])),
+          Effect.provideService(References.MinimumLogLevel, "Info"),
+        );
+
+        expect((yield* onlyRow()).state).toBe("ready");
+        expect(sel.callsOf("consoleOutput")).toEqual([[created.osServerId]]);
+
+        const db = yield* Db;
+        const logRows = yield* db
+          .select()
+          .from(logs)
+          .where(eq(logs.cloudServer, created.name));
+        expect(logRows.map((r) => r.message)).toContain(
+          "steam client built",
+        );
+
+        const readyLog = logged.find((m) => m[0] === "Cloud server ready");
+        expect(readyLog?.[1]).toMatchObject({
+          name: created.name,
+          workerId: created.workerId,
+        });
+        expect(
+          typeof (readyLog?.[1] as { bootSeconds: number }).bootSeconds,
+        ).toBe("number");
+      }),
+    ));
+
+  it("no decision log on idle ticks", () =>
+    runCloud((_hub, _sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const logged: Array<ReadonlyArray<unknown>> = [];
+        const capture = Logger.make(({ message }) => {
+          logged.push(Array.isArray(message) ? message : [message]);
+        });
+        yield* Effect.gen(function* () {
+          for (let i = 0; i < 5; i++)
+            yield* CloudScaler.tick(at(T0, i * 5), T0);
+        }).pipe(
+          Effect.provide(Logger.layer([capture])),
+          Effect.provideService(References.MinimumLogLevel, "Info"),
+        );
+        const decisions = logged.filter((m) => m[0] === "Cloud scale decision");
+        expect(decisions).toHaveLength(0);
+      }),
+    ));
+
+  // Ревью M4: то же самое решение скейлера не пишется в лог на каждом тике
+  // (цикл раз в 5 с иначе писал бы тысячи одинаковых строк, пока создание
+  // заблокировано — здесь шлюзом «Selectel не настроен», как в соседнем
+  // тесте «tick does not create servers when Selectel credentials are not
+  // configured»), но меняется, когда решение меняется (вырос спрос).
+  // Общий `memo` между тиками — как у теста I1 выше: в проде он живёт на
+  // весь фоновый фибер, не создаётся заново на каждый тик.
+  it("logs the scale decision once, then again only once it changes (M4)", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        sel.state.configured = false;
+        yield* setup();
+        yield* seedUsers("u1", "u2");
+        yield* waiting("s1", "u1");
+
+        const logged: Array<ReadonlyArray<unknown>> = [];
+        const capture = Logger.make(({ message }) => {
+          logged.push(Array.isArray(message) ? message : [message]);
+        });
+        const memo = new Set<string>();
+
+        yield* Effect.gen(function* () {
+          yield* CloudScaler.tick(T0, T0, memo);
+          yield* CloudScaler.tick(at(T0, 5), T0, memo);
+          yield* CloudScaler.tick(at(T0, 10), T0, memo);
+        }).pipe(
+          Effect.provide(Logger.layer([capture])),
+          Effect.provideService(References.MinimumLogLevel, "Info"),
+        );
+        expect(
+          logged.filter((m) => m[0] === "Cloud scale decision"),
+        ).toHaveLength(1);
+        // Ничего не создалось — шлюз держит decision.create > 0 без эффекта,
+        // так что строки выше действительно одинаковы, не только по счёту.
+        expect(sel.callsOf("createServer")).toHaveLength(0);
+
+        // Спрос выше (второй игрок в очереди) — решение изменилось, новая строка.
+        yield* waiting("s2", "u2");
+        yield* CloudScaler.tick(at(T0, 15), T0, memo).pipe(
+          Effect.provide(Logger.layer([capture])),
+          Effect.provideService(References.MinimumLogLevel, "Info"),
+        );
+        expect(
+          logged.filter((m) => m[0] === "Cloud scale decision"),
+        ).toHaveLength(2);
       }),
     ));
 });

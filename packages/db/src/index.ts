@@ -3,6 +3,7 @@ export { Db, type Database } from "./Db";
 export * from "./cloud";
 export * from "./cloudGate";
 export { MigrationError, migrationsFolder, runMigrations } from "./migrate";
+export * from "./logs";
 export * from "./minutes";
 export * from "./ownGames";
 export * from "./placement";

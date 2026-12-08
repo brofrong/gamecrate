@@ -46,6 +46,7 @@
 import { cloudServers, Db, LIVE_CLOUD_STATES } from "@cg/db";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { captureBootConsole } from "./bootConsole";
 import { type CloudRow, failRow } from "./cloudRows";
 import { Selectel, SelectelError } from "./Selectel";
 
@@ -97,7 +98,9 @@ export const reconcile = (
 
     const rows = yield* db.select().from(cloudServers).pipe(Effect.orDie);
     const rowById = new Map<string, CloudRow>(rows.map((row) => [row.id, row]));
-    const liveRows = rows.filter((row) => LIVE_CLOUD_STATES.includes(row.state));
+    const liveRows = rows.filter((row) =>
+      LIVE_CLOUD_STATES.includes(row.state),
+    );
 
     // 1. Потерянные серверы (правило 1, с исправлением finding 2).
     for (const server of servers) {
@@ -123,21 +126,34 @@ export const reconcile = (
             "cg-server": rowId ?? server.id,
           }),
         );
-      yield* bestEffort("deleteServer", server.id, selectel.deleteServer(server.id));
+      // Последний шанс сохранить консоль — сервер сироты удаляется здесь без
+      // строки, `teardown`/`prepareDelete` её не прочитают.
+      yield* captureBootConsole(server.name, server.id, now);
+      yield* bestEffort(
+        "deleteServer",
+        server.id,
+        selectel.deleteServer(server.id),
+      );
     }
 
     // 2. Строка `creating` без `osServerId` старше 2 мин — усыновить или завалить (правило 2).
     for (const row of liveRows) {
       if (row.state !== "creating" || row.osServerId !== null) continue;
       if (now.getTime() - row.createdAt.getTime() <= TWO_MINUTES_MS) continue;
-      const found = servers.find((server) => server.metadata["cg-server"] === row.id);
+      const found = servers.find(
+        (server) => server.metadata["cg-server"] === row.id,
+      );
       if (found !== undefined)
         yield* db
           .update(cloudServers)
           .set({ osServerId: found.id })
           .where(eq(cloudServers.id, row.id))
           .pipe(Effect.orDie);
-      else yield* failRow(row, "сверка: сервер не найден дольше 2 мин после заказа");
+      else
+        yield* failRow(
+          row,
+          "сверка: сервер не найден дольше 2 мин после заказа",
+        );
     }
 
     // 3. Живая строка, у которой сервер в Selectel пропал — на удаление,
@@ -157,16 +173,27 @@ export const reconcile = (
       liveRows.flatMap((row) => (row.volumeId === null ? [] : [row.volumeId])),
     );
     for (const volume of volumes) {
-      if (volume.status !== "available" || liveVolumeIds.has(volume.id)) continue;
-      yield* bestEffort("deleteVolume", volume.id, selectel.deleteVolume(volume.id));
+      if (volume.status !== "available" || liveVolumeIds.has(volume.id))
+        continue;
+      yield* bestEffort(
+        "deleteVolume",
+        volume.id,
+        selectel.deleteVolume(volume.id),
+      );
     }
 
     const liveFipIds = new Set(
-      liveRows.flatMap((row) => (row.floatingIpId === null ? [] : [row.floatingIpId])),
+      liveRows.flatMap((row) =>
+        row.floatingIpId === null ? [] : [row.floatingIpId],
+      ),
     );
     for (const fip of fips) {
       if (fip.portId !== null || liveFipIds.has(fip.id)) continue;
-      yield* bestEffort("deleteFloatingIp", fip.id, selectel.deleteFloatingIp(fip.id));
+      yield* bestEffort(
+        "deleteFloatingIp",
+        fip.id,
+        selectel.deleteFloatingIp(fip.id),
+      );
     }
   }).pipe(
     Effect.catch((error: SelectelError) =>

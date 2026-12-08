@@ -8,8 +8,10 @@ import type {
   AdminWorkerClass,
   WorkerStats,
 } from "@cg/rpc";
+import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { AdminSessionsTable } from "@/components/admin/AdminSessionsTable";
+import { logsLink } from "@/components/admin/logsSearch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -374,6 +376,19 @@ export function WorkerCard({
         </Button>
         <Button variant="outline" size="sm" onClick={onIssueCode}>
           Новый код подключения
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          {/* Последний час — журнал обычно смотрят по текущему состоянию воркера. */}
+          <Link
+            to="/admin"
+            search={logsLink(
+              { worker: worker.id },
+              new Date(now - 3600_000),
+              null,
+            )}
+          >
+            Логи
+          </Link>
         </Button>
         <Button
           variant="outline"

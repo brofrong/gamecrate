@@ -33,10 +33,12 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Layer,
   Option,
   Queue,
   Result,
+  Scope,
   Semaphore,
 } from "effect";
 import { AgentConfig, type AgentConfigValues } from "./config";
@@ -56,6 +58,7 @@ import {
   TrashMoveError,
 } from "./GameRemoval";
 import { isValidId } from "./ids";
+import { startTails, STEAM_LOG_FILES, type TailHandle } from "./logs/tails";
 import {
   cleanup,
   holdName,
@@ -96,6 +99,8 @@ export const INSTALL_POLL = Duration.seconds(2);
  * загрузка считается остановившейся.
  */
 export const STALL_TIMEOUT = Duration.minutes(10);
+/** Как часто `watch` пишет в лог «Install progress» ходом загрузки. */
+export const INSTALL_PROGRESS_LOG_EVERY = Duration.minutes(1);
 
 /** Причины `InstallFailed` (их видит пользователь). */
 export const installReasons = {
@@ -380,6 +385,16 @@ interface Job {
    * запуске не было.
    */
   loginResetAt: string | undefined;
+  /** Хвосты журналов Steam контейнера (Task 6); `undefined` — ещё не начаты. */
+  tails: TailHandle | undefined;
+  /**
+   * Свой скоуп на эту установку (не общий сервисный `scope`): форкнутые в
+   * нём fiber хвостов (`startTails`) закрываются вместе с установкой на
+   * любом исходе — успех, ошибка, отмена, завершение агента, — а не только
+   * когда сервис `Installer` целиком останавливается (ревью Task 6,
+   * Issue #2).
+   */
+  readonly scope: Scope.Closeable;
 }
 
 type Services = AgentConfig | DockerClient | ProfileStore | ProfileCommitter;
@@ -479,12 +494,32 @@ const make = Effect.gen(function* () {
       let lastReported: number | undefined;
       let downloadStarted = false;
       let changedAt = yield* Clock.currentTimeMillis;
+      // Раз в минуту — «Install progress»; bytesPerMinute считаем от
+      // предыдущего такого лога (а не от каждого опроса манифеста).
+      let lastLoggedAt = changedAt;
+      let lastLoggedBytes: number | undefined;
+      let loggedBaseline = false;
       while (true) {
         const fields = yield* readManifest(job);
         if (fields?.StateFlags === "4") return fields;
         const now = yield* Clock.currentTimeMillis;
         const manifestBytes = count(fields?.BytesDownloaded);
         const bytesTotal = count(fields?.BytesToDownload);
+        if (!loggedBaseline) {
+          // Точка отсчёта для bytesPerMinute — байты на старте опроса, а не
+          // на первом логе (иначе первая строка всегда была бы без скорости).
+          loggedBaseline = true;
+          lastLoggedBytes = manifestBytes;
+        }
+        // Поля манифеста для «Install progress»/«Install stalled»; манифеста
+        // нет — везде null.
+        const manifestLogFields = () => ({
+          bytesDownloaded: manifestBytes ?? null,
+          bytesToDownload: bytesTotal ?? null,
+          bytesStaged: count(fields?.BytesStaged) ?? null,
+          bytesToStage: count(fields?.BytesToStage) ?? null,
+          stateFlags: fields?.StateFlags ?? null,
+        });
         if (manifestBytes !== undefined && bytesTotal !== undefined) {
           let bytesDownloaded = manifestBytes;
           if (bytesTotal > 0 && !downloadStarted) {
@@ -513,6 +548,27 @@ const make = Effect.gen(function* () {
             });
           }
         }
+        if (
+          now - lastLoggedAt >=
+          Duration.toMillis(INSTALL_PROGRESS_LOG_EVERY)
+        ) {
+          const downloadingBytesNow = yield* measureDownloading(
+            downloadingDir(job),
+          );
+          const bytesPerMinute =
+            manifestBytes !== undefined && lastLoggedBytes !== undefined
+              ? manifestBytes - lastLoggedBytes
+              : null;
+          yield* Effect.logInfo("Install progress", {
+            jobId: job.jobId,
+            appId: job.appId,
+            ...manifestLogFields(),
+            downloadingBytes: downloadingBytesNow,
+            bytesPerMinute,
+          });
+          lastLoggedAt = now;
+          lastLoggedBytes = manifestBytes;
+        }
         if (fields !== undefined) {
           const state = [
             fields.BytesDownloaded,
@@ -531,8 +587,19 @@ const make = Effect.gen(function* () {
           lastActivity = activity;
           changedAt = now;
         }
-        if (now - changedAt >= Duration.toMillis(STALL_TIMEOUT))
+        if (now - changedAt >= Duration.toMillis(STALL_TIMEOUT)) {
+          const downloadingBytesNow = yield* measureDownloading(
+            downloadingDir(job),
+          );
+          yield* Effect.logWarning("Install stalled", {
+            jobId: job.jobId,
+            appId: job.appId,
+            ...manifestLogFields(),
+            downloadingBytes: downloadingBytesNow,
+            stalledForSeconds: Math.floor((now - changedAt) / 1000),
+          });
           return yield* new Abort({ reason: installReasons.stalled });
+        }
         yield* Effect.sleep(INSTALL_POLL);
       }
     });
@@ -692,6 +759,16 @@ const make = Effect.gen(function* () {
         steamLoginSeeded: job.seeded,
         steamLoginCleared: job.loginResetAt !== undefined,
       });
+      job.tails = yield* startTails({
+        container: job.name,
+        overlays: job.overlays,
+        files: STEAM_LOG_FILES.install,
+        meta: { installJobId: job.jobId },
+        fromNow: false,
+      }).pipe(
+        Effect.provideService(DockerClient, docker),
+        Effect.provideService(Scope.Scope, job.scope),
+      );
       yield* emit({ _tag: "InstallStage", jobId: job.jobId, stage: "login" });
       yield* waitForSteamLogon(job, logOffset);
       // Вход принят, но до скачивания Steam ещё десятки секунд готовится
@@ -733,6 +810,9 @@ const make = Effect.gen(function* () {
           stage: saved.failure.stage,
           error: saved.failure.message,
         });
+      // Хвосты журналов дочитываются до конца раньше остановки контейнера —
+      // иначе последние строки Steam и его stdout/stderr потеряются.
+      yield* job.tails?.finish ?? Effect.void;
       const stopFailed = (cause: unknown) =>
         new Abort({ reason: installReasons.stop, cause });
       yield* docker
@@ -808,6 +888,8 @@ const make = Effect.gen(function* () {
         reason: abort.reason,
         cause: abort.cause,
       });
+      // До удаления контейнера — дочитать хвосты журналов (best-effort).
+      yield* job.tails?.finish ?? Effect.void;
       const removed = yield* docker.remove(job.name).pipe(
         Effect.as(true),
         Effect.catchTag("DockerError", (error) =>
@@ -851,6 +933,12 @@ const make = Effect.gen(function* () {
           if (current === job) current = undefined;
         }),
       ),
+      // Подстраховка на любой исход `lifecycle` (в т. ч. прямое прерывание
+      // этого fiber — например, при завершении агента): скоуп установки
+      // закрывается всегда, fiber хвостов, форкнутые в нём, не остаются
+      // висеть, даже если `fail`/`finish` выше по какой-то причине не
+      // позвали `job.tails.finish` сами (Issue #2).
+      Effect.ensuring(Scope.close(job.scope, Exit.void)),
     );
 
   const install = (command: InstallGame) =>
@@ -900,6 +988,8 @@ const make = Effect.gen(function* () {
         seeded: false,
         seedPutAt: undefined,
         loginResetAt: undefined,
+        tails: undefined,
+        scope: yield* Scope.make(),
       };
       current = job;
       yield* Effect.logInfo("InstallGame accepted", {

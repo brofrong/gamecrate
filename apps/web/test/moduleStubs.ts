@@ -245,6 +245,7 @@ export const rpcStub = () => ({
     payload: { id },
     reactivityKeys: adminKeys,
   }),
+  adminLogsListAtom: mutation(),
   errorTag,
   resultErrorTag: <A, E extends { readonly _tag: string }>(
     result: AsyncResult.AsyncResult<A, E>,

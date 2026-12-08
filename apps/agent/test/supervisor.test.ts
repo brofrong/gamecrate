@@ -20,6 +20,7 @@ import {
   Option,
   Queue,
   References,
+  Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { AgentConfig, type AgentConfigValues } from "../src/config";
@@ -29,7 +30,9 @@ import {
   DockerClient,
   DockerError,
   type DockerClientShape,
+  type DockerLogLine,
 } from "../src/DockerClient";
+import { LogSink, type LogSinkShape } from "../src/logs/LogSink";
 import {
   PACK_OUTPUT,
   PROFILE_MAX_BYTES,
@@ -160,6 +163,8 @@ const makeFake = () => {
     logged: [] as Array<string>,
     /** Число любых обращений к DockerClient. */
     dockerCalls: 0,
+    /** `logLines(follow: false)` отдаёт это (Task 6: дочитывание хвоста контейнера). */
+    containerLogLines: [] as DockerLogLine[],
     /** Тома, которые есть в dockerd (`volumeExists`). */
     volumes: [] as string[],
     /** Тома с метками для `listVolumes`. */
@@ -308,6 +313,12 @@ const makeFake = () => {
         record(`listVolumes ${label}`);
         return state.labelledVolumes;
       }),
+    // Task 6: хвосты контейнера. Записывается синхронно в момент вызова —
+    // так тест видит точный порядок относительно `stop`/`remove`.
+    logLines: (name, opts) => {
+      record(`logLines ${name} follow=${opts.follow}`);
+      return Stream.fromIterable(state.containerLogLines);
+    },
     putArchive: (container, path, tar) =>
       Effect.sync(() => {
         record(`putArchive ${container} ${path}`);
@@ -567,6 +578,14 @@ const run = (
   options: {
     readonly templates?: boolean;
     readonly config?: Partial<AgentConfigValues>;
+    /** `LogSink` (Task 6): нет — хвосты Steam/контейнера ничего не делают (как в проде без центральных логов). */
+    readonly logSink?: LogSinkShape;
+    /**
+     * Минимальный уровень лога, попадающего в `fake.state.logged`. По
+     * умолчанию `"Warn"` (как было); тестам новых `Effect.logInfo` (этапы,
+     * «Session stopped») нужен `"All"`.
+     */
+    readonly minLogLevel?: "Warn" | "All";
   } = {},
 ) => {
   const fake = makeFake();
@@ -598,7 +617,12 @@ const run = (
     const tick = (duration: Duration.Input) =>
       Effect.gen(function* () {
         yield* TestClock.adjust(duration);
-        for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
+        // 300, не 20: форкнутые fiber хвостов (Task 6, `startTails`) соперничают
+        // за ход планировщика с другими fiber на `Effect.sleep`/`Clock` — при
+        // малом бюджете `yieldNow` опрос/детекция сбоя иногда не успевает
+        // долиться до ассерта теста (воспроизводится и без новых тестов, если
+        // включить `LogSink` у уже существующего теста — см. installer.test.ts).
+        for (let i = 0; i < 300; i++) yield* Effect.yieldNow;
       });
     yield* tick("0 seconds");
     yield* body({ fake, supervisor, drain, drainAll, tick });
@@ -638,7 +662,14 @@ const run = (
           }),
         ]),
       ),
-      Effect.provideService(References.MinimumLogLevel, "Warn"),
+      Effect.provideService(
+        References.MinimumLogLevel,
+        options.minLogLevel ?? "Warn",
+      ),
+      (effect) =>
+        options.logSink === undefined
+          ? effect
+          : Effect.provideService(effect, LogSink, options.logSink),
       Effect.ensuring(
         Effect.sync(() =>
           rmSync(fake.state.scratch, { recursive: true, force: true }),
@@ -697,6 +728,20 @@ const start: Extract<AgentCommand, { _tag: "StartSession" }> = {
 };
 
 const streamUrl = "http://cg-session-s1:8080";
+
+/**
+ * Ждёт, пока `predicate` станет истинным, тикая по чуть-чуть (до 50 раз).
+ * Нужен там, где `finish` хвостов (Task 6) читает настоящие файлы через
+ * `node:fs/promises`: это реальный ввод-вывод, а не сон на `TestClock`, и
+ * конечное число `yieldNow` внутри одного `tick` не гарантирует, что чтение
+ * успеет завершиться — особенно под нагрузкой (весь набор тестов агента
+ * параллельно). Условие обычно истинно уже после первого-второго тика;
+ * 50 — подстраховка, а не ожидаемое число попыток.
+ */
+const until = (h: Harness, predicate: () => boolean) =>
+  Effect.gen(function* () {
+    for (let i = 0; i < 50 && !predicate(); i++) yield* h.tick("0 seconds");
+  });
 
 /** Старт сессии и ожидание StreamReady (Selkies уже отвечает). */
 const startReady = (h: Harness) =>
@@ -1106,6 +1151,67 @@ describe("SessionSupervisor", () => {
       }),
     ));
 
+  it("session stopped log carries reason gameExited when the game exits on its own", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          h.fake.state.cloud = 3;
+          yield* startReady(h);
+          h.fake.state.game = true;
+          yield* h.tick("5 seconds");
+          h.fake.state.game = false;
+          yield* h.tick("5 seconds");
+          yield* h.drain;
+          h.fake.state.cloud = 4;
+          yield* h.tick("2 seconds");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "Stopped",
+              sessionId: "s1",
+              cloudSynced: true,
+              profileSaved: true,
+            },
+          ]);
+          const stoppedLog = h.fake.state.logged.find((line) =>
+            line.includes("Session stopped"),
+          );
+          expect(stoppedLog).toContain('"s1"');
+          expect(stoppedLog).toContain("gameExited");
+        }),
+      () => {},
+      { minLogLevel: "All" },
+    ));
+
+  it("session stopped log carries reason stopRequested after an explicit StopSession", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* startReady(h);
+          h.fake.state.game = true;
+          yield* h.tick("5 seconds");
+          yield* h.drain;
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
+          yield* h.tick("0 seconds");
+          h.fake.state.cloud = 1;
+          yield* h.tick("2 seconds");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "Stopped",
+              sessionId: "s1",
+              cloudSynced: true,
+              profileSaved: true,
+            },
+          ]);
+          const stoppedLog = h.fake.state.logged.find((line) =>
+            line.includes("Session stopped"),
+          );
+          expect(stoppedLog).toContain('"s1"');
+          expect(stoppedLog).toContain("stopRequested");
+        }),
+      () => {},
+      { minLogLevel: "All" },
+    ));
+
   it("stop before the game ever ran stops at once without waiting for the cloud", () =>
     run((h) =>
       Effect.gen(function* () {
@@ -1161,6 +1267,25 @@ describe("SessionSupervisor", () => {
       (fake) => {
         fake.state.failCreate = true;
       },
+    ));
+
+  it("session failure log carries the reason", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds");
+          yield* h.drain;
+          const failedLog = h.fake.state.logged.find((line) =>
+            line.includes("Session failed"),
+          );
+          expect(failedLog).toContain('"s1"');
+          expect(failedLog).toContain(failReasons.dockerStart);
+        }),
+      (fake) => {
+        fake.state.failCreate = true;
+      },
+      { minLogLevel: "All" },
     ));
 
   it("failed create never removes an existing container of that name", () =>
@@ -2066,6 +2191,253 @@ describe("SessionSupervisor", () => {
       }),
     ));
 
+  it("session cleanup flushes tails before docker remove", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* startReady(h);
+          // Строка появляется в выводе контейнера уже после запуска, пока
+          // сессия ещё жива — `finish` должен забрать и её, не только то, что
+          // отдал `follow` до этого момента.
+          h.fake.state.containerLogLines = [
+            {
+              stream: "stdout",
+              at: new Date().toISOString(),
+              text: "late output",
+            },
+          ];
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
+          yield* until(h, () =>
+            h.fake.state.calls.includes("remove cg-session-s1"),
+          );
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "Stopped",
+              sessionId: "s1",
+              cloudSynced: false,
+              profileSaved: true,
+            },
+          ]);
+
+          const calls = h.fake.state.calls;
+          const removeAt = calls.indexOf("remove cg-session-s1");
+          const logLinesAt = calls.indexOf(
+            "logLines cg-session-s1 follow=false",
+          );
+          expect(removeAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeLessThan(removeAt);
+
+          const containerLines = sink
+            .take(100)
+            .filter((line) => line.source === "container");
+          expect(containerLines.map((line) => line.message)).toContain(
+            "late output",
+          );
+        }),
+      () => {},
+      { logSink: sink },
+    );
+  });
+
+  it("profile-unsaved session (stop, not remove) still flushes tails before docker stop (Issue #2, cleanupOnce stop gap)", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* startReady(h);
+          const logsDir = join(
+            h.fake.state.scratch,
+            "s1",
+            "client",
+            "upper",
+            "logs",
+          );
+          mkdirSync(logsDir, { recursive: true });
+          writeFileSync(
+            join(logsDir, "content_log.txt"),
+            "late steam line before stop\n",
+          );
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
+          yield* until(h, () =>
+            h.fake.state.calls.includes("stop cg-session-s1 15"),
+          );
+          yield* h.drain;
+
+          // Профиль не сохранён (commit отклонён) — settle идёт в режиме
+          // "stop", не "remove". До фикса cleanupOnce только останавливал
+          // контейнер в этом режиме, не дожидаясь хвостов: вызова `logLines`
+          // (дочитка вывода контейнера перед остановкой) не было вовсе.
+          const calls = h.fake.state.calls;
+          const stopAt = calls.indexOf("stop cg-session-s1 15");
+          const logLinesAt = calls.indexOf(
+            "logLines cg-session-s1 follow=false",
+          );
+          expect(stopAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeLessThan(stopAt);
+
+          const steamLines = sink
+            .take(100)
+            .filter((line) => line.source === "steam");
+          expect(steamLines.map((line) => line.message)).toContain(
+            "late steam line before stop",
+          );
+        }),
+      (fake) => {
+        fake.state.commit = "reject";
+      },
+      { logSink: sink },
+    );
+  });
+
+  it("session password is masked in shipped lines", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* startReady(h);
+          const password = sessionSpecs(h.fake)[0]?.env.PASSWD ?? "";
+          expect(password.length).toBeGreaterThanOrEqual(6);
+          const logsDir = join(
+            h.fake.state.scratch,
+            "s1",
+            "client",
+            "upper",
+            "logs",
+          );
+          mkdirSync(logsDir, { recursive: true });
+          writeFileSync(
+            join(logsDir, "content_log.txt"),
+            `Login OK, PASSWD=${password}\n`,
+          );
+          yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
+          yield* until(h, () =>
+            h.fake.state.calls.includes("remove cg-session-s1"),
+          );
+          yield* h.drain;
+
+          const steamLines = sink
+            .take(100)
+            .filter((line) => line.source === "steam");
+          expect(steamLines.map((line) => line.message)).toEqual([
+            "Login OK, PASSWD=***",
+          ]);
+        }),
+      () => {},
+      { logSink: sink },
+    );
+  });
+
+  // Итоговое ревью, Important I3: контейнер пережил перезапуск агента —
+  // `addSecret` для его пароля вызывается не в `launch` (этот процесс его не
+  // создавал), а в `adoptRunning`, читающим `PASSWD` из `Config.Env` через
+  // `inspect` (список `cg.session` его не отдаёт).
+  it("adopted session's password is masked in shipped container lines", () => {
+    const password = "adopted-session-secret-value";
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          // Контейнер уже шёл при старте агента — подхвачен `adopt`/`adoptRunning`.
+          expect(yield* h.supervisor.snapshot).toEqual([
+            {
+              sessionId: "a",
+              slot: 1,
+              streamUrl: "http://cg-session-a:8080",
+              gameRunning: true,
+            },
+          ]);
+          yield* h.drain;
+          // Строка появляется в выводе контейнера уже после подхвата, пока
+          // сессия ещё жива — как в «session cleanup flushes tails before
+          // docker remove», но для подхваченной (не запущенной этим
+          // процессом) сессии.
+          // Форма строки без `key=value` — иначе общая регекс-маскировка
+          // (`password|passwd|…` в `plainKeyValueRe`) замаскировала бы её и
+          // без `addSecret`, и тест ничего не проверял бы про I3.
+          h.fake.state.containerLogLines = [
+            {
+              stream: "stdout",
+              at: new Date().toISOString(),
+              text: `container resumed session, note ${password} ok`,
+            },
+          ];
+          h.fake.state.game = false;
+          h.fake.state.cloud = 3;
+          yield* h.tick("5 seconds");
+          yield* h.tick("2 seconds");
+          yield* h.drain;
+          expect(h.fake.state.calls).toContain("remove cg-session-a");
+
+          const containerLines = sink
+            .take(100)
+            .filter((line) => line.source === "container");
+          expect(containerLines.map((line) => line.message)).toEqual([
+            "container resumed session, note *** ok",
+          ]);
+        }),
+      (fake) => {
+        fake.state.game = true;
+        fake.state.cloud = 2;
+        fake.state.existing = [
+          {
+            name: "cg-session-a",
+            labels: {
+              "cg.session": "a",
+              "cg.slot": "1",
+              "cg.app": "1794680",
+              "cg.user": "ua",
+              "cg.base-version": "3",
+            },
+            running: true,
+            env: [`PASSWD=${password}`],
+          },
+        ];
+      },
+      { logSink: sink },
+    );
+  });
+
+  // То же ревью: без дедупликации/до `startTails` в `launch` первые строки
+  // хвоста могли уйти немаскированными, пока `addSecret` ещё не отработал —
+  // проверяем, что к моменту, когда тело теста получает управление (хвосты
+  // подхваченной сессии уже запущены), секрет уже в списке `LogSink`, то есть
+  // гонки между подхватом и стартом хвостов нет.
+  it("adopted session's password is registered in LogSink before tails start", () => {
+    const password = "adopted-session-secret-two";
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          expect(h.fake.state.calls).toContain("inspect cg-session-a");
+          expect(h.fake.state.calls).toContain(
+            "logLines cg-session-a follow=true",
+          );
+          expect(sink.secrets()).toContain(password);
+        }),
+      (fake) => {
+        fake.state.game = true;
+        fake.state.existing = [
+          {
+            name: "cg-session-a",
+            labels: {
+              "cg.session": "a",
+              "cg.slot": "1",
+              "cg.app": "1794680",
+              "cg.user": "ua",
+              "cg.base-version": "3",
+            },
+            running: true,
+            env: [`PASSWD=${password}`],
+          },
+        ];
+      },
+      { logSink: sink },
+    );
+  });
+
   it("session that had a prefix asks for a template after its container is removed", () =>
     run(
       (h) =>
@@ -2645,6 +3017,33 @@ describe("SessionSupervisor stages", () => {
           "visible",
         ];
       },
+    ));
+
+  it("every stage change is logged with sessionId", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds");
+          for (let i = 0; i < 5; i++) yield* h.tick("2 seconds");
+          const stageLogs = h.fake.state.logged.filter((line) =>
+            line.includes("Session stage"),
+          );
+          // Столько же строк, сколько этапов (computer..visible) из теста выше.
+          expect(stageLogs).toHaveLength(6);
+          for (const line of stageLogs) expect(line).toContain('"s1"');
+        }),
+      (fake) => {
+        fake.state.stages = [
+          "steam",
+          "login",
+          "login",
+          "prepare",
+          "loading",
+          "visible",
+        ];
+      },
+      { minLogLevel: "All" },
     ));
 
   it("stage polling slows down while the stage stays the same", () =>

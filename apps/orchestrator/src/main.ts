@@ -12,6 +12,8 @@ import { OrchestratorConfig } from "./config";
 import { GameDeleter } from "./GameDeleter";
 import { HttpApp } from "./http";
 import { InstallDispatcher } from "./InstallDispatcher";
+import * as DbLogger from "./logs/DbLogger";
+import * as LogPruner from "./logs/LogPruner";
 import { QUEUE_REFRESH_INTERVAL, refreshQueue } from "./QueueSnapshot";
 import { RelayServer } from "./relay";
 import * as Scheduler from "./Scheduler";
@@ -56,6 +58,24 @@ const QueueSnapshot = Layer.effectDiscard(
 );
 
 /**
+ * Логгер оркестратора в таблицу `logs` (`source: "orchestrator"`) и
+ * ежедневная чистка этой таблицы (спека 2026-12-07 «Логи в админке», задача
+ * 4). `Layer.provideMerge` (не `Layer.mergeAll`) — `LogPruner` строится с уже
+ * готовым `DbLogger` как зависимостью, а не параллельно с ним: иначе фоновый
+ * цикл `LogPruner` не увидел бы обновлённый `Logger.CurrentLoggers`
+ * `DbLogger`, и строки «Logs pruned»/ошибки чистки в таблицу `logs` не
+ * попадали бы (фикс по ревью) — а именно это и есть смысл задачи: всё, что
+ * происходит, сохраняется. `provideMerge` при этом оставляет выход
+ * `DbLogger.layer` в составе `Logging`, так что экземпляр логгера — один.
+ * Подключается ниже ко всему дереву `Server` (через каскадное
+ * `Layer.provide` — требование `Db` у `Logging` закрывает `Db.layer` в конце
+ * той же цепочки), поэтому все фоновые слои (`Sessions`, `CloudScaler`,
+ * `AgentHub`, http) логируют через него, а не только код оркестратора,
+ * написанный после этой точки.
+ */
+const Logging = LogPruner.layer.pipe(Layer.provideMerge(DbLogger.layer));
+
+/**
  * Фоновая работа: подписки на хаб, таймеры сессий, планировщик и снимок
  * очереди, установки и удаление игр, входы в Steam по QR, автомасштабирование
  * облачных серверов Selectel.
@@ -92,6 +112,7 @@ const Server = Layer.mergeAll(
   Layer.provide(WorkerAuth.layer),
   Layer.provide(AgentHub.layer),
   Layer.provide(SteamLoginSeeds.layer),
+  Layer.provide(Logging),
   Layer.provide(Db.layer),
   Layer.provide(OrchestratorConfig.layer),
 );

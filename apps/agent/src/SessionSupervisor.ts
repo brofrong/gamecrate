@@ -30,12 +30,14 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Layer,
   Option,
   Queue,
   Ref,
   Result,
   Schema,
+  Scope,
 } from "effect";
 import { randomBytes } from "node:crypto";
 import { AgentConfig, type AgentConfigValues } from "./config";
@@ -50,6 +52,8 @@ import {
 import { parseGpuProcesses, parseNvidiaSmi } from "./hostProbe";
 import { HELPER_LABEL } from "./Helper";
 import { isValidId } from "./ids";
+import { LogSink } from "./logs/LogSink";
+import { startTails, STEAM_LOG_FILES, type TailHandle } from "./logs/tails";
 import {
   OWN_GAME_LABEL,
   OWN_GAME_MOUNT,
@@ -250,6 +254,16 @@ const GBM_TARGETS = [
  * `no-new-privileges` это не удаётся (и не нужно: поднять права нечем).
  */
 export const sessionPassword = () => randomBytes(24).toString("base64url");
+
+/** Значение `KEY=` в строках окружения контейнера (`ContainerInfo.env`); нет — `undefined`. */
+const envValue = (
+  env: ReadonlyArray<string> | undefined,
+  key: string,
+): string | undefined => {
+  const prefix = `${key}=`;
+  const entry = env?.find((line) => line.startsWith(prefix));
+  return entry?.slice(prefix.length);
+};
 
 /**
  * Графический контейнер со Steam (сессия, установщик; образ-киоск — композитор
@@ -511,6 +525,22 @@ interface Session {
   metrics: GameMetrics | undefined;
   /** Пришёл `StopSession`. */
   readonly stopRequested: Deferred.Deferred<void>;
+  /** Хвосты журналов Steam и вывода контейнера (Task 6); `undefined` — ещё не начаты. */
+  tails: TailHandle | undefined;
+  /**
+   * Пароль контейнера (`PASSWD`), добавленный в `LogSink.addSecret` — на
+   * `launch` или на переусыновление (`adoptRunning`) после перезапуска агента
+   * (итоговое ревью, Important I3); `undefined` — секрета нет (сервис логов
+   * выключен) или контейнер не нёс известного пароля. `cleanupOnce` убирает
+   * его через `removeSecret` по этому значению.
+   */
+  password: string | undefined;
+  /**
+   * Собственный скоуп сессии: форкнутые в него хвосты журналов закрываются
+   * вместе с ним на любом исходе (успех/ошибка/отмена), а не живут до
+   * закрытия общего скоупа сервиса (ревью Task 6, Issue #2).
+   */
+  readonly scope: Scope.Closeable;
 }
 
 /** Контейнер, в котором выполняются проверки. */
@@ -897,11 +927,14 @@ const make = Effect.gen(function* () {
     Effect.suspend(() => {
       if (stageRank(stage) <= stageRank(session.stage)) return Effect.void;
       session.stage = stage;
-      return emit({
-        _tag: "SessionStage",
+      return Effect.logInfo("Session stage", {
         sessionId: session.sessionId,
         stage,
-      });
+      }).pipe(
+        Effect.andThen(
+          emit({ _tag: "SessionStage", sessionId: session.sessionId, stage }),
+        ),
+      );
     });
 
   /**
@@ -1104,20 +1137,38 @@ const make = Effect.gen(function* () {
     );
 
   /**
+   * Убрать пароль сессии из маскирования (`LogSink.removeSecret`) — после
+   * `tails.finish` он больше не нужен (строки уже маскированы при вставке), а
+   * держать его в списке секретов — лишний риск и лишняя работа `maskSecrets`
+   * на каждой будущей строке другой сессии (итоговое ревью, Important I3).
+   * Нет сервиса логов, или у сессии не было известного пароля — no-op;
+   * `removeSecret` сам по себе не падает на повторном вызове (retry `cleanupOnce`).
+   */
+  const removeSessionSecret = (session: Session) =>
+    Effect.serviceOption(LogSink).pipe(
+      Effect.map((sink) => {
+        if (Option.isSome(sink) && session.password !== undefined)
+          sink.value.removeSecret(session.password);
+      }),
+    );
+
+  /**
    * Одна попытка убрать контейнер (`CleanupMode`); `false` — не вышло (лог).
    * `remove`: `rm -f` (kill + remove) → тома и scratch; `stop`: штатный `stop`
    * → снять `volatile` со слоёв (сбой этого — только лог, см. `keepStopped`).
    */
   const cleanupOnce = (session: Session, mode: CleanupMode) =>
     (mode === "remove"
-      ? docker
-          .remove(session.name)
-          .pipe(Effect.andThen(cleanup(session.overlays).pipe(withServices)))
-      : docker
-          .stop(session.name, STOP_TIMEOUT_SEC)
-          .pipe(
-            Effect.andThen(keepStopped(session.sessionId, session.overlays)),
-          )
+      ? (session.tails?.finish ?? Effect.void).pipe(
+          Effect.andThen(removeSessionSecret(session)),
+          Effect.andThen(docker.remove(session.name)),
+          Effect.andThen(cleanup(session.overlays).pipe(withServices)),
+        )
+      : (session.tails?.finish ?? Effect.void).pipe(
+          Effect.andThen(removeSessionSecret(session)),
+          Effect.andThen(docker.stop(session.name, STOP_TIMEOUT_SEC)),
+          Effect.andThen(keepStopped(session.sessionId, session.overlays)),
+        )
     ).pipe(
       Effect.as(true),
       Effect.catchTag(["DockerError", "OverlayError"], (error) =>
@@ -1184,7 +1235,13 @@ const make = Effect.gen(function* () {
       }
       if (done && protonUsed)
         yield* Effect.forkIn(templates.ensure(session.appId), scope);
-    });
+    }).pipe(
+      // Закрыть собственный скоуп сессии на любом исходе — форкнутые в него
+      // хвосты журналов останавливаются вместе с ним (ревью Task 6, Issue
+      // #2), в т.ч. на пути adoptSaved, который вызывает settle напрямую,
+      // минуя lifecycle.
+      Effect.ensuring(Scope.close(session.scope, Exit.void)),
+    );
 
   /** Метка `profile-saved`; не записалась — только предупреждение. */
   const markProfileSaved = (sessionId: string) =>
@@ -1211,6 +1268,10 @@ const make = Effect.gen(function* () {
   const finish = (session: Session) =>
     Effect.gen(function* () {
       session.phase = "stopping";
+      // Явная остановка (StopSession подхвачен гонкой) против игры, которая
+      // вышла сама (watchGame завершился первым) — для лога.
+      const stopRequested = yield* Deferred.isDone(session.stopRequested);
+      const reason = stopRequested ? "stopRequested" : "gameExited";
       let cloudSynced = false;
       if (session.gameRunning) {
         // Остановка посреди игры — итог замеров (игра закрылась сама — его уже
@@ -1275,6 +1336,7 @@ const make = Effect.gen(function* () {
       // До `settle`: с повторами уборки он может идти долго (зависший контейнер).
       yield* Effect.logInfo("Session stopped", {
         sessionId: session.sessionId,
+        reason,
         cloudSynced,
         profileSaved,
       });
@@ -1422,6 +1484,7 @@ const make = Effect.gen(function* () {
     profile: ProfileRef | null,
     steamLogin: SteamLoginSeed | null,
     steamLoginResetAt: string | undefined,
+    password: string,
   ) =>
     Effect.gen(function* () {
       const dockerStart = (cause: unknown) =>
@@ -1475,6 +1538,24 @@ const make = Effect.gen(function* () {
         steamLoginSeeded: session.seeded,
         steamLoginCleared: session.loginResetAt !== undefined,
       });
+      // Пароль контейнера — секрет: маскируется в отданных строках, пока
+      // сервис есть. До `startTails` (итоговое ревью, Important I3) — иначе
+      // первые строки хвоста (контейнер уже стартовал со своим `PASSWD` в
+      // env, что-то могло успеть попасть в stdout до того, как секрет
+      // зарегистрирован) уходят немаскированными.
+      const sink = yield* Effect.serviceOption(LogSink);
+      if (Option.isSome(sink)) sink.value.addSecret(password);
+      session.password = password;
+      session.tails = yield* startTails({
+        container: session.name,
+        overlays: session.overlays,
+        files: STEAM_LOG_FILES.session,
+        meta: { sessionId: session.sessionId },
+        fromNow: false,
+      }).pipe(
+        Effect.provideService(DockerClient, docker),
+        Effect.provideService(Scope.Scope, session.scope),
+      );
     });
 
   /** Жизнь сессии: [создание] → готовность Selkies → игра → остановка. */
@@ -1486,6 +1567,7 @@ const make = Effect.gen(function* () {
           readonly profile: ProfileRef | null;
           readonly steamLogin: SteamLoginSeed | null;
           readonly steamLoginResetAt: string | undefined;
+          readonly password: string;
         }
       | undefined,
   ) =>
@@ -1497,6 +1579,7 @@ const make = Effect.gen(function* () {
           launchWith.profile,
           launchWith.steamLogin,
           launchWith.steamLoginResetAt,
+          launchWith.password,
         );
       // Опрос этапов и наблюдение за посеянным входом идут параллельно
       // готовности и игре; scope закрывается (fiber прерван) до finish/fail —
@@ -1528,7 +1611,14 @@ const make = Effect.gen(function* () {
         }),
       );
       yield* finish(session);
-    }).pipe(Effect.catchTag("Abort", (abort) => fail(session, abort)));
+    }).pipe(
+      Effect.catchTag("Abort", (abort) => fail(session, abort)),
+      // Подстраховка на случай прерывания самого fiber lifecycle снаружи,
+      // минуя finish/fail/settle: скоуп сессии (и форкнутые в него хвосты)
+      // всё равно закроется (ревью Task 6, Issue #2). `Scope.close` на уже
+      // закрытом скоупе безопасен (повторный вызов — no-op).
+      Effect.ensuring(Scope.close(session.scope, Exit.void)),
+    );
 
   const register = (
     fields: Pick<
@@ -1559,6 +1649,9 @@ const make = Effect.gen(function* () {
         cloudBaseline: fields.cloudBaseline,
         metrics: undefined,
         stopRequested: yield* Deferred.make<void>(),
+        tails: undefined,
+        password: undefined,
+        scope: yield* Scope.make(),
       };
       sessions.set(session.sessionId, session);
       return session;
@@ -1663,12 +1756,14 @@ const make = Effect.gen(function* () {
           : {}),
         profileVersion: command.profile?.version ?? null,
       });
+      const password = sessionPassword();
       yield* Effect.forkIn(
         lifecycle(session, {
-          spec: sessionSpec(config, command, sessionPassword()),
+          spec: sessionSpec(config, command, password),
           profile: command.profile,
           steamLogin: command.steamLogin,
           steamLoginResetAt: command.steamLoginResetAt,
+          password,
         }),
         scope,
       );
@@ -1819,6 +1914,41 @@ const make = Effect.gen(function* () {
         gameRunning,
         stopping: options.stop,
       });
+      // Пароль контейнера (`PASSWD`) — секрет для маскирования, зарегистрированный
+      // в LogSink в этом же процессе агента на прошлом `launch` уже потерян
+      // (новый процесс после перезапуска): достаём его снова из окружения
+      // контейнера. `listByLabel` (вызывающий здесь — `adopt`) не отдаёт
+      // `Config.Env`, поэтому читаем его через отдельный `inspect`, не полагаясь
+      // на то, чем был вызван `adoptRunning`. До `startTails` (итоговое ревью,
+      // Important I3) — по той же причине, что и в `launch`: иначе первые
+      // строки хвоста могут уйти немаскированными.
+      const inspected = yield* docker
+        .inspect(container.name)
+        .pipe(
+          Effect.catchTag("DockerError", (error) =>
+            Effect.logWarning(
+              "Reading adopted container env for secret masking failed",
+              { sessionId, error: error.message },
+            ).pipe(Effect.as(undefined)),
+          ),
+        );
+      const password = envValue(inspected?.env, "PASSWD");
+      const sink = yield* Effect.serviceOption(LogSink);
+      if (password !== undefined && Option.isSome(sink))
+        sink.value.addSecret(password);
+      session.password = password;
+      // Контейнер уже шёл до этого запуска агента: хвосты — только с текущего
+      // места в файлах/выводе, без старых строк.
+      session.tails = yield* startTails({
+        container: session.name,
+        overlays: session.overlays,
+        files: STEAM_LOG_FILES.session,
+        meta: { sessionId: session.sessionId },
+        fromNow: true,
+      }).pipe(
+        Effect.provideService(DockerClient, docker),
+        Effect.provideService(Scope.Scope, session.scope),
+      );
       yield* Effect.forkIn(lifecycle(session, undefined), scope);
       return session;
     });

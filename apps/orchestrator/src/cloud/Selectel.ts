@@ -155,6 +155,14 @@ interface SelectelShape {
   readonly floatingIpQuota: () => Effect.Effect<number, SelectelError>;
   readonly ensureInfra: (tag: string) => Effect.Effect<CloudInfra, SelectelError>;
   readonly tokenExpiresAt: () => Effect.Effect<Date | null, SelectelError>;
+  /**
+   * Консоль сервера (`os-getConsoleOutput`, Nova) — то же, что видно в веб-консоли
+   * Selectel; при загрузке туда попадает Grub/ядро/cloud-init и, с нашим `userData`,
+   * вывод `install.sh` со штампами времени (`stampLines`). Сервер уже удалён (404) —
+   * пустая строка, не ошибка: читать консоль перед окончательным удалением можно и
+   * после того, как Nova начала его удалять.
+   */
+  readonly consoleOutput: (osServerId: string) => Effect.Effect<string, SelectelError>;
 }
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
@@ -396,6 +404,7 @@ const notConfiguredShape: SelectelShape = {
   floatingIpQuota: () => Effect.fail(notConfiguredError()),
   ensureInfra: () => Effect.fail(notConfiguredError()),
   tokenExpiresAt: () => Effect.fail(notConfiguredError()),
+  consoleOutput: () => Effect.fail(notConfiguredError()),
 };
 
 const toBase64 = (text: string): string => Buffer.from(text, "utf8").toString("base64");
@@ -630,6 +639,14 @@ const makeConfigured = (
   const tokenExpiresAt = (): Effect.Effect<Date | null, SelectelError> =>
     Effect.sync(() => auth.expiresAt());
 
+  const consoleOutput = (id: string): Effect.Effect<string, SelectelError> =>
+    req<{ output: string }>("POST", `compute/v2.1/servers/${id}/action`, {
+      "os-getConsoleOutput": {},
+    }).pipe(
+      Effect.map((body) => body.output),
+      Effect.catch((error) => (error.status === 404 ? Effect.succeed("") : Effect.fail(error))),
+    );
+
   const findExternalNetwork = (): Effect.Effect<string, SelectelError> =>
     req<{ networks: ReadonlyArray<{ id: string }> }>(
       "GET",
@@ -795,6 +812,7 @@ const makeConfigured = (
     floatingIpQuota,
     ensureInfra,
     tokenExpiresAt,
+    consoleOutput,
   };
 };
 
