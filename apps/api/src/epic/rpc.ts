@@ -13,45 +13,25 @@ import {
   EpicNotLinked,
   EpicLoginNotFound,
   EpicRpcs,
-  epicLoginRetryReason,
 } from "@cg/rpc";
-import { Clock, DateTime, Duration, Effect } from "effect";
+import { DateTime, Effect } from "effect";
 import * as EpicLoginRepo from "./EpicLoginRepo";
 
-/** Попытка висит в `pending` дольше этого — оркестратор не ответил кодом (как `PENDING_LIMIT` у Steam). */
-const PENDING_LIMIT = Duration.seconds(60);
-
 /**
- * Строит `EpicLoginView` из строки попытки: `pending` старше `PENDING_LIMIT`
- * показывается как `failed` с `epicLoginRetryReason` (оркестратор не ответил
- * кодом устройства) — только во view, саму строку в БД не трогает (решение
- * задачи 12, см. `toView` в `steamLogin/rpc.ts`).
+ * Строит `EpicLoginView` из строки попытки. Протухший `pending` (оркестратор
+ * не ответил кодом устройства) уже переведён в `failed` с
+ * `epicLoginRetryReason` самим `EpicLoginRepo.latest` (условный `UPDATE` в
+ * БД, M1, «fix round 1») — здесь просто отображение текущей строки, без
+ * собственной логики таймаута (раньше таймаут проверялся только здесь, не
+ * трогая строку в БД — это и было недостатком, который правит M1).
  */
-const toLoginView = (
-  row: EpicLoginRepo.EpicLoginRow,
-): Effect.Effect<EpicLoginView> =>
-  Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis;
-    if (
-      row.state === "pending" &&
-      now - row.createdAt.getTime() > Duration.toMillis(PENDING_LIMIT)
-    ) {
-      return {
-        status: "failed",
-        userCode: null,
-        verifyUrl: null,
-        expiresAt: null,
-        reason: epicLoginRetryReason,
-      };
-    }
-    return {
-      status: row.state,
-      userCode: row.userCode,
-      verifyUrl: row.verifyUrl,
-      expiresAt: row.expiresAt?.toISOString() ?? null,
-      reason: row.reason,
-    };
-  });
+const toLoginView = (row: EpicLoginRepo.EpicLoginRow): EpicLoginView => ({
+  status: row.state,
+  userCode: row.userCode,
+  verifyUrl: row.verifyUrl,
+  expiresAt: row.expiresAt?.toISOString() ?? null,
+  reason: row.reason,
+});
 
 const toAccountView = (row: EpicLoginRepo.EpicAccountRow): EpicAccountView => ({
   displayName: row.displayName,
@@ -90,9 +70,10 @@ export const EpicRpcHandlers = EpicRpcs.toLayer(
       "epic.linkStatus": () =>
         Effect.gen(function* () {
           const current = yield* CurrentUser;
-          const row = yield* EpicLoginRepo.latest(current.id);
+          const now = yield* DateTime.nowAsDate;
+          const row = yield* EpicLoginRepo.latest(current.id, now);
           if (row === undefined) return yield* new EpicLoginNotFound();
-          return yield* toLoginView(row);
+          return toLoginView(row);
         }),
       "epic.linkCancel": () =>
         Effect.gen(function* () {
@@ -110,7 +91,12 @@ export const EpicRpcHandlers = EpicRpcs.toLayer(
           const settings = yield* loadEgsSettings;
           if (!settings.enabled) return yield* new EpicDisabled();
           const existing = yield* EpicLoginRepo.account(current.id);
-          if (existing === undefined) return yield* new EpicNotLinked();
+          // Нет аккаунта вовсе ИЛИ его нужно подключать заново (`relink`,
+          // refresh-токен уже протух/отозван — синхронизировать нечем) — для
+          // кнопки «Обновить» это то же самое «не привязан» (M5, «fix round
+          // 1»): `EpicNotLinked` уже входит в набор ошибок `epic.refresh`.
+          if (existing === undefined || existing.state !== "ok")
+            return yield* new EpicNotLinked();
           const now = yield* DateTime.nowAsDate;
           yield* EpicLoginRepo.requestRefresh(current.id, now);
           const refreshed = yield* EpicLoginRepo.account(current.id);

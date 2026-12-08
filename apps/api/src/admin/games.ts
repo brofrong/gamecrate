@@ -22,6 +22,8 @@ import {
   type AdminGame,
   type AdminGames,
   type AdminOwnGame,
+  EGS_APP_ID_MAX,
+  EGS_APP_ID_MIN,
 } from "@cg/rpc";
 import {
   type AnyColumn,
@@ -71,12 +73,21 @@ const activeSessionsSqlFor = (appId: AnyColumn, workerId?: AnyColumn) =>
 /** Активная (`queued`/`running`) задача установки этой игры на сервер строки. */
 const installingSql = sql<boolean>`exists (select 1 from ${installJobs} where ${installJobs.appId} = ${gamestoreApps.appId} and ${installJobs.workerId} = ${gamestoreApps.workerId} and ${installJobs.state} in ('queued', 'running'))`;
 
+/** Строка `appId` в диапазоне EGS (та же проверка, что в библиотеке игрока и `EpicLoginRepo`). */
+const isEgsAppId = (appId: number): boolean =>
+  appId >= EGS_APP_ID_MIN && appId <= EGS_APP_ID_MAX;
+
 /**
  * Столбцы `AdminGame` одним select'ом (без N+1 по играм) + столбцы EGS
- * (`appName`/`blockedReason`/`thirdParty`, `null` — строка Steam) через
- * `leftJoin` на `egs_games` (задача 12, план «Epic Games Store»): `listGames`
- * делит результат на `games` (Steam, `appName === null`) и `egs`
- * (`appName !== null`) одним запросом.
+ * (`appName`/`blockedReason`/`thirdParty`/`latestVersion`, `null` — строка
+ * Steam или каталог EGS уже не знает об этой игре) через `leftJoin` на
+ * `egs_games` (задача 12, план «Epic Games Store»): `listGames` делит
+ * результат на `games` (Steam) и `egs` по диапазону `appId`
+ * (`EGS_APP_ID_MIN..EGS_APP_ID_MAX`, `isEgsAppId`), не по `appName` — строка
+ * EGS остаётся в разделе `egs`, даже если каталог её временно не вернул
+ * (правка «fix round 1», M6). `buildId` — установленная на этом сервере
+ * версия (у Steam-строк это Steam buildid, у EGS — версия сборки Legendary,
+ * см. `GetAppVersions`/manifest оркестратора, задача 9).
  */
 const gameColumns = {
   workerId: gamestoreApps.workerId,
@@ -86,6 +97,7 @@ const gameColumns = {
   installedAt: gamestoreApps.installedAt,
   deletingAt: gamestoreApps.deletingAt,
   deleteError: gamestoreApps.deleteError,
+  buildId: gamestoreApps.buildId,
   launches: launchesSqlFor(gamestoreApps.appId, gamestoreApps.workerId),
   lastLaunchAt: lastLaunchAtSqlFor(gamestoreApps.appId, gamestoreApps.workerId),
   activeSessions: activeSessionsSqlFor(
@@ -96,6 +108,7 @@ const gameColumns = {
   appName: egsGames.appName,
   blockedReason: egsGames.blockedReason,
   thirdParty: egsGames.thirdParty,
+  latestVersion: egsGames.buildVersion,
 };
 
 /** Строка `gameColumns`. */
@@ -107,6 +120,7 @@ type GameRow = {
   readonly installedAt: Date;
   readonly deletingAt: Date | null;
   readonly deleteError: string | null;
+  readonly buildId: string;
   readonly launches: number;
   readonly lastLaunchAt: Date | null;
   readonly activeSessions: number;
@@ -114,6 +128,7 @@ type GameRow = {
   readonly appName: string | null;
   readonly blockedReason: string | null;
   readonly thirdParty: string | null;
+  readonly latestVersion: string | null;
 };
 
 /** `GameRow` → `AdminGame`. */
@@ -131,11 +146,18 @@ const toAdminGame = (row: GameRow): AdminGame => ({
   deleteError: row.deleteError,
 });
 
-/** `GameRow` (строка EGS, `appName !== null`) → `AdminEgsGame`. */
-const toAdminEgsGame = (
-  row: GameRow & { readonly appName: string },
-): AdminEgsGame => ({
+/**
+ * `GameRow` (строка EGS, `isEgsAppId(appId)`) → `AdminEgsGame`.
+ * `installedVersion` — `buildId` этой пары сервер–игра (версия сборки
+ * Legendary на диске); `latestVersion` — `egs_games.buildVersion` (версия
+ * `Live` по каталогу), `appName`/`blockedReason`/`thirdParty` — `null`,
+ * когда каталог уже не знает про эту игру (`leftJoin` не нашёл строку, но
+ * `appId` всё равно в диапазоне EGS).
+ */
+const toAdminEgsGame = (row: GameRow): AdminEgsGame => ({
   ...toAdminGame(row),
+  installedVersion: row.buildId,
+  latestVersion: row.latestVersion,
   appName: row.appName,
   blockedReason: row.blockedReason,
   thirdParty: row.thirdParty,
@@ -224,8 +246,10 @@ const listOwnGames = (): Effect.Effect<
  * Игры библиотек серверов — по строке на пару (сервер, игра), по размеру
  * убыв., при равном — по серверу и appid — + служебные пакеты + свои сборки
  * (`own`, по имени) + игры EGS (`egs`, задача 12, `leftJoin` на `egs_games`
- * делит общий запрос `gamestore_apps`/`install_jobs` на Steam-строки
- * (`appName === null` → `games`) и EGS-строки (`appName !== null` → `egs`),
+ * обогащает общий запрос `gamestore_apps`/`install_jobs`, а деление на
+ * Steam-строки (`games`) и EGS-строки (`egs`) идёт по диапазону `appId`
+ * (`isEgsAppId`, правка «fix round 1», M6) — так EGS-строка остаётся в
+ * `egs`, даже если каталог временно не вернул её `appName` через `leftJoin`,
  * без отдельного запроса на EGS). `service` — часть библиотеки первого по
  * `id` воркера с ролью `gamestore`, которой нет в его строках
  * `gamestore_apps` (Proton, Steam Linux Runtime и т. п.); нет снимка его
@@ -264,14 +288,9 @@ export const listGames = (): Effect.Effect<AdminGames, never, Db> =>
     );
 
     return {
-      games: rows.filter((row) => row.appName === null).map(toAdminGame),
+      games: rows.filter((row) => !isEgsAppId(row.appId)).map(toAdminGame),
       own,
-      egs: rows
-        .filter(
-          (row): row is GameRow & { readonly appName: string } =>
-            row.appName !== null,
-        )
-        .map(toAdminEgsGame),
+      egs: rows.filter((row) => isEgsAppId(row.appId)).map(toAdminEgsGame),
       service:
         serviceApps === undefined
           ? null

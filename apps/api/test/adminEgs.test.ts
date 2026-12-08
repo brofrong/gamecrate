@@ -156,7 +156,7 @@ describe("admin.egs / admin.games.setEgsBlocked / admin.users.resetEpic", () => 
     expect(result.after).toEqual({ enabled: true });
   });
 
-  it("games.list contains EGS games with appName/blockedReason/thirdParty and installs, separate from Steam games", async () => {
+  it("games.list contains EGS games with appName/blockedReason/thirdParty/version and installs, separate from Steam games", async () => {
     const egsAppId = EGS_APP_ID_MIN;
     const steamAppId = 100;
     const result = await run(
@@ -165,6 +165,7 @@ describe("admin.egs / admin.games.setEgsBlocked / admin.users.resetEpic", () => 
         yield* seedEgsGame(db, egsAppId, {
           title: "Alan Wake",
           thirdParty: null,
+          buildVersion: "2.1",
         });
         yield* db.insert(games).values({ appId: steamAppId, name: "Balatro" });
         yield* db.insert(workers).values({
@@ -203,7 +204,47 @@ describe("admin.egs / admin.games.setEgsBlocked / admin.users.resetEpic", () => 
       thirdParty: null,
       sizeBytes: 123,
       workerId: "w1",
+      // I1 (fix round 1): установленная версия (`gamestore_apps.build_id`
+      // этой пары сервер–игра) и версия каталога `Live`
+      // (`egs_games.build_version`) — чтобы видеть, что сервер отстал.
+      installedVersion: "egs-b1",
+      latestVersion: "2.1",
     });
+  });
+
+  it("admin.games.delete queues deletion for an EGS install the same way as for a Steam install (I2)", async () => {
+    const egsAppId = EGS_APP_ID_MIN;
+    const result = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* seedEgsGame(db, egsAppId);
+        yield* db.insert(workers).values({
+          id: "w1",
+          publicIp: "37.153.14.138",
+          slots: 2,
+          roles: ["worker", "gamestore"],
+        });
+        yield* db.insert(gamestoreApps).values({
+          workerId: "w1",
+          appId: egsAppId,
+          sizeBytes: 1,
+          buildId: "egs-b1",
+        });
+
+        const rpc = yield* client;
+        const started = yield* rpc["admin.games.delete"]({
+          workerId: "w1",
+          appId: egsAppId,
+        });
+        const [row] = yield* db
+          .select({ deletingAt: gamestoreApps.deletingAt })
+          .from(gamestoreApps)
+          .where(eq(gamestoreApps.appId, egsAppId));
+        return { started, deletingAt: row?.deletingAt };
+      }),
+    );
+    expect(result.started).toBe("started");
+    expect(result.deletingAt).not.toBeNull();
   });
 
   it("setEgsBlocked sets and clears blockedReason; unknown appId updates nothing", async () => {

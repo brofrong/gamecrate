@@ -210,6 +210,27 @@ describe("epic.linkStatus", () => {
       reason: epicLoginRetryReason,
     });
   });
+
+  it("pending older than 60 s is updated to failed in the row itself, not only in the returned view (M1, \"fix round 1\")", async () => {
+    const u = player("u-epic-stale-db");
+    const row = await run(
+      Effect.gen(function* () {
+        yield* insertUser(u);
+        const db = yield* Db;
+        yield* db.insert(epicLogins).values({
+          userId: u.id,
+          state: "pending",
+          createdAt: new Date(Date.now() - 61_000),
+        });
+        yield* (yield* client)["epic.linkStatus"]();
+        const [dbRow] = yield* epicLoginRows(u.id);
+        return dbRow;
+      }),
+      u,
+    );
+    expect(row?.state).toBe("failed");
+    expect(row?.reason).toBe(epicLoginRetryReason);
+  });
 });
 
 describe("epic.linkCancel", () => {
@@ -232,15 +253,21 @@ describe("epic.linkCancel", () => {
 
   it("works even when the store is disabled", async () => {
     const u = player("u-epic-cancel-disabled");
-    await run(
+    const rows = await run(
       Effect.gen(function* () {
         yield* insertUser(u);
-        // Магазин выключен — linkCancel всё равно должен отработать без ошибки.
+        const db = yield* Db;
+        // Магазин выключен — linkStart отказал бы EpicDisabled, поэтому
+        // активную попытку заводим прямо в БД (M7, «fix round 1»): проверяем,
+        // что linkCancel всё равно её отменяет, а не просто не падает.
+        yield* db.insert(epicLogins).values({ userId: u.id, state: "pending" });
         yield* (yield* client)["epic.linkCancel"]();
+        return yield* epicLoginRows(u.id);
       }),
       u,
     );
-    expect(true).toBe(true);
+    expect(rows.length).toBe(1);
+    expect(rows[0]?.state).toBe("cancelled");
   });
 });
 
@@ -272,14 +299,48 @@ describe("epic.unlink", () => {
 
   it("is a no-op (not an error) when there is no account to unlink", async () => {
     const u = player("u-epic-unlink-none");
-    await run(
+    const account = await run(
       Effect.gen(function* () {
         yield* insertUser(u);
         yield* (yield* client)["epic.unlink"]();
+        return yield* epicAccountRow(u.id);
       }),
       u,
     );
-    expect(true).toBe(true);
+    expect(account).toBeUndefined();
+  });
+
+  it("works even when the store is disabled (switch off, M7, \"fix round 1\")", async () => {
+    const u = player("u-epic-unlink-disabled");
+    const account = await run(
+      Effect.gen(function* () {
+        yield* insertUser(u);
+        // saveEgsSettings не вызывали — магазин выключен. unlink не смотрит
+        // на settings.enabled вовсе и должен отработать как обычно.
+        yield* seedEpicAccount(u.id);
+        yield* (yield* client)["epic.unlink"]();
+        return yield* epicAccountRow(u.id);
+      }),
+      u,
+    );
+    expect(account).toBeUndefined();
+  });
+
+  it("cancels an active login attempt of the same user (M2/M3, \"fix round 1\")", async () => {
+    const u = player("u-epic-unlink-cancels-login");
+    const rows = await run(
+      Effect.gen(function* () {
+        yield* insertUser(u);
+        yield* saveEgsSettings({ enabled: true });
+        const rpc = yield* client;
+        yield* rpc["epic.linkStart"]();
+        yield* rpc["epic.unlink"]();
+        return yield* epicLoginRows(u.id);
+      }),
+      u,
+    );
+    expect(rows.length).toBe(1);
+    expect(rows[0]?.state).toBe("cancelled");
   });
 });
 
@@ -327,21 +388,49 @@ describe("epic.refresh", () => {
     expect(row?.syncRequestedAt).toBeNull();
   });
 
-  it("refresh after the cooldown requests a sync", async () => {
+  it("refresh after the cooldown requests a sync, and calling it again does not move syncRequestedAt (M7, \"fix round 1\")", async () => {
     const u = player("u-epic-refresh-stale");
-    const row = await run(
+    const result = await run(
       Effect.gen(function* () {
         yield* insertUser(u);
         yield* saveEgsSettings({ enabled: true });
         yield* seedEpicAccount(u.id, {
           syncedAt: new Date(Date.now() - 61_000),
         });
-        yield* (yield* client)["epic.refresh"]();
-        return yield* epicAccountRow(u.id);
+        const rpc = yield* client;
+        yield* rpc["epic.refresh"]();
+        const first = yield* epicAccountRow(u.id);
+        // Второй клик по «Обновить» не должен переставить syncRequestedAt —
+        // запрос уже стоит, isNull(syncRequestedAt) в requestRefresh не даст
+        // второй раз сдвинуть время (M7, «fix round 1»).
+        yield* rpc["epic.refresh"]();
+        const second = yield* epicAccountRow(u.id);
+        return { first, second };
       }),
       u,
     );
-    expect(row?.syncRequestedAt).not.toBeNull();
+    expect(result.first?.syncRequestedAt).not.toBeNull();
+    expect(result.second?.syncRequestedAt).toEqual(result.first?.syncRequestedAt);
+  });
+
+  it("relink account returns EpicNotLinked and does not request a sync (M5, \"fix round 1\")", async () => {
+    const u = player("u-epic-refresh-relink");
+    const result = await run(
+      Effect.gen(function* () {
+        yield* insertUser(u);
+        yield* saveEgsSettings({ enabled: true });
+        yield* seedEpicAccount(u.id, {
+          state: "relink",
+          syncedAt: new Date(Date.now() - 61_000),
+        });
+        const failure = yield* Effect.flip((yield* client)["epic.refresh"]());
+        const account = yield* epicAccountRow(u.id);
+        return { failure, account };
+      }),
+      u,
+    );
+    expect(result.failure._tag).toBe("EpicNotLinked");
+    expect(result.account?.syncRequestedAt).toBeNull();
   });
 });
 

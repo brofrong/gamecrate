@@ -150,11 +150,18 @@ export type AdminGame = typeof AdminGame.Type;
 /**
  * Игра Epic Games Store на сервере для админки (план «Epic Games Store»,
  * вкладка «Игры»): те же поля, что у `AdminGame` (строка «сервер–игра»), плюс
- * `appName` — код приложения EGS каталога; `blockedReason` — админ закрыл эту
- * игру игрокам (`admin.games.setEgsBlocked`), текст — причина, показывается
- * вместо кнопки запуска (`null` — не закрыта); `thirdParty` — DRM/лончер
- * поверх EGS (EAC, Denuvo online и т. п., если игра требует его отдельно от
- * Legendary), `null` — нет.
+ * `installedVersion` — версия сборки Legendary, установленная на этом
+ * сервере (`gamestore_apps.build_id`); `latestVersion` — последняя известная
+ * версия ветки `Live` по каталогу (`egs_games.build_version`), `null` —
+ * каталог её ещё не узнал; разница версий — сервер отстал, игру стоит
+ * переустановить (правка «fix round 1», I1). `appName` — код приложения EGS
+ * каталога, `null` — каталог уже не знает об этом `appId` (строка всё равно
+ * попадает в `egs`, деление идёт по диапазону `appId`, см. `AdminGames.egs`).
+ * `blockedReason` — админ закрыл эту игру игрокам
+ * (`admin.games.setEgsBlocked`), текст — причина, показывается вместо кнопки
+ * запуска (`null` — не закрыта); `thirdParty` — DRM/лончер поверх EGS (EAC,
+ * Denuvo online и т. п., если игра требует его отдельно от Legendary),
+ * `null` — нет.
  */
 export const AdminEgsGame = Schema.Struct({
   workerId: Schema.String,
@@ -168,7 +175,9 @@ export const AdminEgsGame = Schema.Struct({
   installing: Schema.Boolean,
   deleting: Schema.Boolean,
   deleteError: Schema.NullOr(Schema.String),
-  appName: Schema.String,
+  installedVersion: Schema.String,
+  latestVersion: Schema.NullOr(Schema.String),
+  appName: Schema.NullOr(Schema.String),
   blockedReason: Schema.NullOr(Schema.String),
   thirdParty: Schema.NullOr(Schema.String),
 });
@@ -210,8 +219,10 @@ export type AdminOwnGame = typeof AdminOwnGame.Type;
  * и установки. `egs` — игры каталога Epic Games Store (appId из диапазона
  * EGS; та же пара сервер–игра, что в `games`, выделена отдельным разделом,
  * план «Epic Games Store»); закрыть игру игрокам —
- * `admin.games.setEgsBlocked`, самого удаления с сервера эта вкладка не
- * предлагает (как `own`).
+ * `admin.games.setEgsBlocked`. Удаление EGS-строки с сервера работает так
+ * же, как у Steam-строки, — через общий `admin.games.delete` (поправлено в
+ * «fix round 1», I2: раньше здесь было написано «как `own`», это было
+ * неверно — у `own` удаления с вкладки нет вовсе, а EGS удаляется).
  */
 export const AdminGames = Schema.Struct({
   games: Schema.Array(AdminGame),

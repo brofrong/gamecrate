@@ -12,7 +12,7 @@ import {
   epicRevocations,
   userGames,
 } from "@cg/db";
-import { EGS_APP_ID_MAX, EGS_APP_ID_MIN } from "@cg/rpc";
+import { EGS_APP_ID_MAX, EGS_APP_ID_MIN, epicLoginRetryReason } from "@cg/rpc";
 import { and, between, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { Duration, Effect } from "effect";
 
@@ -21,6 +21,14 @@ const activeStates: ReadonlyArray<EpicLoginState> = ["pending", "waiting"];
 
 /** Не просить синхронизацию библиотеки заново чаще, чем раз в этот срок (кнопка «Обновить»). */
 const REFRESH_COOLDOWN = Duration.seconds(60);
+
+/**
+ * Попытка висит в `pending` дольше этого — оркестратор не ответил кодом
+ * устройства (как `PENDING_LIMIT` в `steamLogin/rpc.ts`, только здесь —
+ * условие прямого `UPDATE` в `latest`, а не только на отображении, см. M1,
+ * «fix round 1»).
+ */
+const PENDING_LIMIT = Duration.seconds(60);
 
 /** Строка попытки привязки, достаточная для построения `EpicLoginView` (`epic/rpc.ts`). */
 export interface EpicLoginRow {
@@ -71,12 +79,37 @@ export const start = (userId: string): Effect.Effect<void, never, Db> =>
     );
   }).pipe(Effect.orDie);
 
-/** Последняя по времени попытка привязки пользователя, `undefined` — попыток не было вовсе. */
+/**
+ * Последняя по времени попытка привязки пользователя, `undefined` — попыток
+ * не было вовсе. Протухший `pending` (старше `PENDING_LIMIT` — оркестратор
+ * не ответил кодом устройства) сначала переводится в `failed` с
+ * `epicLoginRetryReason` прямо в БД условным `UPDATE … WHERE state =
+ * 'pending' AND created_at < …` (M1, «fix round 1»; раньше это делалось
+ * только на отображении в `epic/rpc.ts`, не в самой строке). Условие на
+ * `state = 'pending'` то же, что у оркестраторского `setWaitingLogin`
+ * (`EpicRepo.ts`, двигает строку только из `pending`) — если он успел
+ * первым выдать код, наш `UPDATE` просто не находит строк и гонка
+ * закрывается без конфликта.
+ */
 export const latest = (
   userId: string,
+  now: Date,
 ): Effect.Effect<EpicLoginRow | undefined, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
+    yield* db
+      .update(epicLogins)
+      .set({ state: "failed", reason: epicLoginRetryReason })
+      .where(
+        and(
+          eq(epicLogins.userId, userId),
+          eq(epicLogins.state, "pending"),
+          lt(
+            epicLogins.createdAt,
+            new Date(now.getTime() - Duration.toMillis(PENDING_LIMIT)),
+          ),
+        ),
+      );
     const [row] = yield* db
       .select({
         id: epicLogins.id,
@@ -128,26 +161,45 @@ export const account = (
   }).pipe(Effect.orDie);
 
 /**
- * Отвязывает аккаунт Epic пользователя — одной транзакцией: строка в
- * `epic_revocations` с запечатанным (`sealed`) refresh-токеном (его
- * фактический отзыв у Epic сделает фоновый цикл оркестратора, задача 9),
- * удаление `epic_accounts`, удаление EGS-строк (`appId` в диапазоне EGS)
- * `userGames` этого пользователя — Steam-строки и свои игры не трогает.
- * Аккаунта не было — не ошибка, просто ничего не делает (как у игрока,
- * так и в `admin.users.resetEpic`).
+ * Отвязывает аккаунт Epic пользователя — одной транзакцией: под тем же
+ * advisory-локом (`hashtext(userId)`), что и `start` (M2/M3, «fix round 1»
+ * — отвязка и начало новой попытки привязки того же пользователя теперь
+ * серилизуются между собой), строка `epic_accounts` берётся `FOR UPDATE`,
+ * активная попытка привязки (`pending`/`waiting`) отменяется (иначе
+ * оркестратор мог бы довести до конца старую попытку уже после того, как
+ * игрок отвязал аккаунт), затем — строка в `epic_revocations` с
+ * запечатанным (`sealed`) refresh-токеном (его фактический отзыв у Epic
+ * сделает фоновый цикл оркестратора, задача 9), удаление `epic_accounts`,
+ * удаление EGS-строк (`appId` в диапазоне EGS) `userGames` этого
+ * пользователя — Steam-строки и свои игры не трогает. Аккаунта не было —
+ * активная попытка всё равно отменяется, остальное — не ошибка, просто
+ * ничего не делает (как у игрока, так и в `admin.users.resetEpic`).
  */
 export const unlink = (userId: string): Effect.Effect<void, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
     yield* db.transaction((tx) =>
       Effect.gen(function* () {
+        yield* tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${userId})::bigint)`,
+        );
         const [existing] = yield* tx
           .select({
             accountId: epicAccounts.accountId,
             sealed: epicAccounts.sealed,
           })
           .from(epicAccounts)
-          .where(eq(epicAccounts.userId, userId));
+          .where(eq(epicAccounts.userId, userId))
+          .for("update");
+        yield* tx
+          .update(epicLogins)
+          .set({ state: "cancelled" })
+          .where(
+            and(
+              eq(epicLogins.userId, userId),
+              inArray(epicLogins.state, activeStates),
+            ),
+          );
         if (existing === undefined) return;
         yield* tx.insert(epicRevocations).values({
           userId,
@@ -167,11 +219,15 @@ export const unlink = (userId: string): Effect.Effect<void, never, Db> =>
 
 /**
  * Просит синхронизацию библиотеки Epic прямо сейчас (кнопка «Обновить»,
- * `epic.refresh`): ставит `syncRequestedAt = now`, если запрос ещё не стоит
- * и библиотека не обновлялась в последние `REFRESH_COOLDOWN` (защита от
- * повторных кликов — фоновый цикл снимет запрос сам, когда синхронизация
- * пройдёт). Аккаунта нет или он не в состоянии `ok` — вызывающий
- * (`epic/rpc.ts`) это уже проверил, здесь просто `0` затронутых строк.
+ * `epic.refresh`): ставит `syncRequestedAt = now`, если аккаунт в состоянии
+ * `ok` (M5, «fix round 1» — `relink`-аккаунт просить синхронизацию не может,
+ * его refresh-токен уже протух/отозван, синхронизировать нечем), запрос ещё
+ * не стоит и библиотека не обновлялась в последние `REFRESH_COOLDOWN`
+ * (защита от повторных кликов — фоновый цикл снимет запрос сам, когда
+ * синхронизация пройдёт). Аккаунта нет вовсе или он не в состоянии `ok` —
+ * вызывающий (`epic/rpc.ts`) отдельно возвращает `EpicNotLinked` до вызова
+ * этой функции; здесь условие `state = 'ok'` — вторая, независимая от
+ * вызывающего код гарантия (защита от будущих мест вызова, не только текущего).
  */
 export const requestRefresh = (
   userId: string,
@@ -185,6 +241,7 @@ export const requestRefresh = (
       .where(
         and(
           eq(epicAccounts.userId, userId),
+          eq(epicAccounts.state, "ok"),
           isNull(epicAccounts.syncRequestedAt),
           or(
             isNull(epicAccounts.syncedAt),
