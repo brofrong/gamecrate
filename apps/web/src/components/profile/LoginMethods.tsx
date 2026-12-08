@@ -5,14 +5,30 @@ import {
   canUnlink,
   type AuthProviders,
   type CurrentUserShape,
+  type EpicStatus,
   type LoginProviderId,
 } from "@cg/rpc";
 import { useState } from "react";
+import {
+  EpicLoginDialog,
+  type EpicLoginDialogComponent,
+} from "@/components/EpicLogin";
 import {
   SteamQrLogin,
   SteamQrLoginDialog,
   type SteamQrLoginComponent,
 } from "@/components/SteamQrLogin";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 
 export interface LinkedAccount {
@@ -53,6 +69,9 @@ const isConfigured = (
   return providers.telegram;
 };
 
+/** Статус Epic по умолчанию — магазин выключен, строка «Epic Games» не показывается. */
+const EPIC_STATUS_DISABLED: EpicStatus = { enabled: false, account: null };
+
 export function LoginMethods({
   user,
   accounts,
@@ -62,6 +81,10 @@ export function LoginMethods({
   onSteamDone,
   busy,
   QrLogin = SteamQrLogin,
+  epicStatus = EPIC_STATUS_DISABLED,
+  onEpicUnlink = () => {},
+  onEpicRefresh = () => {},
+  EpicLogin = EpicLoginDialog,
 }: {
   user: CurrentUserShape;
   accounts: ReadonlyArray<LinkedAccount>;
@@ -72,8 +95,16 @@ export function LoginMethods({
   onSteamDone: () => void;
   busy: string | null;
   QrLogin?: SteamQrLoginComponent;
+  /** Включён ли магазин Epic Games и привязанный аккаунт игрока (строка «Epic Games»). */
+  epicStatus?: EpicStatus | undefined;
+  /** «Отключить» после подтверждения. */
+  onEpicUnlink?: () => void;
+  /** «Обновить библиотеку». */
+  onEpicRefresh?: () => void;
+  EpicLogin?: EpicLoginDialogComponent;
 }) {
   const [steamOpen, setSteamOpen] = useState(false);
+  const [epicOpen, setEpicOpen] = useState(false);
   return (
     <div className="grid gap-2">
       {ORDER.filter(
@@ -128,6 +159,74 @@ export function LoginMethods({
           </div>
         );
       })}
+      {epicStatus.enabled && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border px-4 py-3">
+          <p className="text-sm">
+            Epic Games —{" "}
+            {epicStatus.account === null
+              ? "не привязан"
+              : epicStatus.account.state === "relink"
+                ? `нужна повторная привязка · ${epicStatus.account.displayName}`
+                : `привязан · ${epicStatus.account.displayName}`}
+          </p>
+          <div className="flex items-center gap-2">
+            {epicStatus.account === null ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEpicOpen(true)}
+              >
+                Подключить
+              </Button>
+            ) : epicStatus.account.state === "relink" ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEpicOpen(true)}
+              >
+                Переподключить
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy === "epic" || epicStatus.account.syncing}
+                  onClick={onEpicRefresh}
+                >
+                  Обновить библиотеку
+                </Button>
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy === "epic"}
+                    >
+                      Отключить
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Отключить Epic Games?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        Библиотека Epic перестанет быть доступна в GameCrate,
+                        пока вы не подключите аккаунт заново.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Отмена</AlertDialogCancel>
+                      <AlertDialogAction onClick={onEpicUnlink}>
+                        Отключить
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </>
+            )}
+          </div>
+        </div>
+      )}
       <SteamQrLoginDialog
         open={steamOpen}
         title="Подключите Steam"
@@ -138,6 +237,7 @@ export function LoginMethods({
         onClose={() => setSteamOpen(false)}
         QrLogin={QrLogin}
       />
+      <EpicLogin open={epicOpen} onClose={() => setEpicOpen(false)} />
     </div>
   );
 }

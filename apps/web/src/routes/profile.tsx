@@ -1,5 +1,5 @@
 // `/profile`: способы входа, смена почты, выход — для вошедшего пользователя.
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { LoginProviderId } from "@cg/rpc";
 import { createRoute, Navigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
@@ -19,7 +19,16 @@ import { ServerUnreachable } from "@/components/ServerUnreachable";
 import { authErrorMessage } from "@/lib/authErrors";
 import { isDesktop } from "@/lib/desktop";
 import { useStalled } from "@/lib/useStalled";
-import { meAtom, providersAtom, resultErrorTag } from "@/rpc";
+import {
+  epicStatusAtom,
+  meAtom,
+  providersAtom,
+  refreshEpicArgs,
+  refreshEpicAtom,
+  resultErrorTag,
+  unlinkEpicArgs,
+  unlinkEpicAtom,
+} from "@/rpc";
 import { rootRoute } from "./__root";
 
 /**
@@ -51,6 +60,9 @@ function ProfilePage() {
   const me = useAtomValue(meAtom);
   const reloadMe = useAtomRefresh(meAtom);
   const providersResult = useAtomValue(providersAtom);
+  const epicStatusResult = useAtomValue(epicStatusAtom);
+  const unlinkEpicCall = useAtomSet(unlinkEpicAtom, { mode: "promiseExit" });
+  const refreshEpicCall = useAtomSet(refreshEpicAtom, { mode: "promiseExit" });
   const { error } = profileRoute.useSearch();
   const [accounts, setAccounts] = useState<ReadonlyArray<LinkedAccount> | null>(
     null,
@@ -78,6 +90,9 @@ function ProfilePage() {
   const providers = AsyncResult.isSuccess(providersResult)
     ? pageProviders(providersResult.value)
     : undefined;
+  const epicStatus = AsyncResult.isSuccess(epicStatusResult)
+    ? epicStatusResult.value
+    : undefined;
   const unreachable =
     AsyncResult.isFailure(me) ||
     AsyncResult.isFailure(providersResult) ||
@@ -93,6 +108,18 @@ function ProfilePage() {
     void handleUnlink(account, { reloadAccounts, reloadMe }).finally(() =>
       setBusy(null),
     );
+  };
+
+  /** «Отключить» Epic Games; `unlink.reactivityKeys` сами обновят `epicStatusAtom`. */
+  const onEpicUnlink = () => {
+    setBusy("epic");
+    void unlinkEpicCall(unlinkEpicArgs).finally(() => setBusy(null));
+  };
+
+  /** «Обновить библиотеку»; `reactivityKeys` сами обновят `epicStatusAtom` и `libraryAtom`. */
+  const onEpicRefresh = () => {
+    setBusy("epic");
+    void refreshEpicCall(refreshEpicArgs).finally(() => setBusy(null));
   };
 
   const retry = () => {
@@ -124,6 +151,9 @@ function ProfilePage() {
                   reloadMe();
                 }}
                 busy={busy}
+                epicStatus={epicStatus}
+                onEpicUnlink={onEpicUnlink}
+                onEpicRefresh={onEpicRefresh}
               />
             )}
             {!isDesktop() && (

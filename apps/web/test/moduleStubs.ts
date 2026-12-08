@@ -15,6 +15,7 @@ const queryFamily = () => Atom.family((_key: unknown) => query());
 const mutation = () => Atom.fn((_arg: unknown) => Effect.succeed(undefined));
 
 const libraryKeys = ["library"] as const;
+const epicKeys = ["epic"] as const;
 const sessionKeys = ["session"] as const;
 const settingsKeys = ["settings"] as const;
 const adminKeys = ["admin"] as const;
@@ -50,6 +51,17 @@ export const rpcStub = () => ({
   stopSessionAtom: mutation(),
   startSteamLoginAtom: mutation(),
   steamLoginStatusAtom: mutation(),
+  epicStatusAtom: query(),
+  startEpicLoginAtom: mutation(),
+  epicLoginStatusAtom: mutation(),
+  cancelEpicLoginAtom: mutation(),
+  unlinkEpicAtom: mutation(),
+  unlinkEpicArgs: { payload: undefined, reactivityKeys: epicKeys },
+  refreshEpicAtom: mutation(),
+  refreshEpicArgs: {
+    payload: undefined,
+    reactivityKeys: [...epicKeys, ...libraryKeys],
+  },
   sessionSettingsAtom: query(),
   updateSessionSettingsAtom: mutation(),
   updateSessionSettingsArgs: (payload: unknown) => ({
