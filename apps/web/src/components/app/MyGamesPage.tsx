@@ -269,6 +269,11 @@ export function MyGamesPage() {
     AsyncResult.isSuccess(library) && library.value._tag === "Ready"
       ? library.value
       : undefined;
+  // Состояние Epic несут обе формы библиотеки: и при закрытом профиле Steam
+  // (`Private`) игры EGS под повторной привязкой уходят в свой раздел.
+  const libraryEpic = AsyncResult.isSuccess(library)
+    ? library.value.epic
+    : undefined;
 
   const hasRecent =
     filters.q.trim().length === 0 &&
@@ -304,7 +309,7 @@ export function MyGamesPage() {
       )}
       {applyFilters(entries, filters, {
         steamProfile,
-        epic: readyLibrary?.epic,
+        epic: libraryEpic,
       }).map((group) => (
         <GameSection
           key={`${group.section}:${filtersKey}`}
@@ -360,7 +365,7 @@ export function MyGamesPage() {
         onApply={onFiltersChange}
         onClose={() => setSheetOpen(false)}
         countFor={(f) =>
-          countMatching(entries, f, { steamProfile, epic: readyLibrary?.epic })
+          countMatching(entries, f, { steamProfile, epic: libraryEpic })
         }
       />
 

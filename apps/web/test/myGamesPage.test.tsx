@@ -783,6 +783,43 @@ describe("панель Epic Games на MyGamesPage", () => {
     ).toBeTruthy();
   });
 
+  it("закрытый Steam-профиль и повторная привязка Epic — EGS-игры в разделе «Нужно переподключить Epic»", async () => {
+    const egsEntry = entry({
+      appId: 1800000002,
+      name: "Control",
+      cloud: { _tag: "Ready" },
+      coverUrl: "",
+    });
+    renderMyGames("/app", {
+      library: {
+        _tag: "Private",
+        entries: [egsEntry],
+        epic: { state: "relink", syncing: false },
+      },
+      epicStatus: {
+        enabled: true,
+        account: {
+          displayName: "Player",
+          state: "relink",
+          syncedAt: null,
+          syncing: false,
+        },
+      },
+    });
+    expect(
+      await screen.findByText("Откройте „Сведения об играх“"),
+    ).toBeTruthy();
+    const heading = screen.getByRole("heading", {
+      name: /^Нужно переподключить Epic/,
+    });
+    const section = heading.closest("section");
+    expect(section).toBeTruthy();
+    expect(
+      within(section!).getByRole("link", { name: "Игра: Control" }),
+    ).toBeTruthy();
+    expect(within(section!).getByText("нужна повторная привязка")).toBeTruthy();
+  });
+
   it("пустая библиотека Steam-пользователя — обычная подпись, даже если Epic включён", async () => {
     renderMyGames("/app", {
       library: ready([], { syncedAt: "2026-10-23T10:00:00.000Z" }),
