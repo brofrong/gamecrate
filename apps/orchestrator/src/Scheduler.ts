@@ -33,6 +33,7 @@ import {
   type OwnGamePackage,
   type ProfileRef,
   accessDeniedReason,
+  STREAM_ACCESS_CAPABILITY,
 } from "@cg/rpc";
 import {
   and,
@@ -76,6 +77,8 @@ interface Placement {
     readonly appId: number;
     readonly stateSince: Date;
     readonly agentSeenAt: Date | null;
+    /** Токен владельца для Selkies (задача «Ссылка на сессию»), или `null`. */
+    readonly streamToken: string | null;
   };
   readonly workerId: string;
   readonly slot: number;
@@ -219,6 +222,7 @@ const lockQueueHead = (where: SQL, limit = 1) =>
         agentSeenAt: sessions.agentSeenAt,
         reservedWorkerId: sessions.reservedWorkerId,
         reservedSlot: sessions.reservedSlot,
+        streamToken: sessions.streamToken,
         userBlocked,
       })
       .from(sessions)
@@ -894,6 +898,12 @@ export const tick = (now: Date) =>
         exchangeCode = code.success;
       }
 
+      // Токен владельца шлём только агенту со способностью stream-access
+      // (задача «Ссылка на сессию») — старый агент её не понимает и всё равно
+      // игнорирует это поле, но лучше не раскрывать токен лишний раз.
+      const hasStreamAccess = (hub.info(workerId)?.capabilities ?? []).includes(
+        STREAM_ACCESS_CAPABILITY,
+      );
       // Вход, посеянный до сброса админом, устарел: не отправляем и забываем.
       // Своя игра и игра EGS не входят в Steam (`steamLoginResetAt` для них
       // всегда `null`, см. `placeOne`) — эта ветка для них не выполняется.
@@ -931,6 +941,10 @@ export const tick = (now: Date) =>
             displayName: egs.displayName,
           },
         }),
+        ...(session.streamToken !== null &&
+          hasStreamAccess && {
+            streamToken: Redacted.make(session.streamToken),
+          }),
       });
       if (sent) {
         placed++;

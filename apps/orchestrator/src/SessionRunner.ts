@@ -19,6 +19,7 @@ import {
 } from "./lifecycle";
 import * as MetricsRepo from "./MetricsRepo";
 import * as SessionRepo from "./SessionRepo";
+import * as StreamAccess from "./StreamAccess";
 
 /** Период таймеров сессий. */
 export const RUNNER_INTERVAL = "5 seconds";
@@ -100,6 +101,14 @@ const make = (options: SessionRunnerOptions) =>
 
     const withDb = <A, E>(effect: Effect.Effect<A, E, Db>) =>
       Effect.provideService(effect, Db, db);
+
+    /** Как `withDb`, но и `AgentHub` — для `StreamAccess.syncAccess` на тике. */
+    const withAccess = <A, E>(effect: Effect.Effect<A, E, Db | AgentHub>) =>
+      Effect.provideService(
+        Effect.provideService(effect, Db, db),
+        AgentHub,
+        hub,
+      );
 
     /** Попросить агента погасить контейнер; не подключён — повторим на тике. */
     const sendStop = (workerId: string | null, sessionId: string) =>
@@ -301,7 +310,12 @@ const make = (options: SessionRunnerOptions) =>
     const handle: SessionRunnerShape["handle"] = (event, now) => {
       switch (event._tag) {
         case "Connected":
-          return reconcile(event.workerId, event.running, now).pipe(
+          // Прежнее соединение могло потерять `SetStreamAccess` — следующий
+          // тик пошлёт таблицу доступа заново всем активным сессиям воркера.
+          return Effect.gen(function* () {
+            yield* withDb(SessionRepo.resetAccessApplied(event.workerId));
+            yield* reconcile(event.workerId, event.running, now);
+          }).pipe(
             logFailure("Agent reconnect reconciliation failed", {
               workerId: event.workerId,
             }),
@@ -321,6 +335,7 @@ const make = (options: SessionRunnerOptions) =>
                     workerId,
                     report.sessionId,
                     report.streamUrl,
+                    report.protected === true,
                   ),
                 );
               case "GameState":
@@ -458,14 +473,22 @@ const make = (options: SessionRunnerOptions) =>
                 // Удаление игры к сессиям не относится (обработка — не здесь).
                 return Effect.void;
               case "StreamAccessApplied":
-              case "StreamAccessFailed":
-                // TODO(задача со стороны оркестратора): записать
-                // access_applied_version / разобрать отказ. Ветка-заглушка —
-                // только чтобы switch по AgentReport остался исчерпывающим.
-                return Effect.logWarning(
-                  "Stream access report received, orchestrator side not implemented yet",
-                  { workerId, tag: report._tag, version: report.version },
+                return withDb(
+                  SessionRepo.markAccessApplied(
+                    workerId,
+                    report.sessionId,
+                    report.version,
+                  ),
                 );
+              case "StreamAccessFailed":
+                // Ничего не пишем: `access_applied_version` остаётся прежним,
+                // следующий тик/уведомление пошлют таблицу снова.
+                return Effect.logWarning("Stream access rejected by agent", {
+                  workerId,
+                  sessionId: report.sessionId,
+                  version: report.version,
+                  reason: report.reason,
+                });
             }
           })();
           return effect.pipe(
@@ -502,6 +525,12 @@ const make = (options: SessionRunnerOptions) =>
         for (const session of stopping)
           if (!stopSent.has(session.id))
             yield* sendStop(session.workerId, session.id);
+
+        // Таблица доступа к стриму (задача «Ссылка на сессию»): пересчёт и
+        // отправка всем ожидающим сессиям, не только изменившимся — на случай
+        // пропущенного уведомления (`StreamAccessListener`) или если агент
+        // подтвердил версию, но потом переподключился без `Connected`-сброса.
+        yield* withAccess(StreamAccess.syncAccess());
       }).pipe(logFailure("Session runner tick failed"));
 
     return { handle, tick } satisfies SessionRunnerShape;

@@ -315,6 +315,7 @@ export const connectWorker = (
     readonly library?: ReadonlyArray<number>;
     readonly steamClient?: boolean;
     readonly egs?: boolean;
+    readonly capabilities?: ReadonlyArray<string>;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -349,6 +350,7 @@ export const connectWorker = (
       slots,
       udpPortBase: 59000,
       roles,
+      ...(opts.capabilities !== undefined && { capabilities: opts.capabilities }),
     });
   });
 
@@ -405,6 +407,12 @@ export const insertSession = (values: {
   agentSeenAt?: Date;
   stopRequestedAt?: Date;
   queuePriority?: number;
+  streamUrl?: string;
+  streamToken?: string;
+  streamProtected?: boolean;
+  accessVersion?: number;
+  accessAppliedVersion?: number | null;
+  shareCode?: string;
 }) =>
   Effect.gen(function* () {
     const db = yield* Db;

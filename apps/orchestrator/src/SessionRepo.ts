@@ -5,6 +5,7 @@ import {
   Db,
   playSegments,
   profiles,
+  sessionGuests,
   sessionLimit,
   sessionStageMarks,
   sessionStages,
@@ -39,7 +40,9 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   notInArray,
+  or,
   sql,
 } from "drizzle-orm";
 import { Effect, Schema } from "effect";
@@ -381,10 +384,17 @@ export const recordHeartbeat = (
  * `running` при переподключении) — предупреждение в логе, ничего не меняется:
  * api проксирует браузер на этот адрес, подделанный адрес был бы SSRF.
  */
+/**
+ * `streamProtected` — есть только в отчёте `StreamReady` (режим Selkies
+ * узнаёт сам агент), а не при сверке по списку `running` переподключившегося
+ * агента (`reconcile`): там поля нет, и колонка `stream_protected` не трогается
+ * (не затираем её `false` при каждом переподключении).
+ */
 export const setStreamUrl = (
   workerId: string,
   sessionId: string,
   streamUrl: string,
+  streamProtected?: boolean,
 ) =>
   Effect.gen(function* () {
     if (!isSessionStreamUrl(sessionId, streamUrl)) {
@@ -398,7 +408,10 @@ export const setStreamUrl = (
     const db = yield* Db;
     yield* db
       .update(sessions)
-      .set({ streamUrl: sessionStreamUrl(sessionId) })
+      .set({
+        streamUrl: sessionStreamUrl(sessionId),
+        ...(streamProtected !== undefined && { streamProtected }),
+      })
       .where(
         and(
           eq(sessions.id, sessionId),
@@ -406,6 +419,152 @@ export const setStreamUrl = (
           isActive,
         ),
       );
+  });
+
+/** Гость сессии, не выгнанный (`kicked_at is null`) — ряд таблицы доступа Selkies. */
+export interface PendingGuest {
+  readonly streamToken: string;
+  readonly slot: number | null;
+  readonly mkControl: boolean;
+}
+
+/** Сессия, ждущая отправки таблицы доступа Selkies агенту (`StreamAccess.syncAccess`). */
+export interface PendingAccess {
+  readonly sessionId: string;
+  readonly workerId: string;
+  readonly version: number;
+  readonly streamToken: string;
+  readonly shareActive: boolean;
+  readonly guests: ReadonlyArray<PendingGuest>;
+}
+
+/**
+ * Активные сессии с ещё не доставленной (или устаревшей) таблицей доступа:
+ * ссылка на стрим выпущена (`stream_url` записан, `stream_protected` — Selkies
+ * реально в защищённом режиме, подтвердил агент отчётом `StreamReady`),
+ * владелец имеет токен (`stream_token`), и `access_applied_version` агента
+ * либо не известен (`null`), либо отстаёт от `access_version` (писатель —
+ * `share.*`/`guest.kick`/`guest.mkControl`, задача 2). `sessionId` — сузить до
+ * одной сессии (слушатель `session_access_changed`); без него — полный
+ * пересчёт (тик `SessionRunner`). `shareActive` — действует ли ссылка
+ * (`share_code` не `null`); выгнанные гости (`kicked_at`) не возвращаются.
+ */
+export const pendingAccess = (
+  sessionId?: string,
+): Effect.Effect<ReadonlyArray<PendingAccess>, never, Db> =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const rows = yield* db
+      .select({
+        sessionId: sessions.id,
+        workerId: sessions.workerId,
+        version: sessions.accessVersion,
+        streamToken: sessions.streamToken,
+        shareCode: sessions.shareCode,
+      })
+      .from(sessions)
+      .where(
+        and(
+          isActive,
+          isNotNull(sessions.workerId),
+          isNotNull(sessions.streamUrl),
+          eq(sessions.streamProtected, true),
+          isNotNull(sessions.streamToken),
+          or(
+            isNull(sessions.accessAppliedVersion),
+            lt(sessions.accessAppliedVersion, sessions.accessVersion),
+          ),
+          ...(sessionId !== undefined ? [eq(sessions.id, sessionId)] : []),
+        ),
+      )
+      .pipe(Effect.orDie);
+    const pending = rows.flatMap((row) => {
+      if (row.workerId === null || row.streamToken === null) return [];
+      return [
+        {
+          sessionId: row.sessionId,
+          workerId: row.workerId,
+          version: row.version,
+          streamToken: row.streamToken,
+          shareActive: row.shareCode !== null,
+        },
+      ];
+    });
+    if (pending.length === 0) return [];
+    const guestRows = yield* db
+      .select({
+        sessionId: sessionGuests.sessionId,
+        streamToken: sessionGuests.streamToken,
+        slot: sessionGuests.slot,
+        mkControl: sessionGuests.mkControl,
+      })
+      .from(sessionGuests)
+      .where(
+        and(
+          inArray(
+            sessionGuests.sessionId,
+            pending.map((p) => p.sessionId),
+          ),
+          isNull(sessionGuests.kickedAt),
+        ),
+      )
+      .pipe(Effect.orDie);
+    const guestsBySession = new Map<string, PendingGuest[]>();
+    for (const guest of guestRows) {
+      const list = guestsBySession.get(guest.sessionId) ?? [];
+      list.push({
+        streamToken: guest.streamToken,
+        slot: guest.slot,
+        mkControl: guest.mkControl,
+      });
+      guestsBySession.set(guest.sessionId, list);
+    }
+    return pending.map((p) => ({
+      ...p,
+      guests: guestsBySession.get(p.sessionId) ?? [],
+    }));
+  });
+
+/**
+ * Отметить, что агент применил таблицу доступа версии `version` («apply-at-
+ * least»): `access_applied_version = greatest(coalesce(applied, -1), version)`
+ * — более новый отчёт из прежнего соединения, пришедший после только что
+ * отправленной свежей версии, не откатывает запись назад.
+ */
+export const markAccessApplied = (
+  workerId: string,
+  sessionId: string,
+  version: number,
+) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db
+      .update(sessions)
+      .set({
+        accessAppliedVersion: sql`greatest(coalesce(${sessions.accessAppliedVersion}, -1), ${version})`,
+      })
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          eq(sessions.workerId, workerId),
+          isActive,
+        ),
+      );
+  });
+
+/**
+ * Забыть, какую версию таблицы доступа подтвердил этот воркер (переподключение
+ * — прежнее соединение могло потерять `SetStreamAccess`, `SessionRunner.handle`
+ * вызывает перед `reconcile`): следующий `syncAccess` пошлёт таблицу заново
+ * всем активным сессиям воркера, у которых есть ссылка.
+ */
+export const resetAccessApplied = (workerId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db
+      .update(sessions)
+      .set({ accessAppliedVersion: null })
+      .where(and(eq(sessions.workerId, workerId), isActive));
   });
 
 /**

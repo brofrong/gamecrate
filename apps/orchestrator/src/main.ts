@@ -21,6 +21,7 @@ import { QUEUE_REFRESH_INTERVAL, refreshQueue } from "./QueueSnapshot";
 import { RelayServer } from "./relay";
 import * as Scheduler from "./Scheduler";
 import { SessionRunner } from "./SessionRunner";
+import { StreamAccessListener } from "./StreamAccess";
 import { SteamLoginRunner, SteamQr } from "./SteamLoginRunner";
 import { SteamLoginSeeds } from "./SteamLoginSeeds";
 import { Tunnels } from "./Tunnels";
@@ -108,6 +109,7 @@ const Sessions = Layer.mergeAll(
   SteamLoginRunner.layer.pipe(Layer.provide(SteamQr.live)),
   EpicRunner.layer.pipe(Layer.provide(EpicTokensLayer), Layer.provide(EpicClientLayer)),
   CloudScaler.layer,
+  StreamAccessListener.layer,
 );
 
 // `Layer.provide(Sessions)` строит ведение сессий раньше HTTP-сервера: раннер,

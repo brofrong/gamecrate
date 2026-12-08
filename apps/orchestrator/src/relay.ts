@@ -25,6 +25,7 @@ import {
   encodeTunnelControl,
   decodeTunnelControl,
   isSessionId,
+  maskStreamToken,
   pipeFrames,
   RELAY_SECRET_HEADER,
   readStreamBody,
@@ -399,12 +400,15 @@ const relayFailed = (sessionId: string, workerId: string) => (error: unknown) =>
     Effect.logWarning("Relay to session stream failed", {
       sessionId,
       workerId,
+      // `message`/`String(error)` может нести URL с `token=` (личный токен
+      // Selkies гостя/владельца, спека «Ссылка на сессию») — маскируем перед
+      // логом, как прокси/агент маскируют его в своих логах.
       cause:
         error instanceof RelayFailure
-          ? error.message
+          ? maskStreamToken(error.message)
           : error instanceof TunnelError
-            ? error.reason
-            : String(error),
+            ? maskStreamToken(error.reason)
+            : maskStreamToken(String(error)),
     }),
     error instanceof TunnelError && error.reason === "Limit"
       ? tooManyTunnels()

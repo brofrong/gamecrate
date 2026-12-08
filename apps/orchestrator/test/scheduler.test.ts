@@ -25,7 +25,7 @@ import type {
   CloudSettings,
   WorkerHardware,
 } from "@cg/rpc";
-import { defaultCloudSettings } from "@cg/rpc";
+import { defaultCloudSettings, STREAM_ACCESS_CAPABILITY } from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import { Effect, Redacted } from "effect";
 import * as InstallRepo from "../src/InstallRepo";
@@ -353,8 +353,16 @@ describe("scheduler: tariff queue priority (спека 2026-11-10 §5)", () => {
         yield* seedUsers("u-b", "u-a");
         yield* connectWorker(fake, "w1", 1);
         // «b» вставлена первой — без сортировки по id Postgres отдал бы её.
-        yield* insertSession({ id: "s-b", userId: "u-b", createdAt: at(t0, -10) });
-        yield* insertSession({ id: "s-a", userId: "u-a", createdAt: at(t0, -10) });
+        yield* insertSession({
+          id: "s-b",
+          userId: "u-b",
+          createdAt: at(t0, -10),
+        });
+        yield* insertSession({
+          id: "s-a",
+          userId: "u-a",
+          createdAt: at(t0, -10),
+        });
 
         yield* Scheduler.tick(t0);
 
@@ -1128,6 +1136,75 @@ describe("scheduler: tariff limits (Task 8)", () => {
         expect(
           sent.command._tag === "StartSession" ? sent.command.display : null,
         ).toEqual({ width: 1280, height: 720 });
+      }),
+    ));
+});
+
+describe("scheduler: StartSession streamToken (задача «Ссылка на сессию»)", () => {
+  it("StartSession carries streamToken only to an agent with the stream-access capability", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1, {
+          capabilities: [STREAM_ACCESS_CAPABILITY],
+        });
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          createdAt: at(t0, -5),
+          streamToken: "owner-token",
+        });
+
+        yield* Scheduler.tick(t0);
+
+        const sent = fake.sent[0]!;
+        expect(sent.command._tag).toBe("StartSession");
+        expect(
+          sent.command._tag === "StartSession"
+            ? Redacted.value(sent.command.streamToken!)
+            : undefined,
+        ).toBe("owner-token");
+      }),
+    ));
+
+  it("an agent without the capability and a session without stream_token get no streamToken field", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u1", "u2");
+        // Старый агент: вообще без списка способностей.
+        yield* connectWorker(fake, "w-old", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          createdAt: at(t0, -5),
+          streamToken: "owner-token",
+        });
+
+        yield* Scheduler.tick(t0);
+
+        expect("streamToken" in fake.sent[0]!.command).toBe(false);
+
+        fake.sent.length = 0;
+        // Агент со способностью, но сессия без ссылки (`stream_token` не записан).
+        yield* connectWorker(fake, "w-new", 1, {
+          capabilities: [STREAM_ACCESS_CAPABILITY],
+        });
+        yield* insertSession({
+          id: "s2",
+          userId: "u2",
+          createdAt: at(t0, -5),
+        });
+
+        yield* Scheduler.tick(at(t0, 1));
+
+        const sent = fake.sent.find(
+          (s) =>
+            s.command._tag === "StartSession" && s.command.sessionId === "s2",
+        );
+        expect(sent).toBeDefined();
+        expect("streamToken" in sent!.command).toBe(false);
       }),
     ));
 });

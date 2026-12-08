@@ -15,6 +15,7 @@ import {
   userStreamSettings,
   workers,
 } from "@cg/db";
+import { DbTest } from "@cg/db/test";
 import {
   type AgentReport,
   type RunningSession,
@@ -22,10 +23,11 @@ import {
   accessDeniedReason,
   defaultSessionSettings,
   sessionSettingsKey,
+  STREAM_ACCESS_CAPABILITY,
 } from "@cg/rpc";
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { Effect, Logger, Redacted, References } from "effect";
-import { type AgentHubEvent } from "../src/AgentHub";
+import { Effect, Layer, Logger, Redacted, References } from "effect";
+import { AgentHub, type AgentHubEvent } from "../src/AgentHub";
 import { failReasons } from "../src/lifecycle";
 import * as Scheduler from "../src/Scheduler";
 import * as SessionRepo from "../src/SessionRepo";
@@ -34,6 +36,7 @@ import {
   SessionRunner,
   lostOnRestartReason,
 } from "../src/SessionRunner";
+import * as StreamAccess from "../src/StreamAccess";
 import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
 import { sentToken } from "./seedKey";
 import {
@@ -42,6 +45,7 @@ import {
   type FakeHub,
   insertSession,
   like,
+  makeFakeHub,
   run,
   seedUsers,
 } from "./support";
@@ -109,6 +113,7 @@ const report = (workerId: string, agentReport: AgentReport): AgentHubEvent => ({
 const connected = (
   workerId: string,
   running: ReadonlyArray<RunningSession>,
+  opts: { readonly capabilities?: ReadonlyArray<string> } = {},
 ): AgentHubEvent => ({
   _tag: "Connected",
   workerId,
@@ -118,6 +123,7 @@ const connected = (
   roles: ["worker"],
   running,
   installs: [],
+  ...(opts.capabilities !== undefined && { capabilities: opts.capabilities }),
 });
 
 describe("scheduler", () => {
@@ -2152,6 +2158,344 @@ describe("stream url pin", () => {
         expect((yield* sessionRow("s1")).streamUrl).toBe(
           "http://cg-session-s1:8080",
         );
+      }),
+    ));
+});
+
+describe("stream access (задача «Ссылка на сессию»)", () => {
+  it("StreamReady protected=true пишет stream_protected = true; без protected — false", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "starting",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+          agentSeenAt: t0,
+        });
+
+        yield* runner.handle(
+          report("w1", {
+            _tag: "StreamReady",
+            sessionId: "s1",
+            streamUrl: "http://cg-session-s1:8080",
+            protected: true,
+          }),
+          at(t0, 1),
+        );
+        expect((yield* sessionRow("s1")).streamProtected).toBe(true);
+
+        // Повторный StreamReady без `protected` переписывает флаг обратно —
+        // пишется явный `report.protected === true`, а не только при первом
+        // включении (иначе переход в незащищённый режим не отразился бы).
+        yield* runner.handle(
+          report("w1", {
+            _tag: "StreamReady",
+            sessionId: "s1",
+            streamUrl: "http://cg-session-s1:8080",
+          }),
+          at(t0, 2),
+        );
+        expect((yield* sessionRow("s1")).streamProtected).toBe(false);
+      }),
+    ));
+
+  it("StreamAccessApplied 5 после 7 оставляет access_applied_version = 7", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "playing",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+          agentSeenAt: t0,
+          accessVersion: 7,
+        });
+
+        yield* runner.handle(
+          report("w1", {
+            _tag: "StreamAccessApplied",
+            sessionId: "s1",
+            version: 7,
+          }),
+          at(t0, 1),
+        );
+        expect((yield* sessionRow("s1")).accessAppliedVersion).toBe(7);
+
+        // Отчёт о старой версии (гонка/повтор доставки) не откатывает назад.
+        yield* runner.handle(
+          report("w1", {
+            _tag: "StreamAccessApplied",
+            sessionId: "s1",
+            version: 5,
+          }),
+          at(t0, 2),
+        );
+        expect((yield* sessionRow("s1")).accessAppliedVersion).toBe(7);
+      }),
+    ));
+
+  it("Connected сбрасывает access_applied_version сессий этого сервера, следующий тик снова шлёт SetStreamAccess", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1, {
+          capabilities: [STREAM_ACCESS_CAPABILITY],
+        });
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "playing",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+          agentSeenAt: t0,
+          streamUrl: "http://cg-session-s1:8080",
+          streamToken: "owner-token",
+          streamProtected: true,
+          accessVersion: 1,
+          accessAppliedVersion: 1,
+        });
+
+        // Переподключение агента (например, после перезапуска контейнера
+        // Selkies) могло потерять предыдущую `SetStreamAccess` — сброс
+        // `access_applied_version`, чтобы следующий тик отправил её снова.
+        // `running` несёт эту же сессию, иначе `reconcile` счёл бы её
+        // потерянной и завалил сессию.
+        yield* runner.handle(
+          connected("w1", [
+            {
+              sessionId: "s1",
+              slot: 0,
+              streamUrl: "http://cg-session-s1:8080",
+              gameRunning: true,
+            },
+          ]),
+          at(t0, 1),
+        );
+        expect((yield* sessionRow("s1")).accessAppliedVersion).toBeNull();
+
+        yield* runner.tick(at(t0, 2));
+        const sent = fake.sent.find(
+          (s) =>
+            s.command._tag === "SetStreamAccess" &&
+            s.command.sessionId === "s1",
+        );
+        expect(sent).toBeDefined();
+        expect(
+          sent!.command._tag === "SetStreamAccess"
+            ? sent!.command.version
+            : undefined,
+        ).toBe(1);
+      }),
+    ));
+
+  it("тик шлёт SetStreamAccess с полной таблицей и текущей версией; при applied == version — не шлёт", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1, {
+          capabilities: [STREAM_ACCESS_CAPABILITY],
+        });
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "playing",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+          agentSeenAt: t0,
+          streamUrl: "http://cg-session-s1:8080",
+          streamToken: "owner-token",
+          streamProtected: true,
+          accessVersion: 3,
+        });
+
+        yield* runner.tick(at(t0, 1));
+        const sent = fake.sent.find(
+          (s) => s.command._tag === "SetStreamAccess",
+        );
+        expect(sent).toBeDefined();
+        like(sent!.command, {
+          _tag: "SetStreamAccess",
+          sessionId: "s1",
+          version: 3,
+          tokens: [{ role: "controller", slot: 1, mkControl: true }],
+        });
+
+        // Агент подтвердил ровно текущую версию — повторный тик больше ничего
+        // не шлёт (`pendingAccess` её больше не возвращает).
+        yield* runner.handle(
+          report("w1", {
+            _tag: "StreamAccessApplied",
+            sessionId: "s1",
+            version: 3,
+          }),
+          at(t0, 2),
+        );
+        fake.sent.length = 0;
+        yield* runner.tick(at(t0, 3));
+        expect(
+          fake.sent.some((s) => s.command._tag === "SetStreamAccess"),
+        ).toBe(false);
+      }),
+    ));
+
+  it("серверу без способности stream-access не шлёт SetStreamAccess", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "playing",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+          agentSeenAt: t0,
+          streamUrl: "http://cg-session-s1:8080",
+          streamToken: "owner-token",
+          streamProtected: true,
+          accessVersion: 1,
+        });
+
+        yield* runner.tick(at(t0, 1));
+        expect(
+          fake.sent.some((s) => s.command._tag === "SetStreamAccess"),
+        ).toBe(false);
+      }),
+    ));
+
+  it("UPDATE access_version → SetStreamAccess без ожидания тика (слушатель)", () => {
+    const fake = makeFakeHub();
+    return Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const t0 = new Date();
+          yield* seedUsers("u1");
+          yield* connectWorker(fake, "w1", 1, {
+            capabilities: [STREAM_ACCESS_CAPABILITY],
+          });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            state: "playing",
+            workerId: "w1",
+            slot: 0,
+            stateSince: t0,
+            agentSeenAt: t0,
+            streamUrl: "http://cg-session-s1:8080",
+            streamToken: "owner-token",
+            streamProtected: true,
+            accessVersion: 1,
+          });
+
+          const db = yield* Db;
+          yield* db
+            .update(sessions)
+            .set({ accessVersion: 2 })
+            .where(eq(sessions.id, "s1"));
+
+          // `StreamAccessListener` слушает `session_access_changed` в своём
+          // соединении — ждём не тик раннера (5 с), а срабатывание триггера БД.
+          yield* Effect.sleep("500 millis");
+
+          const sent = fake.sent.find(
+            (s) =>
+              s.command._tag === "SetStreamAccess" &&
+              s.command.sessionId === "s1",
+          );
+          expect(sent).toBeDefined();
+          expect(
+            sent!.command._tag === "SetStreamAccess"
+              ? sent!.command.version
+              : undefined,
+          ).toBe(2);
+        }),
+      ).pipe(
+        Effect.provideService(References.MinimumLogLevel, "Error"),
+        Effect.provide(
+          StreamAccess.StreamAccessListener.layer.pipe(
+            Layer.provideMerge(Layer.succeed(AgentHub, fake.hub)),
+            Layer.provideMerge(DbTest),
+          ),
+        ),
+      ),
+    );
+  });
+
+  it("StreamAccessFailed — предупреждение в логе с sessionId и версией", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1, {
+          capabilities: [STREAM_ACCESS_CAPABILITY],
+        });
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "playing",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+          agentSeenAt: t0,
+          accessVersion: 5,
+        });
+
+        const logged: Array<{ level: string; message: unknown }> = [];
+        const capture = Logger.make(({ logLevel, message }) => {
+          logged.push({ level: logLevel, message });
+        });
+        yield* runner
+          .handle(
+            report("w1", {
+              _tag: "StreamAccessFailed",
+              sessionId: "s1",
+              version: 5,
+              reason: "agent rejected table",
+            }),
+            at(t0, 1),
+          )
+          .pipe(
+            Effect.provide(Logger.layer([capture])),
+            Effect.provideService(References.MinimumLogLevel, "Warn"),
+          );
+
+        expect(logged).toEqual([
+          {
+            level: "Warn",
+            message: [
+              "Stream access rejected by agent",
+              {
+                workerId: "w1",
+                sessionId: "s1",
+                version: 5,
+                reason: "agent rejected table",
+              },
+            ],
+          },
+        ]);
       }),
     ));
 });
