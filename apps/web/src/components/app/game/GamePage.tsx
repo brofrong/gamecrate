@@ -18,7 +18,7 @@ import { FactsPanel } from "@/components/app/game/FactsPanel";
 import { GameHero, HeroButton } from "@/components/app/game/GameHero";
 import { KeyValueList } from "@/components/app/game/KeyValueList";
 import { MediaStrip } from "@/components/app/game/MediaStrip";
-import { OwnGamePanel, paragraphs } from "@/components/app/game/OwnGamePanel";
+import { OwnGamePanel, Paragraphs } from "@/components/app/game/OwnGamePanel";
 import { SessionsPanel } from "@/components/app/game/SessionsPanel";
 import { ServerUnreachable } from "@/components/ServerUnreachable";
 import { Button } from "@/components/ui/button";
@@ -60,25 +60,13 @@ function NotFound() {
  * достижений и ссылки на Steam — их у EGS нет.
  */
 function EgsGamePanel({ egs }: { egs: EgsGameInfo }) {
-  const text = egs.description ?? "";
   return (
     <Panel>
       <PanelHeader icon={<BookOpen className="size-4" />} title="Об игре" />
-      {paragraphs(text).length > 0 ? (
-        paragraphs(text).map((paragraph, i) => (
-          <p
-            // Абзацы не переставляются — индекс в ключе безопасен.
-            key={i}
-            className="text-sm leading-relaxed text-[#cfd3e6] first:text-[#eef1ff]"
-          >
-            {paragraph}
-          </p>
-        ))
-      ) : (
-        <p className="text-sm text-[#8a90a8]">
-          Epic Games Store не дал описание этой игры
-        </p>
-      )}
+      <Paragraphs
+        text={egs.description ?? ""}
+        emptyText="Epic Games Store не дал описание этой игры"
+      />
       {egs.developer !== null && (
         <KeyValueList rows={[{ label: "Разработчик", value: egs.developer }]} />
       )}
@@ -107,7 +95,11 @@ export function GamePage({ appId }: { appId: number }) {
   if (!AsyncResult.isSuccess(result)) return <GameSkeleton />;
 
   const game = result.value;
-  const action = game.inLibrary ? cardAction(game, play) : null;
+  // EGS-игру, которую нельзя запустить в GameCrate (спека §2.3, Ruling Z), видно в
+  // библиотеке, но без «Играть»/«Установить» — вместо кнопки причина от Epic.
+  const notRunnable = game.egs?.notRunnable ?? null;
+  const action =
+    game.inLibrary && notRunnable === null ? cardAction(game, play) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -117,7 +109,12 @@ export function GamePage({ appId }: { appId: number }) {
       >
         ← Мои игры
       </Link>
-      <GameHero game={game} action={action} now={now} />
+      <GameHero
+        game={game}
+        action={action}
+        notRunnable={notRunnable}
+        now={now}
+      />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex min-w-0 flex-col gap-6">
           {game.own !== null ? (
@@ -154,6 +151,13 @@ export function GamePage({ appId }: { appId: number }) {
           <div className="px-3 pb-2">
             <HeroButton game={game} action={action} className="w-full" />
           </div>
+        </StickySlot>
+      )}
+      {action === null && notRunnable !== null && (
+        <StickySlot>
+          <p className="px-3 pb-2 text-center text-sm text-[#ffd166]">
+            {notRunnable}
+          </p>
         </StickySlot>
       )}
     </div>

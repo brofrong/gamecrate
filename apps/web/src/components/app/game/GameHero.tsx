@@ -120,14 +120,18 @@ export function HeroButton({
 export function GameHero({
   game,
   action,
+  notRunnable = null,
   now,
 }: {
   game: GameView;
   /** `null` — игры нет в библиотеке пользователя: кнопки нет. */
   action: CardAction | null;
+  /** EGS-игру нельзя запустить в GameCrate — причина вместо кнопки (Ruling Z). */
+  notRunnable?: string | null;
   now: Date;
 }) {
   const [heroFailed, setHeroFailed] = useState(false);
+  const [egsHeroFailed, setEgsHeroFailed] = useState(false);
   const cloud = cloudChip(game.cloud);
   const hours = formatHoursShort(game.playtimeMinutes);
   // У EGS своя картинка шапки (`egs.heroUrl`, запас — обложка записи `coverUrl`) —
@@ -141,10 +145,16 @@ export function GameHero({
   return (
     <header className="relative h-[180px] overflow-hidden rounded-[18px] bg-[#1a1d26] md:h-[280px]">
       {game.egs !== undefined ? (
-        egsHero !== null && (
-          <img src={egsHero} alt="" className="size-full object-cover" />
+        egsHero !== null &&
+        !egsHeroFailed && (
+          <img
+            src={egsHero}
+            alt=""
+            className="size-full object-cover"
+            onError={() => setEgsHeroFailed(true)}
+          />
         )
-      ) : heroFailed || steamHero === null ? (
+      ) : heroFailed ? (
         <img
           src={headerUrl(game.appId)}
           alt=""
@@ -152,7 +162,9 @@ export function GameHero({
         />
       ) : (
         <img
-          src={steamHero}
+          // `steamHero` не бывает `null`, когда `game.egs === undefined` — запасной
+          // `headerUrl` здесь только для типов, на практике недостижим.
+          src={steamHero ?? headerUrl(game.appId)}
           alt=""
           className="size-full object-cover"
           onError={() => setHeroFailed(true)}
@@ -183,8 +195,14 @@ export function GameHero({
             )}
           </div>
         </div>
-        {action !== null && (
+        {action !== null ? (
           <HeroButton game={game} action={action} className="hidden md:flex" />
+        ) : (
+          notRunnable !== null && (
+            <span className="hidden text-sm text-[#ffd166] md:block">
+              {notRunnable}
+            </span>
+          )
         )}
       </div>
     </header>

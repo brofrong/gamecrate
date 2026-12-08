@@ -207,6 +207,23 @@ describe("GameTile", () => {
     expect(cover.src).toBe("https://egs-cdn.example.com/hades-cover.jpg");
     expect(cover.src).not.toContain("steamstatic.com");
   });
+
+  it("EGS без обложки сразу показывает заглушку, не <img src=\"\">", async () => {
+    renderTile(
+      <GameTile
+        game={game({
+          appId: 1800000004,
+          name: "Alan Wake 2",
+          coverUrl: "",
+        })}
+      />,
+    );
+    expect(
+      await screen.findByRole("img", { name: "Alan Wake 2" }),
+    ).toBeTruthy();
+    expect(screen.queryByAltText("Alan Wake 2")).toBeNull();
+    expect(document.querySelector("img")).toBeNull();
+  });
 });
 
 describe("GameSection", () => {

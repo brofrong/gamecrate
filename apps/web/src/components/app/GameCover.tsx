@@ -39,8 +39,11 @@ export function GameCover({
   const [art, setArt] = useState<Art>(() =>
     isEgsAppId(game.appId) ? "cover" : "header",
   );
+  // Пустая `coverUrl` (EGS-игра без обложки) — `<img src="">` не кидает `onError`
+  // (React вообще не ставит атрибут) и застревает без заглушки: сразу на "none".
+  const effectiveArt = art === "cover" && game.coverUrl === "" ? "none" : art;
 
-  if (art === "none") {
+  if (effectiveArt === "none") {
     return (
       <div
         role="img"
@@ -57,7 +60,7 @@ export function GameCover({
 
   return (
     <img
-      src={art === "header" ? headerUrl(game.appId) : game.coverUrl}
+      src={effectiveArt === "header" ? headerUrl(game.appId) : game.coverUrl}
       alt={game.name}
       loading="lazy"
       onError={() => setArt(art === "header" ? "cover" : "none")}

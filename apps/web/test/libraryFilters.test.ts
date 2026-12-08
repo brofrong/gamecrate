@@ -378,9 +378,22 @@ describe("EGS games", () => {
   });
 
   it("counts include EGS games", () => {
-    const portal = entry({ appId: 620, name: "Portal 2" });
-    const game = egs({ appId: 1800000003, name: "Fortnite" });
-    expect(libraryGames([portal, game])).toEqual([portal, game]);
+    // M8: прежняя версия звала `libraryGames` (которая просто не отфильтровывает
+    // чужие записи) и ничего не говорила про реальный счётчик «Показать N игр» —
+    // проверяем сам счёт (`countMatching`), который используют карточки EGS.
+    const portal = entry({
+      appId: 620,
+      name: "Portal 2",
+      cloud: { _tag: "Ready" },
+    });
+    const game = egs({
+      appId: 1800000003,
+      name: "Fortnite",
+      cloud: { _tag: "Ready" },
+    });
+    expect(
+      countMatching([portal, game], DEFAULT_FILTERS, { steamProfile: true }),
+    ).toBe(2);
   });
 
   it("steamCounts не считает игры EGS", () => {

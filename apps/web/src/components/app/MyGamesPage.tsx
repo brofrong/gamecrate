@@ -88,13 +88,10 @@ function EmptyNotice({
   view,
   onRefresh,
   refreshing,
-  epicEnabled,
 }: {
   view: LibraryView & { _tag: "Ready" };
   onRefresh: () => void;
   refreshing: boolean;
-  /** Магазин EGS включён — библиотека может заполниться и без Steam. */
-  epicEnabled: boolean;
 }) {
   if (view.syncedAt === null) {
     return (
@@ -116,22 +113,23 @@ function EmptyNotice({
       <div className="flex size-12 items-center justify-center rounded-full bg-muted">
         <Gamepad2 className="size-6" />
       </div>
-      <p className="text-lg font-medium">
-        {epicEnabled
-          ? "Подключите Steam или Epic Games"
-          : "В библиотеке пока нет игр"}
+      <p className="text-lg font-medium">В библиотеке пока нет игр</p>
+      <p className="text-sm text-muted-foreground">
+        Купленные в Steam игры появятся здесь после обновления.
       </p>
-      {!epicEnabled && (
-        <p className="text-sm text-muted-foreground">
-          Купленные в Steam игры появятся здесь после обновления.
-        </p>
-      )}
     </div>
   );
 }
 
 /** Панель Epic Games в правой колонке — скрыта, пока магазин EGS выключен (`enabled`). */
-function EpicPanel({ status }: { status: EpicStatus }) {
+function EpicPanel({
+  status,
+  syncing,
+}: {
+  status: EpicStatus;
+  /** `library.epic.syncing` — `epicStatusAtom` на этой странице не перезапрашивается. */
+  syncing: boolean;
+}) {
   if (!status.enabled) return null;
   const account = status.account;
   return (
@@ -148,7 +146,7 @@ function EpicPanel({ status }: { status: EpicStatus }) {
             <Button asChild size="sm" variant="outline">
               <Link to="/profile">Переподключить</Link>
             </Button>
-          ) : account.syncing ? (
+          ) : syncing ? (
             <span className="rounded-xl bg-white/5 px-2.5 py-1 text-xs font-medium text-[#8a90a8]">
               Загружаем библиотеку Epic…
             </span>
@@ -186,9 +184,12 @@ export function MyGamesPage() {
   const epicStatus: EpicStatus = AsyncResult.isSuccess(epicStatusResult)
     ? epicStatusResult.value
     : { enabled: false, account: null };
-  // Пока Epic синхронизирует библиотеку — перезапрашиваем её раз в 3 с, чтобы
-  // новые игры появились без ручного обновления страницы.
-  usePolling(libraryAtom, 3000, epicStatus.account?.syncing === true);
+  // Пока Epic синхронизирует библиотеку (`library.epic.syncing` — `epicStatusAtom`
+  // здесь не перезапрашивается и не отражает ход синхронизации) — перезапрашиваем
+  // библиотеку раз в 3 с, чтобы новые игры появились без ручного обновления страницы.
+  const epicSyncing =
+    AsyncResult.isSuccess(library) && library.value.epic?.syncing === true;
+  usePolling(libraryAtom, 3000, epicSyncing);
 
   const [refreshing, setRefreshing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -377,8 +378,9 @@ export function MyGamesPage() {
         />
       ) : user.steamId === null ? (
         <>
-          {hasRecent && grid}
+          {(hasRecent || entries.length > 0) && grid}
           <ConnectSteam
+            epicEnabled={epicStatus.enabled}
             onDone={() => {
               reloadMe();
               void onRefresh();
@@ -397,7 +399,7 @@ export function MyGamesPage() {
         <LibrarySkeleton />
       ) : library.value._tag === "Private" ? (
         <>
-          {hasRecent && grid}
+          {(hasRecent || entries.length > 0) && grid}
           <PrivateProfile
             onRefresh={() => void onRefresh()}
             refreshing={refreshing}
@@ -408,7 +410,6 @@ export function MyGamesPage() {
           view={library.value}
           onRefresh={() => void onRefresh()}
           refreshing={refreshing}
-          epicEnabled={epicStatus.enabled}
         />
       ) : (
         grid
@@ -438,7 +439,7 @@ export function MyGamesPage() {
           summary={AsyncResult.isSuccess(summary) ? summary.value : undefined}
         />
         {activeSession && <InstallsPanel session={activeSession} />}
-        <EpicPanel status={epicStatus} />
+        <EpicPanel status={epicStatus} syncing={epicSyncing} />
       </AsideSlot>
       <StickySlot>
         {activeSession && (
