@@ -2443,6 +2443,103 @@ describe("stream access (задача «Ссылка на сессию»)", () =
     );
   });
 
+  it("сбой обработки одного уведомления не останавливает слушателя — следующее уведомление всё равно шлёт SetStreamAccess", () => {
+    const fake = makeFakeHub();
+    const logged: Array<{ level: string; message: unknown }> = [];
+    const capture = Logger.make(({ logLevel, message }) => {
+      logged.push({ level: logLevel, message });
+    });
+    return Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const t0 = new Date();
+          yield* seedUsers("u1");
+          yield* connectWorker(fake, "w1", 1, {
+            capabilities: [STREAM_ACCESS_CAPABILITY],
+          });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            state: "playing",
+            workerId: "w1",
+            slot: 0,
+            stateSince: t0,
+            agentSeenAt: t0,
+            streamUrl: "http://cg-session-s1:8080",
+            streamToken: "owner-token",
+            streamProtected: true,
+            accessVersion: 1,
+          });
+
+          const db = yield* Db;
+
+          // Первое уведомление: `hub.send` падает дефектом — имитирует сбой
+          // `pendingAccess` (в проде ошибка БД, схлопнутая `Effect.orDie`).
+          // Цикл прослушивания не должен из-за этого умереть.
+          fake.state.refuse = () => {
+            throw new Error("boom: имитация дефекта обработчика");
+          };
+          yield* db
+            .update(sessions)
+            .set({ accessVersion: 2 })
+            .where(eq(sessions.id, "s1"));
+          yield* Effect.sleep("500 millis");
+
+          expect(
+            fake.sent.some((s) => s.command._tag === "SetStreamAccess"),
+          ).toBe(false);
+          expect(
+            logged.some(
+              (entry) =>
+                entry.level === "Error" &&
+                Array.isArray(entry.message) &&
+                entry.message[0] ===
+                  "Stream access sync failed for notification" &&
+                (entry.message[1] as { sessionId?: string }).sessionId === "s1",
+            ),
+          ).toBe(true);
+
+          // Второе уведомление, после «починки» — слушатель всё ещё жив и
+          // шлёт таблицу доступа как обычно.
+          fake.state.refuse = () => false;
+          yield* db
+            .update(sessions)
+            .set({ accessVersion: 3 })
+            .where(eq(sessions.id, "s1"));
+          yield* Effect.sleep("500 millis");
+
+          const sent = fake.sent.find(
+            (s) =>
+              s.command._tag === "SetStreamAccess" &&
+              s.command.sessionId === "s1",
+          );
+          expect(sent).toBeDefined();
+          expect(
+            sent!.command._tag === "SetStreamAccess"
+              ? sent!.command.version
+              : undefined,
+          ).toBe(3);
+        }),
+      ).pipe(
+        Effect.provide(
+          StreamAccess.StreamAccessListener.layer.pipe(
+            Layer.provideMerge(Layer.succeed(AgentHub, fake.hub)),
+            Layer.provideMerge(DbTest),
+            // Фоновый цикл слушателя форкается при сборке самого слоя — логгер
+            // и уровень логов нужно подать в ту же цепочку слоёв, а не снаружи
+            // вокруг тела теста (иначе дефект внутри цикла пишется через
+            // дефолтный логгер мимо `capture`, как в соседних фоновых слоях,
+            // например `workerAuth.test.ts`).
+            Layer.provideMerge(Logger.layer([capture])),
+            Layer.provideMerge(
+              Layer.succeed(References.MinimumLogLevel, "Error"),
+            ),
+          ),
+        ),
+      ),
+    );
+  });
+
   it("StreamAccessFailed — предупреждение в логе с sessionId и версией", () =>
     run((fake) =>
       Effect.gen(function* () {

@@ -9,7 +9,15 @@
 // немедленно, не дожидаясь тика `SessionRunner`.
 import { Db } from "@cg/db";
 import { STREAM_ACCESS_CAPABILITY, type StreamAccessEntry } from "@cg/rpc";
-import { Deferred, Effect, Layer, Queue, Redacted, Schedule } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Layer,
+  Queue,
+  Redacted,
+  Schedule,
+} from "effect";
 import { AgentHub } from "./AgentHub";
 import * as SessionRepo from "./SessionRepo";
 
@@ -92,12 +100,37 @@ export const syncAccess = (
   });
 
 /**
+ * Один сбой обработки уведомления не должен ронять цикл прослушивания: сам
+ * `syncAccess` ходит в БД через `SessionRepo.pendingAccess`, которая
+ * схлопывает ошибки запроса в дефект (`Effect.orDie`, по соглашению файла) —
+ * такой дефект не видят ни `Effect.retry`, ни `Effect.tapError` вокруг цикла
+ * `listen` (они разбирают только типизированный канал ошибок). Поэтому ловим
+ * здесь, на уровне одного уведомления, через `catchCause`: логируем с
+ * `sessionId` и дефектом и продолжаем цикл; чистое прерывание (остановка
+ * сервиса) пробрасываем дальше, не глотаем.
+ */
+const syncAccessSafely = (sessionId: string) =>
+  syncAccess(sessionId).pipe(
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.logError("Stream access sync failed for notification", {
+            sessionId,
+            cause: Cause.pretty(cause),
+          }),
+    ),
+  );
+
+/**
  * Слушатель `session_access_changed`: по образцу
  * `apps/api/src/session/SessionEvents.ts` — `LISTEN` в своём соединении,
  * обрыв — повтор раз в 1 с; в отличие от `SessionEvents` (там подписчики сами
  * перечитывают по PubSub), здесь `syncAccess(payload)` вызывается прямо из
  * цикла прослушивания — отправка команды агенту не ждёт следующего тика
- * `SessionRunner` (раз в 5 с).
+ * `SessionRunner` (раз в 5 с). Обрыв самого LISTEN-соединения (`tapError` +
+ * `retry` ниже) — это другой сбой: тут типизированная ошибка подключения, а
+ * не дефект разбора одного уведомления, и для него повтор раз в 1 с работает
+ * как и раньше.
  */
 export class StreamAccessListener {
   static readonly layer: Layer.Layer<never, never, Db | AgentHub> =
@@ -113,7 +146,7 @@ export class StreamAccessListener {
           yield* Deferred.succeed(listening, undefined);
           while (true) {
             const { payload } = yield* Queue.take(notifications);
-            yield* syncAccess(payload);
+            yield* syncAccessSafely(payload);
           }
         }).pipe(
           // Свой scope: соединение LISTEN освобождается до следующей попытки.
