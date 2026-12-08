@@ -39,6 +39,24 @@ export const StreamAccessEntry = Schema.Struct({
 export type StreamAccessEntry = typeof StreamAccessEntry.Type;
 
 /**
+ * Путь Selkies в каноническом виде для сравнения: декодирован, повторные
+ * слэши схлопнуты, нижний регистр, без завершающего слэша. Только путь — без
+ * query и фрагмента. Не декодируется — `null` (вызывающий решает отказом).
+ */
+export const normalizeSelkiesPath = (rawPath: string): string | null => {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return null;
+  }
+  const collapsed = decoded.replace(/\/+/g, "/").toLowerCase();
+  return collapsed.length > 1 && collapsed.endsWith("/")
+    ? collapsed.slice(0, -1)
+    : collapsed;
+};
+
+/**
  * Служебные HTTP-пути Selkies, принимающие главный ключ (`SELKIES_MASTER_TOKEN`)
  * вместо личного токена — прокси должен пускать их только с агента/
  * оркестратора, не с чужого запроса гостя. Все найдены на стенде (задача 1,
@@ -55,20 +73,10 @@ const path = (normalized: string, prefix: string): boolean =>
   normalized === prefix || normalized.startsWith(`${prefix}/`);
 
 export const isSelkiesAdminPath = (rawPath: string): boolean => {
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(rawPath);
-  } catch {
-    // Не декодируется — не можем понять путь, считаем его служебным
-    // (безопасный отказ — прокси его не пропустит гостю).
-    return true;
-  }
-
-  const collapsed = decoded.replace(/\/+/g, "/").toLowerCase();
-  const normalized =
-    collapsed.length > 1 && collapsed.endsWith("/")
-      ? collapsed.slice(0, -1)
-      : collapsed;
+  const normalized = normalizeSelkiesPath(rawPath);
+  // Не декодируется — не можем понять путь, считаем его служебным
+  // (безопасный отказ — прокси его не пропустит гостю).
+  if (normalized === null) return true;
 
   if (path(normalized, "/api/tokens")) return true;
   if (path(normalized, "/api/switch")) return true;

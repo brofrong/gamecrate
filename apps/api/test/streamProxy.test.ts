@@ -5,16 +5,32 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Db, games, sessions, user, userGames } from "@cg/db";
+import {
+  Db,
+  games,
+  sessionGuests,
+  sessions,
+  sha256Hex,
+  user,
+  userGames,
+} from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import {
   type CurrentUserShape,
+  GUEST_COOKIE,
   MAX_STREAM_BODY_BYTES,
   RELAY_SECRET_HEADER,
   sessionStreamUrl,
 } from "@cg/rpc";
 import { BunHttpServer } from "@effect/platform-bun";
-import { Effect, Layer, ManagedRuntime, Option, Redacted } from "effect";
+import {
+  Effect,
+  Layer,
+  Logger,
+  ManagedRuntime,
+  Option,
+  Redacted,
+} from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { BetterAuth } from "../src/auth/auth";
 import { AppConfig } from "../src/config";
@@ -41,7 +57,26 @@ const users: Record<string, CurrentUserShape> = {
   "sid=alice": player("u-alice"),
   "sid=bob": player("u-bob"),
   "sid=frank": player("u-frank"),
+  "sid=gina": player("u-gina"),
+  "sid=hank": player("u-hank"),
+  "sid=ivan": player("u-ivan"),
+  "sid=jack": player("u-jack"),
 };
+
+/** Строки лога прокси (сообщение + аннотации-объекты JSON) — для проверки, что токенов в них нет. */
+const logLines: Array<string> = [];
+const captureLogs = Logger.layer([
+  Logger.make<unknown, void>((options) => {
+    const parts = Array.isArray(options.message)
+      ? options.message
+      : [options.message];
+    logLines.push(
+      parts
+        .map((part) => (typeof part === "string" ? part : JSON.stringify(part)))
+        .join(" "),
+    );
+  }),
+]);
 
 /** Better Auth-заглушка: пользователь по cookie `sid=<имя>`. */
 const fakeAuth = Layer.succeed(BetterAuth, {
@@ -114,10 +149,16 @@ type Echo = {
   body: string;
 };
 
-/** Что видел фейковый Selkies: число HTTP-запросов и закрытия WebSocket. */
+/**
+ * Что видел фейковый Selkies: число HTTP-запросов, закрытия WebSocket, а
+ * также кадры от клиента и закрытия с путём соединения (по нему тесты
+ * отличают своё соединение — уникальный `?c=` в адресе).
+ */
 const seen = {
   requests: 0,
   closes: [] as Array<{ code: number; reason: string }>,
+  messages: [] as Array<{ path: string; message: string | Uint8Array }>,
+  closedPaths: [] as Array<string>,
 };
 
 /**
@@ -158,12 +199,14 @@ const startUpstream = () =>
         ws.send(JSON.stringify(ws.data));
       },
       message(ws, message) {
+        seen.messages.push({ path: ws.data.path, message });
         const close = /^close:(\d+)$/.exec(String(message));
         if (close) ws.close(Number(close[1]), "upstream done");
         else ws.send(message);
       },
-      close(_ws, code, reason) {
+      close(ws, code, reason) {
         seen.closes.push({ code, reason });
+        seen.closedPaths.push(ws.data.path);
       },
     },
   });
@@ -253,7 +296,33 @@ describe("stream proxy", () => {
     notReady: crypto.randomUUID(),
     down: crypto.randomUUID(),
     forged: crypto.randomUUID(),
+    // Защищённые сессии (`stream_protected`) и их гости.
+    prot: crypto.randomUUID(),
+    prot2: crypto.randomUUID(),
+    revoked: crypto.randomUUID(),
+    // Незащищённая сессия, где почему-то есть ссылка и гость.
+    unprotShared: crypto.randomUUID(),
   };
+  /** Гости: id строки `session_guests`, секрет cookie и его токен Selkies. */
+  const guest = (sessionId: () => string, kicked = false) => {
+    const id = crypto.randomUUID();
+    return {
+      id,
+      secret: `secret-${id}`,
+      token: `guest-tok-${id}`,
+      sessionId,
+      kicked,
+      cookie: `${GUEST_COOKIE}=${id}.secret-${id}`,
+    };
+  };
+  const guests = {
+    ok: guest(() => ids.prot),
+    kicked: guest(() => ids.prot, true),
+    other: guest(() => ids.prot2),
+    revoked: guest(() => ids.revoked),
+    unprot: guest(() => ids.unprotShared),
+  };
+  const ownerToken = "owner-tok-prot";
 
   beforeAll(async () => {
     webDistDir = await mkdtemp(join(tmpdir(), "cg-web-"));
@@ -273,6 +342,7 @@ describe("stream proxy", () => {
         disableListenLog: true,
       }).pipe(
         Layer.provideMerge(appDeps(webDistDir, upstreamFor)),
+        Layer.provideMerge(captureLogs),
         Layer.provideMerge(
           BunHttpServer.layer({ hostname: "127.0.0.1", port: 0 }),
         ),
@@ -289,7 +359,17 @@ describe("stream proxy", () => {
       Effect.gen(function* () {
         const db = yield* Db;
         yield* db.insert(user).values(
-          ["u-alice", "u-bob", "u-carol", "u-dave", "u-erin"].map((id) => ({
+          [
+            "u-alice",
+            "u-bob",
+            "u-carol",
+            "u-dave",
+            "u-erin",
+            "u-gina",
+            "u-hank",
+            "u-ivan",
+            "u-jack",
+          ].map((id) => ({
             id,
             name: id,
             email: `${id}@example.test`,
@@ -327,7 +407,42 @@ describe("stream proxy", () => {
             ...row(ids.forged, "u-erin"),
             streamUrl: `http://127.0.0.1:${upstream.port}`,
           },
+          {
+            ...row(ids.prot, "u-gina"),
+            streamProtected: true,
+            streamToken: ownerToken,
+            shareCode: "ProtShare001",
+          },
+          {
+            ...row(ids.prot2, "u-hank"),
+            streamProtected: true,
+            streamToken: "owner-tok-prot2",
+            shareCode: "ProtShare002",
+          },
+          // Ссылку отозвали: `share_code` = null.
+          {
+            ...row(ids.revoked, "u-ivan"),
+            streamProtected: true,
+            streamToken: "owner-tok-revoked",
+            shareCode: null,
+          },
+          {
+            ...row(ids.unprotShared, "u-jack"),
+            streamProtected: false,
+            streamToken: "owner-tok-unprot",
+            shareCode: "UnprotShare1",
+          },
         ]);
+        yield* db.insert(sessionGuests).values(
+          Object.values(guests).map((g) => ({
+            id: g.id,
+            sessionId: g.sessionId(),
+            name: "Гость",
+            secretHash: sha256Hex(g.secret),
+            streamToken: g.token,
+            kickedAt: g.kicked ? new Date() : null,
+          })),
+        );
       }),
     );
   });
@@ -662,6 +777,332 @@ describe("stream proxy", () => {
     expect(await location("https://example.com/x")).toBe(
       "https://example.com/x",
     );
+  });
+
+  // --- Задача 9: токен Selkies владельцу и гостю, служебные пути, HELLO. ---
+
+  /** HTTP-эхо апстрима для запроса. */
+  const echoOf = async (path: string, init: RequestInit = {}) => {
+    const response = await http(path, init);
+    expect(response.status).toBe(200);
+    return (await response.json()) as Echo;
+  };
+
+  /** WS к прокси: первое сообщение апстрима (заголовки апгрейда) уже прочитано. */
+  const openStreamWs = async (
+    sessionId: string,
+    rest: string,
+    cookie: string,
+  ) => {
+    const tag = crypto.randomUUID();
+    const path = `${rest}?c=${tag}`;
+    const socket = await openWs(
+      `ws://127.0.0.1:${port}/stream/${sessionId}${path}`,
+      { cookie, origin: publicOrigin },
+    );
+    const open = JSON.parse(String(await socket.next())) as {
+      path: string;
+      headers: Record<string, string>;
+    };
+    return { ...socket, open, path };
+  };
+
+  /** HELLO из эха апстрима: тип пира и объект JSON. */
+  const parseHello = (frame: string | ArrayBuffer) => {
+    const match = /^HELLO (\S+) (.*)$/s.exec(String(frame));
+    expect(match).not.toBeNull();
+    return {
+      peerType: match![1],
+      body: JSON.parse(match![2]!) as Record<string, unknown>,
+    };
+  };
+
+  const helloFields = {
+    client_type: "selkies-core",
+    client_slot: 1,
+    server_token: null,
+    display_id: "primary",
+    display_position: "right",
+  };
+
+  it("protected owner: Authorization: Bearer <stream_token> on HTTP and WebSocket open", async () => {
+    const echo = await echoOf(
+      `/stream/${ids.prot}/api/status?token=${ownerToken}`,
+      { headers: { cookie: "sid=gina" } },
+    );
+    expect(echo.headers["authorization"]).toBe(`Bearer ${ownerToken}`);
+    // `?token=` уходит апстриму как есть (нужен клиенту Selkies).
+    expect(echo.path).toBe(`/api/status?token=${ownerToken}`);
+    expect(echo.headers["cookie"]).toBeUndefined();
+
+    const socket = await openStreamWs(
+      ids.prot,
+      "/api/webrtc/signaling",
+      "sid=gina",
+    );
+    expect(socket.open.headers["authorization"]).toBe(`Bearer ${ownerToken}`);
+    expect(socket.open.headers[RELAY_SECRET_HEADER]).toBe(testRelaySecret);
+    socket.ws.close(1000);
+  });
+
+  it("unprotected session: owner without Authorization, as before", async () => {
+    const echo = await echoOf(`/stream/${ids.alice}/api/status`, {
+      headers: { cookie: "sid=alice" },
+    });
+    expect(echo.headers["authorization"]).toBeUndefined();
+    const socket = await openStreamWs(
+      ids.alice,
+      "/api/webrtc/signaling",
+      "sid=alice",
+    );
+    expect(socket.open.headers["authorization"]).toBeUndefined();
+    socket.ws.close(1000);
+  });
+
+  it("guest of the session by cg_guest: Bearer of its token, browser cookie not forwarded", async () => {
+    const echo = await echoOf(`/stream/${ids.prot}/api/status`, {
+      headers: { cookie: `other=1; ${guests.ok.cookie}` },
+    });
+    expect(echo.headers["authorization"]).toBe(`Bearer ${guests.ok.token}`);
+    expect(echo.headers["cookie"]).toBeUndefined();
+
+    const socket = await openStreamWs(
+      ids.prot,
+      "/api/webrtc/signaling",
+      guests.ok.cookie,
+    );
+    expect(socket.open.headers["authorization"]).toBe(
+      `Bearer ${guests.ok.token}`,
+    );
+    expect(socket.open.headers["cookie"]).toBeUndefined();
+    socket.ws.close(1000);
+  });
+
+  it("guest of another session, kicked, after revoke, wrong secret, unprotected session — 403", async () => {
+    const before = seen.requests;
+    const status = async (sessionId: string, cookie: string) =>
+      (
+        await http(`/stream/${sessionId}/api/status`, {
+          headers: { cookie },
+        })
+      ).status;
+    expect(await status(ids.prot, guests.other.cookie)).toBe(403);
+    expect(await status(ids.prot, guests.kicked.cookie)).toBe(403);
+    expect(await status(ids.revoked, guests.revoked.cookie)).toBe(403);
+    expect(
+      await status(ids.prot, `${GUEST_COOKIE}=${guests.ok.id}.wrong-secret`),
+    ).toBe(403);
+    expect(await status(ids.unprotShared, guests.unprot.cookie)).toBe(403);
+    // И на WebSocket — без апгрейда.
+    expect(
+      await rawUpgrade(port, `/stream/${ids.prot}/api/webrtc/signaling`, {
+        cookie: guests.kicked.cookie,
+        origin: publicOrigin,
+      }),
+    ).toContain(" 403 ");
+    expect(seen.requests).toBe(before);
+  });
+
+  it("logged-in non-owner with a guest cookie is admitted as the guest", async () => {
+    const echo = await echoOf(`/stream/${ids.prot}/api/status`, {
+      headers: { cookie: `sid=bob; ${guests.ok.cookie}` },
+    });
+    expect(echo.headers["authorization"]).toBe(`Bearer ${guests.ok.token}`);
+  });
+
+  it("Selkies admin paths — 403 on GET and POST even for the owner", async () => {
+    const before = seen.requests;
+    for (const [sessionId, cookie] of [
+      [ids.prot, "sid=gina"],
+      [ids.alice, "sid=alice"],
+    ] as const)
+      for (const rest of [
+        "/api/tokens",
+        "/API/Tokens/",
+        "/api/%74okens",
+        "/api/tokens?x=1",
+        "/api//switch",
+        "/api/sessions/abc",
+      ]) {
+        const path = `/stream/${sessionId}${rest}`;
+        expect(`GET ${path} ${await rawGet(port, path, { cookie })}`).toContain(
+          " 403 ",
+        );
+        const post = await http(path, {
+          method: "POST",
+          headers: { cookie, origin: publicOrigin },
+          body: "{}",
+        });
+        expect(`POST ${path} ${post.status}`).toBe(`POST ${path} 403`);
+        expect(
+          `WS ${path} ${await rawUpgrade(port, path, { cookie, origin: publicOrigin })}`,
+        ).toContain(" 403 ");
+      }
+    expect(seen.requests).toBe(before);
+  });
+
+  it("browser Authorization and Selkies-Authorization never reach upstream", async () => {
+    const forged = {
+      authorization: "Bearer forged",
+      "selkies-authorization": "Bearer forged",
+    };
+    const unprot = await echoOf(`/stream/${ids.alice}/api/status`, {
+      headers: { cookie: "sid=alice", ...forged },
+    });
+    expect(unprot.headers["authorization"]).toBeUndefined();
+    expect(unprot.headers["selkies-authorization"]).toBeUndefined();
+    const prot = await echoOf(`/stream/${ids.prot}/api/status`, {
+      headers: { cookie: "sid=gina", ...forged },
+    });
+    expect(prot.headers["authorization"]).toBe(`Bearer ${ownerToken}`);
+    expect(prot.headers["selkies-authorization"]).toBeUndefined();
+
+    const socket = await openWs(
+      `ws://127.0.0.1:${port}/stream/${ids.prot}/api/webrtc/signaling`,
+      { cookie: "sid=gina", origin: publicOrigin, ...forged },
+    );
+    const open = JSON.parse(String(await socket.next())) as {
+      headers: Record<string, string>;
+    };
+    expect(open.headers["authorization"]).toBe(`Bearer ${ownerToken}`);
+    expect(open.headers["selkies-authorization"]).toBeUndefined();
+    socket.ws.close(1000);
+  });
+
+  it("upstream failure logs carry no token= value", async () => {
+    logLines.length = 0;
+    const get = await http(`/stream/${ids.down}/api/status?token=LEAKME1`, {
+      headers: { cookie: "sid=dave" },
+    });
+    expect(get.status).toBe(502);
+    expect(
+      await rawUpgrade(
+        port,
+        `/stream/${ids.down}/api/webrtc/signaling?token=LEAKME2`,
+        { cookie: "sid=dave", origin: publicOrigin },
+      ),
+    ).toContain(" 502 ");
+    // Предупреждения правда записаны (проверка не пустая).
+    expect(logLines.join("\n")).toContain("Stream upstream");
+    expect(logLines.join("\n")).not.toContain("LEAKME");
+  });
+
+  it("protected owner: HELLO client_token is rewritten to the owner's token, other fields unchanged", async () => {
+    const socket = await openStreamWs(
+      ids.prot,
+      "/api/webrtc/signaling",
+      "sid=gina",
+    );
+    socket.ws.send(
+      `HELLO client ${JSON.stringify({ client_token: "someone-else", ...helloFields })}`,
+    );
+    const hello = parseHello(await socket.next());
+    expect(hello.peerType).toBe("client");
+    expect(hello.body).toEqual({ client_token: ownerToken, ...helloFields });
+    // Дальше кадры идут без изменений в обе стороны.
+    socket.ws.send(`HELLO client {"client_token":"x"}`);
+    expect(await socket.next()).toBe(`HELLO client {"client_token":"x"}`);
+    socket.ws.send(new Uint8Array([7, 8]));
+    expect(
+      Array.from(new Uint8Array((await socket.next()) as ArrayBuffer)),
+    ).toEqual([7, 8]);
+    socket.ws.close(1000);
+  });
+
+  it("guest sending the owner's token in HELLO — upstream sees the guest's token", async () => {
+    const socket = await openStreamWs(
+      ids.prot,
+      "/api/webrtc/signaling",
+      guests.ok.cookie,
+    );
+    socket.ws.send(
+      `HELLO client ${JSON.stringify({ ...helloFields, client_token: ownerToken })}`,
+    );
+    const hello = parseHello(await socket.next());
+    expect(hello.body).toEqual({
+      ...helloFields,
+      client_token: guests.ok.token,
+    });
+    socket.ws.close(1000);
+  });
+
+  it("HELLO without client_token gets one added", async () => {
+    const socket = await openStreamWs(
+      ids.prot,
+      "/api/webrtc/signaling",
+      "sid=gina",
+    );
+    socket.ws.send(`HELLO client ${JSON.stringify(helloFields)}`);
+    const hello = parseHello(await socket.next());
+    expect(hello.body).toEqual({ ...helloFields, client_token: ownerToken });
+    socket.ws.close(1000);
+  });
+
+  it("/api/ws gets the same HELLO rewrite", async () => {
+    const socket = await openStreamWs(ids.prot, "/api/ws", guests.ok.cookie);
+    socket.ws.send(`HELLO client {"client_token":"${ownerToken}"}`);
+    const hello = parseHello(await socket.next());
+    expect(hello.body).toEqual({ client_token: guests.ok.token });
+    socket.ws.close(1000);
+  });
+
+  it("bad first frame (binary, PING, non-JSON HELLO, non-object JSON) closes the client, upstream gets nothing", async () => {
+    for (const frame of [
+      new Uint8Array([1, 2, 3]),
+      "PING",
+      "HELLO client not-json",
+      'HELLO client ["client_token"]',
+    ]) {
+      const socket = await openStreamWs(
+        ids.prot,
+        "/api/webrtc/signaling",
+        "sid=gina",
+      );
+      const closed = new Promise<number>((resolve) =>
+        socket.ws.addEventListener("close", (event) => resolve(event.code)),
+      );
+      socket.ws.send(frame);
+      expect(await closed).toBe(1008);
+      const deadline = Date.now() + 3000;
+      while (
+        !seen.closedPaths.some((path) => path.endsWith(socket.path)) &&
+        Date.now() < deadline
+      )
+        await Bun.sleep(20);
+      expect(seen.closedPaths.some((path) => path.endsWith(socket.path))).toBe(
+        true,
+      );
+      expect(seen.messages.filter((m) => m.path.endsWith(socket.path))).toEqual(
+        [],
+      );
+    }
+  });
+
+  it("/api/websockets: 403 on a protected session, proxied on an unprotected one", async () => {
+    expect(
+      await rawUpgrade(port, `/stream/${ids.prot}/api/websockets`, {
+        cookie: "sid=gina",
+        origin: publicOrigin,
+      }),
+    ).toContain(" 403 ");
+    expect(
+      await rawUpgrade(port, `/stream/${ids.alice}/api/websockets`, {
+        cookie: "sid=alice",
+        origin: publicOrigin,
+      }),
+    ).toContain(" 101 ");
+  });
+
+  it("unprotected owner: HELLO is forwarded unchanged", async () => {
+    const socket = await openStreamWs(
+      ids.alice,
+      "/api/webrtc/signaling",
+      "sid=alice",
+    );
+    const frame = `HELLO client {"client_token":"whatever","client_slot":1}`;
+    socket.ws.send(frame);
+    expect(await socket.next()).toBe(frame);
+    socket.ws.close(1000);
   });
 });
 

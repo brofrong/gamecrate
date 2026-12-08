@@ -5,11 +5,29 @@
 // ходит в локальную сеть `cg-sessions` напрямую (там нет сессий с других
 // серверов). HTTP и WebSocket.
 //
-// Доступ: только владелец (cookie Better Auth), только активная сессия с готовым
-// стримом. WebSocket-апгрейд и небезопасные методы (POST и т. п.) — только с
-// Origin из `rpcAllowedOrigins` (как `/rpc`: cookie SameSite=Lax уходит и с
-// соседних поддоменов). Любой отказ — 403 (не 404: существование чужих сессий
-// не раскрывается).
+// Доступ (спека «Ссылка на сессию» §5, `ShareRepo.streamAccessOf`): владелец
+// (cookie Better Auth) или гость этой сессии (cookie `cg_guest`, читается до
+// того, как cookie режутся), только активная сессия с готовым стримом.
+// WebSocket-апгрейд и небезопасные методы (POST и т. п.) — только с Origin из
+// `rpcAllowedOrigins` (как `/rpc`: cookie SameSite=Lax уходит и с соседних
+// поддоменов), для гостей тоже. Любой отказ — 403 (не 404: существование
+// чужих сессий не раскрывается).
+//
+// Токен Selkies (защищённая сессия, `stream_protected`): прокси ставит свой
+// `Authorization: Bearer <токен человека>` на каждый HTTP-запрос и на
+// открытие WebSocket к relay (браузерные `Authorization` и
+// `Selkies-Authorization` не проходят никогда). Но на WebSocket Selkies токен
+// из заголовка не проверяет — роль сигналинга берётся только из
+// `client_token` первого кадра `HELLO <тип> <json>` (стенд, спека «Что
+// показал стенд» п.1). Поэтому на путях `/api/webrtc/signaling` и `/api/ws`
+// прокси переписывает `client_token` первого кадра на токен того, кого он
+// опознал (гость с токеном владельца в `?token=` не станет контроллером);
+// кадр не `HELLO` с JSON-объектом — закрываем браузер (1008), Selkies ничего
+// не получает. Остальные WebSocket-пути защищённой сессии — 403. Служебные
+// пути Selkies (`isSelkiesAdminPath`: `/api/tokens` и т. п., принимают
+// главный ключ) — 403 всем, включая владельца, любым методом. `?token=` в
+// адресе уходит апстриму как есть, но в логи прокси не попадает
+// (`maskStreamToken`).
 //
 // Запрос к апстриму (решение R2): путь без префикса `/stream/<id>`; `Host` —
 // хост апстрима (его ставит HTTP/WS-клиент по URL); `Origin` браузера
@@ -38,8 +56,12 @@
 //   `/stream/<id>`.
 import { Db } from "@cg/db";
 import {
+  closeFor,
+  isSelkiesAdminPath,
   isSessionId,
   isSessionStreamUrl,
+  maskStreamToken,
+  normalizeSelkiesPath,
   pipeFrames,
   RELAY_SECRET_HEADER,
   readStreamBody,
@@ -56,7 +78,8 @@ import {
 import * as Socket from "effect/socket/Socket";
 import { BetterAuth } from "../auth/auth";
 import { AppConfig, rpcAllowedOrigins } from "../config";
-import { streamUrlOf } from "./SessionRepo";
+import { parseGuestCookie } from "../share/guestCookie";
+import { streamAccessOf } from "../share/ShareRepo";
 
 /**
  * Тестовый крюк для подмены апстрима (в тестах нет TCP до `cg-orchestrator`,
@@ -84,7 +107,10 @@ const droppedRequestHeaders = new Set([
   "origin",
   "referer",
   "cookie",
+  // Свой `Authorization` ставит прокси (токен опознанного человека);
+  // `Selkies-Authorization` — запасной заголовок Selkies для того же токена.
   "authorization",
+  "selkies-authorization",
   // Сжатие: fetch Bun сам распаковывает ответ — просим без сжатия.
   "accept-encoding",
   "content-length",
@@ -136,9 +162,46 @@ const upstreamUrl = (base: URL, rest: string, search: string) => {
   return url;
 };
 
+/**
+ * WebSocket-пути Selkies в WebRTC-режиме, где роль задаёт `client_token`
+ * первого HELLO (`webrtc_mode.py:3090–3092`) — в защищённой сессии других
+ * WebSocket-путей прокси не открывает.
+ */
+const helloPaths = new Set(["/api/webrtc/signaling", "/api/ws"]);
+
+/** Первый кадр сигналинга: `HELLO <тип пира> <JSON>` (сырой JSON, не base64). */
+const helloFrame = /^HELLO (\S+) ([\s\S]*)$/;
+
+/**
+ * Первый кадр клиента с `client_token` = `token`: тип пира и прочие поля JSON
+ * без изменений (`client_token` заменяется на месте или добавляется в конец).
+ * Не текст, не `HELLO`, JSON не объект — `null`.
+ */
+export const rewriteHello = (
+  frame: string | Uint8Array,
+  token: string,
+): string | null => {
+  if (typeof frame !== "string") return null;
+  const match = helloFrame.exec(frame);
+  if (match === null) return null;
+  let body: unknown;
+  try {
+    body = JSON.parse(match[2] ?? "");
+  } catch {
+    return null;
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    return null;
+  return `HELLO ${match[1]} ${JSON.stringify({ ...body, client_token: token })}`;
+};
+
+/** Причина в лог без значений `token=` (адрес запроса бывает в тексте ошибки). */
+const logCause = (cause: unknown) => maskStreamToken(String(cause));
+
 const forwardRequestHeaders = (
   request: HttpServerRequest.HttpServerRequest,
   relaySecret: Redacted.Redacted<string>,
+  bearer: string | null,
 ) => {
   const headers = new globalThis.Headers();
   for (const [name, value] of Object.entries(request.headers)) {
@@ -147,6 +210,7 @@ const forwardRequestHeaders = (
   }
   // После копирования: заголовок браузера с тем же именем заменяется.
   headers.set(RELAY_SECRET_HEADER, Redacted.value(relaySecret));
+  if (bearer !== null) headers.set("authorization", `Bearer ${bearer}`);
   return headers;
 };
 
@@ -217,6 +281,7 @@ const proxyHttp = (
   upstream: Upstream,
   sessionId: string,
   relaySecret: Redacted.Redacted<string>,
+  bearer: string | null,
 ) =>
   Effect.gen(function* () {
     const hasBody = request.method !== "GET" && request.method !== "HEAD";
@@ -225,7 +290,7 @@ const proxyHttp = (
       try: (signal) =>
         fetch(target, {
           method: request.method,
-          headers: forwardRequestHeaders(request, relaySecret),
+          headers: forwardRequestHeaders(request, relaySecret, bearer),
           ...(body === undefined ? {} : { body }),
           redirect: "manual",
           signal,
@@ -240,7 +305,7 @@ const proxyHttp = (
         : Effect.as(
             Effect.logWarning("Stream upstream HTTP request failed", {
               sessionId,
-              cause: String(cause),
+              cause: logCause(cause),
             }),
             badGateway,
           ),
@@ -256,25 +321,35 @@ const proxyHttp = (
  * запроса: когда браузер закрывает WebSocket, Bun отменяет исходный запрос и
  * сервер прерывает его файбер — мост успел бы только закрыть Selkies с 1000,
  * не передав код и причину браузера.
+ *
+ * `bearer` не `null` (защищённая сессия, путь уже проверен в `handle`) — он
+ * уходит в `Authorization` открытия, а первый кадр браузера проходит через
+ * {@link rewriteHello} с ним же (кадры Selkies к браузеру тем временем идут
+ * как обычно); не HELLO — браузер закрывается с 1008, Selkies — с 1000,
+ * ничего не получив.
  */
 const proxyWebSocket = (
   request: HttpServerRequest.HttpServerRequest,
   target: URL,
   sessionId: string,
   relaySecret: Redacted.Redacted<string>,
+  bearer: string | null,
 ) =>
   Effect.gen(function* () {
     const wsTarget = new URL(target.href);
     wsTarget.protocol = target.protocol === "https:" ? "wss:" : "ws:";
     const upstream = yield* Socket.makeWebSocket(wsTarget.href, {
       openTimeout: upstreamTimeout,
-      headers: { [RELAY_SECRET_HEADER]: Redacted.value(relaySecret) },
+      headers: {
+        [RELAY_SECRET_HEADER]: Redacted.value(relaySecret),
+        ...(bearer === null ? {} : { authorization: `Bearer ${bearer}` }),
+      },
     });
     const opened = yield* Effect.result(upstream.reader);
     if (opened._tag === "Failure") {
       yield* Effect.logWarning("Stream upstream WebSocket failed to open", {
         sessionId,
-        cause: String(opened.failure),
+        cause: logCause(opened.failure),
       });
       return badGateway;
     }
@@ -283,9 +358,31 @@ const proxyWebSocket = (
     const client = yield* request.upgrade;
     const clientReader = yield* client.reader;
     const clientWriter = yield* client.writer;
+    const clientToUpstream =
+      bearer === null
+        ? pipeFrames(clientReader, upstreamWriter, true)
+        : Effect.gen(function* () {
+            const first = yield* Effect.result(clientReader.pull);
+            if (first._tag === "Failure") {
+              yield* upstreamWriter.write(closeFor(first.failure, true));
+              return;
+            }
+            const [frame, ...rest] = first.success;
+            const hello = rewriteHello(frame, bearer);
+            if (hello === null) {
+              // Ни кадра, ни токена в причине: только код и короткий текст.
+              yield* clientWriter.write(
+                new Socket.CloseEvent(1008, "Expected HELLO"),
+              );
+              yield* upstreamWriter.write(new Socket.CloseEvent(1000));
+              return;
+            }
+            yield* upstreamWriter.writeAll([hello, ...rest]);
+            yield* pipeFrames(clientReader, upstreamWriter, true);
+          }).pipe(Effect.ignore);
     yield* Effect.raceFirst(
       pipeFrames(opened.success, clientWriter, false),
-      pipeFrames(clientReader, upstreamWriter, true),
+      clientToUpstream,
     );
     return HttpServerResponse.empty();
   }).pipe(
@@ -296,7 +393,7 @@ const proxyWebSocket = (
       Effect.as(
         Effect.logWarning("Stream WebSocket proxy failed", {
           sessionId,
-          cause: String(cause),
+          cause: logCause(cause),
         }),
         HttpServerResponse.empty(),
       ),
@@ -327,6 +424,9 @@ const handle = (
       return HttpServerResponse.redirect(`/stream/${sessionId}/${url.search}`, {
         status: 308,
       });
+    // Служебные пути Selkies (главный ключ) — никому, включая владельца, до
+    // авторизации. Только путь: `rest` без query (с ним проверка не сработает).
+    if (isSelkiesAdminPath(rest)) return forbidden;
 
     const origin = request.headers["origin"];
     const originAllowed = origin !== undefined && allowedOrigins.has(origin);
@@ -335,16 +435,30 @@ const handle = (
       return forbidden;
 
     const user = yield* auth.currentUser(request.headers);
-    if (user._tag === "None") return forbidden;
-    const streamUrl = yield* streamUrlOf(user.value.id, sessionId);
-    if (streamUrl === undefined) return forbidden;
+    // `cg_guest` — из исходного заголовка: апстриму cookie не уходят.
+    const guestCookie = parseGuestCookie(request.headers["cookie"] ?? null);
+    const access = yield* streamAccessOf(
+      user._tag === "Some" ? user.value.id : null,
+      guestCookie,
+      sessionId,
+    );
+    if (access === null) return forbidden;
+    const { streamUrl, bearer } = access;
     if (!isSessionStreamUrl(sessionId, streamUrl)) {
       yield* Effect.logWarning("Session streamUrl is not its Selkies address", {
         sessionId,
-        streamUrl,
+        streamUrl: maskStreamToken(streamUrl),
       });
       return streamUnavailable;
     }
+    // Защищённая сессия: WebSocket только сигналинга, и там HELLO с токеном
+    // опознанного человека; незащищённая — как раньше, без подмены.
+    if (
+      upgrade &&
+      bearer !== null &&
+      !helloPaths.has(normalizeSelkiesPath(rest) ?? "")
+    )
+      return forbidden;
 
     const base = new URL(upstreamFor(sessionId));
     const upstream: Upstream = {
@@ -356,9 +470,18 @@ const handle = (
     return upgrade
       ? // Прерывание ожидания (файбер запроса) мост не останавливает.
         yield* Fiber.join(
-          runBridge(proxyWebSocket(request, target, sessionId, relaySecret)),
+          runBridge(
+            proxyWebSocket(request, target, sessionId, relaySecret, bearer),
+          ),
         )
-      : yield* proxyHttp(request, target, upstream, sessionId, relaySecret);
+      : yield* proxyHttp(
+          request,
+          target,
+          upstream,
+          sessionId,
+          relaySecret,
+          bearer,
+        );
   });
 
 /** Маршрут `/stream/:sessionId/*` (и `/stream/:sessionId` — редирект со слэшем). */
