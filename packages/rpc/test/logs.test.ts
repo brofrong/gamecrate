@@ -94,14 +94,19 @@ describe("safeFields", () => {
   it("masks by key name regardless of value shape (M2)", () => {
     const result = safeFields({
       password: "hunter22",
-      nested: { apiToken: "x" },
+      nested: { apiToken: "x", SELECTEL_PASSWORD: "y" },
       appId: 1,
     });
     expect(result).toEqual({
       password: "***",
-      nested: { apiToken: "***" },
+      nested: { apiToken: "***", SELECTEL_PASSWORD: "***" },
       appId: 1,
     });
+  });
+
+  it("keeps fields whose name only starts with a secret word", () => {
+    const result = safeFields({ tokenWorkerId: "w1", passwordless: "yes" });
+    expect(result).toEqual({ tokenWorkerId: "w1", passwordless: "yes" });
   });
 });
 

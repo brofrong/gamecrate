@@ -98,10 +98,11 @@ const SECRET_KEYS =
 /**
  * То же `SECRET_KEYS`, но как проверка имени ключа объекта (`toSafeValue`,
  * review M2) — а не формы `ключ=значение`/`"ключ":"значение"` в тексте.
- * Матчится как подстрока без учёта регистра, поэтому ловит и camelCase
- * (`apiToken`), и префиксы с `_` (`SELECTEL_PASSWORD`).
+ * Без учёта регистра и только в конце имени: ловит camelCase (`apiToken`) и
+ * префиксы с `_` (`SELECTEL_PASSWORD`), но не поля вроде `tokenWorkerId`,
+ * где слово стоит в начале и значение не секрет.
  */
-const secretKeyRe = new RegExp(`(?:${SECRET_KEYS})`, "i");
+const secretKeyRe = new RegExp(`(?:${SECRET_KEYS})$`, "i");
 
 /** JWT (`eyJ…`) и refresh-токен Steam (`eyAid…`) — три точкой разделённые части. */
 const jwtOrSteamRefreshRe =
