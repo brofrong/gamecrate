@@ -493,16 +493,25 @@ describe("EpicRunner", () => {
   });
 
   it("kill switch interrupts an in-flight login fiber, makes no further requests", async () => {
-    // CRITICAL (Fix round 1, п. 1): до фикса выключатель проваливал только `pending`-строки
-    // (`EpicRepo.failAllPending`) — fiber уже перешедшей в "waiting" попытки не прерывался и
-    // продолжал бы спать, а затем звонить `pollDeviceCode`/`exchangeCode`/`killSession`, пока
-    // магазин выключен. Здесь попытка уже "waiting" (её fiber спит в `pollFor` между опросами,
-    // виртуальных 5 c ещё не прошло) в момент выключения — проверяем, что тик раннера прерывает
-    // fiber и проваливает строку `epicDisabledReason`, не делая вообще ни одного вызова дальше
-    // `switchClientToken`/`deviceAuthorization`.
+    // CRITICAL (Fix round 1, п. 1). Re-review round 2: прежняя версия этого теста не могла упасть —
+    // `pollFor` сначала спит `MIN_POLL_INTERVAL` (виртуальных 5 с) и только потом звонит
+    // `pollDeviceCode`, а тест двигал часы лишь на 20 мс вокруг выключения, так что fiber вообще
+    // не успевал дойти до опроса — отсутствие вызовов `pollDeviceCode`/`exchangeCode`/`killSession`
+    // было бы верно и без `Fiber.interruptAll`/карты `active`. Здесь `pollDeviceCode` сам
+    // блокируется (`Effect.never`, как настоящий зависший HTTP-запрос) и помечает своё прерывание
+    // (`Effect.onInterrupt`) — тест ждёт, пока fiber реально войдёт в этот блокирующийся вызов
+    // («в полёте»), и только тогда выключает магазин. Падает без `Fiber.interruptAll` (проверено
+    // вручную — RED в отчёте Fix round 2): тогда `interrupted` остаётся 0, а строка не становится
+    // `failed`, пока fiber не разблокируют (здесь — никогда, `Effect.never`), и `waitFor` на
+    // "disabled failure" падает по таймауту.
+    let interrupted = 0;
     const fake = makeFakeEpicClient({
       switchClientToken: () => Effect.succeed(Redacted.make("switch-client-token")),
       deviceAuthorization: () => Effect.succeed(deviceAuth()),
+      pollDeviceCode: () =>
+        Effect.never.pipe(
+          Effect.onInterrupt(() => Effect.sync(() => { interrupted++; })),
+        ),
     });
     await run(
       Effect.gen(function* () {
@@ -513,18 +522,30 @@ describe("EpicRunner", () => {
         yield* waitFor(loginRow(loginId), (row) => row.state !== "pending", "waiting pickup");
         expect((yield* loginRow(loginId)).state).toBe("waiting");
 
+        // Доводим виртуальные часы до первого опроса (`MIN_POLL_INTERVAL` = 5 с) — `waitFor` сам
+        // продвигает время мелкими шагами, пока fiber не окажется внутри блокирующегося
+        // `pollDeviceCode` (его единственный вызов уже произошёл, сам вызов не вернётся).
+        yield* waitFor(
+          Effect.sync(() => fake.calls.filter((call) => call.name === "pollDeviceCode").length),
+          (n) => n >= 1,
+          "poll in flight",
+        );
+        expect((yield* loginRow(loginId)).state).toBe("waiting");
+
         yield* saveEgsSettings({ enabled: false });
         yield* TestClock.adjust("20 millis");
         const row = yield* waitFor(loginRow(loginId), (row2) => row2.state !== "waiting", "disabled failure");
         expect(row.state).toBe("failed");
         expect(row.reason).toBe(epicDisabledReason);
+        expect(interrupted).toBeGreaterThanOrEqual(1);
 
-        // Запас настоящего времени: если бы прерывание не сработало, виртуальных 5 c (floor
-        // интервала опроса) всё равно не хватило бы на новый опрос отсюда, но прямая проверка
-        // счётчиков вызовов — надёжнее догадок о таймингах.
+        // Настоящий запас времени сверх того, что уже прошло в `waitFor`: если бы прерывание не
+        // добралось до обмена кода/закрытия сессии каким-то другим путём, у него было бы время
+        // проявиться здесь.
         yield* Effect.promise(() => Bun.sleep(30));
-        expect(fake.calls.filter((call) => call.name === "pollDeviceCode")).toHaveLength(0);
+        expect(fake.calls.filter((call) => call.name === "pollDeviceCode")).toHaveLength(1);
         expect(fake.calls.filter((call) => call.name === "exchangeCode")).toHaveLength(0);
+        expect(fake.calls.filter((call) => call.name === "launcherTokens")).toHaveLength(0);
         expect(fake.calls.filter((call) => call.name === "killSession")).toHaveLength(0);
       }),
       fake.layer,
