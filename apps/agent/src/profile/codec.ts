@@ -59,8 +59,12 @@ export const sealProfile = (
 ): Effect.Effect<Uint8Array> =>
   Effect.promise(async () => {
     // Вид без копии: `tar` — уже `Uint8Array`, оборачивание в `new Uint8Array(tar)`
-    // скопировало бы весь архив (до 1 ГиБ) перед сжатием.
-    const gzipped = Bun.gzipSync(tar);
+    // скопировало бы весь архив (до 1 ГиБ) перед сжатием. Приведение типа — только
+    // для TS: ambient `Uint8Array` обобщён до `ArrayBufferLike` (включает
+    // `SharedArrayBuffer`), а `tar` в реальности всегда `Uint8Array<ArrayBuffer>`
+    // (от `ProfileStore`/`DockerClient.getArchive`, см. `apps/api/.../DesktopReleases.ts`
+    // для того же паттерна).
+    const gzipped = Bun.gzipSync(tar as Uint8Array<ArrayBuffer>);
     const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
     const ciphertext = new Uint8Array(
       await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, gzipped),
@@ -95,13 +99,15 @@ export const openProfile = (
     // `ciphertext` — уже вид (subarray) на `blob`; `new Uint8Array(ciphertext)`
     // скопировало бы весь шифротекст (до 1 ГиБ) перед расшифровкой — передаём
     // вид напрямую, `crypto.subtle.decrypt` уважает его byteOffset/byteLength.
+    // Приведение типа ниже — только для TS, по той же причине, что и в
+    // `sealProfile` выше.
     const ciphertext = blob.subarray(headerLength);
     const gzipped = yield* Effect.tryPromise({
       try: () =>
         crypto.subtle.decrypt(
           { name: "AES-GCM", iv: new Uint8Array(iv) },
           key,
-          ciphertext,
+          ciphertext as Uint8Array<ArrayBuffer>,
         ),
       catch: () =>
         new ProfileCorrupt({ reason: "не удалось расшифровать (AES-GCM)" }),
