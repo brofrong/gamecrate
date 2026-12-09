@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "463b96da-afc7-45a3-af00-bcae2aaf5651",
+  "id": "68fdac6a-7bd9-49ad-baff-18fe07e95632",
   "prevIds": [
-    "58e284ca-177f-4e3b-9068-269ce7fed6c7"
+    "85c3085e-83a2-49a0-af33-51a7d3e5e7c8"
   ],
   "ddl": [
     {
@@ -1386,6 +1386,19 @@
       "table": "gamestore_apps"
     },
     {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "egs_catalog_build",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "gamestore_apps"
+    },
+    {
       "type": "timestamp with time zone",
       "typeSchema": null,
       "notNull": true,
@@ -1485,6 +1498,19 @@
       "generated": null,
       "identity": null,
       "name": "worker_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "install_jobs"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "egs_catalog_build",
       "entityType": "columns",
       "schema": "public",
       "table": "install_jobs"
