@@ -19,6 +19,16 @@ export const POST_TOKENS_TIMEOUT = Duration.seconds(5);
 export const streamMasterToken = (): string =>
   randomBytes(24).toString("base64url");
 
+/**
+ * Метка образа контейнера сессии (задача 1 «общая клавиатура»): Selkies
+ * этого образа патчен — читает `kb_control` из таблицы `/api/tokens` и
+ * пускает к клавиатуре несколько гостей одновременно. Агент не пишет эту
+ * метку сам — она уже на образе; читается через `docker.inspect`
+ * (`Config.Labels` сливает метки образа и контейнера), один раз при
+ * старте/усыновлении сессии.
+ */
+export const SHARED_KEYBOARD_LABEL = "ru.gamecrate.selkies.shared-keyboard";
+
 /** Тело `POST /api/tokens` Selkies: ключ — сам токен гостя. */
 export type SelkiesTokenTable = Record<
   string,
@@ -26,6 +36,7 @@ export type SelkiesTokenTable = Record<
     readonly role: "controller" | "viewer";
     readonly slot: number | null;
     readonly mk_control: boolean;
+    readonly kb_control: boolean;
   }
 >;
 
@@ -39,6 +50,9 @@ export const selkiesTokenTable = (
       role: entry.role,
       slot: entry.slot,
       mk_control: entry.mkControl,
+      // Нет поля у старого оркестратора (задача 3 ещё не наполняет его) —
+      // клавиатура не выдана этому токену.
+      kb_control: entry.kbControl ?? false,
     };
   return table;
 };

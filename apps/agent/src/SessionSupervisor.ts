@@ -112,6 +112,7 @@ import {
 import {
   postTokens,
   selkiesTokenTable,
+  SHARED_KEYBOARD_LABEL,
   streamMasterToken,
 } from "./StreamAccess";
 import { TunnelUpstream } from "./TunnelClient";
@@ -667,6 +668,16 @@ interface Session {
         readonly tokens: ReadonlyArray<StreamAccessEntry>;
       }
     | undefined;
+  /**
+   * Контейнер сессии несёт образную метку {@link SHARED_KEYBOARD_LABEL}
+   * (задача 1 «общая клавиатура»): Selkies этого образа читает `kb_control`
+   * из таблицы `/api/tokens` и пускает к клавиатуре нескольких гостей
+   * одновременно. Читается один раз через `docker.inspect` — на `launch`
+   * сразу после создания контейнера, на переусыновление (`adoptRunning`) —
+   * из уже сделанного там inspect; `false`, если метки нет или inspect не
+   * удался (не валит сессию).
+   */
+  sharedKeyboard: boolean;
   /**
    * Собственный скоуп сессии: форкнутые в него хвосты журналов закрываются
    * вместе с ним на любом исходе (успех/ошибка/отмена), а не живут до
@@ -1984,6 +1995,21 @@ const make = Effect.gen(function* () {
       );
       yield* docker.create(spec).pipe(Effect.mapError(dockerStart));
       session.created = true;
+      // Метка общей клавиатуры (задача 1) лежит на образе, не на спеке
+      // контейнера, которую строит сам агент — читаем её один раз здесь,
+      // сразу после создания контейнера. Сбой inspect не валит сессию:
+      // просто считаем клавиатуру не общей, как у старого образа.
+      const inspected = yield* docker
+        .inspect(session.name)
+        .pipe(
+          Effect.catchTag("DockerError", (error) =>
+            Effect.logWarning("Reading shared-keyboard label failed", {
+              sessionId: session.sessionId,
+              error: error.message,
+            }).pipe(Effect.as(undefined)),
+          ),
+        );
+      session.sharedKeyboard = inspected?.labels[SHARED_KEYBOARD_LABEL] === "1";
       // Код обмена EGS, профиль, посев входа и старт — по одному монтированию
       // volatile-слоёв: любой putArchive в незапущенный контейнер вне holdVolumes
       // сам смонтирует и размонтирует слои, и docker start упадёт с EINVAL.
@@ -2119,6 +2145,7 @@ const make = Effect.gen(function* () {
                 sessionId: session.sessionId,
                 streamUrl: session.streamUrl,
                 protected: session.masterToken !== undefined,
+                sharedKeyboard: session.sharedKeyboard,
               });
               // Повтор таблицы токенов — только у защищённой сессии, и в
               // scope самой сессии: fiber остановится вместе с ней (задача 5).
@@ -2180,6 +2207,9 @@ const make = Effect.gen(function* () {
         password: undefined,
         masterToken: undefined,
         access: undefined,
+        // Перезаписывается на `launch`/`adoptRunning` после реального inspect
+        // контейнера — до этого метки не знаем, считаем клавиатуру не общей.
+        sharedKeyboard: false,
         scope: yield* Scope.make(),
         accessLock: yield* Semaphore.make(1),
       };
@@ -2230,6 +2260,7 @@ const make = Effect.gen(function* () {
             sessionId: known.sessionId,
             streamUrl: known.streamUrl,
             protected: known.masterToken !== undefined,
+            sharedKeyboard: known.sharedKeyboard,
           });
           yield* emit({
             _tag: "GameState",
@@ -2528,6 +2559,9 @@ const make = Effect.gen(function* () {
       if (masterToken !== undefined && Option.isSome(sink))
         sink.value.addSecret(masterToken);
       session.masterToken = masterToken;
+      // Та же `inspect` — новый запрос к Docker не нужен: метка общей
+      // клавиатуры лежит в тех же `Config.Labels`, что и метки `cg.*`.
+      session.sharedKeyboard = inspected?.labels[SHARED_KEYBOARD_LABEL] === "1";
       // Контейнер уже шёл до этого запуска агента: хвосты — только с текущего
       // места в файлах/выводе, без старых строк.
       session.tails = yield* startTails({

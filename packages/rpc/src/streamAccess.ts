@@ -28,13 +28,18 @@ const SlotNumber = Schema.Int.check(
  * то, что Selkies назначит токену: `slot: null` — без слота управления
  * (зритель или контроллер без места, спека §«Ссылка на сессию»).
  * `mkControl` — этому токену разрешён `mouse_keyboard` (один владелец этого
- * режима на сессию, `session_guests_mk_idx`).
+ * режима на сессию, `session_guests_mk_idx`). `kbControl` — доступ к
+ * клавиатуре (`keyboard`); в отличие от `mkControl`, его может держать
+ * сразу несколько токенов одновременно (задача 1 «общая клавиатура» —
+ * патч Selkies читает `kb_control` из той же таблицы `/api/tokens`); нет
+ * поля — старый оркестратор или гость без доступа к клавиатуре.
  */
 export const StreamAccessEntry = Schema.Struct({
   token: Schema.RedactedFromValue(Schema.String),
   role: StreamAccessRole,
   slot: Schema.NullOr(SlotNumber),
   mkControl: Schema.Boolean,
+  kbControl: Schema.optional(Schema.Boolean),
 });
 export type StreamAccessEntry = typeof StreamAccessEntry.Type;
 
