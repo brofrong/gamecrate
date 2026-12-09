@@ -196,13 +196,24 @@ function RightsLabel({
         </span>
       </>
     );
-  if (view.mkControl)
+  // Мышь на стороне Selkies всегда несёт клавиатуру (см. контракт задачи 5), поэтому держателю
+  // мыши — «клавиатура и мышь», даже если его `keyboard` в данных сам по себе ложен.
+  if (view.mouse)
     return (
       <>
         <Keyboard aria-hidden className="size-4 shrink-0" />
         <Mouse aria-hidden className="-ml-1 size-4 shrink-0" />
         <span className="min-w-0 truncate">
           У вас клавиатура и мышь — кликните по игре
+        </span>
+      </>
+    );
+  if (view.keyboard)
+    return (
+      <>
+        <Keyboard aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 truncate">
+          У вас клавиатура — кликните по игре
         </span>
       </>
     );
@@ -234,19 +245,24 @@ function GuestPlayer({
   const fullscreen = useIsFullscreen();
 
   // Смена прав — плашка снова на `GUEST_BAR_MS`; выдали место — «Вам дали геймпад» на то же время.
+  // «Есть ввод» — `keyboard || mouse` (мышь без своего `keyboard` в данных всё равно даёт ввод).
   const [grantedSlot, setGrantedSlot] = useState<number | null>(null);
-  const prevRights = useRef({ slot: view.slot, mkControl: view.mkControl });
+  const hasInput = view.keyboard || view.mouse;
+  const prevRights = useRef({ slot: view.slot, hasInput });
   useEffect(() => {
     const prev = prevRights.current;
-    if (prev.slot === view.slot && prev.mkControl === view.mkControl) return;
-    prevRights.current = { slot: view.slot, mkControl: view.mkControl };
+    if (prev.slot === view.slot && prev.hasInput === hasInput) return;
+    prevRights.current = { slot: view.slot, hasInput };
     setGrantedSlot(
       view.slot !== null && view.slot !== prev.slot ? view.slot : null,
     );
     show();
     const timer = setTimeout(() => setGrantedSlot(null), GUEST_BAR_MS);
     return () => clearTimeout(timer);
-  }, [view.slot, view.mkControl, show]);
+  }, [view.slot, hasInput, show]);
+  // Только клавиатура (без мыши и без места геймпада) — под плашкой подсказка про общий доступ.
+  const keyboardOnly =
+    grantedSlot === null && view.slot === null && view.keyboard && !view.mouse;
 
   const onFrameLoad = (frame: HTMLIFrameElement) => {
     input.attachFrame(frame);
@@ -277,26 +293,34 @@ function GuestPlayer({
       {(bar.visible || grantedSlot !== null) && (
         // Сквозной контейнер: клики берёт только сама плашка, а не полоса над игрой.
         <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-3">
-          <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-lg border border-white/15 bg-black/75 py-1 pr-1 pl-3 text-sm text-brand-text shadow-lg">
-            <RightsLabel view={view} grantedSlot={grantedSlot} />
-            {!fullscreen && (
+          <div className="pointer-events-auto grid max-w-full gap-1 rounded-lg border border-white/15 bg-black/75 px-3 py-1.5 text-sm text-brand-text shadow-lg">
+            <div className="flex items-center gap-2">
+              <RightsLabel view={view} grantedSlot={grantedSlot} />
+              {!fullscreen && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 shrink-0"
+                  onClick={goFullscreen}
+                >
+                  На весь экран
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="secondary"
                 className="h-7 shrink-0"
-                onClick={goFullscreen}
+                onClick={onExit}
               >
-                На весь экран
+                Выйти
               </Button>
+            </div>
+            {keyboardOnly && (
+              <p className="text-xs text-brand-text/70">
+                Клавиатура общая: договоритесь, кто на каких клавишах —
+                например, WASD и стрелки.
+              </p>
             )}
-            <Button
-              size="sm"
-              variant="secondary"
-              className="h-7 shrink-0"
-              onClick={onExit}
-            >
-              Выйти
-            </Button>
           </div>
         </div>
       )}
