@@ -182,6 +182,10 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => api.push?.(AsyncResult.initial()));
+  // Bun 1.4.5 (CI): a zero-delay fake timer left pending at useRealTimers()
+  // breaks real setTimeout(fn, 0) for the rest of the run — sonner toasts and
+  // waitFor in later files hang. Draining the queue first avoids that.
+  act(() => jest.runOnlyPendingTimers());
   jest.useRealTimers();
 });
 
