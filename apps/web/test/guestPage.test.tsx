@@ -448,6 +448,30 @@ describe("страница гостя: плашка над стримом", () =
     ).toBeTruthy();
   });
 
+  it("была клавиатура и мышь, забрали только мышь — плашка показывается снова с «У вас клавиатура — кликните по игре» (не `keyboard || mouse`, а поля раздельно)", async () => {
+    await renderJoined(view({ keyboard: true, mouse: true }));
+    act(() => jest.advanceTimersByTime(4_100));
+    expect(
+      screen.queryByText("У вас клавиатура и мышь — кликните по игре"),
+    ).toBeNull();
+    push(view({ keyboard: true, mouse: false }));
+    expect(
+      screen.getByText("У вас клавиатура — кликните по игре"),
+    ).toBeTruthy();
+  });
+
+  it("была только клавиатура, добавили мышь — плашка показывается снова с «У вас клавиатура и мышь — кликните по игре»", async () => {
+    await renderJoined(view({ keyboard: true }));
+    act(() => jest.advanceTimersByTime(4_100));
+    expect(
+      screen.queryByText("У вас клавиатура — кликните по игре"),
+    ).toBeNull();
+    push(view({ keyboard: true, mouse: true }));
+    expect(
+      screen.getByText("У вас клавиатура и мышь — кликните по игре"),
+    ).toBeTruthy();
+  });
+
   it("выдали место — «Вам дали геймпад: вы игрок 2» на 4 с; src с #player2 — новый iframe, а не смена якоря", async () => {
     await renderJoined(view());
     act(() => jest.advanceTimersByTime(5_000));

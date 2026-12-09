@@ -245,21 +245,35 @@ function GuestPlayer({
   const fullscreen = useIsFullscreen();
 
   // Смена прав — плашка снова на `GUEST_BAR_MS`; выдали место — «Вам дали геймпад» на то же время.
-  // «Есть ввод» — `keyboard || mouse` (мышь без своего `keyboard` в данных всё равно даёт ввод).
+  // Три поля раздельно (не `keyboard || mouse`): текст плашки и подсказка различают «только
+  // клавиатура» от «клавиатура и мышь» — забрали мышь, оставив клавиатуру (или наоборот), и это
+  // тоже смена, а при `keyboard || mouse` она была бы не замечена.
   const [grantedSlot, setGrantedSlot] = useState<number | null>(null);
-  const hasInput = view.keyboard || view.mouse;
-  const prevRights = useRef({ slot: view.slot, hasInput });
+  const prevRights = useRef({
+    slot: view.slot,
+    keyboard: view.keyboard,
+    mouse: view.mouse,
+  });
   useEffect(() => {
     const prev = prevRights.current;
-    if (prev.slot === view.slot && prev.hasInput === hasInput) return;
-    prevRights.current = { slot: view.slot, hasInput };
+    if (
+      prev.slot === view.slot &&
+      prev.keyboard === view.keyboard &&
+      prev.mouse === view.mouse
+    )
+      return;
+    prevRights.current = {
+      slot: view.slot,
+      keyboard: view.keyboard,
+      mouse: view.mouse,
+    };
     setGrantedSlot(
       view.slot !== null && view.slot !== prev.slot ? view.slot : null,
     );
     show();
     const timer = setTimeout(() => setGrantedSlot(null), GUEST_BAR_MS);
     return () => clearTimeout(timer);
-  }, [view.slot, hasInput, show]);
+  }, [view.slot, view.keyboard, view.mouse, show]);
   // Только клавиатура (без мыши и без места геймпада) — под плашкой подсказка про общий доступ.
   const keyboardOnly =
     grantedSlot === null && view.slot === null && view.keyboard && !view.mouse;
