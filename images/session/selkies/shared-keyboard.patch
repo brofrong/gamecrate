@@ -1,0 +1,198 @@
+diff --git a/src/selkies/sessions.py b/src/selkies/sessions.py
+index 652e28e..49601b5 100644
+--- a/src/selkies/sessions.py
++++ b/src/selkies/sessions.py
+@@ -8,6 +8,13 @@
+ the holder of keyboard and mouse while one is named; every transport
+ authorizes input against them here, and a token update reaches live WebRTC
+ peers through `webrtc_reconcile_hook`, which the WebRTC service registers.
++
++Shared keyboard (GameCrate patch): input authority is split into two holder
++sets. The mouse (and cmd/clipboard) stays with the single `active_mk_token`;
++the keyboard is held by every token in `keyboard_tokens` (`kb_control: true`),
++plus the mouse holder, plus a controller while no mouse holder is named. A
++table without `kb_control` therefore behaves exactly as upstream. The WebRTC
++data-channel gate asks `shared_keyboard_verdict` first.
+ """
+ import hmac
+ from typing import Awaitable, Callable, Optional
+@@ -16,6 +23,21 @@ from .settings import settings as app_settings
+ 
+ user_tokens: dict[str, dict] = {}
+ active_mk_token: Optional[str] = None
++keyboard_tokens: frozenset[str] = frozenset()
++
++KEYBOARD_PREFIXES = ("kd", "ku", "kh", "kr", "co,")
++MOUSE_PREFIXES = ("m", "m2")
++
++
++def set_token_table(table: dict[str, dict]) -> None:
++    """Replace the token table: the mouse holder is the first `mk_control`
++    token, the keyboard holders every `kb_control` token."""
++    global user_tokens, active_mk_token, keyboard_tokens
++    user_tokens = table
++    active_mk_token = next(
++        (tkn for tkn, perms in table.items() if perms.get("mk_control", False)), None)
++    keyboard_tokens = frozenset(
++        tkn for tkn, perms in table.items() if perms.get("kb_control", False))
+ 
+ 
+ def current_session_tokens() -> tuple[dict[str, dict], Optional[str]]:
+@@ -65,6 +87,66 @@ def _mk_access_verdict(perms: Optional[dict], token: Optional[str] = None) -> bo
+     return _perms_hold_input_authority(perms, token=token)
+ 
+ 
++def _collab_allows(is_viewer: bool) -> bool:
++    return not is_viewer or bool(app_settings.enable_collab[0])
++
++
++def keyboard_authorized(token: Optional[str], is_viewer: bool) -> bool:
++    """Whether a token may type: a keyboard holder, the mouse holder, or a
++    controller while no mouse holder is named; a viewer only with enable_collab."""
++    if not token or not _collab_allows(is_viewer):
++        return False
++    if token in keyboard_tokens or token == active_mk_token:
++        return True
++    if active_mk_token is None:
++        return (user_tokens.get(token) or {}).get("role") == "controller"
++    return False
++
++
++def _mouse_authorized(token: Optional[str], is_viewer: bool) -> bool:
++    """The upstream single-holder rule (mouse, cmd, clipboard)."""
++    if not token or not _collab_allows(is_viewer):
++        return False
++    return _perms_hold_input_authority(user_tokens.get(token), token=token)
++
++
++def input_attached(token: Optional[str], is_viewer: bool) -> bool:
++    """Whether the client should attach its input context (`mk_access,1`):
++    it holds the keyboard or the mouse."""
++    return keyboard_authorized(token, is_viewer) or _mouse_authorized(token, is_viewer)
++
++
++def shared_keyboard_verdict(msg: str, token: Optional[str], is_viewer: bool) -> Optional[str]:
++    """Secure-mode verdict on one data-channel message, ahead of the upstream gates.
++
++    Returns:
++        "allow": keyboard from a keyboard holder (skips the viewer and
++            secure-input gates); "drop": discard silently (mouse from a
++            keyboard-only holder, or `kr` while several tokens hold the
++            keyboard, since one player's tab blur must not release another
++            player's keys; `kr` from a non-holder, as upstream drops it
++            quietly for viewers); "deny": keyboard from a non-holder (logged);
++            None: not keyboard/mouse business, upstream gates decide.
++    """
++    if not app_settings.master_token:
++        return None
++    if msg.startswith(KEYBOARD_PREFIXES):
++        is_kr = msg.split(",", 1)[0] == "kr"
++        if not keyboard_authorized(token, is_viewer):
++            return "drop" if is_kr else "deny"
++        if is_kr:
++            holders = sum(
++                keyboard_authorized(tkn, perms.get("role") != "controller")
++                for tkn, perms in user_tokens.items())
++            if holders > 1:
++                return "drop"
++        return "allow"
++    if msg.startswith(MOUSE_PREFIXES):
++        if keyboard_authorized(token, is_viewer) and not _mouse_authorized(token, is_viewer):
++            return "drop"
++    return None
++
++
+ def _lookup_session_token(token: Optional[str]) -> Optional[dict]:
+     """The user_tokens entry for a session token, compared in constant time.
+ 
+diff --git a/src/selkies/webrtc_engine.py b/src/selkies/webrtc_engine.py
+index dc6032b..633cf59 100644
+--- a/src/selkies/webrtc_engine.py
++++ b/src/selkies/webrtc_engine.py
+@@ -112,7 +112,7 @@ from .input_handler import (
+     VIEWER_COLLAB_EXTRA_PREFIXES,
+     VIEWER_SILENT_DROP_PREFIXES,
+ )
+-from .sessions import current_session_tokens
++from .sessions import current_session_tokens, input_attached, shared_keyboard_verdict
+ 
+ 
+ def parse_webrtc_port_range(raw: str) -> Optional[Tuple[int, int]]:
+@@ -1800,11 +1800,8 @@ class RTCApp:
+         """
+         if not app_settings.master_token:
+             return
+-        granted = (
+-            self._viewer_is_collaborator(client_token)
+-            if client_type == ClientType.VIEWER
+-            else self._mk_input_authorized(client_token)
+-        )
++        # Shared keyboard: a keyboard holder attaches input too.
++        granted = input_attached(client_token, client_type == ClientType.VIEWER)
+         try:
+             channel.send(json.dumps(
+                 {"type": "system", "data": {"action": f"mk_access,{1 if granted else 0}"}}))
+@@ -1862,11 +1859,11 @@ class RTCApp:
+         if not peer:
+             return False
+         client_token = peer.get("client_token")
+-        if peer.get("client_type") == ClientType.VIEWER and not self._viewer_is_collaborator(client_token):
+-            return False
+-        if not app_settings.master_token:
+-            return True
+-        return self._mk_input_authorized(client_token)
++        is_viewer = peer.get("client_type") == ClientType.VIEWER
++        if app_settings.master_token:
++            # Shared keyboard: keyboard holders count as well as the mouse holder.
++            return input_attached(client_token, is_viewer)
++        return not is_viewer or self._viewer_is_collaborator(client_token)
+ 
+     def _secure_input_denied(self, msg: str, client_token: Optional[str]) -> bool:
+         """Secure-mode (master token configured) input authority, mirroring the WS
+@@ -1991,7 +1988,16 @@ class RTCApp:
+         if client_type == ClientType.VIEWER and isinstance(msg, str) and msg.startswith("SETTINGS,"):
+             logger.debug("Ignoring SETTINGS payload from a viewer (display '%s')", display_id)
+             return
+-        if client_type == ClientType.VIEWER and isinstance(msg, str):
++        # Shared keyboard: keyboard holders pass the viewer and secure-input
++        # gates for keyboard messages; the gamepad gate below still applies.
++        kb_verdict = (shared_keyboard_verdict(msg, client_token, client_type == ClientType.VIEWER)
++                      if isinstance(msg, str) else None)
++        if kb_verdict == "drop":
++            return
++        if kb_verdict == "deny":
++            logger.warning("Dropping unauthorized secure-mode input: %s", msg[:32])
++            return
++        if kb_verdict != "allow" and client_type == ClientType.VIEWER and isinstance(msg, str):
+             if not msg.startswith(VIEWER_ALLOWED_PREFIXES) and not (
+                 msg.startswith(VIEWER_COLLAB_EXTRA_PREFIXES)
+                 and self._viewer_is_collaborator(client_token)
+@@ -1999,7 +2005,7 @@ class RTCApp:
+                 if not msg.startswith(VIEWER_SILENT_DROP_PREFIXES):
+                     logger.warning("Dropping unauthorized viewer input: %s", msg[:32])
+                 return
+-        if isinstance(msg, str) and self._secure_input_denied(msg, client_token):
++        if kb_verdict != "allow" and isinstance(msg, str) and self._secure_input_denied(msg, client_token):
+             return
+         if isinstance(msg, str) and self._gamepad_denied(msg, client_type, client_token, client_slot):
+             logger.warning("Dropping gamepad input for a slot this peer does not hold: %s", msg[:32])
+diff --git a/src/selkies/websockets_mode.py b/src/selkies/websockets_mode.py
+index 7c7fbfd..528e7f5 100644
+--- a/src/selkies/websockets_mode.py
++++ b/src/selkies/websockets_mode.py
+@@ -6013,13 +6013,8 @@ class DataStreamingServer(BaseStreamingService):
+             logger.warning(f"Rejected a token table update: {e}")
+             return web.Response(status=400, text="Bad Request")
+ 
+-        new_mk_owner = None
+-        for tkn, perms in new_token_data.items():
+-            if perms.get("mk_control", False):
+-                new_mk_owner = tkn
+-                break
+-        sessions.user_tokens = new_token_data
+-        sessions.active_mk_token = new_mk_owner
++        # Shared keyboard: also derives the keyboard holder set (kb_control).
++        sessions.set_token_table(new_token_data)
+         logger.info(f"Updated user tokens. Now tracking {len(sessions.user_tokens)} tokens.")
+         if not self.config_gate.is_set():
+             self.config_gate.set()
