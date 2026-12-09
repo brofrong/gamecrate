@@ -44,6 +44,7 @@ const snap = (
         : null,
   limit: null,
   limitGraceUntil: null,
+  steamDialogLast: null,
   ...overrides,
 });
 
@@ -158,6 +159,7 @@ describe("decide", () => {
       },
       limit: null,
       limitGraceUntil: null,
+      steamDialogLast: null,
     };
     const d2 = decide(disconnected, tick, returnedAt, settings);
     expect(d2).toEqual({
@@ -194,6 +196,7 @@ describe("decide", () => {
       },
       limit: null,
       limitGraceUntil: null,
+      steamDialogLast: null,
     };
     expect(decide(s, tick, sec(15 * 60 + 16), settings)).toEqual(
       unchanged("disconnected"),
@@ -225,6 +228,7 @@ describe("decide", () => {
       },
       limit: null,
       limitGraceUntil: null,
+      steamDialogLast: null,
     };
     expect(decide(s, tick, sec(16 * 60 + 20), settings)).toEqual({
       state: "stopping",
@@ -256,6 +260,57 @@ describe("decide", () => {
       command: "StopContainer",
       failReason: "Игра не запустилась за отведённое время",
     });
+  });
+
+  it("starting with a Steam dialog raises the start timeout to the ceiling", () => {
+    // settings: startTimeoutMinutes 15, startDialogCeilingMinutes 30 (значения по умолчанию).
+    expect(settings.startTimeoutMinutes).toBe(15);
+    expect(settings.startDialogCeilingMinutes).toBe(30);
+
+    // 16 мин без окна — всё ещё таймаут за 15 (поведение не меняется).
+    const now16 = sec(16 * 60);
+    expect(
+      decide(snap("starting", {}, now16), tick, now16, settings).failReason,
+    ).toBe(failReasons.startTimeout);
+
+    // 16 мин с окном — потолок 30, ещё не истекло.
+    const withDialog = snap(
+      "starting",
+      { steamDialogLast: "Error - Steam" },
+      now16,
+    );
+    expect(decide(withDialog, tick, now16, settings)).toEqual(
+      unchanged("starting"),
+    );
+
+    // 31 мин с окном — потолок 30 истёк.
+    const now31 = sec(31 * 60 + 1);
+    expect(
+      decide(
+        snap("starting", { steamDialogLast: "Error - Steam" }, now31),
+        tick,
+        now31,
+        settings,
+      ),
+    ).toEqual({
+      state: "stopping",
+      ops: [],
+      command: "StopContainer",
+      failReason: failReasons.startTimeout,
+    });
+
+    // Потолок 10 ниже обычного таймаута 15 — лимит остаётся max(10, 15) = 15:
+    // 14 мин с окном ещё не превышает 15.
+    const lowCeiling = { ...settings, startDialogCeilingMinutes: 10 };
+    const now14 = sec(14 * 60);
+    expect(
+      decide(
+        snap("starting", { steamDialogLast: "Error - Steam" }, now14),
+        tick,
+        now14,
+        lowCeiling,
+      ),
+    ).toEqual(unchanged("starting"));
   });
 
   it("starting: client gone for K stops without segments", () => {
@@ -646,6 +701,7 @@ describe("decide", () => {
       openSegment: { startedAt, endedAt: startedAt, billable: true },
       limit: null,
       limitGraceUntil: null,
+      steamDialogLast: null,
     };
     expect(decide(playing, tick, sec(20 * 60 + 5), settings)).toEqual(
       unchanged("playing"),
@@ -852,7 +908,10 @@ describe("decide", () => {
   it("remainder dropping from far away straight to ≤ 0: not stopped on that tick, 2-minute window first", () => {
     // Выдача тарифа истекла — запасной тариф с уже пройденной длиной сессии.
     const now = min(30);
-    const limit: SessionLimit = { remainingMs: -90_000, reason: "session_length" };
+    const limit: SessionLimit = {
+      remainingMs: -90_000,
+      reason: "session_length",
+    };
     const first = decide(
       { ...snap("playing", {}, now), limit },
       tick,
@@ -981,7 +1040,12 @@ describe("decide", () => {
     const later = min(50);
     const drop: SessionLimit = { remainingMs: 0, reason: "minutes" };
     expect(
-      decide({ ...snap("playing", {}, later), limit: drop }, tick, later, settings),
+      decide(
+        { ...snap("playing", {}, later), limit: drop },
+        tick,
+        later,
+        settings,
+      ),
     ).toEqual({
       ...unchanged("playing"),
       limitGraceUntil: new Date(later.getTime() + LIMIT_GRACE_MS),

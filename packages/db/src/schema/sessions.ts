@@ -309,6 +309,16 @@ export const sessions = pgTable(
     // отчёту агента (`StreamReady.protected`), не api. Решает `canShare` и
     // правило прокси «Bearer владельцу или как раньше».
     streamProtected: boolean("stream_protected").notNull().default(false),
+    // Окно клиента Steam в контейнере сессии (план «Окна Steam при запуске»,
+    // `SessionRepo.setSteamDialog`): `steamDialogTitle` — текущее окно,
+    // `null` — его сейчас нет; `steamDialogSince` — когда текущее окно
+    // появилось (`null` вместе с `steamDialogTitle`); `steamDialogLast` —
+    // заголовок последнего увиденного за этот запуск окна, не очищается,
+    // когда окно пропадает (поднимает таймаут запуска и подписывает лог
+    // таймаута, даже если агент успел отчитаться об уходе окна последним).
+    steamDialogTitle: text("steam_dialog_title"),
+    steamDialogSince: timestamptz("steam_dialog_since"),
+    steamDialogLast: text("steam_dialog_last"),
   },
   (t) => [
     uniqueIndex("sessions_active_user_idx")

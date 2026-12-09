@@ -17,6 +17,10 @@ export const sessionSettingsKey = "session";
  *   журнала подключения — до попытки отдельный фиксированный таймаут,
  *   `STEAM_CLIENT_START_TIMEOUT` агента), прежде чем провалить установку
  *   «Войдите в Steam» (30–600 с, спека §5.4).
+ * - `startDialogCeilingMinutes` — потолок таймаута запуска сессии (вместо
+ *   `startTimeoutMinutes`), пока на экране запуска видно окно клиента Steam
+ *   (план «Окна Steam при запуске»); действует как `max(startDialogCeilingMinutes,
+ *   startTimeoutMinutes)` (10–120 мин).
  */
 export const SessionSettings = Schema.Struct({
   idleWarningMinutes: Schema.Int.check(
@@ -37,6 +41,9 @@ export const SessionSettings = Schema.Struct({
   steamLoginTimeoutSeconds: Schema.Int.check(
     Schema.isBetween({ minimum: 30, maximum: 600 }),
   ),
+  startDialogCeilingMinutes: Schema.Int.check(
+    Schema.isBetween({ minimum: 10, maximum: 120 }),
+  ),
 });
 export type SessionSettings = typeof SessionSettings.Type;
 
@@ -48,6 +55,7 @@ export const defaultSessionSettings: SessionSettings = {
   startTimeoutMinutes: 15,
   installTimeoutMinutes: 180,
   steamLoginTimeoutSeconds: 90,
+  startDialogCeilingMinutes: 30,
 };
 
 /**

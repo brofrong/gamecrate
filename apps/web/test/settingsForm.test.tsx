@@ -23,6 +23,7 @@ describe("session settings form", () => {
     expect(field("Таймаут запуска, мин").value).toBe("15");
     expect(field("Таймаут установки, мин").value).toBe("180");
     expect(field("Ожидание входа в Steam установщиком, с").value).toBe("90");
+    expect(field("Потолок запуска с окном Steam, мин").value).toBe("30");
 
     fireEvent.change(field("Простой до предупреждения, мин"), {
       target: { value: "121" },
@@ -61,6 +62,8 @@ describe("session settings form", () => {
       startTimeoutMinutes: 20,
       installTimeoutMinutes: defaultSessionSettings.installTimeoutMinutes,
       steamLoginTimeoutSeconds: defaultSessionSettings.steamLoginTimeoutSeconds,
+      startDialogCeilingMinutes:
+        defaultSessionSettings.startDialogCeilingMinutes,
     });
     expect(screen.queryByText(/Целое число от/)).toBeNull();
   });
@@ -84,6 +87,37 @@ describe("session settings form", () => {
 
     fireEvent.change(field("Таймаут установки, мин"), {
       target: { value: "180" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+
+  it("settings form rejects start dialog ceiling 9 and 121", async () => {
+    const onSubmit = mock(
+      async (_settings: SessionSettings): Promise<string | null> => null,
+    );
+    render(
+      <SessionSettingsForm
+        initial={defaultSessionSettings}
+        onSubmit={onSubmit}
+      />,
+    );
+    fireEvent.change(field("Потолок запуска с окном Steam, мин"), {
+      target: { value: "9" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(await screen.findByText("Целое число от 10 до 120")).toBeTruthy();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(field("Потолок запуска с окном Steam, мин"), {
+      target: { value: "121" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(screen.getByText("Целое число от 10 до 120")).toBeTruthy();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(field("Потолок запуска с окном Steam, мин"), {
+      target: { value: "30" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));

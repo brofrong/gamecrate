@@ -63,6 +63,37 @@ describe("agent protocol", () => {
     );
   });
 
+  it("decodes SessionStage with dialog absent, null and a string", () => {
+    const withoutDialog = {
+      _tag: "SessionStage",
+      sessionId: "s1",
+      stage: "login",
+    } as const;
+    expect(Schema.decodeUnknownSync(AgentReport)(withoutDialog)).toEqual(
+      withoutDialog,
+    );
+
+    const withNullDialog = {
+      _tag: "SessionStage",
+      sessionId: "s1",
+      stage: "login",
+      dialog: null,
+    } as const;
+    expect(Schema.decodeUnknownSync(AgentReport)(withNullDialog)).toEqual(
+      withNullDialog,
+    );
+
+    const withStringDialog = {
+      _tag: "SessionStage",
+      sessionId: "s1",
+      stage: "login",
+      dialog: "Error - Steam",
+    } as const;
+    expect(Schema.decodeUnknownSync(AgentReport)(withStringDialog)).toEqual(
+      withStringDialog,
+    );
+  });
+
   it("rejects unknown SessionStage/InstallStage literals", () => {
     expect(() => Schema.decodeUnknownSync(SessionStage)("unknown")).toThrow();
     expect(() => Schema.decodeUnknownSync(InstallStage)("unknown")).toThrow();

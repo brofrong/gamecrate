@@ -201,6 +201,7 @@ const snapshotOf = (row: SessionRow, now: Date) =>
       openSegment: segment ?? null,
       limit,
       limitGraceUntil: row.limitGraceUntil,
+      steamDialogLast: row.steamDialogLast,
     } satisfies Snapshot;
   });
 
@@ -625,6 +626,45 @@ export const setStage = (
           .onConflictDoNothing();
       }),
     );
+  });
+
+/**
+ * Окно клиента Steam в контейнере активной сессии этого воркера (план «Окна
+ * Steam при запуске», `lifecycle.ts` поднимает по нему таймаут старта):
+ * строка-заголовок — окно появилось или сменилось (`steamDialogTitle` и
+ * `steamDialogLast` получают заголовок; `steamDialogSince` переставляется
+ * только если заголовок отличался от прежнего — то же окно не сбрасывает
+ * отсчёт); `null` — окно пропало (`steamDialogTitle`/`steamDialogSince`
+ * очищаются, но `steamDialogLast` остаётся — таймаут старта и лог при нём не
+ * забывают, что окно было, даже если агент успел отчитаться об уходе
+ * последним). Чужие сессии игнорирует, как `setStage`.
+ */
+export const setSteamDialog = (
+  workerId: string,
+  sessionId: string,
+  title: string | null,
+  now: Date,
+) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db
+      .update(sessions)
+      .set(
+        title === null
+          ? { steamDialogTitle: null, steamDialogSince: null }
+          : {
+              steamDialogTitle: title,
+              steamDialogLast: title,
+              steamDialogSince: sql`case when ${sessions.steamDialogTitle} is distinct from ${title} then ${now} else ${sessions.steamDialogSince} end`,
+            },
+      )
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          eq(sessions.workerId, workerId),
+          isActive,
+        ),
+      );
   });
 
 /** Активные сессии (включая `queued`) в порядке создания. */

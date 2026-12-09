@@ -53,6 +53,7 @@ export const saveSessionSettings = (
       startTimeoutMinutes: value.startTimeoutMinutes,
       installTimeoutMinutes: value.installTimeoutMinutes,
       steamLoginTimeoutSeconds: value.steamLoginTimeoutSeconds,
+      startDialogCeilingMinutes: value.startDialogCeilingMinutes,
     };
     yield* db
       .insert(settings)

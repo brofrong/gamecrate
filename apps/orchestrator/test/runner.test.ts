@@ -959,6 +959,8 @@ describe("session runner", () => {
           installTimeoutMinutes: defaultSessionSettings.installTimeoutMinutes,
           steamLoginTimeoutSeconds:
             defaultSessionSettings.steamLoginTimeoutSeconds,
+          startDialogCeilingMinutes:
+            defaultSessionSettings.startDialogCeilingMinutes,
         });
       }),
     ));
@@ -2769,6 +2771,284 @@ describe("session stage", () => {
           at(t0, 1),
         );
         like(yield* stageMarksOf("s1"), [{ stage: "visible", at: at(t0, 1) }]);
+      }),
+    ));
+});
+
+// Окна Steam при запуске (SessionRepo.setSteamDialog, lifecycle.ts поднимает
+// таймаут старта, пока steamDialogLast не null).
+describe("steam dialog", () => {
+  it("SessionStage with a dialog title fills steamDialogTitle/Last/Since", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "starting",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+        });
+
+        yield* runner.handle(
+          report("w1", {
+            _tag: "SessionStage",
+            sessionId: "s1",
+            stage: "login",
+            dialog: "Error - Steam",
+          }),
+          at(t0, 1),
+        );
+        like(yield* sessionRow("s1"), {
+          steamDialogTitle: "Error - Steam",
+          steamDialogLast: "Error - Steam",
+          steamDialogSince: at(t0, 1),
+        });
+      }),
+    ));
+
+  it("the same dialog title repeated does not move steamDialogSince", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "starting",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+        });
+
+        yield* runner.handle(
+          report("w1", {
+            _tag: "SessionStage",
+            sessionId: "s1",
+            stage: "login",
+            dialog: "Error - Steam",
+          }),
+          at(t0, 1),
+        );
+        yield* runner.handle(
+          report("w1", {
+            _tag: "SessionStage",
+            sessionId: "s1",
+            stage: "login",
+            dialog: "Error - Steam",
+          }),
+          at(t0, 5),
+        );
+        like(yield* sessionRow("s1"), {
+          steamDialogTitle: "Error - Steam",
+          steamDialogSince: at(t0, 1),
+        });
+      }),
+    ));
+
+  it("dialog: null clears the title but keeps the last seen title", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "starting",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+        });
+
+        yield* runner.handle(
+          report("w1", {
+            _tag: "SessionStage",
+            sessionId: "s1",
+            stage: "login",
+            dialog: "Error - Steam",
+          }),
+          at(t0, 1),
+        );
+        yield* runner.handle(
+          report("w1", {
+            _tag: "SessionStage",
+            sessionId: "s1",
+            stage: "login",
+            dialog: null,
+          }),
+          at(t0, 2),
+        );
+        like(yield* sessionRow("s1"), {
+          steamDialogTitle: null,
+          steamDialogSince: null,
+          steamDialogLast: "Error - Steam",
+        });
+      }),
+    ));
+
+  it("a report without the dialog field leaves the columns unchanged", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "starting",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+        });
+
+        yield* runner.handle(
+          report("w1", {
+            _tag: "SessionStage",
+            sessionId: "s1",
+            stage: "login",
+            dialog: "Error - Steam",
+          }),
+          at(t0, 1),
+        );
+        // Старый агент (или тот же агент без изменений окна) не шлёт `dialog`
+        // — окно не трогаем, даром что этап меняется.
+        yield* runner.handle(
+          report("w1", {
+            _tag: "SessionStage",
+            sessionId: "s1",
+            stage: "prepare",
+          }),
+          at(t0, 2),
+        );
+        like(yield* sessionRow("s1"), {
+          stage: "prepare",
+          steamDialogTitle: "Error - Steam",
+          steamDialogSince: at(t0, 1),
+          steamDialogLast: "Error - Steam",
+        });
+      }),
+    ));
+
+  it("an open window keeps starting past the plain 15-minute timeout", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const db = yield* Db;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "starting",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+        });
+
+        yield* runner.handle(
+          report("w1", {
+            _tag: "SessionStage",
+            sessionId: "s1",
+            stage: "login",
+            dialog: "Error - Steam",
+          }),
+          at(t0, 1),
+        );
+        // Агент и браузер на связи (не об этом тест) — иначе 16 мин без
+        // heartbeat'а/клиента валят сессию по agentLost/clientGone раньше,
+        // чем успеет сработать startTimeout.
+        yield* db
+          .update(sessions)
+          .set({
+            agentSeenAt: at(t0, 16 * 60 - 10),
+            clientSeenAt: at(t0, 16 * 60 - 10),
+            lastInputAt: at(t0, 16 * 60 - 10),
+          })
+          .where(eq(sessions.id, "s1"));
+        // 16 мин — без окна сессия встала бы уже на 15-й; snapshotOf читает
+        // steamDialogLast из строки и поднимает лимит до потолка 30.
+        yield* runner.tick(at(t0, 16 * 60));
+        like(yield* sessionRow("s1"), { state: "starting" });
+      }),
+    ));
+
+  it('"Session state changed" log at a start timeout with a window carries steamDialog', () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const db = yield* Db;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "starting",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+        });
+
+        yield* runner.handle(
+          report("w1", {
+            _tag: "SessionStage",
+            sessionId: "s1",
+            stage: "login",
+            dialog: "Error - Steam",
+          }),
+          at(t0, 1),
+        );
+        // Агент и браузер на связи — иначе 31 мин без heartbeat'а/клиента
+        // валят сессию по agentLost/clientGone раньше, чем успеет сработать
+        // startTimeout.
+        yield* db
+          .update(sessions)
+          .set({
+            agentSeenAt: at(t0, 31 * 60 - 10),
+            clientSeenAt: at(t0, 31 * 60 - 10),
+            lastInputAt: at(t0, 31 * 60 - 10),
+          })
+          .where(eq(sessions.id, "s1"));
+
+        const logged: Array<{ level: string; message: unknown }> = [];
+        const capture = Logger.make(({ logLevel, message }) => {
+          const first = Array.isArray(message) ? message[0] : message;
+          if (first === "Session state changed")
+            logged.push({ level: logLevel, message });
+        });
+        // Потолок 30 мин — без окна сессия встала бы на 15-й минуте.
+        yield* runner
+          .tick(at(t0, 31 * 60))
+          .pipe(
+            Effect.provide(Logger.layer([capture])),
+            Effect.provideService(References.MinimumLogLevel, "Info"),
+          );
+        expect(logged).toEqual([
+          {
+            level: "Info",
+            message: [
+              "Session state changed",
+              {
+                sessionId: "s1",
+                from: "starting",
+                to: "stopping",
+                reason: failReasons.startTimeout,
+                steamDialog: "Error - Steam",
+              },
+            ],
+          },
+        ]);
+        like(yield* sessionRow("s1"), { state: "stopping" });
       }),
     ));
 });

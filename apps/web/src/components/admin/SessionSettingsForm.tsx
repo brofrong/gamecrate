@@ -19,6 +19,10 @@ const fields: ReadonlyArray<{ key: Key; label: string }> = [
     key: "steamLoginTimeoutSeconds",
     label: "Ожидание входа в Steam установщиком, с",
   },
+  {
+    key: "startDialogCeilingMinutes",
+    label: "Потолок запуска с окном Steam, мин",
+  },
 ];
 
 type Bounds = { readonly minimum?: number; readonly maximum?: number };
@@ -50,6 +54,7 @@ const toValues = (settings: SessionSettings): Values => ({
   startTimeoutMinutes: String(settings.startTimeoutMinutes),
   installTimeoutMinutes: String(settings.installTimeoutMinutes),
   steamLoginTimeoutSeconds: String(settings.steamLoginTimeoutSeconds),
+  startDialogCeilingMinutes: String(settings.startDialogCeilingMinutes),
 });
 
 /**

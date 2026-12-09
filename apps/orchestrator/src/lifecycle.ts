@@ -56,6 +56,14 @@ export type Snapshot = {
    * останавливаем (`LIMIT_GRACE_MS`); `null` — окно не выставлено.
    */
   limitGraceUntil: Date | null;
+  /**
+   * `sessions.steam_dialog_last` (`SessionRepo.setSteamDialog`): заголовок
+   * последнего увиденного за этот запуск окна клиента Steam, не очищается,
+   * когда окно пропадает. Пока оно не `null`, таймаут старта поднимается до
+   * `max(startDialogCeilingMinutes, startTimeoutMinutes)` (план «Окна Steam
+   * при запуске») — игрок мог застрять на диалоге Steam, а не зависнуть.
+   */
+  steamDialogLast: string | null;
 };
 
 export type LifecycleEvent =
@@ -191,10 +199,17 @@ const onTick = (
 
     case "queued":
     case "starting": {
-      if (
-        s.state === "starting" &&
-        inState > settings.startTimeoutMinutes * MINUTE_MS
-      ) {
+      // Окно Steam поднимает таймаут старта до потолка: игрок мог застрять
+      // на диалоге Steam (например, «уже играет на другом компьютере»), а не
+      // зависнуть молча.
+      const startLimitMinutes =
+        s.steamDialogLast !== null
+          ? Math.max(
+              settings.startDialogCeilingMinutes,
+              settings.startTimeoutMinutes,
+            )
+          : settings.startTimeoutMinutes;
+      if (s.state === "starting" && inState > startLimitMinutes * MINUTE_MS) {
         return decision(
           "stopping",
           [],
