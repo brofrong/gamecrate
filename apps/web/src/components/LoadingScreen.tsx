@@ -274,24 +274,26 @@ export function LoadingScreen({
                 <Monitor />
                 Показать экран
               </Button>
-              {steamDialog ? (
+              {steamDialog && (
                 <p className="text-xs text-brand-text/60">
                   {steamDialogHint(steamDialog.title)}
                 </p>
-              ) : (
-                <>
-                  {slowHint && (
-                    <p className="text-sm font-medium text-brand-cyan">
-                      Дольше обычного — загляните на экран
-                    </p>
-                  )}
-                  {qrHint && (
-                    <p className="text-xs text-brand-text/60">
-                      Если появилось окно входа Steam — отсканируйте QR-код в
-                      мобильном приложении Steam
-                    </p>
-                  )}
-                </>
+              )}
+              {/* На «Входим в аккаунт» подсказка про QR не пропадает даже с
+                  открытым окном Steam (Review F5): это обычно и есть то самое
+                  окно, а сканировать его можно независимо от того, что Steam
+                  показывает на экране. slowHint и qrHint по условиям выше не
+                  пересекаются, так что `!steamDialog` тут не нужен. */}
+              {!steamDialog && slowHint && (
+                <p className="text-sm font-medium text-brand-cyan">
+                  Дольше обычного — загляните на экран
+                </p>
+              )}
+              {qrHint && (
+                <p className="text-xs text-brand-text/60">
+                  Если появилось окно входа Steam — отсканируйте QR-код в
+                  мобильном приложении Steam
+                </p>
               )}
             </div>
           )}

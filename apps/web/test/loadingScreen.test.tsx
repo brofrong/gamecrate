@@ -28,6 +28,7 @@ import {
 import { RouterProvider } from "@tanstack/react-router";
 import { LoadingScreen } from "../src/components/LoadingScreen";
 import { Player } from "../src/components/Player";
+import { steamDialogHint } from "../src/lib/steamDialog";
 import {
   formatElapsed,
   formatNorm,
@@ -1004,6 +1005,22 @@ describe("steam dialog on the loading screen", () => {
       expect(button?.className).toContain("bg-brand-gradient");
       // Окно есть — обычные подсказки про QR/задержку не показываются.
       expect(screen.queryByText(qrHint)).toBeNull();
+    }));
+
+  it("on login the QR hint keeps showing even with a dialog open", () =>
+    withClock(0, () => {
+      // Окно Steam на «Входим в аккаунт» часто и есть окно входа — подсказка
+      // про QR не должна пропадать из-за него (Review F5).
+      renderPlayer(
+        view("starting", {
+          stage: "login",
+          streamReady: true,
+          steamDialog: { title: "Error - Steam", since: at(-5_000) },
+        }),
+      );
+      expect(screen.getByText("Steam ждёт вашего ответа")).toBeTruthy();
+      expect(screen.getByText(steamDialogHint("Error - Steam"))).toBeTruthy();
+      expect(screen.getByText(qrHint)).toBeTruthy();
     }));
 
   it("without a dialog the screen is unchanged: no title, no hint, no highlight", () =>
