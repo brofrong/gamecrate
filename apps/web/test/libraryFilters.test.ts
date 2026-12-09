@@ -7,6 +7,7 @@ import {
   applyFilters,
   countMatching,
   DEFAULT_FILTERS,
+  epicCounts,
   type Filters,
   libraryGames,
   parseSearch,
@@ -37,6 +38,7 @@ describe("parseSearch / toSearch round-trip", () => {
       proton: "gold",
       chips: ["never", "10h"],
       q: "portal",
+      store: "epic",
     };
     expect(parseSearch(toSearch(f))).toEqual(f);
   });
@@ -328,6 +330,7 @@ describe("activeFilterCount", () => {
         proton: "gold",
         chips: ["never", "10h"],
         q: "",
+        store: "all",
       }),
     ).toBe(5);
   });
@@ -404,5 +407,64 @@ describe("EGS games", () => {
       cloud: { _tag: "Ready" },
     });
     expect(steamCounts([portal, game])).toEqual({ total: 1, ready: 1 });
+  });
+
+  it("epicCounts считает только игры EGS, готовые — по cloud Ready", () => {
+    const portal = entry({ appId: 620, name: "Portal 2", cloud: { _tag: "Ready" } });
+    const hades = egs({ appId: 1800000005, name: "Hades", cloud: { _tag: "Ready" } });
+    const control = egs({
+      appId: 1800000006,
+      name: "Control",
+      cloud: { _tag: "Missing" },
+    });
+    expect(epicCounts([portal, hades, control])).toEqual({ total: 2, ready: 1 });
+  });
+});
+
+describe("store filter", () => {
+  const portal = entry({ appId: 620, name: "Portal 2", cloud: { _tag: "Ready" } });
+  const doom = entry({ appId: 379720, name: "DOOM", cloud: { _tag: "Missing" } });
+  const hades = entry({
+    appId: 1800000007,
+    name: "Hades",
+    coverUrl: "",
+    cloud: { _tag: "Ready" },
+  });
+  const ids = (groups: ReturnType<typeof applyFilters>) =>
+    groups.flatMap((g) => g.entries.map((e) => e.appId)).sort((a, b) => a - b);
+
+  it("store пишется в URL только когда не all", () => {
+    expect(toSearch({ ...DEFAULT_FILTERS, store: "steam" })).toEqual({
+      store: "steam",
+    });
+    expect(toSearch(DEFAULT_FILTERS)).toEqual({});
+  });
+
+  it("неизвестный store читается как all", () => {
+    expect(parseSearch({ store: "origin" }).store).toBe("all");
+  });
+
+  it("store считается активным фильтром", () => {
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, store: "epic" })).toBe(1);
+  });
+
+  it("store: epic оставляет только игры EGS, store: steam — только Steam", () => {
+    const ctx = { steamProfile: true };
+    expect(
+      ids(applyFilters([portal, doom, hades], { ...DEFAULT_FILTERS, store: "epic" }, ctx)),
+    ).toEqual([1800000007]);
+    expect(
+      ids(applyFilters([portal, doom, hades], { ...DEFAULT_FILTERS, store: "steam" }, ctx)),
+    ).toEqual([620, 379720]);
+  });
+
+  it("store: steam + статус ready — пересечение, без раздела epicRelink", () => {
+    const result = applyFilters(
+      [portal, doom, hades],
+      { ...DEFAULT_FILTERS, store: "steam", status: "ready" },
+      { steamProfile: true, epic: { state: "relink", syncing: false } },
+    );
+    expect(result.map((g) => g.section)).toEqual(["ready"]);
+    expect(ids(result)).toEqual([620]);
   });
 });

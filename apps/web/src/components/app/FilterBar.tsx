@@ -60,6 +60,7 @@ export function filtersEqual(a: Filters, b: Filters): boolean {
     a.sort === b.sort &&
     a.proton === b.proton &&
     a.q === b.q &&
+    a.store === b.store &&
     a.chips.length === b.chips.length &&
     a.chips.every((chip, i) => chip === b.chips[i])
   );

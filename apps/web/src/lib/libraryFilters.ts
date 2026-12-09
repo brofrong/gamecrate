@@ -14,6 +14,8 @@ export type StatusFilter = "all" | "ready" | "installing" | "noprofile";
 export type SortKey = "recent" | "name" | "playtime";
 export type ProtonFilter = "any" | ProtonTier;
 export type Chip = "never" | "10h";
+/** Магазин: `epic` — игры EGS (`isEgsAppId`), `steam` — все остальные в сетке. */
+export type StoreFilter = "all" | "steam" | "epic";
 
 export type Filters = {
   readonly status: StatusFilter;
@@ -21,6 +23,7 @@ export type Filters = {
   readonly proton: ProtonFilter;
   readonly chips: ReadonlyArray<Chip>;
   readonly q: string;
+  readonly store: StoreFilter;
 };
 
 export const DEFAULT_FILTERS: Filters = {
@@ -29,6 +32,7 @@ export const DEFAULT_FILTERS: Filters = {
   proton: "any",
   chips: [],
   q: "",
+  store: "all",
 };
 
 const STATUS_VALUES: ReadonlyArray<StatusFilter> = [
@@ -47,6 +51,7 @@ const PROTON_TIERS: ReadonlyArray<ProtonTier> = [
   "pending",
 ];
 const CHIP_VALUES: ReadonlyArray<Chip> = ["never", "10h"];
+const STORE_VALUES: ReadonlyArray<StoreFilter> = ["all", "steam", "epic"];
 
 const Q_MAX_LENGTH = 100;
 
@@ -66,6 +71,12 @@ function isSortKey(v: unknown): v is SortKey {
 function isProtonTier(v: unknown): v is ProtonTier {
   return (
     typeof v === "string" && (PROTON_TIERS as ReadonlyArray<string>).includes(v)
+  );
+}
+
+function isStoreFilter(v: unknown): v is StoreFilter {
+  return (
+    typeof v === "string" && (STORE_VALUES as ReadonlyArray<string>).includes(v)
   );
 }
 
@@ -91,7 +102,10 @@ export function parseSearch(search: Record<string, unknown>): Filters {
     typeof search.q === "string"
       ? search.q.slice(0, Q_MAX_LENGTH)
       : DEFAULT_FILTERS.q;
-  return { status, sort, proton, chips, q };
+  const store = isStoreFilter(search.store)
+    ? search.store
+    : DEFAULT_FILTERS.store;
+  return { status, sort, proton, chips, q, store };
 }
 
 /** Фильтры → URL search params; только поля, отличные от умолчаний. */
@@ -102,18 +116,21 @@ export function toSearch(filters: Filters): Record<string, string> {
   if (filters.proton !== DEFAULT_FILTERS.proton) out.proton = filters.proton;
   if (filters.chips.length > 0) out.chips = filters.chips.join(",");
   if (filters.q.length > 0) out.q = filters.q;
+  if (filters.store !== DEFAULT_FILTERS.store) out.store = filters.store;
   return out;
 }
 
 /**
  * Сколько фильтров отличаются от умолчаний — число на кнопке «Фильтры». Поиск не
- * считается: он живёт в своей строке, а не в панели. Каждый чип — отдельный фильтр.
+ * считается: он живёт в своей строке, а не в панели. Каждый чип — отдельный фильтр,
+ * магазин (`store`) — тоже.
  */
 export function activeFilterCount(filters: Filters): number {
   return (
     (filters.status === DEFAULT_FILTERS.status ? 0 : 1) +
     (filters.sort === DEFAULT_FILTERS.sort ? 0 : 1) +
     (filters.proton === DEFAULT_FILTERS.proton ? 0 : 1) +
+    (filters.store === DEFAULT_FILTERS.store ? 0 : 1) +
     filters.chips.length
   );
 }
@@ -125,8 +142,12 @@ type SectionGroup = {
   readonly entries: ReadonlyArray<LibraryEntry>;
 };
 
-/** Поиск, тир ProtonDB и чипы — одна игра должна удовлетворять всем активным условиям. */
+/** Магазин, поиск, тир ProtonDB и чипы — одна игра должна удовлетворять всем активным условиям. */
 function matchesFilters(entry: LibraryEntry, filters: Filters): boolean {
+  if (filters.store !== "all") {
+    const store = isEgsAppId(entry.appId) ? "epic" : "steam";
+    if (store !== filters.store) return false;
+  }
   if (filters.proton !== "any" && entry.protonTier !== filters.proton) {
     return false;
   }
@@ -286,5 +307,20 @@ export function steamCounts(entries: ReadonlyArray<LibraryEntry>): {
   return {
     total: steam.length,
     ready: steam.filter((entry) => entry.cloud._tag === "Ready").length,
+  };
+}
+
+/**
+ * Числа для панели Epic Games: только игры EGS (`isEgsAppId`); «готовы» — уже в
+ * облаке (`cloud._tag === "Ready"`). Пара к `steamCounts`.
+ */
+export function epicCounts(entries: ReadonlyArray<LibraryEntry>): {
+  total: number;
+  ready: number;
+} {
+  const epic = entries.filter((entry) => isEgsAppId(entry.appId));
+  return {
+    total: epic.length,
+    ready: epic.filter((entry) => entry.cloud._tag === "Ready").length,
   };
 }

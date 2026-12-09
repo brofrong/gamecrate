@@ -68,7 +68,7 @@ export const appRoute = createRoute({
  * `parseSearch(search)`.
  */
 type AppIndexSearch = Partial<
-  Record<"status" | "sort" | "proton" | "chips" | "q", string>
+  Record<"status" | "sort" | "proton" | "chips" | "q" | "store", string>
 > & {
   focus?: "q";
   error?: string;
