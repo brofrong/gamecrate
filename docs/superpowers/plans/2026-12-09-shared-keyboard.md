@@ -271,6 +271,36 @@ api/сайт получают раздельные права «клавиату
   тесты всех тронутых пакетов, Python-тест задачи 1 ещё раз.
 - [ ] **Step 5: Commit** `feat(web): клавиатура на странице гостя; статус спеки`.
 
+### Task 7: Без лимита гостей по ссылке
+
+Добавлена по просьбе владельца 2026-12-09 посреди исполнения: «чтобы неограниченное количество
+человек могло подключаться по одной и той же ссылке». Защита от подбора кода (`missLimiter`,
+30 неверных кодов за 10 мин на IP) остаётся — она считает только неверные коды.
+
+**Files:**
+- Modify: `packages/rpc/src/share.ts` (удалить `MAX_GUESTS_ONLINE`, `MAX_GUEST_JOINS`)
+- Modify: `apps/api/src/share/ShareRepo.ts` (удалить `capacityExceeded`, `onlineGuestsOf`, состояние
+  `"full"` в `ShareInfo` и `JoinResult`; `totalGuestsOf` остаётся для имени «Гость N»; поправить
+  докстринги `shareInfo`/`join`)
+- Modify: `apps/web/src/routes/w.$code.tsx` (убрать `"full"` из состояний и текст «Все места заняты…»)
+- Modify: `apps/web/src/components/session/SharePanel.tsx` (заголовок «Гости · {online}» без «из 8»)
+- Modify: `docs/superpowers/specs/2026-12-08-session-share-design.md` (строка про лимиты: лимитов
+  входа нет с 2026-12-09)
+- Test: `apps/api/test/shareGuest.test.ts`, `apps/web/test/sharePanel.test.tsx`, `apps/web/test/guestPage.test.tsx`
+
+- [ ] **Step 1: Тесты:**
+  - api: заменить «9-й вход при 8 онлайн — 409 full» и «51-й вход — 409 full» одним тестом: 60 разных
+    гостей подряд входят по одной ссылке, все `200`, у всех разные `guestId`, `GET /api/share/:code`
+    для нового гостя — `state: "ok"`.
+  - web: заголовок панели «Гости · 3» (без «из»); выгнанные по-прежнему не показываются.
+  - web: из таблицы отказов страницы гостя убрать строку `full`; тест 409 оставить только для `kicked`.
+- [ ] **Step 2: Прогнать — падают** (api-тест на 60 входов падает на 51-м).
+- [ ] **Step 3: Реализация** по списку файлов; `grep -rn "MAX_GUEST\|capacityExceeded\|Все места" apps packages`
+  после правки пуст.
+- [ ] **Step 4: Проверка:** `apps/api` `bun test --env-file=../../.env`, `apps/web` и `packages/rpc` `bun test`,
+  из корня `bun run check`, `bun run lint`.
+- [ ] **Step 5: Commit** `feat(share): без лимита гостей по одной ссылке`.
+
 ## После плана (только с OK владельца)
 
 Влить в main, rc-релиз (образ сессии + агент + сервер), свежий снимок Selectel, живая проверка
