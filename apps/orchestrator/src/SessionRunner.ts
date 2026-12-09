@@ -1,7 +1,12 @@
 // Ведение сессий: события хаба агентов и таймеры (раз в 5 с) превращаются в
 // события автомата `decide`, решения применяются к БД, StopContainer уходит агенту.
 import { Db, type SessionState } from "@cg/db";
-import { containerGoneReason, type RunningSession } from "@cg/rpc";
+import {
+  containerGoneReason,
+  epicSessionLoginReason,
+  type GameEndReason,
+  type RunningSession,
+} from "@cg/rpc";
 import {
   Cause,
   Context,
@@ -35,6 +40,14 @@ export const lostOnRestartReason = "Сессия потеряна при пер�
  * завершит таймаут агента (90 с).
  */
 export const RECONCILE_GRACE_MS = 10_000;
+
+/**
+ * Особая причина выхода игры (`GameState.endReason`) → причина сессии для
+ * игрока (`failReason`): сайт показывает её на экране итога.
+ */
+const gameEndReasons: Record<GameEndReason, string> = {
+  epicLogin: epicSessionLoginReason,
+};
 
 /** Состояния, в которых игра запущена (есть открытый отрезок). */
 const gameStates: ReadonlySet<SessionState> = new Set([
@@ -190,6 +203,7 @@ const make = (options: SessionRunnerOptions) =>
       running: boolean,
       now: Date,
       exitedBy: "now" | "lastHeartbeat" = "now",
+      reason?: string,
     ) => {
       let exited = false;
       return step(sessionId, now, (row, snapshot): SessionRepo.Pick | null => {
@@ -199,9 +213,13 @@ const make = (options: SessionRunnerOptions) =>
         if (!gameStates.has(row.state)) return null;
         exited = true;
         const lastSeen = snapshot.openSegment?.endedAt;
+        const event: LifecycleEvent = {
+          _tag: "GameExited",
+          ...(reason !== undefined ? { reason } : {}),
+        };
         return exitedBy === "lastHeartbeat" && lastSeen !== undefined
-          ? { event: { _tag: "GameExited" }, at: lastSeen }
-          : { _tag: "GameExited" };
+          ? { event, at: lastSeen }
+          : event;
       }).pipe(Effect.map(() => exited));
     };
 
@@ -348,12 +366,18 @@ const make = (options: SessionRunnerOptions) =>
                 // `unknown`, спека 2026-10-29 §4.2). Только если игра шла:
                 // `running: false` приходит и эхом повторного StartSession
                 // до запуска игры — исход тогда напишет Stopped/Failed.
+                // `endReason` (лаунчер EGS не вошёл в Epic) — причина сессии
+                // для игрока, сайт покажет её вместо обычного итога.
                 return Effect.gen(function* () {
                   const exited = yield* gameState(
                     workerId,
                     report.sessionId,
                     report.running,
                     now,
+                    "now",
+                    report.endReason === undefined
+                      ? undefined
+                      : gameEndReasons[report.endReason],
                   );
                   if (exited)
                     yield* withDb(
