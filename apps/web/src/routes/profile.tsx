@@ -2,7 +2,6 @@
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { LoginProviderId } from "@cg/rpc";
 import { createRoute, Navigate } from "@tanstack/react-router";
-import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -18,11 +17,11 @@ import {
 } from "@/components/profile/LoginMethods";
 import { ServerUnreachable } from "@/components/ServerUnreachable";
 import { authErrorMessage } from "@/lib/authErrors";
+import { reportEpicFailure } from "@/lib/epicErrors";
 import { isDesktop } from "@/lib/desktop";
 import { useStalled } from "@/lib/useStalled";
 import {
   epicStatusAtom,
-  errorTag,
   meAtom,
   providersAtom,
   refreshEpicArgs,
@@ -56,23 +55,6 @@ export const handleUnlink = async (
   }
   callbacks.reloadAccounts();
   if (account.providerId === "steam") callbacks.reloadMe();
-};
-
-/** Текст тоста по тегу ошибки Epic-вызова (`epic.unlink`/`epic.refresh`); иначе — короткое запасное сообщение. */
-const epicErrorMessage = (tag: string | undefined, fallback: string): string => {
-  if (tag === "EpicNotLinked") return "Epic Games не подключён";
-  if (tag === "EpicDisabled") return "Магазин Epic Games выключен";
-  return fallback;
-};
-
-/** Показывает тост об ошибке, если Epic-вызов (`unlink`/`refresh`) провалился. */
-export const reportEpicFailure = <A,>(
-  exit: Exit.Exit<A, { readonly _tag: string }>,
-  fallback: string,
-): void => {
-  if (Exit.isFailure(exit)) {
-    toast.error(epicErrorMessage(errorTag(exit.cause), fallback));
-  }
 };
 
 function ProfilePage() {

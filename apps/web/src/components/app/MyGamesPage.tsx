@@ -23,12 +23,12 @@ import { toast } from "sonner";
 import { ActiveSessionPanel } from "@/components/app/ActiveSessionPanel";
 import { AsideSlot, StickySlot } from "@/components/app/AppShell";
 import { ConnectSteam } from "@/components/app/ConnectSteam";
+import { EpicPanel } from "@/components/app/EpicPanel";
 import { FilterBar } from "@/components/app/FilterBar";
 import { FilterSheet } from "@/components/app/FilterSheet";
 import { GameSection, SECTION_PAGE } from "@/components/app/GameSection";
 import { GameTile } from "@/components/app/GameTile";
 import { InstallsPanel } from "@/components/app/InstallsPanel";
-import { Panel, PanelHeader } from "@/components/app/Panel";
 import { PlanPanel } from "@/components/app/PlanPanel";
 import { SteamPanel } from "@/components/app/SteamPanel";
 import { SummaryStrip } from "@/components/app/SummaryStrip";
@@ -123,50 +123,6 @@ function EmptyNotice({
         Купленные в Steam игры появятся здесь после обновления.
       </p>
     </div>
-  );
-}
-
-/** Панель Epic Games в правой колонке — скрыта, пока магазин EGS выключен (`enabled`). */
-function EpicPanel({
-  status,
-  syncing,
-}: {
-  status: EpicStatus;
-  /** `library.epic.syncing` — `epicStatusAtom` на этой странице не перезапрашивается. */
-  syncing: boolean;
-}) {
-  if (!status.enabled) return null;
-  const account = status.account;
-  return (
-    <Panel>
-      <PanelHeader
-        icon="EP"
-        title="Epic Games"
-        pill={
-          account === null ? (
-            <Button asChild size="sm" variant="outline">
-              <Link to="/profile">Подключить Epic Games</Link>
-            </Button>
-          ) : account.state === "relink" ? (
-            <Button asChild size="sm" variant="outline">
-              <Link to="/profile">Переподключить</Link>
-            </Button>
-          ) : syncing ? (
-            <span className="rounded-xl bg-white/5 px-2.5 py-1 text-xs font-medium text-[#8a90a8]">
-              Загружаем библиотеку Epic…
-            </span>
-          ) : (
-            <span className="flex items-center gap-1.5 rounded-xl bg-[#3ddc97]/10 px-2.5 py-1 text-xs font-medium text-[#3ddc97]">
-              <span
-                aria-hidden
-                className="size-1.5 rounded-full bg-[#3ddc97]"
-              />
-              Привязан
-            </span>
-          )
-        }
-      />
-    </Panel>
   );
 }
 
@@ -456,7 +412,11 @@ export function MyGamesPage() {
           summary={AsyncResult.isSuccess(summary) ? summary.value : undefined}
         />
         {activeSession && <InstallsPanel session={activeSession} />}
-        <EpicPanel status={epicStatus} syncing={epicSyncing} />
+        <EpicPanel
+          status={epicStatus}
+          syncing={epicSyncing}
+          entries={allEntries}
+        />
       </AsideSlot>
       <StickySlot>
         {activeSession && (

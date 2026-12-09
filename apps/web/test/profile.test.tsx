@@ -24,11 +24,8 @@ import {
   type LinkedAccount,
   LoginMethods,
 } from "../src/components/profile/LoginMethods";
-import {
-  handleLink,
-  handleUnlink,
-  reportEpicFailure,
-} from "../src/routes/profile";
+import { reportEpicFailure } from "../src/lib/epicErrors";
+import { handleLink, handleUnlink } from "../src/routes/profile";
 import { testRouter } from "./router";
 
 const providers: AuthProviders = {

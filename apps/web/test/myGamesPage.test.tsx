@@ -92,6 +92,13 @@ const refreshLibraryAtom = Atom.fn(() =>
     steamProfile: true,
   } as LibraryView),
 );
+// `epic.refresh` с панели Epic: считаем вызовы, ответ не важен — атомы обновляют
+// `reactivityKeys`.
+let refreshEpicCalls = 0;
+const refreshEpicAtom = Atom.fn((_arg: unknown) => {
+  refreshEpicCalls += 1;
+  return Effect.succeed({ enabled: true, account: null } as EpicStatus);
+});
 const heartbeatAtom = Atom.fn((_arg: unknown) => Effect.succeed(undefined));
 const stopSessionAtom = Atom.fn((_arg: unknown) => Effect.succeed(undefined));
 const startSteamLoginAtom = Atom.fn((_arg: unknown) =>
@@ -125,6 +132,8 @@ mock.module("../src/rpc", () => ({
   libraryAtom,
   refreshLibraryAtom,
   refreshLibraryArgs: { payload: undefined, reactivityKeys: ["library"] },
+  refreshEpicAtom,
+  refreshEpicArgs: { payload: undefined, reactivityKeys: ["epic", "library"] },
   recentAtom,
   trendingAtom,
   timeSummaryAtom,
@@ -659,6 +668,84 @@ describe("активная сессия в узком окне и на план�
 });
 
 describe("панель Epic Games на MyGamesPage", () => {
+  const linked = (
+    patch: Partial<NonNullable<EpicStatus["account"]>> = {},
+  ): EpicStatus => ({
+    enabled: true,
+    account: {
+      displayName: "EpicHero",
+      state: "ok",
+      syncedAt: "2026-12-09T08:41:52.000Z",
+      syncing: false,
+      ...patch,
+    },
+  });
+  const egsLibrary = (patch: Partial<Extract<LibraryView, { _tag: "Ready" }>> = {}) =>
+    ready(
+      [
+        entry({ appId: 620, name: "Portal 2", cloud: { _tag: "Ready" } }),
+        entry({ appId: 1800000011, name: "Hades", cloud: { _tag: "Ready" }, coverUrl: "" }),
+        entry({ appId: 1800000012, name: "Control", coverUrl: "" }),
+      ],
+      patch,
+    );
+  const epicPanel = async () => {
+    const heading = await screen.findByRole("heading", { name: /Epic Games/ });
+    const section = heading.closest("section");
+    if (section === null) throw new Error("панель Epic не в <section>");
+    return within(section);
+  };
+  const statValue = (panel: ReturnType<typeof within>, label: string) =>
+    panel.getByText(label).nextElementSibling?.textContent;
+
+  it("привязан — ник, «игр»/«готовы» только по играм EGS и «синхр.»", async () => {
+    renderMyGames("/app", { library: egsLibrary(), epicStatus: linked() });
+    const panel = await epicPanel();
+    expect(panel.getByText("EpicHero")).toBeTruthy();
+    expect(statValue(panel, "игр")).toBe("2");
+    expect(statValue(panel, "готовы")).toBe("1");
+    expect(statValue(panel, "синхр.")).not.toBe("—");
+  });
+
+  it("«Обновить библиотеку» вызывает epic.refresh", async () => {
+    refreshEpicCalls = 0;
+    renderMyGames("/app", { library: egsLibrary(), epicStatus: linked() });
+    const panel = await epicPanel();
+    await act(async () => {
+      fireEvent.click(panel.getByRole("button", { name: "Обновить библиотеку" }));
+    });
+    expect(refreshEpicCalls).toBe(1);
+  });
+
+  it("ещё не синхронизировали — в «синхр.» прочерк", async () => {
+    renderMyGames("/app", {
+      library: egsLibrary(),
+      epicStatus: linked({ syncedAt: null }),
+    });
+    expect(statValue(await epicPanel(), "синхр.")).toBe("—");
+  });
+
+  it("пока идёт синхронизация Epic, «Обновить библиотеку» выключена", async () => {
+    renderMyGames("/app", {
+      library: egsLibrary({ epic: { state: "ok", syncing: true } }),
+      epicStatus: linked(),
+    });
+    const button = (await epicPanel()).getByRole("button", {
+      name: "Обновить библиотеку",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it("не подключён — кнопки «Обновить библиотеку» в панели Epic нет", async () => {
+    renderMyGames("/app", {
+      library: egsLibrary(),
+      epicStatus: { enabled: true, account: null },
+    });
+    expect(
+      (await epicPanel()).queryByRole("button", { name: "Обновить библиотеку" }),
+    ).toBeNull();
+  });
+
   it("выключенный магазин Epic — панели нет", async () => {
     renderMyGames("/app", {
       library: ready([entry({ appId: 1, name: "A", cloud: { _tag: "Ready" } })]),
