@@ -114,7 +114,12 @@ services:
             - driver: nvidia
               count: all
               capabilities: [utility]
-    mem_limit: 3g # профиль (до 1 ГиБ) сжимается и шифруется в памяти несколько раз: пик ≈ 2–3× архива (profile/codec.ts)
+    # Профиль (до 1 ГиБ, PROFILE_MAX_BYTES) агент держит в памяти при сохранении/восстановлении
+    # (profile/codec.ts: gzip, AES-256-GCM — свой код копий не делает, но WebCrypto/Bun сами
+    # копируют вход/выход). Измерено (throwaway-скрипт, 1 ГиБ несжимаемого tar, 2026-12-09, 5
+    # прогонов): sealProfile (сохранение) ≈3.0 ГиБ RSS, openProfile (восстановление) ≈4.0–4.7 ГиБ
+    # RSS (худший наблюдённый пик 4.69 ГиБ). ceil(4.7 + 0.75 ГиБ запас на остальное агента) = 6 ГиБ.
+    mem_limit: 6g
     logging: *logging
     networks:
       default: {}

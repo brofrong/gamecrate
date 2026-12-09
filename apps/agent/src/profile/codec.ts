@@ -58,7 +58,9 @@ export const sealProfile = (
   key: CryptoKey,
 ): Effect.Effect<Uint8Array> =>
   Effect.promise(async () => {
-    const gzipped = Bun.gzipSync(new Uint8Array(tar));
+    // Вид без копии: `tar` — уже `Uint8Array`, оборачивание в `new Uint8Array(tar)`
+    // скопировало бы весь архив (до 1 ГиБ) перед сжатием.
+    const gzipped = Bun.gzipSync(tar);
     const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
     const ciphertext = new Uint8Array(
       await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, gzipped),
@@ -90,13 +92,16 @@ export const openProfile = (
         new ProfileCorrupt({ reason: "неверная сигнатура" }),
       );
     const iv = blob.subarray(MAGIC_BYTES.length, headerLength);
+    // `ciphertext` — уже вид (subarray) на `blob`; `new Uint8Array(ciphertext)`
+    // скопировало бы весь шифротекст (до 1 ГиБ) перед расшифровкой — передаём
+    // вид напрямую, `crypto.subtle.decrypt` уважает его byteOffset/byteLength.
     const ciphertext = blob.subarray(headerLength);
     const gzipped = yield* Effect.tryPromise({
       try: () =>
         crypto.subtle.decrypt(
           { name: "AES-GCM", iv: new Uint8Array(iv) },
           key,
-          new Uint8Array(ciphertext),
+          ciphertext,
         ),
       catch: () =>
         new ProfileCorrupt({ reason: "не удалось расшифровать (AES-GCM)" }),

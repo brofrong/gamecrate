@@ -24,11 +24,13 @@ export const STEAM_SHUTDOWN = "/usr/local/bin/cg-steam-shutdown";
 export const PACK_TIMEOUT = Duration.minutes(10);
 
 /**
- * Предел упакованного профиля (`/tmp/cg-profile.tar`): агент держит архив в
- * памяти несколько раз (выгрузка, gzip, шифрование) — пик ≈ 2–3× архива,
- * поэтому `mem_limit` агента 3g. Больше — архив не загружается: сохранение не
- * удалось (контейнер остаётся, `profile-unsaved`), импорт старого тома — сбой
- * запуска.
+ * Предел упакованного профиля (`/tmp/cg-profile.tar`): sealProfile/openProfile
+ * (`profile/codec.ts`) держат его в памяти при gzip/AES-256-GCM — измеренный
+ * пик (throwaway-скрипт, 1 ГиБ несжимаемого tar, 2026-12-09) ≈3.0 ГиБ при
+ * сохранении и ≈4.0–4.7 ГиБ при восстановлении, поэтому `mem_limit` агента в
+ * `deploy/compose.worker.yaml` — 6g. Больше — архив не загружается: сохранение
+ * не удалось (контейнер остаётся, `profile-unsaved`), импорт старого тома —
+ * сбой запуска.
  */
 export const PROFILE_MAX_BYTES = 1024 * 1024 * 1024;
 
