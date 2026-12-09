@@ -1,7 +1,7 @@
 // Правая колонка `/app`: панели Steam/Время/активная сессия/установки/«Скоро».
 // Рендерим компоненты напрямую с пропсами (без атомов) — композицию в `aside`/`sticky`
 // проверяет `myGamesPage.test.tsx`. `Link` внутри (`TimePanel`) требует `RouterProvider`.
-import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { afterAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import {
   type CurrentUserShape,
   OWN_APP_ID_MIN,
@@ -10,27 +10,26 @@ import {
 } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
+import { toast } from "sonner";
 import { ActiveSessionPanel } from "../src/components/app/ActiveSessionPanel";
 import { ComingSoonPanel } from "../src/components/app/ComingSoonPanel";
 import { InstallsPanel } from "../src/components/app/InstallsPanel";
+import { SteamPanel } from "../src/components/app/SteamPanel";
 import { TimePanel } from "../src/components/app/TimePanel";
 import { testRouter } from "./router";
 
 // `SteamPanel` зовёт `toast.success`/`toast.error` из "sonner" при копировании
-// Steam ID — подменяем модуль, чтобы проверить, какой тост вызван, без рендера
-// `<Toaster/>`. `mock.module` подменяет "sonner" на весь прогон `bun test` (как
-// `../src/rpc` в `myGamesPage.test.tsx`), поэтому мок несёт и `Toaster` (пусть и
-// заглушкой) — иначе падают другие файлы, чей `<Toaster/>` (`routes/__root.tsx`) эту
-// же подмену и получает. `SteamPanel` импортируем динамически, после `mock.module`:
-// статический импорт зафиксировал бы настоящий `sonner` до того, как подмена встанет.
-const toastSuccess = mock(() => {});
-const toastError = mock(() => {});
-mock.module("sonner", () => ({
-  toast: { success: toastSuccess, error: toastError },
-  Toaster: () => null,
-}));
+// Steam ID — шпионим за настоящим `toast` (как `sharePanel.test.tsx`), без рендера
+// `<Toaster/>`. Не `mock.module("sonner")`: подмена модуля живёт весь прогон
+// `bun test` и ломала файлы после этого (`toaster.test.tsx` получал заглушку
+// `Toaster` — порядок файлов на Linux в CI другой, чем на macOS).
+const toastSuccess = spyOn(toast, "success").mockImplementation(() => "");
+const toastError = spyOn(toast, "error").mockImplementation(() => "");
 
-const { SteamPanel } = await import("../src/components/app/SteamPanel");
+afterAll(() => {
+  toastSuccess.mockRestore();
+  toastError.mockRestore();
+});
 
 beforeEach(() => {
   toastSuccess.mockClear();
