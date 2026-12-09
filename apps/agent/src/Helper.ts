@@ -7,6 +7,15 @@ import { type ContainerSpec, DockerClient, DockerError } from "./DockerClient";
 
 export const HELPER_LABEL = "cg.helper";
 const HELPER_SHM_BYTES = 64 * 1024 * 1024;
+/** Хвост вывода упавшего помощника в логе: строк и символов не больше. */
+const OUTPUT_TAIL_LINES = 40;
+const OUTPUT_TAIL_CHARS = 4000;
+
+/** Последние строки вывода (не больше `OUTPUT_TAIL_LINES`/`OUTPUT_TAIL_CHARS`). */
+export const outputTail = (text: string): string => {
+  const tail = text.trimEnd().split("\n").slice(-OUTPUT_TAIL_LINES).join("\n");
+  return tail.length > OUTPUT_TAIL_CHARS ? tail.slice(-OUTPUT_TAIL_CHARS) : tail;
+};
 
 /** Спецификация помощника: образ сессии, сеть `none`, `runc`, без портов и GPU. */
 export const helperSpec = (
@@ -37,9 +46,10 @@ export const helperSpec = (
 
 /**
  * Запускает помощника до выхода; код выхода из `okExit` (по умолчанию только 0)
- * — `afterExit` (контейнер ещё есть: можно `getArchive`), иначе `DockerError`.
- * Одноимённый остаток прошлого запуска удаляется до создания, сам помощник —
- * всегда после.
+ * — `afterExit` (контейнер ещё есть: можно `getArchive`), иначе `DockerError`,
+ * а хвост вывода помощника уходит в лог (`Helper container failed`) — после
+ * удаления контейнера его уже не прочитать. Одноимённый остаток прошлого
+ * запуска удаляется до создания, сам помощник — всегда после.
  */
 export const runHelper = <A, E, R>(
   spec: ContainerSpec,
@@ -54,11 +64,23 @@ export const runHelper = <A, E, R>(
         Effect.gen(function* () {
           yield* docker.start(spec.name);
           const exitCode = yield* docker.wait(spec.name);
-          if (!okExit.includes(exitCode))
+          if (!okExit.includes(exitCode)) {
+            // Вывод — лучшая подсказка, почему помощник упал; не прочитался —
+            // всё равно отдаём исходную ошибку.
+            const output = yield* Effect.exit(docker.logs(spec.name));
+            yield* Effect.logWarning("Helper container failed", {
+              name: spec.name,
+              exitCode,
+              output:
+                output._tag === "Success"
+                  ? outputTail(output.value)
+                  : "(output unavailable)",
+            });
             return yield* new DockerError({
               operation: "helper",
               message: `${spec.name} exited with ${exitCode}`,
             });
+          }
           return yield* afterExit;
         }),
       () =>
