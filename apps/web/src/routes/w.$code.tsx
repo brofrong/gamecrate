@@ -20,13 +20,18 @@ type ShareInfo = {
   readonly ownerSessionId?: string;
 };
 
-/** Отказ во входе по ссылке (`state` ответов `GET` и `POST /join`). */
-type Refusal = Exclude<ShareInfo["state"], "ok">;
+/**
+ * Отказ во входе по ссылке (`state` ответов `GET` и `POST /join`). `busy` —
+ * только у `POST /join` (429, F1): адрес исчерпал лимит новых гостей за
+ * окно, в `ShareInfo.state` (`GET`) такого значения не бывает.
+ */
+type Refusal = Exclude<ShareInfo["state"], "ok"> | "busy";
 
 const refusalText: Readonly<Record<Refusal, string>> = {
   revoked: "Ссылка больше не действует",
   ended: "Сессия завершена",
   kicked: "Владелец отключил вас от сессии",
+  busy: "Слишком много входов с вашего адреса — попробуйте через несколько минут",
 };
 
 const isRefusal = (value: unknown): value is Refusal =>

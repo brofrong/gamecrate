@@ -286,6 +286,17 @@ describe("страница гостя /w/$code: вход", () => {
     await join();
     expect(screen.getByText("Владелец отключил вас от сессии")).toBeTruthy();
   });
+
+  it("join: 429 busy — «Слишком много входов с вашего адреса — попробуйте через несколько минут»", async () => {
+    joinAnswer = { status: 429, body: { state: "busy" } };
+    await renderAt();
+    await join();
+    expect(
+      screen.getByText(
+        "Слишком много входов с вашего адреса — попробуйте через несколько минут",
+      ),
+    ).toBeTruthy();
+  });
 });
 
 describe("страница гостя: поток share.watchGuest", () => {
@@ -397,6 +408,28 @@ describe("страница гостя: плашка над стримом", () =
     expect(
       screen.getByText("Вы игрок 2 — нажмите любую кнопку геймпада"),
     ).toBeTruthy();
+  });
+
+  it("место геймпада + клавиатура — видны и геймпад, и клавиатура (F5: гость видит все свои права, не только геймпад)", async () => {
+    await renderJoined(view({ slot: 2, keyboard: true }));
+    const label = screen.getByText(
+      "Вы игрок 2 — нажмите любую кнопку геймпада · у вас ещё клавиатура",
+    );
+    const bar = label.parentElement!;
+    expect(bar.querySelector(".lucide-gamepad-2")).not.toBeNull();
+    expect(bar.querySelector(".lucide-keyboard")).not.toBeNull();
+    expect(bar.querySelector(".lucide-mouse")).toBeNull();
+  });
+
+  it("место геймпада + клавиатура и мышь — геймпад, клавиатура и мышь все видны", async () => {
+    await renderJoined(view({ slot: 2, keyboard: true, mouse: true }));
+    const label = screen.getByText(
+      "Вы игрок 2 — нажмите любую кнопку геймпада · у вас ещё клавиатура и мышь",
+    );
+    const bar = label.parentElement!;
+    expect(bar.querySelector(".lucide-gamepad-2")).not.toBeNull();
+    expect(bar.querySelector(".lucide-keyboard")).not.toBeNull();
+    expect(bar.querySelector(".lucide-mouse")).not.toBeNull();
   });
 
   it("мышь (и клавиатура ей подразумевается) — «У вас клавиатура и мышь — кликните по игре», iframe с #shared", async () => {

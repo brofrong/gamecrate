@@ -638,6 +638,9 @@ describe("раздел «Поделиться»", () => {
     );
     expect(screen.getAllByText("Мышь у гостя Маша")).toHaveLength(2);
     const bar = screen.getByTestId("input-taken-bar");
+    // F4: на новом сервере мышь не тащит клавиатуру — значка клавиатуры здесь быть не должно.
+    expect(bar.querySelector(".lucide-keyboard")).toBeNull();
+    expect(bar.querySelector(".lucide-mouse")).not.toBeNull();
     fireEvent.click(within(bar).getByRole("button", { name: "Вернуть себе" }));
     await waitFor(() =>
       expect(calls).toEqual([
@@ -658,6 +661,10 @@ describe("раздел «Поделиться»", () => {
     expect(screen.getAllByText("Клавиатура и мышь у гостя Маша")).toHaveLength(
       2,
     );
+    // F4: на старом сервере мышь выдаёт и клавиатуру — оба значка на месте.
+    const bar = screen.getByTestId("input-taken-bar");
+    expect(bar.querySelector(".lucide-keyboard")).not.toBeNull();
+    expect(bar.querySelector(".lucide-mouse")).not.toBeNull();
   });
 
   it("гость только с keyboard — ни плашки, ни блока «Вернуть себе»", () => {

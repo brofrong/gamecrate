@@ -20,8 +20,11 @@ export function InputTakenBar({
 }) {
   const holder = share.view?.guests.find((guest) => guest.mouse);
   if (holder === undefined) return null;
-  const label =
-    share.view?.keyboardShare === "old_server" ? "Клавиатура и мышь" : "Мышь";
+  // На новом сервере мышь не тащит за собой клавиатуру (её может держать
+  // сразу несколько гостей отдельно) — значок клавиатуры здесь был бы
+  // враньём (находка F4); его показываем только там, где он правда есть.
+  const oldServer = share.view?.keyboardShare === "old_server";
+  const label = oldServer ? "Клавиатура и мышь" : "Мышь";
   const takeBack = () => {
     share.takeBack();
     focusStream(frameRef.current);
@@ -33,8 +36,11 @@ export function InputTakenBar({
         data-testid="input-taken-bar"
         className="pointer-events-auto flex items-center gap-2 rounded-lg border border-white/15 bg-black/75 py-1 pr-1 pl-3 text-sm text-brand-text shadow-lg"
       >
-        <Keyboard aria-hidden className="size-4 shrink-0" />
-        <Mouse aria-hidden className="-ml-1 size-4 shrink-0" />
+        {oldServer && <Keyboard aria-hidden className="size-4 shrink-0" />}
+        <Mouse
+          aria-hidden
+          className={oldServer ? "-ml-1 size-4 shrink-0" : "size-4 shrink-0"}
+        />
         <span className="min-w-0 truncate">
           {label} у гостя {holder.name}
         </span>

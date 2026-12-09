@@ -178,24 +178,29 @@ function RightsLabel({
   view: ShareGuestView;
   grantedSlot: number | null;
 }) {
-  if (grantedSlot !== null)
+  const slot = grantedSlot ?? view.slot;
+  if (slot !== null) {
+    // У гостя с местом геймпада могут быть ЕЩЁ клавиатура (общая, задача «общая
+    // клавиатура») и/или мышь (контракт: `mouse` ⇒ `keyboard`) — спека §6 требует
+    // показывать гостю ВСЕ его права, а не только геймпад (находка F5).
+    const extra = view.mouse
+      ? " · у вас ещё клавиатура и мышь"
+      : view.keyboard
+        ? " · у вас ещё клавиатура"
+        : "";
+    const base =
+      grantedSlot !== null
+        ? `Вам дали геймпад: вы игрок ${slot}`
+        : `Вы игрок ${slot} — нажмите любую кнопку геймпада`;
     return (
       <>
         <Gamepad2 aria-hidden className="size-4 shrink-0" />
-        <span className="min-w-0 truncate">
-          {`Вам дали геймпад: вы игрок ${grantedSlot}`}
-        </span>
+        {view.keyboard && <Keyboard aria-hidden className="size-4 shrink-0" />}
+        {view.mouse && <Mouse aria-hidden className="-ml-1 size-4 shrink-0" />}
+        <span className="min-w-0 truncate">{base + extra}</span>
       </>
     );
-  if (view.slot !== null)
-    return (
-      <>
-        <Gamepad2 aria-hidden className="size-4 shrink-0" />
-        <span className="min-w-0 truncate">
-          {`Вы игрок ${view.slot} — нажмите любую кнопку геймпада`}
-        </span>
-      </>
-    );
+  }
   // Мышь на стороне Selkies всегда несёт клавиатуру (см. контракт задачи 5), поэтому держателю
   // мыши — «клавиатура и мышь», даже если его `keyboard` в данных сам по себе ложен.
   if (view.mouse)
