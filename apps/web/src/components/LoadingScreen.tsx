@@ -26,6 +26,7 @@ import {
   loadingTotal,
   stageOverdue,
 } from "@/lib/loadingSteps";
+import { steamDialogHint } from "@/lib/steamDialog";
 import { cn } from "@/lib/utils";
 
 /** «Отменить» с подтверждением: случайный клик не должен обрывать долгую установку. */
@@ -226,6 +227,8 @@ export function LoadingScreen({
     view.state === "starting" &&
     (view.stage === "login" || view.timing === null);
   const slowHint = view.stage !== "login" && stageOverdue(view, nowServerMs);
+  // Открытое окно Steam внутри сессии — заменяет обычные подсказки своей.
+  const steamDialog = view.steamDialog;
 
   return (
     <section
@@ -252,16 +255,36 @@ export function LoadingScreen({
           />
           {onReveal && (
             <div className="flex max-w-64 flex-col items-end gap-2 text-right">
+              {steamDialog && (
+                <p className="text-sm font-semibold text-brand-cyan">
+                  Steam ждёт вашего ответа
+                </p>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={onReveal}
-                className="border border-white/20 bg-white/10 text-brand-text/85 hover:bg-white/15 hover:text-brand-text dark:hover:bg-white/15"
+                className={cn(
+                  "border",
+                  steamDialog
+                    ? "border-transparent bg-brand-gradient text-brand-on-accent hover:brightness-110 hover:text-brand-on-accent"
+                    : "border-white/20 bg-white/10 text-brand-text/85 hover:bg-white/15 hover:text-brand-text dark:hover:bg-white/15",
+                )}
               >
                 <Monitor />
                 Показать экран
               </Button>
-              {slowHint && (
+              {steamDialog && (
+                <p className="text-xs text-brand-text/60">
+                  {steamDialogHint(steamDialog.title)}
+                </p>
+              )}
+              {/* На «Входим в аккаунт» подсказка про QR не пропадает даже с
+                  открытым окном Steam (Review F5): это обычно и есть то самое
+                  окно, а сканировать его можно независимо от того, что Steam
+                  показывает на экране. slowHint и qrHint по условиям выше не
+                  пересекаются, так что `!steamDialog` тут не нужен. */}
+              {!steamDialog && slowHint && (
                 <p className="text-sm font-medium text-brand-cyan">
                   Дольше обычного — загляните на экран
                 </p>

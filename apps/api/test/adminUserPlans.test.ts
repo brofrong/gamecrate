@@ -431,3 +431,37 @@ describe("admin.sessions.list queuePosition", () => {
     expect(playing?.queuePosition).toBeNull();
   });
 });
+
+describe("admin.sessions.list steamDialog", () => {
+  it("returns the raw dialog title regardless of state (spec 2026-12-09-steam-dialogs)", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertAdmin(db);
+        yield* insertUser(db, "u1");
+        yield* insertUser(db, "u2");
+        yield* db.insert(games).values({ appId: 10, name: "Hades" });
+        yield* db.insert(sessions).values({
+          id: "33333333-3333-3333-3333-333333333333",
+          userId: "u1",
+          appId: 10,
+          state: "starting",
+          steamDialogTitle: "Error - Steam",
+        });
+        yield* db.insert(sessions).values({
+          id: "44444444-4444-4444-4444-444444444444",
+          userId: "u2",
+          appId: 10,
+          state: "playing",
+        });
+
+        const rpc = yield* client;
+        return yield* rpc["admin.sessions.list"]({ failedOnly: false });
+      }),
+    );
+    const withDialog = result.active.find((s) => s.id === "33333333-3333-3333-3333-333333333333");
+    const withoutDialog = result.active.find((s) => s.id === "44444444-4444-4444-4444-444444444444");
+    expect(withDialog?.steamDialog).toBe("Error - Steam");
+    expect(withoutDialog?.steamDialog).toBeNull();
+  });
+});

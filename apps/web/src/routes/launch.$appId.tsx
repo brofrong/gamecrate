@@ -52,6 +52,7 @@ export function pendingLaunchView(game: {
     stopRequested: false,
     installExpected: game.cloud._tag !== "Ready",
     streamToken: null,
+    steamDialog: null,
   };
 }
 

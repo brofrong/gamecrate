@@ -289,6 +289,7 @@ describe("GamePage", () => {
       stopRequested: true,
       installExpected: false,
       streamToken: null,
+      steamDialog: null,
     };
     startSessionCalls = 0;
     const router = testRouter(<GamePage appId={1086940} />);

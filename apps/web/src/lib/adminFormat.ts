@@ -164,32 +164,39 @@ const launchLabel = (stage: SessionStage | null) =>
 
 /**
  * Столбец «Этап»: пока игра запускается — этап как на экране загрузки («Запускаем
- * Steam», «Загружаем игру»), дальше — состояние сессии по-русски.
+ * Steam», «Загружаем игру»), дальше — состояние сессии по-русски. `steamDialog` —
+ * заголовок открытого окна Steam внутри сессии (`AdminSession.steamDialog`,
+ * спека 2026-12-09-steam-dialogs) — добавляется суффиксом «· окно Steam: …»,
+ * когда есть.
  */
 export function sessionStageLabel(
   state: SessionState,
   stage: SessionStage | null,
+  steamDialog?: string | null,
 ): string {
-  switch (state) {
-    case "queued":
-      return "Ждём свободный сервер";
-    case "installing":
-      return "устанавливается";
-    case "starting":
-      return launchLabel(stage) ?? "запускается";
-    case "playing":
-      return launchLabel(stage) ?? "играет";
-    case "idle_warning":
-      return "нет ввода";
-    case "disconnected":
-      return "отключился";
-    case "stopping":
-      return "останавливается";
-    case "ended":
-      return "завершена";
-    case "failed":
-      return "сбой";
-  }
+  const base = (() => {
+    switch (state) {
+      case "queued":
+        return "Ждём свободный сервер";
+      case "installing":
+        return "устанавливается";
+      case "starting":
+        return launchLabel(stage) ?? "запускается";
+      case "playing":
+        return launchLabel(stage) ?? "играет";
+      case "idle_warning":
+        return "нет ввода";
+      case "disconnected":
+        return "отключился";
+      case "stopping":
+        return "останавливается";
+      case "ended":
+        return "завершена";
+      case "failed":
+        return "сбой";
+    }
+  })();
+  return steamDialog ? `${base} · окно Steam: ${steamDialog}` : base;
 }
 
 /**

@@ -335,11 +335,20 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             .from(workers)
             .where(eq(workers.id, row.workerId!));
           if (hasSteamClient(worker?.versions ?? null)) {
-            if (row.osServerId !== null)
-              yield* captureBootConsole(row.name, row.osServerId, now);
+            // Та же консоль, что собирала установку, — теперь и отметки
+            // `consoleReadAt`/`consoleDoneAt` (Task 2): строки `cg-net …`
+            // netProbe печатает уже после этого перехода, их дочитывает
+            // `case "ready"` ниже по этим же меткам.
+            let consoleReadAt: Date | null = null;
+            let consoleDoneAt: Date | null = null;
+            if (row.osServerId !== null) {
+              consoleReadAt = now;
+              if (yield* captureBootConsole(row.name, row.osServerId, now))
+                consoleDoneAt = now;
+            }
             yield* db
               .update(cloudServers)
-              .set({ state: "ready", readyAt: now })
+              .set({ state: "ready", readyAt: now, consoleReadAt, consoleDoneAt })
               .where(eq(cloudServers.id, row.id));
             // Сервер поднялся — Selectel снова создаёт: пауза и счёт
             // ошибок подряд сбрасываются (Ruling E).
@@ -374,6 +383,36 @@ const advance = (ctx: TickContext, row: CloudRow) =>
         return;
       }
       case "ready": {
+        if (row.workerId === null) return;
+        if (hub.connected().has(row.workerId)) {
+          // Строки `cg-net …` сетевой пробы (`netProbe`, `userData.ts`)
+          // печатаются в консоль уже после того, как агент подключился и
+          // сервер стал `ready`, — захват при переходе `booting → ready` их
+          // не видит. Дочитываем консоль и здесь, пока не встретим маркер
+          // `cg-net done`, не чаще раза в 30 с и не дольше 10 мин от
+          // `readyAt` (Global Constraints) — дальше install.sh давно
+          // закончился, а сервер всё равно не удаляем, пока на нём есть
+          // работа.
+          if (
+            row.readyAt !== null &&
+            row.consoleDoneAt === null &&
+            row.osServerId !== null &&
+            now.getTime() - row.readyAt.getTime() <= 10 * 60_000 &&
+            (row.consoleReadAt === null ||
+              now.getTime() - row.consoleReadAt.getTime() >= 30_000)
+          ) {
+            const osServerId = row.osServerId;
+            const done = yield* captureBootConsole(row.name, osServerId, now);
+            yield* db
+              .update(cloudServers)
+              .set({
+                consoleReadAt: now,
+                ...(done ? { consoleDoneAt: now } : {}),
+              })
+              .where(eq(cloudServers.id, row.id));
+          }
+          return;
+        }
         // Агент готового сервера пропал (итоговое ревью, Important 2):
         // места он не даёт, а платим за него. Был на связи (подключение,
         // отчёт) недавно — ждём переподключения (рестарт агента, обрыв
@@ -381,7 +420,6 @@ const advance = (ctx: TickContext, row: CloudRow) =>
         // который не поднялся. После перезагрузки оркестратора (Important A)
         // метки не обновлены, но мы не считаем сервер упавшим до startedAt +
         // enrollTimeout — агент только переподключается.
-        if (row.workerId === null || hub.connected().has(row.workerId)) return;
         const [worker] = yield* db
           .select({ lastSeenAt: workers.lastSeenAt, statsAt: workers.statsAt })
           .from(workers)

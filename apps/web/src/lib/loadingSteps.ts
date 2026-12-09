@@ -463,13 +463,15 @@ export function stageOverdue(view: SessionView, nowServerMs: number): boolean {
 
 /**
  * Пора ли предложить «Показать экран» (без «залипания» — его держит `Player`):
- * только при готовом стриме; на «Входим в аккаунт» — сразу (окно входа Steam с
+ * только при готовом стриме; при открытом окне Steam (`steamDialog`) — сразу,
+ * без ожидания нормы; на «Входим в аккаунт» — тоже сразу (окно входа Steam с
  * QR); иначе — когда текущий этап идёт дольше 2× нормы. Без `timing` (старый
  * api) или без отметки текущего этапа мерить нечем — сразу, как было до норм:
  * игрок не должен застрять без выхода к окну на сервере.
  */
 export function revealDue(view: SessionView, nowServerMs: number): boolean {
   if (!view.streamReady) return false;
+  if (view.steamDialog !== null) return true;
   if (view.stage === "login") return true;
   const timing = view.timing;
   if (timing === null || view.stage === null || view.stage === "visible") {

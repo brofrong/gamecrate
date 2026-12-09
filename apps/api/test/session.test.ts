@@ -853,6 +853,48 @@ describe("session rpc", () => {
     });
   });
 
+  it("view carries steamDialog only while starting with a dialog title", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const rpc = yield* client;
+        const { id } = yield* rpc["session.start"]({ appId: 10 });
+        yield* setSession(id, {
+          state: "starting",
+          stage: "steam",
+          steamDialogTitle: "Error - Steam",
+          steamDialogSince: new Date("2026-12-09T10:00:00.000Z"),
+        });
+        const withDialog = yield* rpc["session.active"]();
+
+        // Окно закрылось (оркестратор чистит колонку) — поле снова null.
+        yield* setSession(id, {
+          steamDialogTitle: null,
+          steamDialogSince: null,
+        });
+        const withoutDialog = yield* rpc["session.active"]();
+
+        // Этап уже сменился (визуально виден экран игры) — даже если колонка
+        // почему-то не очищена, игроку окно больше не предлагаем.
+        yield* setSession(id, {
+          state: "playing",
+          stage: "visible",
+          steamDialogTitle: "Error - Steam",
+          steamDialogSince: new Date("2026-12-09T10:00:00.000Z"),
+        });
+        const whilePlaying = yield* rpc["session.active"]();
+
+        return { withDialog, withoutDialog, whilePlaying };
+      }),
+    );
+    expect(result.withDialog?.steamDialog).toEqual({
+      title: "Error - Steam",
+      since: "2026-12-09T10:00:00.000Z",
+    });
+    expect(result.withoutDialog?.steamDialog).toBeNull();
+    expect(result.whilePlaying?.steamDialog).toBeNull();
+  });
+
   it("installExpected is true while queued for a game that is installed nowhere", async () => {
     const result = await run(
       Effect.gen(function* () {

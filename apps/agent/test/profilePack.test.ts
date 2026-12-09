@@ -147,8 +147,76 @@ describe("cg-profile-pack", () => {
     }
   });
 
+  it("--top lists the largest directories by packed size, largest first", () => {
+    // `--top` читает уже упакованный ${out} (/tmp/cg-profile.tar) — путь в скрипте фиксирован.
+    const packOutput = "/tmp/cg-profile.tar";
+    const dir = mkdtempSync(join(tmpdir(), "cg-profile-pack-top-"));
+    try {
+      const big = join(dir, "a/b/c/d/e/f/big");
+      const small = join(dir, "x/small");
+      mkdirSync(dirname(big), { recursive: true });
+      mkdirSync(dirname(small), { recursive: true });
+      writeFileSync(big, Buffer.alloc(3 * 1024 * 1024));
+      writeFileSync(small, Buffer.alloc(1 * 1024 * 1024));
+      const tarResult = Bun.spawnSync(
+        ["tar", "--numeric-owner", "-cf", packOutput, "a", "x"],
+        { cwd: dir },
+      );
+      expect(tarResult.exitCode).toBe(0);
+      const result = Bun.spawnSync(["bash", script, "--top"], {
+        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir },
+      });
+      expect(result.stderr.toString()).toBe("");
+      expect(result.exitCode).toBe(0);
+      const lines = result.stdout.toString().split("\n").filter(Boolean);
+      expect(lines[0]).toBe("3\ta/b/c/d/e");
+    } finally {
+      rmSync(packOutput, { force: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("--top survives a profile with 5000+ distinct depth-5 directories (no SIGPIPE)", () => {
+    // 5000 каталогов на диске — создание и упаковка медленнее обычного теста.
+    // Регрессия: раньше `--top` кончал конвейер `head -5`, и `sort` получал
+    // SIGPIPE (exit 141) на большом выводе раньше, чем успевал всё дописать —
+    // под `set -o pipefail` это валило скрипт, и лог «крупнейших каталогов»
+    // для большого профиля был пуст (HomeProfile.ts checkPackedSize отбрасывает
+    // stdout при ненулевом коде). 5000+ записей гарантированно переполняют
+    // буфер пайпа (обычно 64 КиБ) между `sort` и следующей стадией.
+    const packOutput = "/tmp/cg-profile.tar";
+    const dir = mkdtempSync(join(tmpdir(), "cg-profile-pack-manydirs-"));
+    try {
+      const count = 5000;
+      for (let i = 0; i < count; i++) {
+        const file = join(dir, "group", String(i), "a", "b", "c", "file");
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, "x".repeat((i % 7) + 1));
+      }
+      const tarResult = Bun.spawnSync(
+        ["tar", "--numeric-owner", "-cf", packOutput, "group"],
+        { cwd: dir },
+      );
+      expect(tarResult.exitCode).toBe(0);
+      const result = Bun.spawnSync(["bash", script, "--top"], {
+        env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir },
+      });
+      expect(result.stderr.toString()).toBe("");
+      expect(result.exitCode).toBe(0);
+      const lines = result.stdout.toString().split("\n").filter(Boolean);
+      expect(lines.length).toBe(5);
+    } finally {
+      rmSync(packOutput, { force: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it("scripts are valid bash", () => {
-    for (const name of ["cg-profile-pack", "cg-steam-shutdown", "cg-session-exec"]) {
+    for (const name of [
+      "cg-profile-pack",
+      "cg-steam-shutdown",
+      "cg-session-exec",
+    ]) {
       const result = Bun.spawnSync([
         "bash",
         "-n",

@@ -53,12 +53,22 @@ import {
   type DockerError,
   isGone,
 } from "./DockerClient";
-import { EGS_LEGENDARY_TMPFS, egsGameDir, putExchangeCode } from "./egs/EgsGames";
+import {
+  EGS_LEGENDARY_TMPFS,
+  egsGameDir,
+  putExchangeCode,
+} from "./egs/EgsGames";
 import { parseGpuProcesses, parseNvidiaSmi } from "./hostProbe";
 import { HELPER_LABEL } from "./Helper";
 import { isValidId } from "./ids";
 import { LogSink } from "./logs/LogSink";
 import { startTails, STEAM_LOG_FILES, type TailHandle } from "./logs/tails";
+import {
+  type DialogState,
+  initialDialogState,
+  nextDialog,
+  parseStageOutput,
+} from "./stageOutput";
 import {
   OWN_GAME_LABEL,
   OWN_GAME_MOUNT,
@@ -95,6 +105,7 @@ import {
 import {
   clearLaunchOptions,
   clearSteamLogin,
+  disableShaderPreCaching,
   seedSteamLogin,
   setLaunchOptions,
 } from "./steam/seedContainer";
@@ -196,7 +207,7 @@ export const failReasons = {
   containerGone: containerGoneReason,
   invalidCommand: "Некорректная команда запуска сессии",
   profileRestore: "Не удалось загрузить профиль пользователя",
-  profileTooLarge: "Профиль пользователя слишком большой (больше 200 МиБ)",
+  profileTooLarge: "Профиль пользователя слишком большой (больше 1 ГиБ)",
   noSpace: "На сервере закончилось место",
   ownGameMissing: "Игры нет на этом сервере",
   egsUnsupported: "Образ сервера не поддерживает EGS-игры",
@@ -604,6 +615,12 @@ interface Session {
   gameRunning: boolean;
   /** Последний отправленный этап запуска (`undefined` — ещё ни одного). */
   stage: SessionStage | undefined;
+  /**
+   * Сглаженное состояние окна Steam-клиента из второй строки
+   * `cg-session-stage` (задача 4, план «Окна Steam при запуске»):
+   * `current` — то, что уже сообщено отчётом `SessionStage.dialog`.
+   */
+  dialog: DialogState;
   /**
    * Число маркеров облака при последнем опросе, где игра ещё шла, или перед
    * SIGTERM при остановке (игра не запускалась — нет). Выгрузки во время игры
@@ -1263,8 +1280,16 @@ const make = Effect.gen(function* () {
       }
     });
 
-  /** Отчёт об этапе, если он дальше отправленного (этапы только вперёд). */
-  const reportStage = (session: Session, stage: SessionStage) =>
+  /**
+   * Отчёт об этапе, если он дальше отправленного (этапы только вперёд).
+   * `dialog` — явно включить поле `SessionStage.dialog` в этот отчёт (задача
+   * 4, окно Steam-клиента на `visible`); нет — поле не шлётся (как раньше).
+   */
+  const reportStage = (
+    session: Session,
+    stage: SessionStage,
+    dialog?: string | null,
+  ) =>
     Effect.suspend(() => {
       if (stageRank(stage) <= stageRank(session.stage)) return Effect.void;
       session.stage = stage;
@@ -1273,9 +1298,85 @@ const make = Effect.gen(function* () {
         stage,
       }).pipe(
         Effect.andThen(
-          emit({ _tag: "SessionStage", sessionId: session.sessionId, stage }),
+          emit({
+            _tag: "SessionStage",
+            sessionId: session.sessionId,
+            stage,
+            ...(dialog === undefined ? {} : { dialog }),
+          }),
         ),
       );
+    });
+
+  /**
+   * Обновляет сглаженное окно Steam-клиента (`Session.dialog`) по наблюдению
+   * этого опроса и логирует появление/исчезновение (задача 4). На `visible`
+   * с окном, которое ещё не сброшено сглаживанием, — один отчёт `SessionStage`
+   * с `dialog: null` вместо отдельного «пропало» (Review Focus 4); иначе —
+   * обычный `reportStage`, и, если `current` сменился на этом опросе, но этап
+   * не продвинулся вперёд, — отдельный отчёт мимо проверки «только вперёд»
+   * (используется уже известный этап сессии, а до первого известного этапа —
+   * этап этого самого опроса).
+   */
+  const updateStage = (
+    session: Session,
+    stage: SessionStage,
+    observedDialog: string | null,
+  ) =>
+    Effect.suspend(() => {
+      const dialog = nextDialog(session.dialog, observedDialog);
+      const prevCurrent = session.dialog.current;
+      const movesForward = stageRank(stage) > stageRank(session.stage);
+      // `visible` закрывает ещё не сглаженное окно сразу, одним отчётом —
+      // не дожидаясь 2 опросов подряд без окна (Review Focus 4).
+      const forcedClose =
+        movesForward && stage === "visible" && dialog.current !== null;
+      session.dialog = forcedClose ? initialDialogState : dialog;
+      const current = forcedClose ? null : dialog.current;
+      const changed = current !== prevCurrent;
+
+      const changeLog = !changed
+        ? Effect.void
+        : current !== null
+          ? Effect.logInfo("Steam dialog appeared", {
+              sessionId: session.sessionId,
+              title: current,
+            })
+          : Effect.logInfo("Steam dialog gone", {
+              sessionId: session.sessionId,
+              title: prevCurrent,
+            });
+
+      if (forcedClose)
+        return changeLog.pipe(
+          Effect.andThen(reportStage(session, "visible", null)),
+        );
+      // На `visible` поле `dialog` шлём всегда (даже без изменения этой
+      // сессии): после перезапуска агента `current` снова `null`, и если
+      // оркестратор ещё держит прошлый заголовок — без явного `null` здесь
+      // он никогда не узнает, что окно закрыто (Review F3).
+      if (movesForward)
+        return changeLog.pipe(
+          Effect.andThen(
+            reportStage(
+              session,
+              stage,
+              stage === "visible" ? null : changed ? current : undefined,
+            ),
+          ),
+        );
+      if (changed)
+        return changeLog.pipe(
+          Effect.andThen(
+            emit({
+              _tag: "SessionStage",
+              sessionId: session.sessionId,
+              stage: session.stage ?? stage,
+              dialog: current,
+            }),
+          ),
+        );
+      return changeLog;
     });
 
   /**
@@ -1299,7 +1400,7 @@ const make = Effect.gen(function* () {
       let seen = session.stage;
       let seenAt = yield* Clock.currentTimeMillis;
       while (true) {
-        const stage = yield* docker
+        const polled = yield* docker
           .exec(session.name, gameCommands(session).stage, {
             timeout: STAGE_CHECK_TIMEOUT,
           })
@@ -1309,10 +1410,10 @@ const make = Effect.gen(function* () {
                 exitCode,
                 stdout,
               }): Effect.Effect<
-                SessionStage | "missing",
+                { stage: SessionStage; dialog: string | null } | "missing",
                 Abort | CheckFailed
               > => {
-                const stage = stdout.trim();
+                const { stage, dialog } = parseStageOutput(stdout);
                 if (exitCode === 126 || exitCode === 127)
                   return Effect.succeed("missing" as const);
                 if (exitCode === 2 && isOwn(session))
@@ -1347,7 +1448,7 @@ const make = Effect.gen(function* () {
                   (isScriptStage(stage) ||
                     ((isOwn(session) || isEgs(session)) &&
                       stage === "computer"))
-                  ? Effect.succeed(stage)
+                  ? Effect.succeed({ stage: stage as SessionStage, dialog })
                   : Effect.fail(
                       new CheckFailed({
                         message: `cg-session-stage exited with ${exitCode}: ${JSON.stringify(stage.slice(0, 40))}`,
@@ -1364,13 +1465,14 @@ const make = Effect.gen(function* () {
                   }).pipe(Effect.as(undefined)),
             ),
           );
-        if (stage === "gone") return;
-        if (stage === "missing")
+        if (polled === "gone") return;
+        if (polled === "missing")
           return yield* Effect.logWarning(
             "Stage script is missing, stage polling stopped",
             { sessionId: session.sessionId },
           );
-        if (stage !== undefined) yield* reportStage(session, stage);
+        if (polled !== undefined)
+          yield* updateStage(session, polled.stage, polled.dialog);
         if (session.stage === "visible") return;
         const now = yield* Clock.currentTimeMillis;
         if (session.stage !== seen) {
@@ -1808,6 +1910,19 @@ const make = Effect.gen(function* () {
         session.seeded = true;
         session.seedPutAt = steamLogin.putAt;
       }
+      // Выключает предкомпиляцию шейдеров Vulkan Steam (блокирующее окно
+      // «Processing Vulkan shaders … Skip» при старте игры) — в каждой
+      // Steam-сессии, независимо от посева входа; не вышло — только
+      // предупреждение, окно может появиться.
+      yield* disableShaderPreCaching({ container: session.name }).pipe(
+        withServices,
+        Effect.catchTag("SeedError", (error) =>
+          Effect.logWarning("Disabling Steam shader pre-caching failed", {
+            sessionId: session.sessionId,
+            error: error.message,
+          }),
+        ),
+      );
       // Обёртка `cg-game-exit` в параметрах запуска игры (§4.2); не вышло —
       // игра идёт без неё, её конец будет `unknown`.
       yield* setLaunchOptions({
@@ -2057,6 +2172,7 @@ const make = Effect.gen(function* () {
         loginResetAt: undefined,
         gameRunning: fields.gameRunning ?? false,
         stage: undefined,
+        dialog: initialDialogState,
         cloudBaseline: fields.cloudBaseline,
         metrics: undefined,
         stopRequested: yield* Deferred.make<void>(),

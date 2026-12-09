@@ -97,6 +97,7 @@ const stopping: SessionView = {
   stopRequested: true,
   installExpected: false,
   streamToken: null,
+  steamDialog: null,
 };
 
 // Заглушки соседних страниц: проверяется только, куда ушёл переход.

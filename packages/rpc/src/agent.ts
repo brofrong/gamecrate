@@ -451,9 +451,18 @@ export const AgentReport = Schema.Union([
     end: Schema.optional(GameEnd),
   }),
   Schema.TaggedStruct("Heartbeat", { sessionIds: Schema.Array(Schema.String) }),
+  /**
+   * Этап запуска + окно Steam поверх него (план «Окна Steam при запуске»):
+   * `dialog` — заголовок модального окна клиента Steam в контейнере сессии
+   * (например, «Error - Steam», аккаунт уже играет на другом компьютере);
+   * нет поля — окно не менялось с прошлого отчёта (старый агент тоже не
+   * шлёт поле); `null` — окна нет (пропало); строка — заголовок (до 120
+   * символов, без переводов строк).
+   */
   Schema.TaggedStruct("SessionStage", {
     sessionId: Schema.String,
     stage: SessionStage,
+    dialog: Schema.optional(Schema.NullOr(Schema.String)),
   }),
   /**
    * Замеры ресурсов игры (спека §4.1): накопленное с начала игры целиком — раз

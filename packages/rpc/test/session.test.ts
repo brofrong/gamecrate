@@ -22,6 +22,7 @@ const base: SessionView = {
   stopRequested: false,
   installExpected: false,
   streamToken: null,
+  steamDialog: null,
 };
 
 describe("isFinishing", () => {

@@ -413,6 +413,9 @@ export const insertSession = (values: {
   accessVersion?: number;
   accessAppliedVersion?: number | null;
   shareCode?: string;
+  steamDialogTitle?: string | null;
+  steamDialogSince?: Date | null;
+  steamDialogLast?: string | null;
 }) =>
   Effect.gen(function* () {
     const db = yield* Db;

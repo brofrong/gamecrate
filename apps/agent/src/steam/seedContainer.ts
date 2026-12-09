@@ -374,3 +374,67 @@ export const clearLaunchOptions = (options: {
   updateLaunchOptions(options.container, options.appId, (current) =>
     current === undefined ? undefined : unwrapLaunchOptions(current),
   );
+
+/** Путь блока `ShaderCacheManager` в `config.vdf` (общий для клиента, не профиля). */
+const SHADER_CACHE_PATH = [
+  "InstallConfigStore",
+  "Software",
+  "Valve",
+  "Steam",
+  "ShaderCacheManager",
+] as const;
+
+/**
+ * Выключает предкомпиляцию шейдеров Vulkan клиента Steam (блокирующее окно
+ * «Processing Vulkan shaders … Skip» при старте игры, проба — живой захват на
+ * рабочем сервере, Task 6): в `config.vdf` (общий для клиента файл, не
+ * профиля пользователя — тот же, что `applyConfig`/`seedSteamLogin` правят
+ * записью `SteamID`) ставит `DisableShaderCache`="1" (предкэш выключен;
+ * отсутствие ключа — он включён) и `EnableShaderBackgroundProcessing`="0"
+ * (фоновая обработка Vulkan выключена; отсутствие ключа — тоже выключена, но
+ * пишем явно) слиянием через `setPath` — остальные ключи блока
+ * `ShaderCacheManager` (`App`, `CompatToolBucketHashes`,
+ * `CommittedDepotManifests`, …) и соседние блоки `Steam` (`CMWebSocket`,
+ * `Accounts`, `CompatToolMapping`, …) целы. Файла нет — создаётся только с
+ * этим путём (как при посеве входа — родители 0700, файл 0600, владелец
+ * 1000:1000). Неразборный — предупреждение в лог с ключом файла (без
+ * содержимого), файл не трогаем. Результат не изменился (ключи уже
+ * выставлены) — файл не переписывается.
+ */
+export const disableShaderPreCaching = (options: {
+  readonly container: string;
+}): Effect.Effect<void, SeedError, DockerClient> =>
+  Effect.gen(function* () {
+    const docker = yield* DockerClient;
+    const text = yield* readHomeFile(options.container, LOGIN_FILES.config);
+    const tree = text === undefined ? [] : parseVdf(text);
+    if (tree === undefined) {
+      yield* Effect.logWarning("Steam config.vdf unreadable", {
+        file: "config",
+      });
+      return;
+    }
+    const next = formatVdf(
+      setPath(
+        setPath(tree, [...SHADER_CACHE_PATH, "DisableShaderCache"], "1"),
+        [...SHADER_CACHE_PATH, "EnableShaderBackgroundProcessing"],
+        "0",
+      ),
+    );
+    if (text !== undefined && next === text) return;
+
+    const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+    const encoder = new TextEncoder();
+    const tar = filesTar(
+      [
+        ...PARENT_DIRS.map((path) => ({ path, mode: 0o700 })),
+        {
+          path: LOGIN_FILES.config,
+          data: encoder.encode(next),
+          mode: 0o600,
+        },
+      ],
+      { ...OWNER, mtime: now },
+    );
+    yield* docker.putArchive(options.container, HOME_DIR, tar);
+  }).pipe(Effect.mapError(toSeedError));

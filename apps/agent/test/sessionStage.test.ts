@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,6 +20,9 @@ import { join } from "node:path";
  *   фейка; `pgrep -P <pid>` отдаёт `${FAKE_PGREP_DIR}/children-<pid>`.
  * - `xdotool search --onlyvisible --class/--pid …` отдаёт `${FAKE_XDOTOOL_DIR}/class-*`/`pid-*`
  *   (значение без `[^A-Za-z0-9_]`).
+ * - `xdotool getwindowname <win>` отдаёт содержимое `${FAKE_XDOTOOL_DIR}/getwindowname-<win>`
+ *   (задача 7, окно Steam второй строкой `dialog <заголовок>`): `setWindowName` пишет его как
+ *   есть, включая перевод строки — проверка обрезки/очистки заголовка идёт в самом скрипте.
  * - `xwininfo -id <win>` отдаёт `${FAKE_XWININFO_DIR}/geom-<win>` (строки `Width:`/`Height:`).
  * - `xdotool` и `xwininfo` без `DISPLAY` падают с 1, как настоящие: `docker exec` его не передаёт,
  *   окружение X11 скрипт обязан взять из `/proc/<pid>/environ` до первого вызова.
@@ -21,7 +30,10 @@ import { join } from "node:path";
  *   (SIGTERM и ненулевой код, если команда не успела), чтобы проверить, что сам скрипт не
  *   зависает на зависшем xdotool/xwininfo, а не угадывание фейка.
  */
-const script = join(import.meta.dir, "../../../images/session/cg-session-stage");
+const script = join(
+  import.meta.dir,
+  "../../../images/session/cg-session-stage",
+);
 
 const APP_ID = "1966900";
 const REAPER_PID = "500";
@@ -61,7 +73,10 @@ const setChildren = (parentPid: string, children: string[]) =>
 
 const setClientEnviron = (pid: string) => {
   mkdirSync(join(procDir, pid), { recursive: true });
-  writeFileSync(join(procDir, pid, "environ"), `DISPLAY=:0\0XAUTHORITY=${home}/.Xauthority\0`);
+  writeFileSync(
+    join(procDir, pid, "environ"),
+    `DISPLAY=:0\0XAUTHORITY=${home}/.Xauthority\0`,
+  );
 };
 
 const setWindowsByClass = (pattern: string, ids: string[]) =>
@@ -71,7 +86,15 @@ const setWindowsByPid = (pid: string, ids: string[]) =>
   writeLines(join(xdotoolDir, `pid-${pid}`), ids);
 
 const setGeometry = (winId: string, width: number, height: number) =>
-  writeFileSync(join(xwininfoDir, `geom-${winId}`), `  Width: ${width}\n  Height: ${height}\n`);
+  writeFileSync(
+    join(xwininfoDir, `geom-${winId}`),
+    `  Width: ${width}\n  Height: ${height}\n`,
+  );
+
+// Заголовок окна для `xdotool getwindowname <win>` (задача 7): пишется как есть, без очистки —
+// обрезку до 120 символов и удаление `\n`/`\r` делает сам `cg-session-stage`, не фейк.
+const setWindowName = (winId: string, name: string) =>
+  writeFileSync(join(xdotoolDir, `getwindowname-${winId}`), name);
 
 const setLoginLog = (hasEntry: boolean) => {
   const logDir = join(home, ".local/share/Steam/logs");
@@ -106,7 +129,10 @@ const addWrapper = () =>
 // Обёртка EGS-игры (план «Epic Games Store»): `cg-game-exit` запускает `cg-egs-launch`, у неё
 // есть промежуточный этап prepare/loading — файл этапа (см. ниже setEgsStage).
 const addEgsWrapper = () =>
-  addProcess(EGS_WRAPPER_PID, "/usr/local/bin/cg-game-exit /usr/local/bin/cg-egs-launch");
+  addProcess(
+    EGS_WRAPPER_PID,
+    "/usr/local/bin/cg-game-exit /usr/local/bin/cg-egs-launch",
+  );
 
 const setEgsStage = (content: string) => writeFileSync(egsStageFile, content);
 
@@ -122,7 +148,10 @@ const setPrefixProcess = (pid: string, appId: string, comm: string) => {
   writeFileSync(join(procDir, pid, "comm"), `${comm}\n`);
 };
 
-const stage = (appId: string = APP_ID, extraEnv: Record<string, string> = {}) => {
+const stage = (
+  appId: string = APP_ID,
+  extraEnv: Record<string, string> = {},
+) => {
   const result = Bun.spawnSync(["bash", script, appId], {
     env: {
       PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
@@ -197,31 +226,44 @@ dir="\${FAKE_XDOTOOL_DIR:?}"
 [ -n "\${DISPLAY:-}" ] || exit 1
 cmd="$1"
 shift
-if [ "\${cmd}" != "search" ]; then
-  exit 1
-fi
-mode=""
-value=""
-while [ "$#" -gt 0 ]; do
-  case "$1" in
-    --onlyvisible) ;;
-    --class)
+case "\${cmd}" in
+  search)
+    mode=""
+    value=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --onlyvisible) ;;
+        --class)
+          shift
+          mode=class
+          value="$1"
+          ;;
+        --pid)
+          shift
+          mode=pid
+          value="$1"
+          ;;
+      esac
       shift
-      mode=class
-      value="$1"
-      ;;
-    --pid)
-      shift
-      mode=pid
-      value="$1"
-      ;;
-  esac
-  shift
-done
-safe=$(printf '%s' "\${value}" | tr -c 'A-Za-z0-9_' '_')
-f="\${dir}/\${mode}-\${safe}"
-[ -s "\${f}" ] && cat "\${f}"
-exit 0
+    done
+    safe=$(printf '%s' "\${value}" | tr -c 'A-Za-z0-9_' '_')
+    f="\${dir}/\${mode}-\${safe}"
+    [ -s "\${f}" ] && cat "\${f}"
+    exit 0
+    ;;
+  getwindowname)
+    # Задача 7: заголовок окна для диалога Steam, фейк отдаёт файл как есть (включая перевод
+    # строки, если тест его туда положил) — очистку делает сам скрипт, не фейк.
+    winid="$1"
+    f="\${dir}/getwindowname-\${winid}"
+    [ -f "\${f}" ] || exit 1
+    cat "\${f}"
+    exit 0
+    ;;
+  *)
+    exit 1
+    ;;
+esac
 `,
   );
 
@@ -245,6 +287,12 @@ exit 1
   // На этой машине нет ни GNU, ни BSD `timeout` (в образе сессии — coreutils, есть всегда):
   // как и xdotool/xwininfo, подменяем для теста. Поведение — как у настоящего: не успел за
   // "$1" секунд — SIGTERM и ненулевой код, а не зависание.
+  // Сторож-таймер (`sleep "$dur"`) держится в фоне до своего истечения даже тогда, когда
+  // настоящая команда уже отработала (нормальный случай почти всегда): его stdin/stdout/stderr
+  // явно отвязаны от `/dev/null`, иначе он держал бы открытым дескриптор стандартного вывода
+  // всего теста (который `Bun.spawnSync` читает через pipe) ещё секунду после каждого вызова —
+  // при нескольких вызовах `timeout` подряд в одном тесте (задача 7, несколько окон) это
+  // складывалось и не укладывалось в таймаут самого теста.
   writeExecutable(
     join(bin, "timeout"),
     `#!/bin/bash
@@ -253,7 +301,7 @@ dur="$1"
 shift
 "$@" &
 cmd_pid=$!
-( sleep "\${dur}"; kill -TERM "\${cmd_pid}" 2>/dev/null ) &
+( sleep "\${dur}"; kill -TERM "\${cmd_pid}" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
 watcher_pid=$!
 wait "\${cmd_pid}" 2>/dev/null
 status=$?
@@ -421,7 +469,10 @@ describe("cg-session-stage", () => {
     setPrefixProcess("950", EGS_APP_ID, "Limbo.exe");
     setWindowsByPid("950", ["999"]);
     setGeometry("999", 1920, 1080);
-    expect(stage("--egs", { CG_APP_ID: EGS_APP_ID })).toEqual({ stdout: "visible", exitCode: 0 });
+    expect(stage("--egs", { CG_APP_ID: EGS_APP_ID })).toEqual({
+      stdout: "visible",
+      exitCode: 0,
+    });
   });
 
   it("egs stage: Wine Desktop of explorer.exe alone is not visible", () => {
@@ -432,7 +483,10 @@ describe("cg-session-stage", () => {
     setPrefixProcess("951", EGS_APP_ID, "explorer.exe");
     setWindowsByPid("951", ["998"]);
     setGeometry("998", 1920, 1080);
-    expect(stage("--egs", { CG_APP_ID: EGS_APP_ID })).toEqual({ stdout: "loading", exitCode: 0 });
+    expect(stage("--egs", { CG_APP_ID: EGS_APP_ID })).toEqual({
+      stdout: "loading",
+      exitCode: 0,
+    });
   });
 
   it("egs stage: another app's prefix does not count", () => {
@@ -442,6 +496,221 @@ describe("cg-session-stage", () => {
     setPrefixProcess("952", `${EGS_APP_ID}1`, "Limbo.exe");
     setWindowsByPid("952", ["997"]);
     setGeometry("997", 1920, 1080);
-    expect(stage("--egs", { CG_APP_ID: EGS_APP_ID })).toEqual({ stdout: "loading", exitCode: 0 });
+    expect(stage("--egs", { CG_APP_ID: EGS_APP_ID })).toEqual({
+      stdout: "loading",
+      exitCode: 0,
+    });
+  });
+
+  // Задача 7: вторая строка `dialog <заголовок>` — видимое модальное окно Steam-клиента
+  // (например, запрос подтверждения входа «Error - Steam»), которое не относится к игре.
+  describe("dialog line", () => {
+    it("prints the dialog title alongside login", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByPid(CLIENT_PID, ["7001"]);
+      setGeometry("7001", 300, 150);
+      setWindowName("7001", "Error - Steam");
+      expect(stage()).toEqual({
+        stdout: "login\ndialog Error - Steam",
+        exitCode: 0,
+      });
+    });
+
+    it("prints the dialog title alongside prepare once reaper is running", () => {
+      setLoginLog(true);
+      addClient();
+      addReaper();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByPid(CLIENT_PID, ["7001"]);
+      setGeometry("7001", 300, 150);
+      setWindowName("7001", "Error - Steam");
+      expect(stage()).toEqual({
+        stdout: "prepare\ndialog Error - Steam",
+        exitCode: 0,
+      });
+    });
+
+    it("ignores Steam/Friends List windows but keeps looking for a real dialog", () => {
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByPid(CLIENT_PID, ["7001", "7002", "7003"]);
+      setGeometry("7001", 300, 150);
+      setGeometry("7002", 300, 150);
+      setGeometry("7003", 300, 150);
+      setWindowName("7001", "Steam");
+      setWindowName("7002", "Friends List");
+      setWindowName("7003", "Error - Steam");
+      expect(stage()).toEqual({
+        stdout: "steam\ndialog Error - Steam",
+        exitCode: 0,
+      });
+    });
+
+    it("prints nothing extra when only Steam and Friends List windows exist", () => {
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByPid(CLIENT_PID, ["7001", "7002"]);
+      setGeometry("7001", 300, 150);
+      setGeometry("7002", 300, 150);
+      setWindowName("7001", "Steam");
+      setWindowName("7002", "Friends List");
+      expect(stage()).toEqual({ stdout: "steam", exitCode: 0 });
+    });
+
+    // Полный список игнора по живому снятию (задача 6, ruling): пустой заголовок уже отдельно
+    // проверен ниже, остальные — здесь одним прогоном по каждому заголовку.
+    const IGNORED_DIALOG_TITLES = [
+      "Steam",
+      "steam",
+      "steamwebhelper",
+      "Chromium clipboard",
+      "Untitled",
+      "Friends List",
+    ];
+
+    for (const title of IGNORED_DIALOG_TITLES) {
+      it(`ignores the "${title}" window title`, () => {
+        addClient();
+        setClientEnviron(CLIENT_PID);
+        setWindowsByPid(CLIENT_PID, ["7008"]);
+        setGeometry("7008", 300, 150);
+        setWindowName("7008", title);
+        expect(stage()).toEqual({ stdout: "steam", exitCode: 0 });
+      });
+    }
+
+    it("finds the dialog on a steamwebhelper-like descendant of the client, not only the client itself", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      const helperPid = "650";
+      // Клиент сам окна не открывает — только его потомок (как steamwebhelper в жизни):
+      // проверяем вторую половину `for pid in "${client}" $(descendants "${client}")`.
+      setChildren(CLIENT_PID, [helperPid]);
+      setWindowsByPid(helperPid, ["7009"]);
+      setGeometry("7009", 300, 150);
+      setWindowName("7009", "Error - Steam");
+      expect(stage()).toEqual({
+        stdout: "login\ndialog Error - Steam",
+        exitCode: 0,
+      });
+    });
+
+    it("ignores a window with an empty title", () => {
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByPid(CLIENT_PID, ["7006"]);
+      setGeometry("7006", 300, 150);
+      setWindowName("7006", "");
+      expect(stage()).toEqual({ stdout: "steam", exitCode: 0 });
+    });
+
+    it("ignores windows smaller than 64x64", () => {
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByPid(CLIENT_PID, ["7004"]);
+      setGeometry("7004", 40, 40);
+      setWindowName("7004", "Error - Steam");
+      expect(stage()).toEqual({ stdout: "steam", exitCode: 0 });
+    });
+
+    it("does not look for a dialog once the game window is already visible", () => {
+      addReaper();
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByClass(`^steam_app_${APP_ID}$`, ["12345"]);
+      setGeometry("12345", 1920, 1080);
+      // Если бы проверка окна Steam всё же запускалась, это окно выглядело бы как диалог —
+      // убеждаемся, что этапа `visible` достаточно, чтобы её не запускать вовсе.
+      setWindowsByPid(CLIENT_PID, ["7005"]);
+      setGeometry("7005", 300, 150);
+      setWindowName("7005", "Error - Steam");
+      expect(stage()).toEqual({ stdout: "visible", exitCode: 0 });
+    });
+
+    it("strips the newline and truncates the title to 120 chars", () => {
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByPid(CLIENT_PID, ["7007"]);
+      setGeometry("7007", 300, 150);
+      const rawTitle = `${"A".repeat(90)}\n${"B".repeat(110)}`; // 200 символов + перевод строки
+      setWindowName("7007", rawTitle);
+      const expectedTitle = `${"A".repeat(90)}${"B".repeat(30)}`; // первые 120 символов, без \n
+      expect(stage()).toEqual({
+        stdout: `steam\ndialog ${expectedTitle}`,
+        exitCode: 0,
+      });
+    });
+
+    it("gives up the dialog search after an overall deadline, well before many slow per-window checks would add up (Review F6)", () => {
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      // Много потомков клиента Steam, каждый с медленным (но не зависающим — короче
+      // x11_timeout_sec) `xdotool search`: без общего дедлайна их кумулятивное время заметно
+      // превысило бы dialog_deadline_sec (4 с) — 15 потомков × 0.5 с ≈ 7.5 с.
+      const descendants = Array.from({ length: 15 }, (_, i) => `71${10 + i}`);
+      setChildren(CLIENT_PID, descendants);
+      writeExecutable(
+        join(bin, "xdotool"),
+        `#!/bin/bash
+set -u
+dir="\${FAKE_XDOTOOL_DIR:?}"
+[ -n "\${DISPLAY:-}" ] || exit 1
+cmd="$1"
+shift
+case "\${cmd}" in
+  search)
+    sleep 0.5
+    mode=""
+    value=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --onlyvisible) ;;
+        --class)
+          shift
+          mode=class
+          value="$1"
+          ;;
+        --pid)
+          shift
+          mode=pid
+          value="$1"
+          ;;
+      esac
+      shift
+    done
+    safe=$(printf '%s' "\${value}" | tr -c 'A-Za-z0-9_' '_')
+    f="\${dir}/\${mode}-\${safe}"
+    [ -s "\${f}" ] && cat "\${f}"
+    exit 0
+    ;;
+  getwindowname)
+    winid="$1"
+    f="\${dir}/getwindowname-\${winid}"
+    [ -f "\${f}" ] || exit 1
+    cat "\${f}"
+    exit 0
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+`,
+      );
+
+      const start = Date.now();
+      const result = stage();
+      const elapsedMs = Date.now() - start;
+
+      // Ни одно окно не совпадает (файлов xdotool для этих pid нет) — строки `dialog` не будет
+      // ни с дедлайном, ни без него; разница видна только по времени.
+      expect(result).toEqual({ stdout: "steam", exitCode: 0 });
+      // С дедлайном — около 4 с (SECONDS считает целыми секундами, так что чуть меньше —
+      // не ошибка); без него — ~7.5 с (15 потомков × 0.5 с).
+      expect(elapsedMs).toBeGreaterThanOrEqual(3000);
+      expect(elapsedMs).toBeLessThan(6000);
+    }, 20_000);
   });
 });

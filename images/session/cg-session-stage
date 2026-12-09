@@ -61,10 +61,26 @@
 # Агент опрашивает скрипт раз в 2 с — зависший или не отвечающий X11 (`xdotool`/`xwininfo`) не
 # должен подвесить опрос: каждый такой вызов обёрнут в `timeout` (coreutils, есть в образе);
 # истёк срок — окно считаем не найденным, а не ждём и не падаем.
+#
+# Ветка Steam дополнительно печатает необязательную вторую строку `dialog <заголовок>`: видимое
+# окно ≥ 64×64 клиента Steam или его потомков (например, steamwebhelper) с заголовком, которого
+# нет в списке игнора — пустой заголовок; `Steam`, `steam`, `steamwebhelper`, `Chromium clipboard`,
+# `Untitled`, `Friends List`; окна самой игры (потомки reaper). Так агент/сайт могут сказать
+# игроку, что Steam ждёт ответа (план «Окна Steam при запуске»). Проверяется только когда этап не
+# `visible` — если игра уже видна, это не диалог и искать его незачем (а любое большое окно под
+# reaper и так уже сделало бы этап visible — см. `is_visible`). Заголовок — без `\n`/`\r`, не
+# длиннее 120 символов. Первая строка (этап) и коды выхода не меняются.
 set -u
 
 proc_root="${CG_STAGE_PROC:-/proc}"
 x11_timeout_sec=1
+# Общий лимит на весь поиск диалога Steam (steam_dialog_title), не на отдельные xdotool/xwininfo:
+# каждый вызов и так ограничен x11_timeout_sec, но потомков клиента Steam и их окон может быть
+# много, и кумулятивное время (по ≤1 с на вызов) может растянуться дальше 10 с, которые агент
+# готов ждать ответ скрипта целиком (STAGE_CHECK_TIMEOUT, SessionSupervisor.ts) — опрос раз в 2 с
+# тогда начал бы отставать. Истёк срок — строку `dialog` просто не печатаем (как и «не нашли»),
+# первая строка (этап) уже напечатана до вызова steam_dialog_title и не страдает.
+dialog_deadline_sec=4
 
 # Все потомки pid, не только прямые дети: окно игры может принадлежать процессу через несколько
 # уровней (reaper → Steam Linux Runtime → … → Proton/Wine; для своей игры — обёртка → run → игра).
@@ -257,21 +273,98 @@ is_login() {
   [ -r "${log}" ] && grep -q 'SetLoginState' "${log}"
 }
 
+# Заголовок без `\n`/`\r`, схлопнутых пробелов по краям и длиннее 120 символов — ограничения на
+# `dialog`-строку (план «Окна Steam при запуске»).
+sanitize_dialog_title() {
+  local raw="$1" clean
+  clean=$(printf '%s' "${raw}" | tr -d '\r\n')
+  clean="${clean#"${clean%%[![:space:]]*}"}"
+  clean="${clean%"${clean##*[![:space:]]}"}"
+  printf '%s' "${clean:0:120}"
+}
+
+# Заголовки, которые не являются диалогом Steam, ждущим ответа игрока: пустой, служебные окна
+# самого клиента/оверлея (список по живому снятию, задача 6 плана «Окна Steam при запуске»).
+is_dialog_title_ignored() {
+  case "$1" in
+    '' | Steam | steam | steamwebhelper | 'Chromium clipboard' | Untitled | 'Friends List')
+      return 0
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# Первый подходящий заголовок видимого окна ≥ 64×64 клиента Steam или его потомков (steamwebhelper
+# и т. п.), не входящий в список игнора. $1 — reaper_pid (может быть пустым): его поддерево явно
+# исключено из поиска — это окна самой игры, а не Steam. Ничего не найдено/ошибка — пустая строка,
+# не падение (как и остальные проверки окон в этом скрипте).
+steam_dialog_title() {
+  local reaper="$1" client exclude pid win title clean
+  # `SECONDS` — секундный builtin bash, считает с момента старта интерпретатора (запускаем
+  # скрипт заново при каждом опросе, так что отсчёт всегда от 0); точности меньше секунды нет,
+  # но дедлайн в 4 с — грубая защита от кумулятивных таймаутов, а не точный таймер.
+  local deadline_hit=0
+
+  client="$(client_pid)"
+  [ -n "${client}" ] || return 0
+  use_x11_env_of "${client}" || return 0
+
+  exclude=""
+  if [ -n "${reaper}" ]; then
+    exclude="${reaper}
+$(descendants "${reaper}")"
+  fi
+
+  for pid in "${client}" $(descendants "${client}"); do
+    if [ "${SECONDS}" -ge "${dialog_deadline_sec}" ]; then
+      deadline_hit=1
+      break
+    fi
+
+    case "
+${exclude}
+" in
+      *"
+${pid}
+"*) continue ;;
+    esac
+
+    for win in $(timeout "${x11_timeout_sec}" xdotool search --onlyvisible --pid \
+      "${pid}" 2>/dev/null); do
+      if [ "${SECONDS}" -ge "${dialog_deadline_sec}" ]; then
+        deadline_hit=1
+        break
+      fi
+      window_big_enough "${win}" || continue
+      title=$(timeout "${x11_timeout_sec}" xdotool getwindowname "${win}" 2>/dev/null) || continue
+      clean=$(sanitize_dialog_title "${title}")
+      is_dialog_title_ignored "${clean}" && continue
+      printf '%s' "${clean}"
+      return 0
+    done
+    [ "${deadline_hit}" -eq 1 ] && break
+  done
+  return 0
+}
+
+stage_name=""
 if is_visible; then
-  echo visible
-  exit 0
+  stage_name=visible
+elif is_loading; then
+  stage_name=loading
+elif [ -n "${reaper_pid}" ]; then
+  stage_name=prepare
+elif is_login; then
+  stage_name=login
+else
+  stage_name=steam
 fi
-if is_loading; then
-  echo loading
-  exit 0
+
+echo "${stage_name}"
+
+if [ "${stage_name}" != "visible" ]; then
+  dialog_title=$(steam_dialog_title "${reaper_pid}")
+  [ -n "${dialog_title}" ] && printf 'dialog %s\n' "${dialog_title}"
 fi
-if [ -n "${reaper_pid}" ]; then
-  echo prepare
-  exit 0
-fi
-if is_login; then
-  echo login
-  exit 0
-fi
-echo steam
+
 exit 0

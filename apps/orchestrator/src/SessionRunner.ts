@@ -14,6 +14,7 @@ import {
 import { AgentHub, type AgentHubEvent } from "./AgentHub";
 import {
   AGENT_TIMEOUT_MS,
+  failReasons,
   type LifecycleEvent,
   type Snapshot,
 } from "./lifecycle";
@@ -161,6 +162,10 @@ const make = (options: SessionRunnerOptions) =>
               ...(decision.failReason !== null && {
                 reason: decision.failReason,
               }),
+              ...(decision.failReason === failReasons.startTimeout &&
+                row.steamDialogLast !== null && {
+                  steamDialog: row.steamDialogLast,
+                }),
             });
           if (decision.command === "StopContainer")
             yield* sendStop(row.workerId, sessionId);
@@ -455,14 +460,27 @@ const make = (options: SessionRunnerOptions) =>
                 // Задачу и ждущие её сессии ведёт InstallDispatcher (своя подписка).
                 return Effect.void;
               case "SessionStage":
-                return withDb(
-                  SessionRepo.setStage(
-                    workerId,
-                    report.sessionId,
-                    report.stage,
-                    now,
-                  ),
-                );
+                return Effect.gen(function* () {
+                  yield* withDb(
+                    SessionRepo.setStage(
+                      workerId,
+                      report.sessionId,
+                      report.stage,
+                      now,
+                    ),
+                  );
+                  // `dialog` отсутствует — агент его не прислал (старый агент
+                  // тоже), окно не трогаем; `null`/строка — пишем как есть.
+                  if (report.dialog !== undefined)
+                    yield* withDb(
+                      SessionRepo.setSteamDialog(
+                        workerId,
+                        report.sessionId,
+                        report.dialog,
+                        now,
+                      ),
+                    );
+                });
               case "WorkerStats":
                 // AgentHub сам пишет снимок в `workers.stats`/`stats_at` и не
                 // публикует это событие в PubSub (Task 3) — сюда оно не

@@ -24,6 +24,7 @@ const session: SessionView = {
   stopRequested: false,
   installExpected: false,
   streamToken: null,
+  steamDialog: null,
 };
 
 const basePlay: LibraryPlay = {

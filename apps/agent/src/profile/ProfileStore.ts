@@ -56,11 +56,20 @@ export interface ProfileStoreOptions {
  * Предельное время операций: RustFS, который принял соединение и молчит, не
  * должен вешать остановку/запуск сессии и установщик — по таймауту операция
  * падает `ProfileStoreError`, и срабатывают обычные пути отказа
- * (profile-unsaved / Failed). `get`/`put` — вместе с (де)шифровкой.
+ * (profile-unsaved / Failed).
  */
-export const GET_TIMEOUT = Duration.minutes(2);
-export const PUT_TIMEOUT = Duration.minutes(2);
 export const REMOVE_TIMEOUT = Duration.seconds(30);
+/** Таймаут `client.file(key).stat()` в `get` — узнать размер перед загрузкой. */
+export const STAT_TIMEOUT = Duration.seconds(30);
+
+/**
+ * Таймаут передачи (загрузки/выгрузки, вместе с (де)шифровкой) для архива
+ * размером `bytes`: 2 минуты база + 1 с на каждые 2 МиБ (на 1 ГиБ — это ещё
+ * 512 с), чтобы медленная RustFS не обрывала загрузку большого профиля раньше
+ * времени, но и не вешала агента на маленьком дольше, чем нужно.
+ */
+export const transferTimeout = (bytes: number): Duration.Duration =>
+  Duration.seconds(120 + Math.floor(bytes / (2 * 1024 * 1024)));
 
 /** Ограничивает операцию `duration`; по истечении — `ProfileStoreError` «timeout». */
 const withTimeout =
@@ -103,10 +112,14 @@ export const make = (options: ProfileStoreOptions): ProfileStoreShape => {
   return {
     get: (objectKey) =>
       Effect.gen(function* () {
+        const stat = yield* Effect.tryPromise({
+          try: () => client.file(objectKey).stat(),
+          catch: toStoreError("get"),
+        }).pipe(withTimeout("get", STAT_TIMEOUT));
         const buffer = yield* Effect.tryPromise({
           try: () => client.file(objectKey).arrayBuffer(),
           catch: toStoreError("get"),
-        });
+        }).pipe(withTimeout("get", transferTimeout(stat.size)));
         return yield* openProfile(
           new Uint8Array(buffer),
           options.profileKey,
@@ -119,7 +132,7 @@ export const make = (options: ProfileStoreOptions): ProfileStoreShape => {
               }),
           ),
         );
-      }).pipe(withTimeout("get", GET_TIMEOUT)),
+      }),
 
     put: (userId, tar) =>
       Effect.gen(function* () {
@@ -128,9 +141,9 @@ export const make = (options: ProfileStoreOptions): ProfileStoreShape => {
         yield* Effect.tryPromise({
           try: () => client.write(objectKey, sealed),
           catch: toStoreError("put"),
-        });
+        }).pipe(withTimeout("put", transferTimeout(sealed.byteLength)));
         return { objectKey, sizeBytes: sealed.length };
-      }).pipe(withTimeout("put", PUT_TIMEOUT)),
+      }),
 
     remove: (objectKey) =>
       Effect.tryPromise({

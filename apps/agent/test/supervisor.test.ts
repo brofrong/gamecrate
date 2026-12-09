@@ -196,6 +196,10 @@ const makeFake = () => {
     packedSize: undefined as number | undefined,
     legacySize: undefined as number | undefined,
     packExit: 0,
+    /** Вывод `cg-profile-pack --top` (список крупнейших каталогов) для сообщения об ошибке размера. */
+    packTop: undefined as string | undefined,
+    /** `cg-profile-pack --top` падает (сбой глотается, базовое сообщение не меняется). */
+    packTopFail: false,
     /** Объекты профилей в хранилище (расшифрованные tar). */
     profiles: { "profiles/u1/v7.cgp": bytes("profile-v7-tar") } as Record<
       string,
@@ -527,6 +531,16 @@ const makeFake = () => {
           case "/usr/local/bin/cg-steam-shutdown":
             return Effect.succeed({ exitCode: 0, stdout: "" });
           case "/usr/local/bin/cg-profile-pack":
+            if (cmd[1] === "--top") {
+              if (state.packTopFail)
+                return Effect.fail(
+                  new DockerError({ operation: "exec", message: "top failed" }),
+                );
+              return Effect.succeed({
+                exitCode: 0,
+                stdout: state.packTop ?? "",
+              });
+            }
             return Effect.succeed({ exitCode: state.packExit, stdout: "" });
           default:
             return Effect.succeed({ exitCode: 127, stdout: "" });
@@ -1840,6 +1854,8 @@ describe("SessionSupervisor", () => {
           ...held("s1"),
           "store.get profiles/u1/v7.cgp",
           "putArchive cg-session-s1 /home/ubuntu",
+          "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
+          "putArchive cg-session-s1 /home/ubuntu",
           "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           "start cg-session-s1",
@@ -1875,6 +1891,8 @@ describe("SessionSupervisor", () => {
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.steam/registry.vdf",
+          "putArchive cg-session-s1 /home/ubuntu",
+          "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
           "putArchive cg-session-s1 /home/ubuntu",
           "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
@@ -2059,6 +2077,8 @@ describe("SessionSupervisor", () => {
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.steam/registry.vdf",
           "putArchive cg-session-s1 /home/ubuntu",
+          "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
+          "putArchive cg-session-s1 /home/ubuntu",
           "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           `archiveSize cg-session-s1 ${CONNECTION_LOG}`,
@@ -2089,6 +2109,8 @@ describe("SessionSupervisor", () => {
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.steam/registry.vdf",
           "putArchive cg-session-s1 /home/ubuntu",
+          "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
+          "putArchive cg-session-s1 /home/ubuntu",
           "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           `archiveSize cg-session-s1 ${CONNECTION_LOG}`,
@@ -2103,12 +2125,25 @@ describe("SessionSupervisor", () => {
       }),
     ));
 
-  it("session without a Steam login does not touch login files", () =>
+  it("session without a Steam login does not seed login files, shader settings still get written", () =>
     run((h) =>
       Effect.gen(function* () {
         yield* h.supervisor.handle(start);
         yield* h.tick("0 seconds");
-        expect(h.fake.state.put).toEqual([]);
+        // Без входа посев (`seedSteamLogin`) не пишет ничего, но выключение
+        // предкомпиляции шейдеров (`disableShaderPreCaching`) не зависит от
+        // входа — пишет один архив с одним только config.vdf.
+        expect(h.fake.state.put).toHaveLength(1);
+        const tar = h.fake.state.put[0]?.tar;
+        if (tar === undefined) throw new Error("expected one archive");
+        expect(findTarEntry(tar, "local.vdf")).toBeUndefined();
+        expect(findTarEntry(tar, "loginusers.vdf")).toBeUndefined();
+        expect(findTarEntry(tar, "registry.vdf")).toBeUndefined();
+        const config = findTarEntry(tar, "config.vdf");
+        expect(config).toBeDefined();
+        expect(new TextDecoder().decode(config)).toContain(
+          "DisableShaderCache",
+        );
         yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
         yield* h.tick("0 seconds");
         expect(h.fake.state.commits[0]?.steamLoginSeeded).toBe(false);
@@ -2132,6 +2167,8 @@ describe("SessionSupervisor", () => {
             "archiveSize cg-session-s1-import /tmp/cg-profile.tar",
             "getArchive cg-session-s1-import /tmp/cg-profile.tar",
             "remove cg-session-s1-import",
+            "putArchive cg-session-s1 /home/ubuntu",
+            "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
             "putArchive cg-session-s1 /home/ubuntu",
             "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
             "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
@@ -2162,14 +2199,14 @@ describe("SessionSupervisor", () => {
             user: "1000",
             entrypoint: ["/usr/local/bin/cg-profile-pack"],
           });
-          // В контейнер сессии — содержимое tar из помощника.
-          expect(h.fake.state.put).toEqual([
-            {
-              container: "cg-session-s1",
-              path: "/home/ubuntu",
-              tar: bytes("legacy-home-tar"),
-            },
-          ]);
+          // В контейнер сессии — содержимое tar из помощника, затем отдельным
+          // архивом config.vdf с выключенной предкомпиляцией шейдеров.
+          expect(h.fake.state.put[0]).toEqual({
+            container: "cg-session-s1",
+            path: "/home/ubuntu",
+            tar: bytes("legacy-home-tar"),
+          });
+          expect(h.fake.state.put).toHaveLength(2);
           expect(h.fake.state.calls).not.toContain("removeVolume cg-home-u1");
         }),
       (fake) => {
@@ -2185,12 +2222,14 @@ describe("SessionSupervisor", () => {
           "create cg-session-s1",
           ...held("s1"),
           "volumeExists cg-home-u1",
+          "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
+          "putArchive cg-session-s1 /home/ubuntu",
           "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           "start cg-session-s1",
           "remove cg-s-s1-hold",
         ]);
-        expect(h.fake.state.put).toEqual([]);
+        expect(h.fake.state.put).toHaveLength(1);
       }),
     ));
 
@@ -2676,7 +2715,7 @@ describe("SessionSupervisor", () => {
         },
       ));
 
-  it("profile archive over 200 MiB is not loaded: container kept, profileSaved false", () =>
+  it("profile archive over 1 GiB is not loaded: container kept, profileSaved false", () =>
     run(
       (h) =>
         Effect.gen(function* () {
@@ -2692,6 +2731,7 @@ describe("SessionSupervisor", () => {
           ).toEqual([
             "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
             "archiveSize cg-session-s1 /tmp/cg-profile.tar",
+            "exec cg-session-s1 /usr/local/bin/cg-profile-pack --top",
             "stop cg-session-s1 15",
             ...unmarked("s1"),
           ]);
@@ -2866,7 +2906,7 @@ describe("SessionSupervisor", () => {
       },
     ));
 
-  it("profile archive of exactly 200 MiB is still saved", () =>
+  it("profile archive of exactly 1 GiB is still saved", () =>
     run(
       (h) =>
         Effect.gen(function* () {
@@ -2892,7 +2932,7 @@ describe("SessionSupervisor", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const fake = makeFake();
-        fake.state.packedSize = 300 * 1024 * 1024;
+        fake.state.packedSize = 1100 * 1024 * 1024;
         const error = yield* Effect.flip(
           saveProfile({
             container: "cg-session-s1",
@@ -2906,13 +2946,61 @@ describe("SessionSupervisor", () => {
           ),
         );
         expect(error.stage).toBe("size");
-        expect(error.message).toContain("314572800 bytes");
-        expect(error.message).toContain("300 MiB");
-        expect(error.message).toContain("limit 200 MiB");
+        expect(error.message).toContain("1153433600 bytes");
+        expect(error.message).toContain("1100 MiB");
+        expect(error.message).toContain("limit 1024 MiB");
       }).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
     ));
 
-  it("legacy cg-home over 200 MiB fails the start with a clear reason", () =>
+  it("oversize error lists largest directories", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fake = makeFake();
+        fake.state.packedSize = 1100 * 1024 * 1024;
+        fake.state.packTop = "300\t.local/share/Steam/userdata/1/892970\n";
+        const error = yield* Effect.flip(
+          saveProfile({
+            container: "cg-session-s1",
+            userId: "u1",
+            baseVersion: 7,
+            steamLoginSeeded: false,
+          }).pipe(
+            Effect.provideService(DockerClient, fake.docker),
+            Effect.provideService(ProfileStore, fake.store),
+            Effect.provideService(ProfileCommitter, fake.committer),
+          ),
+        );
+        expect(error.stage).toBe("size");
+        expect(error.message).toContain(
+          "largest: 300 MiB .local/share/Steam/userdata/1/892970",
+        );
+      }).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+    ));
+
+  it("oversize error without --top output keeps the base message", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fake = makeFake();
+        fake.state.packedSize = 1100 * 1024 * 1024;
+        fake.state.packTopFail = true;
+        const error = yield* Effect.flip(
+          saveProfile({
+            container: "cg-session-s1",
+            userId: "u1",
+            baseVersion: 7,
+            steamLoginSeeded: false,
+          }).pipe(
+            Effect.provideService(DockerClient, fake.docker),
+            Effect.provideService(ProfileStore, fake.store),
+            Effect.provideService(ProfileCommitter, fake.committer),
+          ),
+        );
+        expect(error.stage).toBe("size");
+        expect(error.message).not.toContain("largest");
+      }).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+    ));
+
+  it("legacy cg-home over 1 GiB fails the start with a clear reason", () =>
     run(
       (h) =>
         Effect.gen(function* () {
@@ -2926,7 +3014,7 @@ describe("SessionSupervisor", () => {
             },
           ]);
           expect(failReasons.profileTooLarge).toBe(
-            "Профиль пользователя слишком большой (больше 200 МиБ)",
+            "Профиль пользователя слишком большой (больше 1 ГиБ)",
           );
           const calls = h.fake.state.calls;
           expect(calls).toContain(
@@ -3920,6 +4008,12 @@ const stagesOf = (reports: ReadonlyArray<AgentReport>) =>
     report._tag === "SessionStage" ? [[report.sessionId, report.stage]] : [],
   );
 
+/** Отчёты `SessionStage`, у которых есть поле `dialog` (окно появилось/пропало/сменилось). */
+const dialogReportsOf = (reports: ReadonlyArray<AgentReport>) =>
+  reports.filter(
+    (report) => report._tag === "SessionStage" && "dialog" in report,
+  );
+
 describe("SessionSupervisor stages", () => {
   it("start reports computer, then steam after the container starts", () =>
     run((h) =>
@@ -4307,6 +4401,156 @@ describe("SessionSupervisor stages", () => {
     const pattern = new RegExp(commands.game(1794680)[2] ?? "");
     expect(pattern.test(commands.stage(1794680).join(" "))).toBe(false);
   });
+
+  it("a dialog title confirmed over 2 polls is reported once, then clears over 2 polls without it", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds"); // computer, steam (direct); poll 1: login + dialog (candidate)
+          yield* h.tick("2 seconds"); // poll 2: login + same dialog → confirmed
+          const appeared = yield* h.drainAll;
+          expect(dialogReportsOf(appeared)).toEqual([
+            {
+              _tag: "SessionStage",
+              sessionId: "s1",
+              stage: "login",
+              dialog: "Error - Steam",
+            },
+          ]);
+          expect(
+            h.fake.state.logged.filter((line) =>
+              line.includes("Steam dialog appeared"),
+            ),
+          ).toHaveLength(1);
+          expect(
+            h.fake.state.logged.filter((line) =>
+              line.includes('"Error - Steam"'),
+            ).length,
+          ).toBeGreaterThan(0);
+
+          yield* h.tick("2 seconds"); // poll 3: login, no dialog line (candidate: none)
+          expect(dialogReportsOf(yield* h.drainAll)).toEqual([]);
+          yield* h.tick("2 seconds"); // poll 4: login, no dialog line again → confirmed gone
+          expect(dialogReportsOf(yield* h.drainAll)).toEqual([
+            {
+              _tag: "SessionStage",
+              sessionId: "s1",
+              stage: "login",
+              dialog: null,
+            },
+          ]);
+          expect(
+            h.fake.state.logged.filter((line) =>
+              line.includes("Steam dialog gone"),
+            ),
+          ).toHaveLength(1);
+        }),
+      (fake) => {
+        fake.state.stages = [
+          "login\ndialog Error - Steam",
+          "login\ndialog Error - Steam",
+          "login",
+          "login",
+        ];
+      },
+      { minLogLevel: "All" },
+    ));
+
+  it("a window set before visible closes with a single SessionStage {stage: visible, dialog: null}", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds"); // poll 1: login + dialog X (candidate)
+          yield* h.tick("2 seconds"); // poll 2: login + dialog X → confirmed
+          yield* h.drainAll;
+          yield* h.tick("2 seconds"); // poll 3: visible, no dialog line
+          const reports = (yield* h.drainAll).filter(
+            (report) => report._tag === "SessionStage",
+          );
+          expect(reports).toEqual([
+            {
+              _tag: "SessionStage",
+              sessionId: "s1",
+              stage: "visible",
+              dialog: null,
+            },
+          ]);
+        }),
+      (fake) => {
+        fake.state.stages = ["login\ndialog X", "login\ndialog X", "visible"];
+      },
+      { minLogLevel: "All" },
+    ));
+
+  it("visible always reports dialog: null, even with no dialog ever seen (agent restart loses dialog state)", () =>
+    // После перезапуска агента `session.dialog.current` снова `null` — так же,
+    // как здесь, когда окно никогда не появлялось. Если оркестратор ещё
+    // помнит старый заголовок, явный `dialog: null` на `visible` обязателен
+    // (Review F3): поле не должно быть просто пропущено.
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds"); // computer, steam (direct), poll 1: login, no dialog
+          yield* h.drainAll;
+          yield* h.tick("2 seconds"); // poll 2: visible
+          const reports = (yield* h.drainAll).filter(
+            (report) => report._tag === "SessionStage",
+          );
+          expect(reports).toEqual([
+            {
+              _tag: "SessionStage",
+              sessionId: "s1",
+              stage: "visible",
+              dialog: null,
+            },
+          ]);
+        }),
+      (fake) => {
+        fake.state.stages = ["login", "visible"];
+      },
+      { minLogLevel: "All" },
+    ));
+
+  it("a failed stage check does not change the window state", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds"); // poll 1: login + dialog X (candidate)
+          yield* h.tick("2 seconds"); // poll 2: login + dialog X → confirmed
+          yield* h.drainAll;
+          yield* h.tick("2 seconds"); // poll 3: failed check — must not touch the window
+          expect(
+            (yield* h.drainAll).filter(
+              (report) => report._tag === "SessionStage",
+            ),
+          ).toEqual([]);
+          yield* h.tick("2 seconds"); // poll 4: login, no dialog line (one miss)
+          expect(dialogReportsOf(yield* h.drainAll)).toEqual([]);
+          yield* h.tick("2 seconds"); // poll 5: login, no dialog line again → confirmed gone
+          expect(dialogReportsOf(yield* h.drainAll)).toEqual([
+            {
+              _tag: "SessionStage",
+              sessionId: "s1",
+              stage: "login",
+              dialog: null,
+            },
+          ]);
+        }),
+      (fake) => {
+        fake.state.stages = [
+          "login\ndialog X",
+          "login\ndialog X",
+          { exitCode: 1 },
+          "login",
+          "login",
+        ];
+      },
+      { minLogLevel: "All" },
+    ));
 });
 
 /** Отчёты без `Heartbeat`. */
@@ -5024,8 +5268,10 @@ describe("game end", () => {
             "start cg-session-s1",
             "remove cg-s-s1-hold",
           ]);
+          // put[0] — config.vdf засеянный disableShaderPreCaching (home пуст,
+          // шаг раньше setLaunchOptions), put[1] — localconfig.vdf.
           const wrapped = findTarEntry(
-            h.fake.state.put[0]!.tar,
+            h.fake.state.put[1]!.tar,
             "localconfig.vdf",
           );
           expect(new TextDecoder().decode(wrapped)).toContain(
@@ -5045,7 +5291,7 @@ describe("game end", () => {
             "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
           ]);
           const restored = findTarEntry(
-            h.fake.state.put[1]!.tar,
+            h.fake.state.put[2]!.tar,
             "localconfig.vdf",
           );
           expect(new TextDecoder().decode(restored)).toContain(

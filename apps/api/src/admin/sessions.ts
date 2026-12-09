@@ -36,6 +36,7 @@ const adminSessionColumns = {
   lastInputAt: sessions.lastInputAt,
   failReason: sessions.failReason,
   queuePosition: sessions.queuePosition,
+  steamDialogTitle: sessions.steamDialogTitle,
 };
 
 /** Строка `adminSessionColumns`, когда она гарантированно есть (строка сессии нашлась). */
@@ -54,6 +55,7 @@ type AdminSessionRow = {
   readonly lastInputAt: Date | null;
   readonly failReason: string | null;
   readonly queuePosition: number | null;
+  readonly steamDialogTitle: string | null;
 };
 
 /** `AdminSessionRow` → `AdminSession` (используется и для сессий на воркере в `workers.ts`). */
@@ -72,6 +74,7 @@ export const toAdminSession = (row: AdminSessionRow): AdminSession => ({
   lastInputAt: row.lastInputAt?.toISOString() ?? null,
   failReason: row.failReason,
   queuePosition: row.queuePosition,
+  steamDialog: row.steamDialogTitle,
 });
 
 /**

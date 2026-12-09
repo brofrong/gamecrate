@@ -178,6 +178,10 @@ export type SessionLimitView = typeof SessionLimitView.Type;
  *   (у старой сессии без секретного режима — null, даже если токен в колонке
  *   уже есть). Только владелец сессии видит это поле — чужим `SessionView`
  *   api не отдаёт вовсе (`SessionNotFound`).
+ * - `steamDialog` — модальное окно Steam внутри сессии ждёт ответа (спека
+ *   2026-12-09-steam-dialogs): заголовок окна и ISO 8601 момента, когда оно
+ *   появилось (`sessions.steam_dialog_title`/`steam_dialog_since`), только
+ *   пока `state === "starting"` и заголовок есть; иначе null.
  */
 export const SessionView = Schema.Struct({
   id: Schema.String,
@@ -202,6 +206,9 @@ export const SessionView = Schema.Struct({
   stopRequested: Schema.Boolean,
   installExpected: Schema.Boolean,
   streamToken: Schema.NullOr(Schema.String),
+  steamDialog: Schema.NullOr(
+    Schema.Struct({ title: Schema.String, since: Schema.String }),
+  ),
 });
 export type SessionView = typeof SessionView.Type;
 

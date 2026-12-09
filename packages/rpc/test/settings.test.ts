@@ -40,4 +40,20 @@ describe("SessionSettings", () => {
       }),
     ).toThrow();
   });
+
+  it("startDialogCeilingMinutes defaults to 30 and rejects 9 and 121", () => {
+    expect(defaultSessionSettings.startDialogCeilingMinutes).toBe(30);
+    expect(() =>
+      Schema.decodeUnknownSync(SessionSettings)({
+        ...defaultSessionSettings,
+        startDialogCeilingMinutes: 9,
+      }),
+    ).toThrow();
+    expect(() =>
+      Schema.decodeUnknownSync(SessionSettings)({
+        ...defaultSessionSettings,
+        startDialogCeilingMinutes: 121,
+      }),
+    ).toThrow();
+  });
 });

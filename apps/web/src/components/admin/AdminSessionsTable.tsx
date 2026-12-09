@@ -17,16 +17,21 @@ import { cn } from "@/lib/utils";
 
 /** Бейдж этапа: играет — зелёный, сбой — красный, остальное — нейтральный. */
 function StageBadge({ session }: { session: AdminSession }) {
-  const label = sessionStageLabel(session.state, session.stage);
+  const label = sessionStageLabel(
+    session.state,
+    session.stage,
+    session.steamDialog,
+  );
   if (session.state === "failed") {
     return <Badge variant="destructive">{label}</Badge>;
   }
+  // Цвет — по тексту без суффикса окна Steam, чтобы «играет» не терял подсветку.
+  const playing = sessionStageLabel(session.state, session.stage) === "играет";
   return (
     <Badge
       variant="outline"
       className={cn(
-        label === "играет" &&
-          "border-emerald-400/30 bg-emerald-400/10 text-emerald-400",
+        playing && "border-emerald-400/30 bg-emerald-400/10 text-emerald-400",
       )}
     >
       {label}

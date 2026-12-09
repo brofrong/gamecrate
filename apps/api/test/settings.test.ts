@@ -65,6 +65,7 @@ const custom: SessionSettings = {
   startTimeoutMinutes: 20,
   installTimeoutMinutes: 45,
   steamLoginTimeoutSeconds: 120,
+  startDialogCeilingMinutes: 45,
 };
 
 describe("admin.settings", () => {
@@ -85,6 +86,8 @@ describe("admin.settings", () => {
             { ...custom, startTimeoutMinutes: 4 },
             { ...custom, startTimeoutMinutes: 61 },
             { ...custom, idleGraceMinutes: 2.5 },
+            { ...custom, startDialogCeilingMinutes: 9 },
+            { ...custom, startDialogCeilingMinutes: 121 },
           ],
           (value) => Effect.exit(rpc["admin.settings.update"](value)),
         );
@@ -97,6 +100,7 @@ describe("admin.settings", () => {
           startTimeoutMinutes: 5,
           installTimeoutMinutes: 10,
           steamLoginTimeoutSeconds: 30,
+          startDialogCeilingMinutes: 10,
         });
         return {
           initial,
@@ -114,7 +118,7 @@ describe("admin.settings", () => {
     expect(result.read).toEqual(custom);
     expect(result.stored).toEqual(custom);
     expect(result.invalid.map((exit) => exit._tag)).toEqual(
-      Array(7).fill("Failure"),
+      Array(9).fill("Failure"),
     );
     expect(result.afterInvalid).toEqual(custom);
     expect(result.bounds).toEqual({
@@ -124,6 +128,7 @@ describe("admin.settings", () => {
       startTimeoutMinutes: 5,
       installTimeoutMinutes: 10,
       steamLoginTimeoutSeconds: 30,
+      startDialogCeilingMinutes: 10,
     });
   });
 
@@ -161,6 +166,8 @@ describe("admin.settings", () => {
       ...mvp2,
       installTimeoutMinutes: defaultSessionSettings.installTimeoutMinutes,
       steamLoginTimeoutSeconds: defaultSessionSettings.steamLoginTimeoutSeconds,
+      startDialogCeilingMinutes:
+        defaultSessionSettings.startDialogCeilingMinutes,
     });
   });
 

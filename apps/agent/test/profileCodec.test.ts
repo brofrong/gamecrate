@@ -50,6 +50,18 @@ describe("seal/open", () => {
     expect(opened).toEqual(tar);
   });
 
+  it("round-trips a tar that is a subarray view with a non-zero byteOffset", async () => {
+    // sealProfile/openProfile передают такие виды напрямую в Bun.gzipSync и
+    // crypto.subtle.decrypt без копии (экономия памяти на больших профилях) —
+    // byteOffset/byteLength вида должны учитываться, а не всего буфера.
+    const key = await run(importProfileKey(Redacted.make(randomKeyBase64())));
+    const padded = crypto.getRandomValues(new Uint8Array(4096 + 777));
+    const tar = padded.subarray(777);
+    const sealed = await run(sealProfile(tar, key));
+    const opened = await run(openProfile(sealed, key));
+    expect(opened).toEqual(tar);
+  });
+
   it("open fails with ProfileCorrupt on a flipped ciphertext byte", async () => {
     const key = await run(importProfileKey(Redacted.make(randomKeyBase64())));
     const tar = new TextEncoder().encode("hello profile");

@@ -189,6 +189,7 @@ const session = (
   lastInputAt: null,
   failReason: null,
   queuePosition: null,
+  steamDialog: null,
   ...patch,
 });
 
@@ -235,6 +236,22 @@ describe("SessionsTab", () => {
     expect(await screen.findByText("Сейчас идут")).toBeTruthy();
     expect(screen.getByText("Вася")).toBeTruthy();
     expect(screen.getByText("brofrong")).toBeTruthy();
+  });
+
+  it("shows the Steam dialog title as a suffix on the stage badge", async () => {
+    const active = session({
+      id: "s1",
+      userName: "Вася",
+      gameName: "Hades",
+      state: "starting",
+      stage: "steam",
+      steamDialog: "Error - Steam",
+    });
+    renderSessions({ unfiltered: { active: [active], recent: [] } });
+
+    expect(
+      await screen.findByText("Запускаем Steam · окно Steam: Error - Steam"),
+    ).toBeTruthy();
   });
 
   it("shows the empty state when no one is playing", async () => {

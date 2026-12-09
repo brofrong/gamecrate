@@ -28,6 +28,7 @@ import {
 import { RouterProvider } from "@tanstack/react-router";
 import { LoadingScreen } from "../src/components/LoadingScreen";
 import { Player } from "../src/components/Player";
+import { steamDialogHint } from "../src/lib/steamDialog";
 import {
   formatElapsed,
   formatNorm,
@@ -62,6 +63,7 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}) =>
     stopRequested: false,
     installExpected: false,
     streamToken: null,
+    steamDialog: null,
     ...patch,
   }) satisfies SessionView;
 
@@ -968,6 +970,67 @@ describe("loading screen timers", () => {
       expect(screen.getByText("Ждём свободный сервер")).toBeTruthy();
       expect(screen.queryByText(/идёт/)).toBeNull();
       expect(screen.queryByText(/обычно/)).toBeNull();
+    }));
+});
+
+/** Окно Steam внутри сессии (`SessionView.steamDialog`, спека 2026-12-09-steam-dialogs §5). */
+describe("steam dialog on the loading screen", () => {
+  it("offers the screen immediately with a dialog and a ready stream, never without a stream", () => {
+    const dialog = { title: "Error - Steam", since: at(-5_000) };
+    // Этап только начался (5 с << норма 30 с) — без окна кнопки бы не было.
+    expect(
+      revealDue(atSteam(5_000, { steamDialog: dialog, streamReady: true }), T),
+    ).toBe(true);
+    expect(
+      revealDue(atSteam(5_000, { steamDialog: dialog, streamReady: false }), T),
+    ).toBe(false);
+  });
+
+  it("shows the title and the hint for the dialog, and highlights the reveal button", () =>
+    withClock(0, () => {
+      renderPlayer(
+        atSteam(5_000, {
+          streamReady: true,
+          steamDialog: { title: "Error - Steam", since: at(-5_000) },
+        }),
+      );
+      expect(screen.getByText("Steam ждёт вашего ответа")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Если Steam пишет, что аккаунт уже играет на другом компьютере, нажмите «Continue» — та игра закроется. Иначе прочитайте окно и ответьте на него.",
+        ),
+      ).toBeTruthy();
+      const button = reveal();
+      expect(button).toBeTruthy();
+      expect(button?.className).toContain("bg-brand-gradient");
+      // Окно есть — обычные подсказки про QR/задержку не показываются.
+      expect(screen.queryByText(qrHint)).toBeNull();
+    }));
+
+  it("on login the QR hint keeps showing even with a dialog open", () =>
+    withClock(0, () => {
+      // Окно Steam на «Входим в аккаунт» часто и есть окно входа — подсказка
+      // про QR не должна пропадать из-за него (Review F5).
+      renderPlayer(
+        view("starting", {
+          stage: "login",
+          streamReady: true,
+          steamDialog: { title: "Error - Steam", since: at(-5_000) },
+        }),
+      );
+      expect(screen.getByText("Steam ждёт вашего ответа")).toBeTruthy();
+      expect(screen.getByText(steamDialogHint("Error - Steam"))).toBeTruthy();
+      expect(screen.getByText(qrHint)).toBeTruthy();
+    }));
+
+  it("without a dialog the screen is unchanged: no title, no hint, no highlight", () =>
+    withClock(0, () => {
+      renderPlayer(atSteam(57_000, { streamReady: true }));
+      expect(screen.queryByText("Steam ждёт вашего ответа")).toBeNull();
+      act(() => jest.advanceTimersByTime(6_000));
+      const button = reveal();
+      expect(button).toBeTruthy();
+      expect(button?.className).not.toContain("bg-brand-gradient");
     }));
 });
 

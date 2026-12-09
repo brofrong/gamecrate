@@ -142,6 +142,7 @@ const session = (
   lastInputAt: null,
   failReason: null,
   queuePosition: null,
+  steamDialog: null,
   ...patch,
 });
 

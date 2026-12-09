@@ -73,6 +73,7 @@ const installingSession: SessionView = {
   stopRequested: false,
   installExpected: false,
   streamToken: null,
+  steamDialog: null,
 };
 
 const renderStrip = (ui: React.ReactElement) =>

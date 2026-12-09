@@ -34,7 +34,10 @@ export const WORKER_ONLINE_MS = 20_000;
  * `slot` — `null`, пока не размещена на воркере. `endedAt`/`lastInputAt` —
  * `null`, пока не наступили. `queuePosition` — место в очереди
  * (`sessions.queue_position`, спека §5, Task 6+); `null` — сессия не в
- * очереди или оценка ещё не считалась.
+ * очереди или оценка ещё не считалась. `steamDialog` — заголовок открытого
+ * модального окна Steam внутри сессии (`sessions.steam_dialog_title`, спека
+ * 2026-12-09-steam-dialogs); `null` — окна нет (независимо от `state`, в
+ * отличие от `SessionView.steamDialog`).
  */
 export const AdminSession = Schema.Struct({
   id: Schema.String,
@@ -51,6 +54,7 @@ export const AdminSession = Schema.Struct({
   lastInputAt: Schema.NullOr(Schema.String),
   failReason: Schema.NullOr(Schema.String),
   queuePosition: Schema.NullOr(Schema.Int),
+  steamDialog: Schema.NullOr(Schema.String),
 });
 export type AdminSession = typeof AdminSession.Type;
 
