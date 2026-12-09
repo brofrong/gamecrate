@@ -138,6 +138,11 @@ export type LoadingGroup = {
   readonly key: LoadingGroupKey;
   readonly label: string;
   readonly status: StepStatus;
+  /**
+   * Сколько шла сделанная категория («0:12»), только у «Сервера» (см. `serverDuration`) —
+   * `null`, пока статус не `"done"` или нужной отметки нет (не выдумываем время).
+   */
+  readonly duration: string | null;
   readonly steps: ReadonlyArray<LoadingStep>;
 };
 
@@ -347,6 +352,30 @@ function stepOf(
 }
 
 /**
+ * Сколько шла группа «Сервер» (создание сессии → начало следующей категории), когда
+ * она сделана. Без установки — до первой отметки запуска: она живёт весь экран (апи
+ * чистит `timing.launch` только фильтром `visible`), так что время не пропадает. С
+ * установкой — до первой отметки установки, а она живёт только пока `state ===
+ * "installing"` (`SessionRepo.timingOf`: `installJobId` после установки остаётся «для
+ * истории», отметки — нет) — после установки граница исчезает вместе с ней, и мы
+ * просто не показываем время, а не придумываем его по устаревшим данным. По той же
+ * причине у «Установки игры» и «Запуска» своего времени нет вовсе: «Установка» кончена
+ * ровно там, где апи стирает её отметки (сделанного состояния с живой отметкой не
+ * бывает), а «Запуск» никогда не доходит до «сделано» на экране — он пропадает раньше,
+ * когда появляется окно игры (`showsLoading`).
+ */
+function serverDuration(view: SessionView, status: StepStatus): string | null {
+  if (status !== "done") return null;
+  const timing = view.timing;
+  if (timing === null) return null;
+  const withInstall =
+    view.hadInstall || view.installExpected || view.state === "installing";
+  const end = withInstall ? timing.install[0] : timing.launch[0];
+  if (end === undefined) return null;
+  return formatElapsed(Date.parse(end.startedAt) - Date.parse(view.createdAt));
+}
+
+/**
  * Группы экрана загрузки (`groupPlans`) с подэтапами: у текущей группы — сделанные,
  * текущий, будущие; у сделанной — все сделаны, у будущей — все впереди.
  */
@@ -359,6 +388,7 @@ export function loadingGroups(
     key: group.key,
     label: group.label,
     status: group.status,
+    duration: group.key === "server" ? serverDuration(view, group.status) : null,
     steps: group.rows.map((row, i) =>
       stepOf(view, row, rowStatus(group, i), nowServerMs),
     ),

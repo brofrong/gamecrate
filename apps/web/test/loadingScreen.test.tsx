@@ -973,6 +973,100 @@ describe("loading screen timers", () => {
     }));
 });
 
+describe("loading screen: category durations", () => {
+  it("«Сервер» без установки: время от создания сессии до начала запуска, и не пропадает дальше", () => {
+    const starting = view("starting", {
+      stage: "steam",
+      createdAt: at(-20_000),
+      timing: timing({
+        launch: [mark("computer", -12_000, -4_000), mark("steam", -4_000, null)],
+      }),
+    });
+    const [server] = loadingGroups(starting, T);
+    expect(server.status).toBe("done");
+    expect(server.duration).toBe("0:08");
+    // Запуск продолжается дальше — отметка «Готовим компьютер» остаётся в `timing.launch`
+    // (апи фильтрует только `visible`), время «Сервера» не пропадает.
+    const later = view("playing", {
+      stage: "prepare",
+      createdAt: at(-20_000),
+      timing: timing({
+        launch: [
+          mark("computer", -12_000, -4_000),
+          mark("steam", -4_000, 1_000),
+          mark("prepare", 1_000, null),
+        ],
+      }),
+    });
+    expect(loadingGroups(later, T)[0].duration).toBe("0:08");
+  });
+
+  it("«Сервер» без timing — время неизвестно, не выдумываем", () => {
+    const starting = view("starting", { stage: "steam" });
+    expect(loadingGroups(starting, T)[0].duration).toBeNull();
+  });
+
+  it("«Сервер» с установкой: время до начала установки, пока отметка жива", () => {
+    const installing = view("installing", {
+      installStage: "downloading",
+      installPercent: 50,
+      hadInstall: true,
+      createdAt: at(-30_000),
+      timing: timing({
+        install: [
+          mark("preparing", -20_000, -15_000),
+          mark("downloading", -15_000, null),
+        ],
+      }),
+    });
+    const [server] = loadingGroups(installing, T);
+    expect(server.status).toBe("done");
+    expect(server.duration).toBe("0:10");
+  });
+
+  it("«Сервер» после установки: апи уже стёр отметку её начала — время скрывается, а не выдумывается", () => {
+    // `SessionRepo.timingOf` отдаёт отметки установки только пока `state === "installing"`
+    // (`installJobId` после установки остаётся «для истории», а отметки — нет).
+    const queued = view("queued", {
+      hadInstall: true,
+      createdAt: at(-30_000),
+      timing: timing({ install: [], launch: [] }),
+    });
+    const [server] = loadingGroups(queued, T);
+    expect(server.status).toBe("done");
+    expect(server.duration).toBeNull();
+  });
+
+  it("«Установка игры» своего времени не показывает — апи стирает её отметки вместе с выходом из installing", () => {
+    const queued = view("queued", {
+      hadInstall: true,
+      timing: timing({ install: [], launch: [] }),
+    });
+    const install = loadingGroups(queued, T).find((g) => g.key === "install");
+    expect(install?.status).toBe("done");
+    expect(install?.duration).toBeNull();
+  });
+
+  it("рендерит время «Сервера» рядом с галочкой", () =>
+    withClock(0, () => {
+      renderPlayer(
+        view("starting", {
+          stage: "steam",
+          createdAt: at(-20_000),
+          timing: timing({
+            launch: [
+              mark("computer", -12_000, -4_000),
+              mark("steam", -4_000, null),
+            ],
+          }),
+        }),
+      );
+      expect(screen.getByText("Сервер").closest("div")?.textContent).toContain(
+        "0:08",
+      );
+    }));
+});
+
 /** Окно Steam внутри сессии (`SessionView.steamDialog`, спека 2026-12-09-steam-dialogs §5). */
 describe("steam dialog on the loading screen", () => {
   it("offers the screen immediately with a dialog and a ready stream, never without a stream", () => {
