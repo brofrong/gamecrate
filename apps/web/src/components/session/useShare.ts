@@ -22,14 +22,19 @@ export type ShareController = {
   readonly view: ShareOwnerView | null;
   /** Завести (или получить уже заведённый) код ссылки; отказ — тост и `null`. */
   readonly create: () => Promise<string | null>;
-  /** Права гостя целиком: геймпад (`gamepad`) и клавиатура с мышью (`mkControl`). */
+  /**
+   * Права гостя целиком: геймпад (`gamepad`), клавиатура (`keyboard`, может быть
+   * у нескольких гостей сразу) и мышь (`mouse`, не больше одного — заберёт её у
+   * прежнего держателя).
+   */
   readonly setGuest: (
     guestId: string,
     gamepad: boolean,
-    mkControl: boolean,
+    keyboard: boolean,
+    mouse: boolean,
   ) => void;
   readonly kick: (guestId: string) => void;
-  /** «Вернуть себе» клавиатуру и мышь. */
+  /** «Вернуть себе» мышь (клавиатуру гостей не трогает — она может быть общей). */
   readonly takeBack: () => void;
 };
 
@@ -79,8 +84,8 @@ export function useShare(sessionId: string): ShareController {
   );
 
   const onSetGuest = useCallback(
-    (guestId: string, gamepad: boolean, mkControl: boolean) => {
-      void setGuest({ payload: { guestId, gamepad, mkControl } }).then(
+    (guestId: string, gamepad: boolean, keyboard: boolean, mouse: boolean) => {
+      void setGuest({ payload: { guestId, gamepad, keyboard, mouse } }).then(
         reportFailure,
       );
     },

@@ -44,7 +44,9 @@ const mutation = (rpc: string) =>
       fails.delete(rpc);
       return Effect.fail(error);
     }
-    return Effect.succeed(rpc === "share.create" ? { code: createdCode } : undefined);
+    return Effect.succeed(
+      rpc === "share.create" ? { code: createdCode } : undefined,
+    );
   });
 
 /** Код, который «заводит» `share.create` в тестах. */
@@ -69,13 +71,15 @@ const guest = (
 ) => ({
   online: true,
   slot: null,
-  mkControl: false,
+  keyboard: false,
+  mouse: false,
   ...patch,
 });
 
 const shareView = (patch: Partial<ShareOwnerView> = {}): ShareOwnerView => ({
   canShare: true,
   unavailable: null,
+  keyboardShare: "ok",
   code: "k3f9qa",
   guests: [],
   pending: false,
@@ -306,7 +310,7 @@ describe("раздел «Поделиться»", () => {
     ).toBe(link);
   });
 
-  it("строка гостя: ● онлайн / ○ нет, номер места на геймпаде; клик геймпада → setGuest {gamepad: true, mkControl: false}; повторный клик снимает", async () => {
+  it("строка гостя: ● онлайн / ○ нет, номер места на геймпаде; клик геймпада → setGuest {gamepad: true, keyboard: false, mouse: false}; повторный клик снимает", async () => {
     const { push } = renderShare(
       shareView({
         guests: [
@@ -333,7 +337,12 @@ describe("раздел «Поделиться»", () => {
       expect(calls).toEqual([
         {
           rpc: "share.setGuest",
-          payload: { guestId: "g1", gamepad: true, mkControl: false },
+          payload: {
+            guestId: "g1",
+            gamepad: true,
+            keyboard: false,
+            mouse: false,
+          },
         },
       ]),
     );
@@ -352,25 +361,116 @@ describe("раздел «Поделиться»", () => {
     await waitFor(() =>
       expect(calls.at(-1)).toEqual({
         rpc: "share.setGuest",
-        payload: { guestId: "g1", gamepad: false, mkControl: false },
+        payload: {
+          guestId: "g1",
+          gamepad: false,
+          keyboard: false,
+          mouse: false,
+        },
       }),
     );
 
-    // Клавиатура и мышь — вместе с геймпадом; «Только смотреть» снимает оба.
-    fireEvent.click(rowButton("Петя", "Клавиатура и мышь"));
+    // Клавиатура — вместе с геймпадом, мышь не трогает; «Только смотреть» снимает всё.
+    fireEvent.click(rowButton("Петя", "Клавиатура"));
     await waitFor(() =>
       expect(calls.at(-1)).toEqual({
         rpc: "share.setGuest",
-        payload: { guestId: "g2", gamepad: true, mkControl: true },
+        payload: { guestId: "g2", gamepad: true, keyboard: true, mouse: false },
       }),
     );
     fireEvent.click(rowButton("Петя", "Только смотреть"));
     await waitFor(() =>
       expect(calls.at(-1)).toEqual({
         rpc: "share.setGuest",
-        payload: { guestId: "g2", gamepad: false, mkControl: false },
+        payload: {
+          guestId: "g2",
+          gamepad: false,
+          keyboard: false,
+          mouse: false,
+        },
       }),
     );
+  });
+
+  it("клик «Клавиатура» ставит keyboard (не трогая мышь), клик «Мышь» — mouse (не трогая клавиатуру); геймпад не меняется", async () => {
+    renderShare(
+      shareView({ guests: [guest({ id: "g1", name: "Вася", slot: 2 })] }),
+    );
+    fireEvent.click(rowButton("Вася", "Клавиатура"));
+    await waitFor(() =>
+      expect(calls.at(-1)).toEqual({
+        rpc: "share.setGuest",
+        payload: { guestId: "g1", gamepad: true, keyboard: true, mouse: false },
+      }),
+    );
+    // Представление не обновилось (мутация в тесте не меняет поток) — клавиатура у гостя
+    // на экране всё ещё выключена, клик «Мышь» её не включает, только ставит мышь.
+    fireEvent.click(rowButton("Вася", "Мышь"));
+    await waitFor(() =>
+      expect(calls.at(-1)).toEqual({
+        rpc: "share.setGuest",
+        payload: { guestId: "g1", gamepad: true, keyboard: false, mouse: true },
+      }),
+    );
+  });
+
+  it("мышь всегда даёт клавиатуру: у гостя mouse без keyboard «Клавиатура» нажата и отключена с подсказкой", () => {
+    renderShare(
+      shareView({ guests: [guest({ id: "g1", name: "Вася", mouse: true })] }),
+    );
+    const kb = rowButton("Вася", "Клавиатура");
+    expect(kb.getAttribute("aria-pressed")).toBe("true");
+    expect(kb.getAttribute("aria-disabled")).toBe("true");
+    expect(kb.getAttribute("title")).toBe("С мышью клавиатура включена всегда");
+  });
+
+  it("keyboardShare «old_server» — «Клавиатура» отключена с подсказкой «Сервер ещё не обновлён», кнопка мыши подписана «Клавиатура и мышь»; «not_ready» — отключена без этой подсказки", () => {
+    const { push } = renderShare(
+      shareView({
+        keyboardShare: "old_server",
+        guests: [guest({ id: "g1", name: "Вася" })],
+      }),
+    );
+    const kb = rowButton("Вася", "Клавиатура");
+    expect(kb.getAttribute("aria-disabled")).toBe("true");
+    expect(kb.getAttribute("title")).toBe("Сервер ещё не обновлён");
+    expect(rowButton("Вася", "Клавиатура и мышь")).toBeTruthy();
+
+    push(
+      shareView({
+        keyboardShare: "not_ready",
+        guests: [guest({ id: "g1", name: "Вася" })],
+      }),
+    );
+    const kb2 = rowButton("Вася", "Клавиатура");
+    expect(kb2.getAttribute("aria-disabled")).toBe("true");
+    expect(kb2.getAttribute("title")).toBe("Клавиатура");
+    expect(rowButton("Вася", "Мышь")).toBeTruthy();
+  });
+
+  it("подсказка «Клавиатура общая» видна, когда у кого-то keyboard или mouse при ok, и не иначе", () => {
+    const hint =
+      "Клавиатура общая: договоритесь, кто на каких клавишах — например, WASD и стрелки.";
+    const { push } = renderShare(
+      shareView({ guests: [guest({ id: "g1", name: "Вася" })] }),
+    );
+    expect(screen.queryByText(hint)).toBeNull();
+
+    push(
+      shareView({
+        guests: [guest({ id: "g1", name: "Вася", keyboard: true })],
+      }),
+    );
+    expect(screen.getByText(hint)).toBeTruthy();
+
+    // Старый сервер — подсказка про общую клавиатуру не к месту, даже если мышь у кого-то есть.
+    push(
+      shareView({
+        keyboardShare: "old_server",
+        guests: [guest({ id: "g1", name: "Вася", mouse: true })],
+      }),
+    );
+    expect(screen.queryByText(hint)).toBeNull();
   });
 
   it("три места заняты — геймпад неактивен с подсказкой «Все геймпады заняты»", async () => {
@@ -444,30 +544,22 @@ describe("раздел «Поделиться»", () => {
     ];
     const { push } = renderShare(shareView({ guests }));
     expect(screen.queryByLabelText("Применяется")).toBeNull();
-    fireEvent.click(rowButton("Вася", "Клавиатура и мышь"));
+    fireEvent.click(rowButton("Вася", "Клавиатура"));
     await waitFor(() => expect(calls).toHaveLength(1));
     push(
       shareView({
-        guests: [
-          guest({ id: "g1", name: "Вася", mkControl: true }),
-          guests[1]!,
-        ],
+        guests: [guest({ id: "g1", name: "Вася", keyboard: true }), guests[1]!],
         pending: true,
       }),
     );
     expect(
-      within(rowButton("Вася", "Клавиатура и мышь")).getByLabelText(
-        "Применяется",
-      ),
+      within(rowButton("Вася", "Клавиатура")).getByLabelText("Применяется"),
     ).toBeTruthy();
     expect(screen.getAllByLabelText("Применяется")).toHaveLength(1);
     // Агент подтвердил — спиннера нет.
     push(
       shareView({
-        guests: [
-          guest({ id: "g1", name: "Вася", mkControl: true }),
-          guests[1]!,
-        ],
+        guests: [guest({ id: "g1", name: "Вася", keyboard: true }), guests[1]!],
       }),
     );
     expect(screen.queryByLabelText("Применяется")).toBeNull();
@@ -476,7 +568,7 @@ describe("раздел «Поделиться»", () => {
   it("спиннер не переезжает: после применения правки выгон и «Вернуть себе» его не показывают", async () => {
     const guests = [
       guest({ id: "g1", name: "Вася" }),
-      guest({ id: "g2", name: "Петя", mkControl: true }),
+      guest({ id: "g2", name: "Петя", mouse: true }),
     ];
     const { push } = renderShare(shareView({ guests }));
     fireEvent.click(rowButton("Вася", "Геймпад"));
@@ -535,18 +627,19 @@ describe("раздел «Поделиться»", () => {
     }
   });
 
-  it("клавиатура у гостя — плашка поверх стрима с «Вернуть себе» → share.takeBackInput, фокус — в стрим", async () => {
+  it("мышь у гостя — плашка и блок панели «Мышь у гостя Маша» (ok); «Вернуть себе» → share.takeBackInput, фокус — в стрим", async () => {
     const { push } = renderShare(
       shareView({ guests: [guest({ id: "g1", name: "Маша" })] }),
     );
     expect(screen.queryByTestId("input-taken-bar")).toBeNull();
+    expect(screen.queryByText(/Мышь у гостя/)).toBeNull();
     push(
       shareView({
-        guests: [guest({ id: "g1", name: "Маша", mkControl: true })],
+        guests: [guest({ id: "g1", name: "Маша", mouse: true })],
       }),
     );
+    expect(screen.getAllByText("Мышь у гостя Маша")).toHaveLength(2);
     const bar = screen.getByTestId("input-taken-bar");
-    expect(bar.textContent).toContain("Клавиатура и мышь у гостя Маша");
     fireEvent.click(within(bar).getByRole("button", { name: "Вернуть себе" }));
     await waitFor(() =>
       expect(calls).toEqual([
@@ -555,5 +648,27 @@ describe("раздел «Поделиться»", () => {
     );
     // Клавиши владельца — снова в игру, а не в кнопку.
     expect(focused).toEqual({ frame: 1, window: 1 });
+  });
+
+  it("keyboardShare «old_server» — плашка и блок панели «Клавиатура и мышь у гостя Маша»", () => {
+    renderShare(
+      shareView({
+        keyboardShare: "old_server",
+        guests: [guest({ id: "g1", name: "Маша", mouse: true })],
+      }),
+    );
+    expect(screen.getAllByText("Клавиатура и мышь у гостя Маша")).toHaveLength(
+      2,
+    );
+  });
+
+  it("гость только с keyboard — ни плашки, ни блока «Вернуть себе»", () => {
+    renderShare(
+      shareView({
+        guests: [guest({ id: "g1", name: "Маша", keyboard: true })],
+      }),
+    );
+    expect(screen.queryByTestId("input-taken-bar")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Вернуть себе" })).toBeNull();
   });
 });

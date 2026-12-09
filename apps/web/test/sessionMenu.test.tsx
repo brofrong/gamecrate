@@ -340,7 +340,11 @@ describe("session menu", () => {
   it("locks resolutions above the tariff with «Доступно в тарифе выше» and caps the slider", async () => {
     const update = mock<Update>(() => {});
     renderPlayer({
-      streamSettings: control({ quality: "manual", bitrateMbps: 25 }, true, update),
+      streamSettings: control(
+        { quality: "manual", bitrateMbps: 25 },
+        true,
+        update,
+      ),
       qualityLimits: { maxResolution: "1080p", maxBitrateMbps: 20 },
     });
     await clickMenu();
@@ -357,7 +361,9 @@ describe("session menu", () => {
     // Битрейт выше потолка тарифа (25) — показан и зажат на потолке (20), а не выше.
     expect(screen.getByText("20 Мбит/с")).toBeTruthy();
     expect(
-      screen.getByRole("slider", { name: "Битрейт" }).getAttribute("aria-valuemax"),
+      screen
+        .getByRole("slider", { name: "Битрейт" })
+        .getAttribute("aria-valuemax"),
     ).toBe("20");
   });
 
@@ -414,6 +420,7 @@ describe("session menu", () => {
       view: {
         canShare: true,
         unavailable: null,
+        keyboardShare: "ok",
         code: null,
         guests: [],
         pending: false,

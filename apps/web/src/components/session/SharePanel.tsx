@@ -1,9 +1,15 @@
 // Раздел «Поделиться» в меню сессии (спека «Ссылка на сессию» §7): кнопка «Скопировать
 // ссылку» `/w/<код>` (сам адрес не показываем) с подсказкой, гости с правами (👁 только
-// смотреть / 🎮 геймпад с номером места / ⌨️🖱 клавиатура и мышь), ✕ — выгнать, «Вернуть себе». Пока агент не применил
-// правку (`pending`), на только что нажатой иконке — маленький спиннер. Данные и действия —
-// `ShareController` (`useShare`), сам раздел в RPC не ходит.
-import { MAX_GUESTS_ONLINE, type ShareGuestRow } from "@cg/rpc";
+// смотреть / 🎮 геймпад с номером места / ⌨️ клавиатура — может быть у нескольких гостей
+// сразу / 🖱 мышь — только у одного, подразумевает клавиатуру), ✕ — выгнать, «Вернуть себе»
+// (забирает только мышь). Пока агент не применил правку (`pending`), на только что нажатой
+// иконке — маленький спиннер. Данные и действия — `ShareController` (`useShare`), сам раздел
+// в RPC не ходит.
+import {
+  MAX_GUESTS_ONLINE,
+  type ShareGuestRow,
+  type ShareOwnerView,
+} from "@cg/rpc";
 import {
   Check,
   Eye,
@@ -84,6 +90,7 @@ function RightButton({
 function GuestRow({
   guest,
   padsFull,
+  keyboardShare,
   spinning,
   onRight,
   onKick,
@@ -91,14 +98,31 @@ function GuestRow({
   guest: ShareGuestRow;
   /** Все места на геймпаде заняты другими. */
   padsFull: boolean;
-  /** Спиннер на иконке: `"watch"`/`"gamepad"`/`"mk"` или `null`. */
+  keyboardShare: ShareOwnerView["keyboardShare"];
+  /** Спиннер на иконке: `"watch"`/`"gamepad"`/`"keyboard"`/`"mouse"` или `null`. */
   spinning: string | null;
-  onRight: (kind: string, gamepad: boolean, mkControl: boolean) => void;
+  onRight: (
+    kind: string,
+    gamepad: boolean,
+    keyboard: boolean,
+    mouse: boolean,
+  ) => void;
   onKick: () => void;
 }) {
   const gamepad = guest.slot !== null;
-  const watching = !gamepad && !guest.mkControl;
+  const watching = !gamepad && !guest.keyboard && !guest.mouse;
   const padLocked = !gamepad && padsFull;
+  // Мышь всегда даёт клавиатуру (решение оркестратора) — на старом сервере только так и
+  // выдаётся клавиатура, поэтому кнопка мыши там подписана явно.
+  const mouseLabel =
+    keyboardShare === "old_server" ? "Клавиатура и мышь" : "Мышь";
+  const kbDisabled = keyboardShare !== "ok" || guest.mouse;
+  const kbTitle =
+    keyboardShare === "old_server"
+      ? unavailableText.old_server
+      : guest.mouse && keyboardShare === "ok"
+        ? "С мышью клавиатура включена всегда"
+        : undefined;
   return (
     <li
       aria-label={guest.name}
@@ -121,7 +145,7 @@ function GuestRow({
         pressed={watching}
         spinning={spinning === "watch"}
         onClick={() => {
-          if (!watching) onRight("watch", false, false);
+          if (!watching) onRight("watch", false, false, false);
         }}
       >
         <Eye />
@@ -132,18 +156,31 @@ function GuestRow({
         disabled={padLocked}
         {...(padLocked ? { title: "Все геймпады заняты" } : {})}
         spinning={spinning === "gamepad"}
-        onClick={() => onRight("gamepad", !gamepad, guest.mkControl)}
+        onClick={() =>
+          onRight("gamepad", !gamepad, guest.keyboard, guest.mouse)
+        }
       >
         <Gamepad2 />
         {guest.slot !== null && <span>{guest.slot}</span>}
       </RightButton>
       <RightButton
-        label="Клавиатура и мышь"
-        pressed={guest.mkControl}
-        spinning={spinning === "mk"}
-        onClick={() => onRight("mk", gamepad, !guest.mkControl)}
+        label="Клавиатура"
+        pressed={guest.keyboard || guest.mouse}
+        disabled={kbDisabled}
+        {...(kbTitle !== undefined ? { title: kbTitle } : {})}
+        spinning={spinning === "keyboard"}
+        onClick={() =>
+          onRight("keyboard", gamepad, !guest.keyboard, guest.mouse)
+        }
       >
         <Keyboard />
+      </RightButton>
+      <RightButton
+        label={mouseLabel}
+        pressed={guest.mouse}
+        spinning={spinning === "mouse"}
+        onClick={() => onRight("mouse", gamepad, guest.keyboard, !guest.mouse)}
+      >
         <Mouse />
       </RightButton>
       <button
@@ -253,11 +290,7 @@ function CopyLinkButton({
             key="copy"
             className="inline-flex items-center gap-2 animate-in fade-in-0 duration-200"
           >
-            {busy ? (
-              <LoaderCircle className="animate-spin" />
-            ) : (
-              <Link2 />
-            )}
+            {busy ? <LoaderCircle className="animate-spin" /> : <Link2 />}
             Скопировать ссылку
           </span>
         )}
@@ -299,7 +332,12 @@ export function SharePanel({ share }: { share: ShareController }) {
   const guests = view.guests;
   const online = guests.filter((guest) => guest.online).length;
   const padsTaken = guests.filter((guest) => guest.slot !== null).length;
-  const mkHolder = guests.find((guest) => guest.mkControl);
+  const mouseHolder = guests.find((guest) => guest.mouse);
+  const mouseHolderLabel =
+    view.keyboardShare === "old_server" ? "Клавиатура и мышь" : "Мышь";
+  const sharingKeyboard =
+    view.keyboardShare === "ok" &&
+    guests.some((guest) => guest.keyboard || guest.mouse);
 
   return (
     <div className="grid gap-3">
@@ -328,10 +366,11 @@ export function SharePanel({ share }: { share: ShareController }) {
                   key={guest.id}
                   guest={guest}
                   padsFull={padsTaken >= GAMEPAD_SLOTS}
+                  keyboardShare={view.keyboardShare}
                   spinning={spinning}
-                  onRight={(kind, gamepad, mkControl) => {
+                  onRight={(kind, gamepad, keyboard, mouse) => {
                     setPressed(mine(kind));
-                    share.setGuest(guest.id, gamepad, mkControl);
+                    share.setGuest(guest.id, gamepad, keyboard, mouse);
                   }}
                   onKick={() => {
                     setPressed(null);
@@ -341,13 +380,19 @@ export function SharePanel({ share }: { share: ShareController }) {
               );
             })}
           </ul>
+          {sharingKeyboard && (
+            <p className={note}>
+              Клавиатура общая: договоритесь, кто на каких клавишах — например,
+              WASD и стрелки.
+            </p>
+          )}
         </div>
       )}
 
-      {mkHolder !== undefined && (
+      {mouseHolder !== undefined && (
         <div className="flex items-center justify-between gap-2">
           <span className="min-w-0 text-xs">
-            Клавиатура и мышь у гостя {mkHolder.name}
+            {mouseHolderLabel} у гостя {mouseHolder.name}
           </span>
           <Button
             size="sm"
