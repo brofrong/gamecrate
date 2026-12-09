@@ -1869,11 +1869,9 @@ const make = Effect.gen(function* () {
       );
       yield* docker.create(spec).pipe(Effect.mapError(dockerStart));
       session.created = true;
-      if (egs !== undefined)
-        yield* putExchangeCode(docker, session.name, egs.exchangeCode).pipe(
-          Effect.mapError(dockerStart),
-        );
-      // Профиль, посев входа и старт — по одному монтированию volatile-слоёв.
+      // Код обмена EGS, профиль, посев входа и старт — по одному монтированию
+      // volatile-слоёв: любой putArchive в незапущенный контейнер вне holdVolumes
+      // сам смонтирует и размонтирует слои, и docker start упадёт с EINVAL.
       const from = yield* Effect.scoped(
         Effect.gen(function* () {
           // withServices заменил бы весь контекст вместе со Scope.
@@ -1882,6 +1880,10 @@ const make = Effect.gen(function* () {
             Effect.provideService(DockerClient, docker),
             Effect.mapError(dockerStart),
           );
+          if (egs !== undefined)
+            yield* putExchangeCode(docker, session.name, egs.exchangeCode).pipe(
+              Effect.mapError(dockerStart),
+            );
           const from = yield* restoreProfile({
             container: session.name,
             userId: session.userId,

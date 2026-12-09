@@ -2,7 +2,7 @@
 // `gameCommands` и жизненный цикл сессии (старт, этапы, выход игры) на
 // фейковом dockerd. По образцу `test/supervisor.test.ts` (его `describe("own
 // game")`), но с `command.egs` вместо `command.ownGame`: код обмена кладётся
-// `putArchive` до `docker.start`, Steam не трогается (ни вход, ни параметры
+// `putArchive` под holdVolumes до `docker.start`, Steam не трогается (ни вход, ни параметры
 // запуска, ни выгрузка облака), игру заканчивает `cg-egs-close`/обёртка
 // `cg-game-exit`, а не `pkill` по `AppId=`.
 import { describe, expect, it } from "bun:test";
@@ -535,7 +535,7 @@ const removedWithLayers = (id: string) => [
 ];
 
 describe("EGS session lifecycle", () => {
-  it("start puts exchange code before docker start and never seeds Steam login", () =>
+  it("start puts exchange code while layers are held, before docker start, and never seeds Steam login", () =>
     runEgs((h) =>
       Effect.gen(function* () {
         // Как у настоящей Steam-сессии: steamLogin и его сброс заданы, но для
@@ -551,8 +551,11 @@ describe("EGS session lifecycle", () => {
         ]);
         expect(callsFrom(h.fake, "create cg-session-s1")).toEqual([
           "create cg-session-s1",
-          "putArchive cg-session-s1 /var/lib/cg-egs",
+          // Код обмена — только пока тома держит помощник: putArchive в
+          // незапущенный контейнер сам монтирует volatile-слои, а после
+          // размонтирования ядро не даёт смонтировать их снова (EINVAL).
           ...held("s1"),
+          "putArchive cg-session-s1 /var/lib/cg-egs",
           "volumeExists cg-home-u1",
           "start cg-session-s1",
           "remove cg-s-s1-hold",
