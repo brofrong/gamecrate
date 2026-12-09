@@ -548,6 +548,56 @@ describe("cg-session-stage", () => {
       });
     });
 
+    it("prints nothing extra when only Steam and Friends List windows exist", () => {
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByPid(CLIENT_PID, ["7001", "7002"]);
+      setGeometry("7001", 300, 150);
+      setGeometry("7002", 300, 150);
+      setWindowName("7001", "Steam");
+      setWindowName("7002", "Friends List");
+      expect(stage()).toEqual({ stdout: "steam", exitCode: 0 });
+    });
+
+    // Полный список игнора по живому снятию (задача 6, ruling): пустой заголовок уже отдельно
+    // проверен ниже, остальные — здесь одним прогоном по каждому заголовку.
+    const IGNORED_DIALOG_TITLES = [
+      "Steam",
+      "steam",
+      "steamwebhelper",
+      "Chromium clipboard",
+      "Untitled",
+      "Friends List",
+    ];
+
+    for (const title of IGNORED_DIALOG_TITLES) {
+      it(`ignores the "${title}" window title`, () => {
+        addClient();
+        setClientEnviron(CLIENT_PID);
+        setWindowsByPid(CLIENT_PID, ["7008"]);
+        setGeometry("7008", 300, 150);
+        setWindowName("7008", title);
+        expect(stage()).toEqual({ stdout: "steam", exitCode: 0 });
+      });
+    }
+
+    it("finds the dialog on a steamwebhelper-like descendant of the client, not only the client itself", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      const helperPid = "650";
+      // Клиент сам окна не открывает — только его потомок (как steamwebhelper в жизни):
+      // проверяем вторую половину `for pid in "${client}" $(descendants "${client}")`.
+      setChildren(CLIENT_PID, [helperPid]);
+      setWindowsByPid(helperPid, ["7009"]);
+      setGeometry("7009", 300, 150);
+      setWindowName("7009", "Error - Steam");
+      expect(stage()).toEqual({
+        stdout: "login\ndialog Error - Steam",
+        exitCode: 0,
+      });
+    });
+
     it("ignores a window with an empty title", () => {
       addClient();
       setClientEnviron(CLIENT_PID);
