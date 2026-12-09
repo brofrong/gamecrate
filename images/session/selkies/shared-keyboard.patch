@@ -1,5 +1,5 @@
 diff --git a/src/selkies/sessions.py b/src/selkies/sessions.py
-index 652e28e..49601b5 100644
+index 652e28e..2cacb5e 100644
 --- a/src/selkies/sessions.py
 +++ b/src/selkies/sessions.py
 @@ -8,6 +8,13 @@
@@ -38,7 +38,7 @@ index 652e28e..49601b5 100644
  
  
  def current_session_tokens() -> tuple[dict[str, dict], Optional[str]]:
-@@ -65,6 +87,66 @@ def _mk_access_verdict(perms: Optional[dict], token: Optional[str] = None) -> bo
+@@ -65,6 +87,97 @@ def _mk_access_verdict(perms: Optional[dict], token: Optional[str] = None) -> bo
      return _perms_hold_input_authority(perms, token=token)
  
  
@@ -53,7 +53,8 @@ index 652e28e..49601b5 100644
 +        return False
 +    if token in keyboard_tokens or token == active_mk_token:
 +        return True
-+    if active_mk_token is None:
++    if active_mk_token is None and not is_viewer:
++        # A controller that is not coerced to viewer can type while no mk holder.
 +        return (user_tokens.get(token) or {}).get("role") == "controller"
 +    return False
 +
@@ -61,6 +62,9 @@ index 652e28e..49601b5 100644
 +def _mouse_authorized(token: Optional[str], is_viewer: bool) -> bool:
 +    """The upstream single-holder rule (mouse, cmd, clipboard)."""
 +    if not token or not _collab_allows(is_viewer):
++        return False
++    # Viewers need an active mk holder to be a collaborator (upstream _viewer_is_collaborator).
++    if is_viewer and active_mk_token is None:
 +        return False
 +    return _perms_hold_input_authority(user_tokens.get(token), token=token)
 +
@@ -100,6 +104,33 @@ index 652e28e..49601b5 100644
 +        if keyboard_authorized(token, is_viewer) and not _mouse_authorized(token, is_viewer):
 +            return "drop"
 +    return None
++
++
++def peer_gone_release(peer_token: Optional[str], survivors: list[dict]) -> tuple[bool, bool]:
++    """Decide whether to release mouse buttons and reset keyboard when a peer departs.
++
++    Returns: (release_mouse_buttons, reset_keyboard) tuple.
++
++    Legacy mode (no kb_control): reset both (upstream compat).
++    Shared keyboard mode:
++    - If any survivor has input_attached, release mouse only if departing peer held it.
++    - If no survivor has input, release both.
++    """
++    if not keyboard_tokens:
++        # Legacy mode: reset both
++        return (True, True)
++
++    # Check if any survivor still has input (keyboard or mouse)
++    for survivor in survivors:
++        if input_attached(survivor.get("client_token"), survivor.get("client_type") == "viewer"):
++            # Survivors have input: release mouse only if departing peer was the holder
++            _, mk_token = current_session_tokens()
++            if mk_token is not None and peer_token == mk_token:
++                return (True, False)
++            return (False, False)
++
++    # No survivor has input: release both
++    return (True, True)
 +
 +
  def _lookup_session_token(token: Optional[str]) -> Optional[dict]:
@@ -176,6 +207,44 @@ index dc6032b..633cf59 100644
              return
          if isinstance(msg, str) and self._gamepad_denied(msg, client_type, client_token, client_slot):
              logger.warning("Dropping gamepad input for a slot this peer does not hold: %s", msg[:32])
+diff --git a/src/selkies/webrtc_mode.py b/src/selkies/webrtc_mode.py
+index c13d4b6..00e6d13 100644
+--- a/src/selkies/webrtc_mode.py
++++ b/src/selkies/webrtc_mode.py
+@@ -1575,7 +1575,8 @@ class WebRTCService(BaseStreamingService):
+         drive input and no input-capable peer is left, so a viewer (or a second
+         display's peer) leaving never drops the controller's held keys or its
+         in-flight drag. A controller that vanishes while others remain is covered
+-        by the input handler's heartbeat stale-sweep."""
++        by the input handler's heartbeat stale-sweep. Shared keyboard defers the
++        decision to release mouse and/or keyboard to peer_gone_release."""
+         if self.input_handler is None:
+             return
+         try:
+@@ -1589,12 +1590,19 @@ class WebRTCService(BaseStreamingService):
+             for survivor in list(self.rtc_app.peer_connections.values()):
+                 if self.rtc_app.peer_holds_input_authority(survivor):
+                     return
+-        for release in (self.input_handler.release_mouse_buttons,
+-                        self.input_handler.reset_keyboard):
++        from .sessions import peer_gone_release
++        survivors = list(self.rtc_app.peer_connections.values())
++        release_mouse, reset_keyboard = peer_gone_release(peer.get("client_token"), survivors)
++        if release_mouse:
+             try:
+-                await release()
++                await self.input_handler.release_mouse_buttons()
+             except Exception as e:
+-                logger.warning(f"Input release for departed peer {peer_id} failed: {e}")
++                logger.warning(f"Mouse button release for departed peer {peer_id} failed: {e}")
++        if reset_keyboard:
++            try:
++                await self.input_handler.reset_keyboard()
++            except Exception as e:
++                logger.warning(f"Keyboard reset for departed peer {peer_id} failed: {e}")
+ 
+     async def handle_video_consumer_active(self, peer_id: str, display_id: str, active: bool) -> None:
+         """Tab-visibility pause/resume for ONE peer (data-channel STOP_VIDEO /
 diff --git a/src/selkies/websockets_mode.py b/src/selkies/websockets_mode.py
 index 7c7fbfd..528e7f5 100644
 --- a/src/selkies/websockets_mode.py

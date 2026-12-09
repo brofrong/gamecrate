@@ -68,7 +68,7 @@ USER root
 # При смене base (digest или версия Selkies) патч надо перенести — images/session/README.md, «selkies/».
 COPY selkies/ /tmp/selkies-patch/
 RUN set -eu; \
-    pkg="$(python3 -c 'import os, selkies; print(os.path.dirname(selkies.__file__))')"; \
+    pkg="$(python3 -B -c 'import os, selkies; print(os.path.dirname(selkies.__file__))')"; \
     cd "$pkg"; \
     git apply -p3 --verbose /tmp/selkies-patch/shared-keyboard.patch; \
     cd /; \

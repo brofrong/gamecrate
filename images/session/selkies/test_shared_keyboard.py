@@ -54,6 +54,8 @@ class SharedKeyboardTest(unittest.TestCase):
     def test_kr_with_many_holders(self):
         self.assertEqual(verdict("kr", "g2", True), "drop")
         self.assertEqual(verdict("kr", "own", False), "drop")
+        # kr from non-holder is also silently dropped (like VIEWER_SILENT_DROP_PREFIXES upstream)
+        self.assertEqual(verdict("kr", "g3", True), "drop")
 
     def test_kr_single_holder(self):
         sessions.set_token_table({"own": TABLE["own"]})
@@ -86,6 +88,59 @@ class SharedKeyboardTest(unittest.TestCase):
 
     def test_cmd_untouched(self):
         self.assertIsNone(verdict("cmd,ls", "own", False))
+
+    def test_viewer_role_controller_token_without_mk_denied(self):
+        """A viewer-type peer presenting a controller-role token, with no
+        kb_control field and no mk holder in the table, must not get input:
+        the "no active_mk_token + controller role" fallback in
+        keyboard_authorized only applies when is_viewer is False, and
+        _mouse_authorized requires an active_mk_token for any viewer."""
+        sessions.set_token_table({"own": {"role": "controller", "slot": 1, "mk_control": False}})
+        self.assertFalse(sessions.input_attached("own", True))
+        self.assertEqual(verdict("kd,65", "own", True), "deny")
+
+    def test_peer_gone_release_legacy(self):
+        """Test peer_gone_release: legacy (no kb_control) resets both."""
+        from selkies.sessions import peer_gone_release
+        # Legacy table: no kb_control field
+        sessions.set_token_table({"own": {"role": "controller", "slot": 1, "mk_control": True}})
+        # In legacy mode, keyboard_tokens is empty
+        release_mouse, reset_kb = peer_gone_release("own", [])
+        self.assertEqual((release_mouse, reset_kb), (True, True), "Legacy: reset both")
+
+    def test_peer_gone_release_mk_with_kb_survivor(self):
+        """Test peer_gone_release: mk holder leaves with kb survivor → (True, False)."""
+        from selkies.sessions import peer_gone_release
+        sessions.set_token_table(TABLE)
+        # Simulate: g1 (mk holder) departs, g2 (kb holder) survives
+        survivors = [{"client_token": "g2", "client_type": "viewer"}]
+        release_mouse, reset_kb = peer_gone_release("g1", survivors)
+        self.assertEqual((release_mouse, reset_kb), (True, False), "mk holder: release mouse only")
+
+    def test_peer_gone_release_kb_with_owner(self):
+        """Test peer_gone_release: kb guest leaves with owner present → (False, False)."""
+        from selkies.sessions import peer_gone_release
+        sessions.set_token_table(TABLE)
+        # Simulate: g2 (kb holder) departs, own (has input) survives
+        survivors = [{"client_token": "own", "client_type": "controller"}]
+        release_mouse, reset_kb = peer_gone_release("g2", survivors)
+        self.assertEqual((release_mouse, reset_kb), (False, False), "kb holder with survivor: nothing")
+
+    def test_peer_gone_release_mk_alone(self):
+        """Test peer_gone_release: mk holder leaves, no survivor → (True, True)."""
+        from selkies.sessions import peer_gone_release
+        sessions.set_token_table(TABLE)
+        # Simulate: g1 (mk holder) departs, no survivor
+        release_mouse, reset_kb = peer_gone_release("g1", [])
+        self.assertEqual((release_mouse, reset_kb), (True, True), "mk holder alone: reset both")
+
+    def test_peer_gone_release_kb_alone(self):
+        """Test peer_gone_release: kb holder leaves, no survivor → (True, True)."""
+        from selkies.sessions import peer_gone_release
+        sessions.set_token_table(TABLE)
+        # Simulate: g2 (kb holder) departs, no survivor
+        release_mouse, reset_kb = peer_gone_release("g2", [])
+        self.assertEqual((release_mouse, reset_kb), (True, True), "kb holder alone: reset both")
 
 
 if __name__ == "__main__":
