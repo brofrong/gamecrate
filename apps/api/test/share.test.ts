@@ -494,6 +494,45 @@ describe("share rpc", () => {
     expect(result.afterOk[0]?.mkControl).toBe(true);
   });
 
+  it("setGuest keyboard: true у гостя, уже держащего клавиатуру (kb_control=true), без признака общей клавиатуры — ок (F2); у гостя без клавиатуры в тот же момент — всё ещё KeyboardShareUnavailable", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        yield* newSession("s1", {
+          streamUrl: "http://cg-session-s1:8080",
+          streamProtected: true,
+          streamSharedKeyboard: false,
+        });
+        // g1 держит клавиатуру с момента до того, как агент откатился на
+        // старый образ без общей клавиатуры (stream_shared_keyboard: false).
+        yield* newGuest("g1", "s1", { kbControl: true });
+        yield* newGuest("g2", "s1");
+        const rpc = yield* client;
+        yield* rpc["share.setGuest"]({
+          guestId: "g1",
+          gamepad: true,
+          keyboard: true,
+          mouse: true,
+        });
+        const afterG1 = yield* guestRows("s1");
+        const failedG2 = yield* Effect.flip(
+          rpc["share.setGuest"]({
+            guestId: "g2",
+            gamepad: false,
+            keyboard: true,
+            mouse: false,
+          }),
+        );
+        return { afterG1, failedG2 };
+      }),
+    );
+    const g1 = result.afterG1.find((g) => g.id === "g1");
+    expect(g1?.kbControl).toBe(true);
+    expect(g1?.mkControl).toBe(true);
+    expect(g1?.slot).not.toBeNull();
+    expect(result.failedG2._tag).toBe("KeyboardShareUnavailable");
+  });
+
   it("ownerView.keyboardShare: not_ready до стрима, old_server без метки, ok с меткой", async () => {
     const result = await run(
       Effect.gen(function* () {

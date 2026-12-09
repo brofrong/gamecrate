@@ -342,9 +342,16 @@ const sessionOfGuest = (ownerId: string, guestId: string) =>
  * место не трогается; `gamepad: false` снимает место. `keyboard` пишется
  * как есть — её может держать сразу несколько гостей (задача «общая
  * клавиатура»), поэтому в отличие от мыши других гостей `keyboard` не
- * трогает; `keyboard: true` на сессии без признака общей клавиатуры
- * (`keyboardShareOf(session) !== "ok"`) — `KeyboardShareUnavailable`,
- * проверяется под локом сессии, до любой правки строк. `mouse: true`
+ * трогает; `keyboard: true` ВКЛЮЧАЕТ клавиатуру гостю, у которого её сейчас
+ * нет (`!guest.kbControl`), только если на сессии есть признак общей
+ * клавиатуры (`keyboardShareOf(session) === "ok"`) — иначе
+ * `KeyboardShareUnavailable`, проверяется под локом сессии, до любой правки
+ * строк. У гостя, который уже держит клавиатуру (`guest.kbControl === true`,
+ * например её не отобрали при откате образа агента на старый, без общей
+ * клавиатуры), `keyboard: true` не проверяет `keyboardShareOf` — так можно
+ * менять его мышь/геймпад, не трогая уже выданную клавиатуру (находка F2:
+ * иначе старый агент пишет `stream_shared_keyboard: false`, и у гостя с живой
+ * клавиатурой переставала работать смена мыши/геймпада). `mouse: true`
  * сначала снимает мышь у всех остальных не выгнанных гостей сессии (перенос,
  * не больше одного сразу — частичный уникальный индекс), их `keyboard` не
  * трогает; `mouse: false` снимает мышь только у самого гостя. Лок строки
@@ -352,6 +359,17 @@ const sessionOfGuest = (ownerId: string, guestId: string) =>
  * сессии, так что свободные места читаются без гонки; нарушение уникального
  * индекса места — запасной путь на тот же случай (`23505` → `NoFreeGamepad`),
  * а не ожидаемый при этом локе исход.
+ *
+ * Уведомление гостю о смене прав (`session_guests_update_trigger`,
+ * `20261208182601_session_share_notify`) следит за `name`, `slot`,
+ * `mk_control`, `kicked_at` — НЕ за `kb_control` (находка F3). Сам по себе
+ * `kb_control` молча не долетел бы до гостя; это работает только потому, что
+ * ниже всегда вызывается `bumpAccessVersion`, которая бьёт `access_version`
+ * сессии — а его смену отдельно слушает `session_changed_update_trigger` на
+ * таблице `sessions`. Если когда-нибудь `bumpAccessVersion` уберут из этой
+ * функции (например, решив, что для чистого изменения клавиатуры он не
+ * нужен), триггер на `session_guests` нужно будет научить видеть и
+ * `kb_control`, иначе гость перестанет узнавать о выданной клавиатуре.
  */
 export const setGuest = (
   ownerId: string,
@@ -381,11 +399,12 @@ export const setGuest = (
           .select({
             slot: sessionGuests.slot,
             mkControl: sessionGuests.mkControl,
+            kbControl: sessionGuests.kbControl,
           })
           .from(sessionGuests)
           .where(and(eq(sessionGuests.id, guestId), notKicked));
         if (guest === undefined) return { _tag: "GuestNotFound" as const };
-        if (keyboard && keyboardShareOf(session) !== "ok")
+        if (keyboard && !guest.kbControl && keyboardShareOf(session) !== "ok")
           return { _tag: "KeyboardShareUnavailable" as const };
 
         let slot: number | null = guest.slot;
@@ -659,28 +678,38 @@ export type JoinResult =
       readonly sessionId: string;
       readonly guestId: string;
       readonly secret: string;
+      /** Завёлся новый гость (не повторный вход по живой cookie) — роут считает это в join-лимитёре. */
+      readonly created: boolean;
     }
   | { readonly _tag: "revoked" }
   | { readonly _tag: "ended" }
-  | { readonly _tag: "kicked" };
+  | { readonly _tag: "kicked" }
+  /** Новый гость был бы создан, но `allowNewGuest` запрещает (найдёнка F1, лимит адреса). */
+  | { readonly _tag: "busy" };
 
 /**
  * Войти по ссылке `code`: одна транзакция с `for update` строки сессии —
  * активна и `share_code = code` (иначе `revoked`/`ended`, как в `shareInfo`),
  * синхронизирует конкурентные входы той же сессии. Живая (не выгнанная)
  * cookie этой же сессии — повторный вход: тот же `sessionId`, новой строки
- * нет, секрет — тот же, что принесла cookie (новый не заводится). Выгнанная
- * cookie этой сессии — `kicked`. Иначе — новый гость (число гостей по ссылке
- * не ограничено, 2026-12-09): имя — обрезка до {@link GUEST_NAME_MAX} или,
- * если пустое, «Гость N» по номеру входа; новый секрет ({@link
- * newGuestSecret}, в базе — только его `sha256Hex`) и собственный токен
- * Selkies ({@link newStreamToken}); `access_version +1` (как любая правка
- * состава гостей, см. `bumpAccessVersion`).
+ * нет, секрет — тот же, что принесла cookie (новый не заводится), `created:
+ * false`; это разрешено ВСЕГДА, даже если `allowNewGuest` false — лимит на
+ * адрес (F1) бьёт только по новым гостям, не по повторным входам своих же.
+ * Выгнанная cookie этой сессии — `kicked`. Иначе — новый гость: если
+ * `allowNewGuest` false (адрес исчерпал лимит новых входов за окно, см.
+ * `makeShareJoinLimiter` в `missLimiter.ts`) — `busy`, строка не заводится.
+ * Иначе заводится (число гостей по ссылке не ограничено, 2026-12-09): имя —
+ * обрезка до {@link GUEST_NAME_MAX} или, если пустое, «Гость N» по номеру
+ * входа; новый секрет ({@link newGuestSecret}, в базе — только его
+ * `sha256Hex`) и собственный токен Selkies ({@link newStreamToken});
+ * `access_version +1` (как любая правка состава гостей, см.
+ * `bumpAccessVersion`); `created: true`.
  */
 export const join = (
   code: string,
   name: string,
   cookie: GuestCookie | null,
+  allowNewGuest: boolean,
 ): Effect.Effect<JoinResult, never, Db> =>
   Effect.gen(function* () {
     if (!isShareCode(code)) return { _tag: "revoked" as const };
@@ -706,9 +735,12 @@ export const join = (
               sessionId: session.id,
               guestId: existing.id,
               secret: cookie.secret,
+              created: false,
             };
           }
         }
+
+        if (!allowNewGuest) return { _tag: "busy" as const };
 
         const joinedSoFar = yield* totalGuestsOf(session.id);
         const trimmed = name.trim();
@@ -729,7 +761,13 @@ export const join = (
           lastSeenAt: now,
         });
         yield* bumpAccessVersion(session.id);
-        return { _tag: "ok" as const, sessionId: session.id, guestId, secret };
+        return {
+          _tag: "ok" as const,
+          sessionId: session.id,
+          guestId,
+          secret,
+          created: true,
+        };
       }),
     );
   }).pipe(Effect.orDie);
