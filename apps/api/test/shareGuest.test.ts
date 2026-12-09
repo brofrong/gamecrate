@@ -711,6 +711,27 @@ describe("share guest rpc", () => {
     expect(result.afterSecond.lastInputAt!.getTime()).toBe(firstMs);
   });
 
+  it("guestHeartbeat гостя только с kb_control (без места, без mk) двигает last_input_at", async () => {
+    const oldInput = new Date(Date.now() - 3_600_000);
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        yield* newSession("s1", { lastInputAt: oldInput });
+        yield* newGuestRow("g1", "s1", "real-secret", { kbControl: true });
+        const rpc = yield* client;
+        yield* rpc["share.guestHeartbeat"](
+          { inputAgeMs: 5_000 },
+          { headers: { cookie: guestCookie("g1", "real-secret") } },
+        );
+        const session = yield* sessionRow("s1");
+        return { session };
+      }),
+    );
+    expect(
+      Math.abs(result.session.lastInputAt!.getTime() - (Date.now() - 5_000)),
+    ).toBeLessThan(5_000);
+  });
+
   it("guestHeartbeat выгнанного ничего не меняет", async () => {
     const oldInput = new Date(Date.now() - 3_600_000);
     const result = await run(

@@ -192,6 +192,7 @@ describe("share rpc", () => {
       expect(result.createFail.reason).toBe("old_session");
     expect(result.view.canShare).toBe(false);
     expect(result.view.unavailable).toBe("old_session");
+    expect(result.view.keyboardShare).toBe("not_ready");
   });
 
   it("стрим готов, stream_protected false — watch: unavailable old_server", async () => {
@@ -217,6 +218,7 @@ describe("share rpc", () => {
       expect(result.createFail.reason).toBe("old_server");
     expect(result.view.canShare).toBe(false);
     expect(result.view.unavailable).toBe("old_server");
+    expect(result.view.keyboardShare).toBe("old_server");
   });
 
   it("чужая сессия — SessionNotFound, гость чужой сессии — GuestNotFound без её id", async () => {
@@ -239,7 +241,8 @@ describe("share rpc", () => {
           rpc["share.setGuest"]({
             guestId: "g-foreign",
             gamepad: true,
-            mkControl: false,
+            keyboard: false,
+            mouse: false,
           }),
         );
         const kick = yield* Effect.flip(
@@ -283,7 +286,8 @@ describe("share rpc", () => {
           rpc["share.setGuest"]({
             guestId: "g-ended",
             gamepad: true,
-            mkControl: false,
+            keyboard: false,
+            mouse: false,
           }),
         );
         const kick = yield* Effect.flip(
@@ -317,23 +321,27 @@ describe("share rpc", () => {
         yield* rpc["share.setGuest"]({
           guestId: "g1",
           gamepad: true,
-          mkControl: false,
+          keyboard: false,
+          mouse: false,
         });
         yield* rpc["share.setGuest"]({
           guestId: "g2",
           gamepad: true,
-          mkControl: false,
+          keyboard: false,
+          mouse: false,
         });
         yield* rpc["share.setGuest"]({
           guestId: "g3",
           gamepad: true,
-          mkControl: false,
+          keyboard: false,
+          mouse: false,
         });
         const fourth = yield* Effect.flip(
           rpc["share.setGuest"]({
             guestId: "g4",
             gamepad: true,
-            mkControl: false,
+            keyboard: false,
+            mouse: false,
           }),
         );
         const guests = yield* guestRows("s1");
@@ -359,12 +367,14 @@ describe("share rpc", () => {
             rpc["share.setGuest"]({
               guestId: "g3",
               gamepad: true,
-              mkControl: false,
+              keyboard: false,
+              mouse: false,
             }).pipe(Effect.result),
             rpc["share.setGuest"]({
               guestId: "g4",
               gamepad: true,
-              mkControl: false,
+              keyboard: false,
+              mouse: false,
             }).pipe(Effect.result),
           ],
           { concurrency: "unbounded" },
@@ -383,36 +393,156 @@ describe("share rpc", () => {
     expect(result.slots.filter((s) => s !== null).sort()).toEqual([2, 3, 4]);
   });
 
-  it("setGuest mkControl переносит клавиатуру от прежнего гостя; gamepad и mkControl вместе", async () => {
+  it("setGuest mouse: true переносит мышь от прежнего гостя, его keyboard не трогает; gamepad и mouse вместе", async () => {
     const result = await run(
       Effect.gen(function* () {
         yield* seed;
         yield* newSession("s1");
-        yield* newGuest("g1", "s1", { mkControl: true });
+        yield* newGuest("g1", "s1", { mkControl: true, kbControl: true });
         yield* newGuest("g2", "s1");
         const rpc = yield* client;
         yield* rpc["share.setGuest"]({
           guestId: "g2",
           gamepad: true,
-          mkControl: true,
+          keyboard: false,
+          mouse: true,
         });
         return yield* guestRows("s1");
       }),
     );
     expect(
-      result.map((g) => ({ id: g.id, slot: g.slot, mkControl: g.mkControl })),
+      result.map((g) => ({
+        id: g.id,
+        slot: g.slot,
+        mkControl: g.mkControl,
+        kbControl: g.kbControl,
+      })),
     ).toEqual([
-      { id: "g1", slot: null, mkControl: false },
-      { id: "g2", slot: 2, mkControl: true },
+      { id: "g1", slot: null, mkControl: false, kbControl: true },
+      { id: "g2", slot: 2, mkControl: true, kbControl: false },
     ]);
   });
 
-  it("kick: kicked_at, место и mk сняты, гость пропал из watch", async () => {
+  it("setGuest keyboard: несколько гостей держат клавиатуру одновременно на сессии с общей клавиатурой; версия растёт на каждого", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        yield* newSession("s1", {
+          streamUrl: "http://cg-session-s1:8080",
+          streamProtected: true,
+          streamSharedKeyboard: true,
+        });
+        yield* newGuest("g1", "s1");
+        yield* newGuest("g2", "s1");
+        const rpc = yield* client;
+        yield* rpc["share.setGuest"]({
+          guestId: "g1",
+          gamepad: false,
+          keyboard: true,
+          mouse: false,
+        });
+        yield* rpc["share.setGuest"]({
+          guestId: "g2",
+          gamepad: false,
+          keyboard: true,
+          mouse: false,
+        });
+        const guests = yield* guestRows("s1");
+        const session = yield* sessionRow("s1");
+        return { guests, session };
+      }),
+    );
+    expect(result.guests.map((g) => g.kbControl)).toEqual([true, true]);
+    expect(result.guests.map((g) => g.mkControl)).toEqual([false, false]);
+    expect(result.session.accessVersion).toBe(2);
+  });
+
+  it("setGuest keyboard: true без признака общей клавиатуры — KeyboardShareUnavailable, база не тронута; {keyboard:false, mouse:true} — ок", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        yield* newSession("s1", {
+          streamUrl: "http://cg-session-s1:8080",
+          streamProtected: true,
+          streamSharedKeyboard: false,
+        });
+        yield* newGuest("g1", "s1");
+        const rpc = yield* client;
+        const failed = yield* Effect.flip(
+          rpc["share.setGuest"]({
+            guestId: "g1",
+            gamepad: false,
+            keyboard: true,
+            mouse: false,
+          }),
+        );
+        const afterFail = yield* guestRows("s1");
+        yield* rpc["share.setGuest"]({
+          guestId: "g1",
+          gamepad: false,
+          keyboard: false,
+          mouse: true,
+        });
+        const afterOk = yield* guestRows("s1");
+        return { failed, afterFail, afterOk };
+      }),
+    );
+    expect(result.failed._tag).toBe("KeyboardShareUnavailable");
+    expect(result.afterFail[0]?.kbControl).toBe(false);
+    expect(result.afterFail[0]?.mkControl).toBe(false);
+    expect(result.afterOk[0]?.kbControl).toBe(false);
+    expect(result.afterOk[0]?.mkControl).toBe(true);
+  });
+
+  it("ownerView.keyboardShare: not_ready до стрима, old_server без метки, ok с меткой", async () => {
     const result = await run(
       Effect.gen(function* () {
         yield* seed;
         yield* newSession("s1");
-        yield* newGuest("g1", "s1", { slot: 2, mkControl: true });
+        const db = yield* Db;
+        const rpc = yield* client;
+        const notReady = yield* rpc["share.watch"]({ sessionId: "s1" }).pipe(
+          Stream.runHead,
+        );
+        yield* db
+          .update(sessions)
+          .set({
+            streamUrl: "http://cg-session-s1:8080",
+            streamProtected: true,
+          })
+          .where(eq(sessions.id, "s1"));
+        const oldServer = yield* rpc["share.watch"]({ sessionId: "s1" }).pipe(
+          Stream.runHead,
+        );
+        yield* db
+          .update(sessions)
+          .set({ streamSharedKeyboard: true })
+          .where(eq(sessions.id, "s1"));
+        const ok = yield* rpc["share.watch"]({ sessionId: "s1" }).pipe(
+          Stream.runHead,
+        );
+        return {
+          notReady: Option.getOrThrow(notReady),
+          oldServer: Option.getOrThrow(oldServer),
+          ok: Option.getOrThrow(ok),
+        };
+      }),
+    );
+    expect(result.notReady.keyboardShare).toBe("not_ready");
+    expect(result.oldServer.keyboardShare).toBe("old_server");
+    expect(result.ok.keyboardShare).toBe("ok");
+  });
+
+  it("kick: kicked_at, место, mk и kb сняты, гость пропал из watch", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        yield* newSession("s1");
+        yield* newGuest("g1", "s1", {
+          slot: 2,
+          mkControl: true,
+          kbControl: true,
+        });
         const rpc = yield* client;
         const before = yield* rpc["share.watch"]({ sessionId: "s1" }).pipe(
           Stream.runHead,
@@ -433,18 +563,23 @@ describe("share rpc", () => {
     expect(result.row.kickedAt).not.toBeNull();
     expect(result.row.slot).toBeNull();
     expect(result.row.mkControl).toBe(false);
+    expect(result.row.kbControl).toBe(false);
     expect(result.after.guests).toEqual([]);
   });
 
-  it("revoke: share_code null, все гости выгнаны, версия +1", async () => {
+  it("revoke: share_code null, все гости выгнаны, версия +1, mk и kb сняты", async () => {
     const result = await run(
       Effect.gen(function* () {
         yield* seed;
         yield* newSession("s1");
         const rpc = yield* client;
         yield* rpc["share.create"]({ sessionId: "s1" }); // access_version → 1
-        yield* newGuest("g1", "s1", { slot: 2 });
-        yield* newGuest("g2", "s1", { slot: 3, mkControl: true });
+        yield* newGuest("g1", "s1", { slot: 2, kbControl: true });
+        yield* newGuest("g2", "s1", {
+          slot: 3,
+          mkControl: true,
+          kbControl: true,
+        });
         yield* rpc["share.revoke"]({ sessionId: "s1" });
         const session = yield* sessionRow("s1");
         const guests = yield* guestRows("s1");
@@ -457,15 +592,16 @@ describe("share rpc", () => {
       expect(g.kickedAt).not.toBeNull();
       expect(g.slot).toBeNull();
       expect(g.mkControl).toBe(false);
+      expect(g.kbControl).toBe(false);
     }
   });
 
-  it("takeBackInput снимает mk у всех", async () => {
+  it("takeBackInput снимает mouse у всех, keyboard (kb_control) не трогает", async () => {
     const result = await run(
       Effect.gen(function* () {
         yield* seed;
         yield* newSession("s1");
-        yield* newGuest("g1", "s1", { mkControl: true });
+        yield* newGuest("g1", "s1", { mkControl: true, kbControl: true });
         yield* newGuest("g2", "s1");
         const rpc = yield* client;
         yield* rpc["share.takeBackInput"]({ sessionId: "s1" });
@@ -475,6 +611,8 @@ describe("share rpc", () => {
       }),
     );
     expect(result.guests.every((g) => g.mkControl === false)).toBe(true);
+    expect(result.guests.find((g) => g.id === "g1")?.kbControl).toBe(true);
+    expect(result.guests.find((g) => g.id === "g2")?.kbControl).toBe(false);
     expect(result.session.accessVersion).toBe(1);
   });
 

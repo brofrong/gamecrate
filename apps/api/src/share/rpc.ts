@@ -5,6 +5,7 @@ import {
   CurrentGuest,
   CurrentUser,
   GuestNotFound,
+  KeyboardShareUnavailable,
   maxInputAgeMs,
   NoFreeGamepad,
   type ShareGuestView,
@@ -90,14 +91,15 @@ export const ShareRpcHandlers = ShareRpcs.toLayer(
           if (result._tag === "SessionNotFound")
             return yield* new SessionNotFound({ sessionId });
         }),
-      "share.setGuest": ({ guestId, gamepad, mkControl }) =>
+      "share.setGuest": ({ guestId, gamepad, keyboard, mouse }) =>
         Effect.gen(function* () {
           const current = yield* CurrentUser;
           const result = yield* ShareRepo.setGuest(
             current.id,
             guestId,
             gamepad,
-            mkControl,
+            keyboard,
+            mouse,
           );
           if (result._tag === "SessionNotFound")
             return yield* new SessionNotFound({ sessionId: result.sessionId });
@@ -105,6 +107,8 @@ export const ShareRpcHandlers = ShareRpcs.toLayer(
             return yield* new GuestNotFound();
           if (result._tag === "NoFreeGamepad")
             return yield* new NoFreeGamepad();
+          if (result._tag === "KeyboardShareUnavailable")
+            return yield* new KeyboardShareUnavailable();
         }),
       "share.kick": ({ guestId }) =>
         Effect.gen(function* () {
@@ -134,7 +138,7 @@ const sameGuestView = (a: ShareGuestView, b: ShareGuestView) =>
  * Поток представления гостя своей сессии (задача 8): подписка на
  * `session_changed` до чтения текущего состояния (как `watch` у владельца
  * выше) — этот канал несёт и правки `session_guests` (его собственные
- * `slot`/`mkControl`/`kickedAt`), и правки `sessions` (`share_code` отзыва,
+ * `slot`/`keyboard`/`mouse`/`kickedAt`), и правки `sessions` (`share_code` отзыва,
  * `stream_url`/`stream_protected` готовности стрима, см. комментарий
  * триггеров в `packages/db/src/schema/sessions.ts`), так что `revoke` и
  * `kick` долетают до гостя тем же путём, что и до владельца. Строка гостя

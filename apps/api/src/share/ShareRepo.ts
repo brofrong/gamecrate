@@ -44,6 +44,7 @@ const ownerSessionCols = {
   streamToken: sessions.streamToken,
   streamUrl: sessions.streamUrl,
   streamProtected: sessions.streamProtected,
+  streamSharedKeyboard: sessions.streamSharedKeyboard,
   shareCode: sessions.shareCode,
   accessVersion: sessions.accessVersion,
   accessAppliedVersion: sessions.accessAppliedVersion,
@@ -52,6 +53,7 @@ type OwnerSessionRow = {
   readonly streamToken: string | null;
   readonly streamUrl: string | null;
   readonly streamProtected: boolean;
+  readonly streamSharedKeyboard: boolean;
   readonly shareCode: string | null;
   readonly accessVersion: number;
   readonly accessAppliedVersion: number | null;
@@ -74,6 +76,24 @@ const unavailableReasonOf = (
   return null;
 };
 
+/**
+ * `ShareOwnerView.keyboardShare` — независимо от `unavailableReasonOf`
+ * («Поделиться» вообще может быть недоступна): `not_ready` — стрим ещё не
+ * поднят (`stream_url` пуст); `ok` — поднят, и образ сессии несёт метку
+ * общей клавиатуры (`stream_shared_keyboard`, пишет оркестратор по отчёту
+ * агента); `old_server` — поднят, но без метки (старый образ воркера). Эта
+ * проверка, а не `streamProtected`, решает `KeyboardShareUnavailable` в
+ * `setGuest`.
+ */
+const keyboardShareOf = (row: {
+  readonly streamUrl: string | null;
+  readonly streamSharedKeyboard: boolean;
+}): "ok" | "old_server" | "not_ready" => {
+  if (row.streamUrl === null) return "not_ready";
+  if (row.streamSharedKeyboard) return "ok";
+  return "old_server";
+};
+
 /** Не выгнанные гости сессии, по времени входа — порядок в `ShareOwnerView.guests`. */
 const guestsOf = (sessionId: string) =>
   Effect.gen(function* () {
@@ -84,6 +104,7 @@ const guestsOf = (sessionId: string) =>
         name: sessionGuests.name,
         slot: sessionGuests.slot,
         mkControl: sessionGuests.mkControl,
+        kbControl: sessionGuests.kbControl,
         lastSeenAt: sessionGuests.lastSeenAt,
       })
       .from(sessionGuests)
@@ -91,13 +112,18 @@ const guestsOf = (sessionId: string) =>
       .orderBy(asc(sessionGuests.joinedAt));
   });
 
-/** Строка гостя → `ShareGuestRow`: `online` — на связи младше `GUEST_ONLINE_MS`. */
+/**
+ * Строка гостя → `ShareGuestRow`: `online` — на связи младше
+ * `GUEST_ONLINE_MS`; `keyboard`/`mouse` — `kb_control`/`mk_control` как есть,
+ * без «ИЛИ» (см. докстринг `ShareGuestRow`, `packages/rpc/src/share.ts`).
+ */
 const toGuestRow = (
   guest: {
     readonly id: string;
     readonly name: string;
     readonly slot: number | null;
     readonly mkControl: boolean;
+    readonly kbControl: boolean;
     readonly lastSeenAt: Date | null;
   },
   now: Date,
@@ -108,7 +134,8 @@ const toGuestRow = (
     guest.lastSeenAt !== null &&
     now.getTime() - guest.lastSeenAt.getTime() < GUEST_ONLINE_MS,
   slot: guest.slot,
-  mkControl: guest.mkControl,
+  keyboard: guest.kbControl,
+  mouse: guest.mkControl,
 });
 
 /** `ShareOwnerView` строки сессии и её (не выгнанных) гостей. */
@@ -121,6 +148,7 @@ const toOwnerView = (
   return {
     canShare: unavailable === null,
     unavailable,
+    keyboardShare: keyboardShareOf(row),
     code: row.shareCode,
     guests: guests.map((guest) => toGuestRow(guest, now)),
     pending:
@@ -244,8 +272,9 @@ export const createLink = (
 
 /**
  * Отозвать ссылку: код сбрасывается, все не выгнанные гости выгоняются
- * (место и клавиатура/мышь снимаются — частичные уникальные индексы смотрят
- * только на не выгнанных). Одна версия доступа на всю правку, не по гостю.
+ * (место, клавиатура и мышь снимаются — частичные уникальные индексы
+ * смотрят только на не выгнанных). Одна версия доступа на всю правку, не по
+ * гостю.
  */
 export const revoke = (
   ownerId: string,
@@ -264,7 +293,12 @@ export const revoke = (
         const now = yield* DateTime.nowAsDate;
         yield* db
           .update(sessionGuests)
-          .set({ kickedAt: now, slot: null, mkControl: false })
+          .set({
+            kickedAt: now,
+            slot: null,
+            mkControl: false,
+            kbControl: false,
+          })
           .where(and(eq(sessionGuests.sessionId, sessionId), notKicked));
         yield* db
           .update(sessions)
@@ -304,12 +338,18 @@ const sessionOfGuest = (ownerId: string, guestId: string) =>
   });
 
 /**
- * Назначить/снять геймпад (`gamepad`) и/или передать клавиатуру и мышь
- * (`mkControl`) гостю. Место геймпада — наименьшее свободное из 2–4 (владелец
- * — `slot: 1`), уже занятое своё место не трогается; `gamepad: false` снимает
- * место. `mkControl: true` сначала снимает клавиатуру/мышь у всех остальных
- * не выгнанных гостей сессии (перенос, не больше одного сразу — частичный
- * уникальный индекс); `false` снимает только у самого гостя. Лок строки
+ * Назначить/снять геймпад (`gamepad`) и/или клавиатуру (`keyboard`,
+ * `kb_control`) и/или мышь (`mouse`, `mk_control`) гостю. Место геймпада —
+ * наименьшее свободное из 2–4 (владелец — `slot: 1`), уже занятое своё
+ * место не трогается; `gamepad: false` снимает место. `keyboard` пишется
+ * как есть — её может держать сразу несколько гостей (задача «общая
+ * клавиатура»), поэтому в отличие от мыши других гостей `keyboard` не
+ * трогает; `keyboard: true` на сессии без признака общей клавиатуры
+ * (`keyboardShareOf(session) !== "ok"`) — `KeyboardShareUnavailable`,
+ * проверяется под локом сессии, до любой правки строк. `mouse: true`
+ * сначала снимает мышь у всех остальных не выгнанных гостей сессии (перенос,
+ * не больше одного сразу — частичный уникальный индекс), их `keyboard` не
+ * трогает; `mouse: false` снимает мышь только у самого гостя. Лок строки
  * сессии (`lockOwnedSession`) сериализует конкурентные вызовы на одной
  * сессии, так что свободные места читаются без гонки; нарушение уникального
  * индекса места — запасной путь на тот же случай (`23505` → `NoFreeGamepad`),
@@ -319,11 +359,13 @@ export const setGuest = (
   ownerId: string,
   guestId: string,
   gamepad: boolean,
-  mkControl: boolean,
+  keyboard: boolean,
+  mouse: boolean,
 ): Effect.Effect<
   | { readonly _tag: "ok" }
   | { readonly _tag: "GuestNotFound" }
   | { readonly _tag: "NoFreeGamepad" }
+  | { readonly _tag: "KeyboardShareUnavailable" }
   | { readonly _tag: "SessionNotFound"; readonly sessionId: string },
   never,
   Db
@@ -345,6 +387,8 @@ export const setGuest = (
           .from(sessionGuests)
           .where(and(eq(sessionGuests.id, guestId), notKicked));
         if (guest === undefined) return { _tag: "GuestNotFound" as const };
+        if (keyboard && keyboardShareOf(session) !== "ok")
+          return { _tag: "KeyboardShareUnavailable" as const };
 
         let slot: number | null = guest.slot;
         if (!gamepad) {
@@ -360,7 +404,7 @@ export const setGuest = (
           slot = free;
         }
 
-        if (mkControl) {
+        if (mouse) {
           yield* db
             .update(sessionGuests)
             .set({ mkControl: false })
@@ -375,7 +419,7 @@ export const setGuest = (
 
         const outcome: "ok" | "NoFreeGamepad" = yield* db
           .update(sessionGuests)
-          .set({ slot, mkControl })
+          .set({ slot, kbControl: keyboard, mkControl: mouse })
           .where(eq(sessionGuests.id, guestId))
           .pipe(
             Effect.as("ok" as const),
@@ -394,7 +438,7 @@ export const setGuest = (
   }).pipe(Effect.orDie);
 
 /**
- * Выгнать гостя: `kicked_at`, место и клавиатура/мышь снимаются (частичные
+ * Выгнать гостя: `kicked_at`, место, клавиатура и мышь снимаются (частичные
  * уникальные индексы смотрят только на не выгнанных — освобождает их для
  * остальных немедленно). Уже выгнан или нет вовсе — `GuestNotFound`.
  */
@@ -420,7 +464,12 @@ export const kick = (
         const now = yield* DateTime.nowAsDate;
         const kicked = yield* db
           .update(sessionGuests)
-          .set({ kickedAt: now, slot: null, mkControl: false })
+          .set({
+            kickedAt: now,
+            slot: null,
+            mkControl: false,
+            kbControl: false,
+          })
           .where(and(eq(sessionGuests.id, guestId), notKicked))
           .returning({ id: sessionGuests.id });
         if (kicked.length === 0) return { _tag: "GuestNotFound" as const };
@@ -431,9 +480,10 @@ export const kick = (
   }).pipe(Effect.orDie);
 
 /**
- * Забрать клавиатуру и мышь у всех гостей сессии себе (владельцу). Версия
- * доступа растёт в любом случае — явный запрос владельца, а не следствие
- * чьего-то выхода.
+ * Забрать мышь у всех гостей сессии себе (владельцу); клавиатуру
+ * (`kb_control`) гостей не трогает — спека «Общая клавиатура» §5 (её можно
+ * держать независимо от мыши). Версия доступа растёт в любом случае —
+ * явный запрос владельца, а не следствие чьего-то выхода.
  */
 export const takeBackInput = (
   ownerId: string,
@@ -737,6 +787,7 @@ export const guestView = (
         name: sessionGuests.name,
         slot: sessionGuests.slot,
         mkControl: sessionGuests.mkControl,
+        kbControl: sessionGuests.kbControl,
         kickedAt: sessionGuests.kickedAt,
         streamToken: sessionGuests.streamToken,
       })
@@ -765,7 +816,8 @@ export const guestView = (
       linkActive,
       name: guest.name,
       slot: guest.slot,
-      mkControl: guest.mkControl,
+      keyboard: guest.kbControl,
+      mouse: guest.mkControl,
       kicked,
       streamToken:
         streamReady && session.streamProtected && linkActive && !kicked
@@ -777,12 +829,12 @@ export const guestView = (
 /**
  * На связи: `share.guestHeartbeat`. Выгнанного гостя не трогает вовсе (ни
  * `last_seen_at`, ничего). Иначе всегда обновляет свой `last_seen_at = now`
- * (включая зрителя без места/клавиатуры-мыши) — но `sessions.last_input_at`
- * (общий таймер простоя сессии) правит только у гостя с местом геймпада или
- * `mkControl` — через `greatest(прежний, now − inputAgeMs)`, как
- * `SessionRepo.heartbeat`; `inputAgeMs` вызывающий (`rpc.ts`) уже прогнал
- * через `SessionRepo.clampInputAge`. `sessions.client_seen_at` эта функция
- * не трогает никогда — это поле только владельца.
+ * (включая зрителя без места/клавиатуры/мыши) — но `sessions.last_input_at`
+ * (общий таймер простоя сессии) правит только у гостя с местом геймпада,
+ * `mkControl` или `kbControl` — через `greatest(прежний, now − inputAgeMs)`,
+ * как `SessionRepo.heartbeat`; `inputAgeMs` вызывающий (`rpc.ts`) уже
+ * прогнал через `SessionRepo.clampInputAge`. `sessions.client_seen_at` эта
+ * функция не трогает никогда — это поле только владельца.
  */
 export const guestHeartbeat = (
   guestId: string,
@@ -796,6 +848,7 @@ export const guestHeartbeat = (
         sessionId: sessionGuests.sessionId,
         slot: sessionGuests.slot,
         mkControl: sessionGuests.mkControl,
+        kbControl: sessionGuests.kbControl,
         kickedAt: sessionGuests.kickedAt,
       })
       .from(sessionGuests)
@@ -805,7 +858,7 @@ export const guestHeartbeat = (
       .update(sessionGuests)
       .set({ lastSeenAt: now })
       .where(eq(sessionGuests.id, guestId));
-    if (guest.slot === null && !guest.mkControl) return;
+    if (guest.slot === null && !guest.mkControl && !guest.kbControl) return;
     const lastInputAt = new Date(now.getTime() - inputAgeMs);
     yield* db
       .update(sessions)
