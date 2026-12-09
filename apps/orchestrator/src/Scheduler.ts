@@ -311,7 +311,8 @@ const workersWithActiveSessionOf = (
  * без строки библиотеки этой игры, см. `placeOne`); пусто и активной задачи
  * нет — `undefined`, сессия ждёт в очереди без записи в БД. Задача
  * блокируется до проверки библиотеки: если её как раз завершают, видим уже
- * установленную игру (`Retry`), а не завершённую задачу.
+ * установленную игру (`Retry`), а не завершённую задачу. `egsCatalogBuild`
+ * — у игр EGS версия каталога для новой задачи (`InstallRepo.createJob`).
  *
  * `installCancellingApps` в `placeOne` и блокировка задачи тут — два
  * разных запроса в одной транзакции: между ними админская отмена (отдельная
@@ -333,6 +334,7 @@ export const startInstall = (
   },
   eligible: ReadonlyArray<string>,
   targets: ReadonlyArray<string>,
+  egsCatalogBuild: string | null = null,
 ) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -346,7 +348,12 @@ export const startInstall = (
     if (locked === undefined && target === undefined) return undefined;
     const jobId =
       locked?.id ??
-      (yield* InstallRepo.createJob(target!, session.appId, session.userId));
+      (yield* InstallRepo.createJob(
+        target!,
+        session.appId,
+        session.userId,
+        egsCatalogBuild,
+      ));
     yield* db
       .update(sessions)
       .set({ installJobId: jobId })
@@ -365,12 +372,14 @@ export const startInstall = (
  * отличие от `startInstall`, не считает существующую строку библиотеки
  * поводом для `Retry` — у EGS «есть строка» и «нужно обновление» не
  * противоречат друг другу, обновление — это и есть установка в уже
- * существующую строку.
+ * существующую строку. `egsCatalogBuild` — версия каталога, под которую
+ * обновляем (`InstallRepo.createJob`).
  */
 const startEgsUpdate = (
   now: Date,
   session: { readonly id: string; readonly userId: string; readonly appId: number },
   workerId: string,
+  egsCatalogBuild: string | null,
 ) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -379,7 +388,12 @@ const startEgsUpdate = (
       return { _tag: "Retry" } as const;
     const jobId =
       locked?.id ??
-      (yield* InstallRepo.createJob(workerId, session.appId, session.userId));
+      (yield* InstallRepo.createJob(
+        workerId,
+        session.appId,
+        session.userId,
+        egsCatalogBuild,
+      ));
     yield* db
       .update(sessions)
       .set({ installJobId: jobId })
@@ -605,8 +619,12 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
 
           // EGS: своя версия сборки на каждом сервере (план «Epic Games
           // Store», задача 10) — установленной считается копия с
-          // `buildId === egs_games.buildVersion` (или `buildVersion` не
-          // задан — тогда годится любая); устаревшая копия — как
+          // `buildId === egs_games.buildVersion` или поставленная под эту же
+          // версию каталога (`egsCatalogBuild`: Legendary ставит последнюю
+          // сборку Epic, она бывает новее каталога до следующей
+          // синхронизации — без этого каждый запуск снова ставил бы задачу
+          // обновления, которой нечего обновлять); `buildVersion` не задан —
+          // годится любая копия. Устаревшая копия — как
           // неустановленная, но сервер с ней занят активной сессией этой же
           // игры прямо сейчас — такой сервер вовсе не годится в этом
           // проходе (копию обновить нельзя, разместить на ней — тоже).
@@ -615,10 +633,12 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
               ? yield* InstallRepo.installedBuilds(session.appId)
               : undefined;
           const egsIsFresh = (id: string) => {
-            const buildId = egsBuilds?.get(id);
+            const copy = egsBuilds?.get(id);
             return (
-              buildId !== undefined &&
-              (egsBuildVersion === null || buildId === egsBuildVersion)
+              copy !== undefined &&
+              (egsBuildVersion === null ||
+                copy.buildId === egsBuildVersion ||
+                copy.egsCatalogBuild === egsBuildVersion)
             );
           };
           const egsIsStale = (id: string) =>
@@ -694,6 +714,7 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
                   session,
                   [reservedOn],
                   [reservedOn],
+                  egsBuildVersion,
                 );
                 if (outcome === undefined) continue;
                 return outcome as Outcome;
@@ -729,7 +750,12 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
           if (egsBuilds !== undefined) {
             const staleWorker = eligible.find(egsIsStale);
             if (staleWorker !== undefined)
-              return (yield* startEgsUpdate(now, session, staleWorker)) as Outcome;
+              return (yield* startEgsUpdate(
+                now,
+                session,
+                staleWorker,
+                egsBuildVersion,
+              )) as Outcome;
           }
 
           // c. Новая копия на свободный сервер с резервом места.
@@ -753,6 +779,7 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
               session,
               [target],
               [target],
+              egsBuildVersion,
             );
             if (outcome === undefined) continue;
             if (outcome._tag === "Installing")
@@ -787,6 +814,7 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
             session,
             eligible,
             gamestores,
+            egsBuildVersion,
           );
           if (outcome === undefined) continue;
           return outcome as Outcome;

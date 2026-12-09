@@ -16,6 +16,7 @@ import {
 } from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import {
+  type AgentReport,
   type AgentRoles,
   epicDisabledReason,
   epicExchangeFailedReason,
@@ -24,7 +25,7 @@ import {
 import { asc, eq } from "drizzle-orm";
 import { Effect, Fiber, Layer, Redacted, References, type Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { AgentHub } from "../src/AgentHub";
+import { AgentHub, type AgentHubEvent } from "../src/AgentHub";
 import { Selectel } from "../src/cloud/Selectel";
 import { EpicTokenError, EpicTokens } from "../src/epic/EpicTokens";
 import { InstallDispatcher } from "../src/InstallDispatcher";
@@ -233,6 +234,23 @@ const onlyJob = () =>
     const [job] = all;
     if (job === undefined) return yield* Effect.die("no job");
     return job;
+  });
+
+/** Отчёт агента `workerId` (как его отдаёт хаб диспетчеру установок). */
+const report = (workerId: string, agentReport: AgentReport): AgentHubEvent => ({
+  _tag: "Report",
+  workerId,
+  report: agentReport,
+});
+
+/** Синхронизация библиотеки записала новую версию сборки `Live` игры. */
+const setCatalogBuild = (appId: number, buildVersion: string) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db
+      .update(egsGames)
+      .set({ buildVersion })
+      .where(eq(egsGames.appId, appId));
   });
 
 /** Отправленные команды установки (без StartSession). */
@@ -911,5 +929,106 @@ describe("egs scheduler: размещение, установка и запус�
           expect(installCommands(fake)).toEqual([]);
         }),
       { u1: "unavailable" },
+    ));
+
+  // Обновление поставило сборку новее той, что знает каталог (Epic выпустил
+  // её после последней синхронизации): копия «устаревшей» не считается — она
+  // поставлена под текущую версию каталога, и следующий запуск идёт без
+  // повторного обновления (раньше — задача обновления на каждый запуск, пока
+  // синхронизация не перепишет `buildVersion`).
+  it("update that installs a build newer than the catalog does not repeat on the next launch", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          const dispatcher = yield* InstallDispatcher;
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "2" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* installOn("gs", EGS_APP, { buildId: "1" });
+          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+
+          yield* Scheduler.tick(t0);
+          const job = yield* onlyJob();
+          yield* dispatcher.tick(at(t0, 1));
+          yield* dispatcher.handle(
+            report("gs", {
+              _tag: "InstallFinished",
+              jobId: job.id,
+              sizeBytes: 10,
+              buildId: "3",
+            }),
+            at(t0, 30),
+          );
+          like(yield* sessionRow("s1"), { state: "queued" });
+
+          yield* Scheduler.tick(at(t0, 31));
+
+          like(yield* sessionRow("s1"), { state: "starting", workerId: "gs" });
+          like(yield* onlyJob(), { id: job.id, state: "done" });
+        }),
+      { u1: "code-u1" },
+    ));
+
+  it("a newer build found by a later sync triggers exactly one update", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          const dispatcher = yield* InstallDispatcher;
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "2" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* installOn("gs", EGS_APP, { buildId: "1" });
+
+          /** Сессия `id` в момент `t`: запуск, (обновление — если нужно), итог, конец сессии. */
+          const launch = (id: string, t: Date, installedBuild: string) =>
+            Effect.gen(function* () {
+              yield* insertSession({ id, userId: "u1", appId: EGS_APP, createdAt: t });
+              yield* Scheduler.tick(t);
+              const row = yield* sessionRow(id);
+              if (row.state === "installing") {
+                yield* dispatcher.tick(at(t, 1));
+                yield* dispatcher.handle(
+                  report("gs", {
+                    _tag: "InstallFinished",
+                    jobId: row.installJobId!,
+                    sizeBytes: 10,
+                    buildId: installedBuild,
+                  }),
+                  at(t, 2),
+                );
+                yield* Scheduler.tick(at(t, 3));
+              }
+              like(yield* sessionRow(id), { state: "starting", workerId: "gs" });
+              const db = yield* Db;
+              yield* db
+                .update(sessions)
+                .set({ state: "ended", slot: null })
+                .where(eq(sessions.id, id));
+            });
+
+          // Обновление поставило «3» при каталоге «2».
+          yield* launch("s1", t0, "3");
+          expect(yield* jobs()).toHaveLength(1);
+          // Повторный запуск — без обновления.
+          yield* launch("s2", at(t0, 10), "unused");
+          expect(yield* jobs()).toHaveLength(1);
+          // Синхронизация увидела ту же «3» — копия свежая.
+          yield* setCatalogBuild(EGS_APP, "3");
+          yield* launch("s3", at(t0, 20), "unused");
+          expect(yield* jobs()).toHaveLength(1);
+          // Синхронизация нашла новую «4» — ровно одно обновление.
+          yield* setCatalogBuild(EGS_APP, "4");
+          yield* launch("s4", at(t0, 30), "4");
+          expect(yield* jobs()).toHaveLength(2);
+          yield* launch("s5", at(t0, 40), "unused");
+          expect(yield* jobs()).toHaveLength(2);
+        }),
+      { u1: "code-u1" },
     ));
 });

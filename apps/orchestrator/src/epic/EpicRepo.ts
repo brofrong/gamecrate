@@ -52,7 +52,12 @@ export interface LinkAccountInput {
  * `epic_accounts_account_id_unique` — проигравшая сторона падает дефектом,
  * повторный запрос увидит уже привязанную строку и вернёт `taken`). Иначе —
  * upsert строки: `state='ok'`, `syncRequestedAt=now` (синхронизация
- * библиотеки просится сразу после привязки/перепривязки).
+ * библиотеки просится сразу после привязки/перепривязки). Перепривязка (у
+ * пользователя уже есть строка — тот же или другой аккаунт Epic): прежний
+ * запечатанный refresh-токен уходит в очередь `epic_revocations` той же
+ * транзакцией — как при отвязке (`EpicLoginRepo.unlink` в API), иначе он
+ * остаётся действующим у Epic. Сам отзыв делает `EpicRunner` с его
+ * повторами (`markRevocationRetry`): неудача отзыва привязку не валит.
  */
 export const linkAccount = (
   userId: string,
@@ -73,6 +78,17 @@ export const linkAccount = (
             ),
           );
         if (owner !== undefined) return "taken" as const;
+        const [previous] = yield* db
+          .select({ accountId: epicAccounts.accountId, sealed: epicAccounts.sealed })
+          .from(epicAccounts)
+          .where(eq(epicAccounts.userId, userId))
+          .for("update");
+        if (previous !== undefined)
+          yield* db.insert(epicRevocations).values({
+            userId,
+            accountId: previous.accountId,
+            sealed: previous.sealed,
+          });
         yield* db
           .insert(epicAccounts)
           .values({
