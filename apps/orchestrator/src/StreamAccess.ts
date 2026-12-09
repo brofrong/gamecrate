@@ -28,11 +28,14 @@ export const sessionAccessChangedChannel = "session_access_changed";
  * Ряды таблицы доступа агенту (`SetStreamAccess.tokens`): владелец всегда
  * `controller`, слот 1, `mkControl` — `true`, только если ни один гость не
  * держит режим мыши/клавиатуры (`session_guests_mk_idx` не даёт держать его
- * больше чем одному гостю одновременно). Гости входят в таблицу только при
+ * больше чем одному гостю одновременно), `kbControl` — всегда `true` (его
+ * клавиатура не делится, а не отключена). Гости входят в таблицу только при
  * действующей ссылке (`shareActive`) — её отзыв оставляет только владельца,
  * ничего не трогая на стороне Selkies до следующего `POST /api/tokens` с этой
- * таблицей. Выгнанных гостей сюда передавать не нужно — `SessionRepo.pendingAccess`
- * их уже не возвращает.
+ * таблицей. Гостевой `kbControl` в таблице — `kbControl || mkControl`:
+ * режим мыши подразумевает клавиатуру (задача 1 «общая клавиатура»), даже
+ * если сам флаг `kbControl` гостя не выставлен. Выгнанных гостей сюда
+ * передавать не нужно — `SessionRepo.pendingAccess` их уже не возвращает.
  */
 export const accessTable = (
   owner: { readonly streamToken: string },
@@ -40,6 +43,7 @@ export const accessTable = (
     readonly streamToken: string;
     readonly slot: number | null;
     readonly mkControl: boolean;
+    readonly kbControl: boolean;
   }>,
   shareActive: boolean,
 ): ReadonlyArray<StreamAccessEntry> => {
@@ -48,6 +52,7 @@ export const accessTable = (
     role: "controller",
     slot: 1,
     mkControl: !guests.some((guest) => guest.mkControl),
+    kbControl: true,
   };
   if (!shareActive) return [ownerEntry];
   return [
@@ -57,6 +62,7 @@ export const accessTable = (
       role: "viewer",
       slot: guest.slot,
       mkControl: guest.mkControl,
+      kbControl: guest.kbControl || guest.mkControl,
     })),
   ];
 };
