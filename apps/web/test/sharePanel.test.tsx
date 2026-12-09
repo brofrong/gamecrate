@@ -7,7 +7,6 @@
 // Компоненты подключаются через настоящий `useShare` — проверяется и проводка до RPC.
 import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import {
-  MAX_GUESTS_ONLINE,
   NoFreeGamepad,
   type ShareGuestRow,
   type ShareOwnerView,
@@ -247,8 +246,7 @@ describe("раздел «Поделиться»", () => {
     }
   });
 
-  it("заголовок «Гости · 3 из 8» (MAX_GUESTS_ONLINE); выгнанные не показываются", () => {
-    expect(MAX_GUESTS_ONLINE).toBe(8);
+  it("заголовок «Гости · 3» (без лимита); выгнанные не показываются", () => {
     const { push } = renderShare(
       shareView({
         guests: [
@@ -259,7 +257,7 @@ describe("раздел «Поделиться»", () => {
         ],
       }),
     );
-    expect(screen.getByText("Гости · 3 из 8")).toBeTruthy();
+    expect(screen.getByText("Гости · 3")).toBeTruthy();
     expect(screen.getAllByRole("listitem")).toHaveLength(4);
 
     // Петю выгнали — сервер больше не присылает его строку.
@@ -273,7 +271,7 @@ describe("раздел «Поделиться»", () => {
       }),
     );
     expect(screen.queryByRole("listitem", { name: "Петя" })).toBeNull();
-    expect(screen.getByText("Гости · 2 из 8")).toBeTruthy();
+    expect(screen.getByText("Гости · 2")).toBeTruthy();
   });
 
   it("гостей нет — без списка гостей", () => {

@@ -5,11 +5,7 @@
 // (забирает только мышь). Пока агент не применил правку (`pending`), на только что нажатой
 // иконке — маленький спиннер. Данные и действия — `ShareController` (`useShare`), сам раздел
 // в RPC не ходит.
-import {
-  MAX_GUESTS_ONLINE,
-  type ShareGuestRow,
-  type ShareOwnerView,
-} from "@cg/rpc";
+import { type ShareGuestRow, type ShareOwnerView } from "@cg/rpc";
 import {
   Check,
   Eye,
@@ -351,9 +347,7 @@ export function SharePanel({ share }: { share: ShareController }) {
 
       {guests.length > 0 && (
         <div className="grid gap-1.5">
-          <span className={note}>
-            Гости · {online} из {MAX_GUESTS_ONLINE}
-          </span>
+          <span className={note}>Гости · {online}</span>
           <ul className="grid gap-1">
             {guests.map((guest) => {
               const mine = (kind: string) => `${guest.id}:${kind}`;

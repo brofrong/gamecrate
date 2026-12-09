@@ -232,7 +232,7 @@ describe("страница гостя /w/$code: вход", () => {
     await renderAt();
     expect(screen.getByRole("button", { name: "Смотреть" })).toBeTruthy();
     expect(guestApiReads).toBe(0);
-    joinAnswer = { status: 409, body: { state: "full" } };
+    joinAnswer = { status: 409, body: { state: "revoked" } };
     await join();
     expect(guestApiReads).toBe(0);
   });
@@ -268,7 +268,6 @@ describe("страница гостя /w/$code: вход", () => {
   for (const [state, text] of [
     ["revoked", "Ссылка больше не действует"],
     ["ended", "Сессия завершена"],
-    ["full", "Все места заняты, попробуйте позже"],
     ["kicked", "Владелец отключил вас от сессии"],
   ] as const) {
     it(`GET: ${state} — «${text}» и ссылка на лендинг витрины`, async () => {
@@ -281,14 +280,7 @@ describe("страница гостя /w/$code: вход", () => {
     });
   }
 
-  it("join: 409 full — «Все места заняты, попробуйте позже»; 403 kicked — «Владелец отключил вас от сессии»", async () => {
-    joinAnswer = { status: 409, body: { state: "full" } };
-    const first = await renderAt();
-    await join();
-    expect(screen.getByText("Все места заняты, попробуйте позже")).toBeTruthy();
-    // Размонтировать, а не чистить `body`: тосты — портал в `body`, React убирает его сам.
-    first.unmount();
-
+  it("join: 403 kicked — «Владелец отключил вас от сессии»", async () => {
     joinAnswer = { status: 403, body: { state: "kicked" } };
     await renderAt();
     await join();

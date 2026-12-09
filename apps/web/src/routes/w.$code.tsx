@@ -14,7 +14,7 @@ import { rootRoute } from "./__root";
 
 /** Ответ `GET /api/share/:code` (`apps/api/src/share/routes.ts`). */
 type ShareInfo = {
-  readonly state: "ok" | "ended" | "revoked" | "full" | "kicked";
+  readonly state: "ok" | "ended" | "revoked" | "kicked";
   readonly game: { readonly title: string; readonly cover: string } | null;
   readonly joined: boolean;
   readonly ownerSessionId?: string;
@@ -26,7 +26,6 @@ type Refusal = Exclude<ShareInfo["state"], "ok">;
 const refusalText: Readonly<Record<Refusal, string>> = {
   revoked: "Ссылка больше не действует",
   ended: "Сессия завершена",
-  full: "Все места заняты, попробуйте позже",
   kicked: "Владелец отключил вас от сессии",
 };
 

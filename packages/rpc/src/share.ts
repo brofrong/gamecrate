@@ -6,12 +6,6 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { AuthMiddleware, Unauthorized } from "./auth";
 import { SessionNotFound, SessionState } from "./session";
 
-/** Максимум одновременно подключённых (online) гостей одной сессии. */
-export const MAX_GUESTS_ONLINE = 8;
-
-/** Максимум различных гостей, зашедших по ссылке за всю сессию (анти-спам). */
-export const MAX_GUEST_JOINS = 50;
-
 /** «Онлайн» — `last_seen_at` моложе этого (мс). */
 export const GUEST_ONLINE_MS = 15_000;
 

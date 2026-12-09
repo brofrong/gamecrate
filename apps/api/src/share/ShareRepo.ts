@@ -11,13 +11,11 @@ import {
   GUEST_ONLINE_MS,
   isSessionId,
   isShareCode,
-  MAX_GUEST_JOINS,
-  MAX_GUESTS_ONLINE,
   type ShareGuestRow,
   type ShareGuestView,
   type ShareOwnerView,
 } from "@cg/rpc";
-import { and, asc, count, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, ne, sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { violatedConstraint } from "../admin/dbErrors";
 import { coverUrl } from "../library/LibraryService";
@@ -556,7 +554,7 @@ export const guestByCookie = (
     return { id: row.id, sessionId: row.sessionId };
   }).pipe(Effect.orDie);
 
-/** Всего гостей (когда-либо зашедших, включая выгнанных) у сессии — лимит {@link MAX_GUEST_JOINS}. */
+/** Всего гостей (когда-либо зашедших, включая выгнанных) у сессии — для имени «Гость N». */
 const totalGuestsOf = (sessionId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -567,35 +565,9 @@ const totalGuestsOf = (sessionId: string) =>
     return row?.n ?? 0;
   });
 
-/** Гостей сессии online (`last_seen_at` моложе {@link GUEST_ONLINE_MS}) — лимит {@link MAX_GUESTS_ONLINE}. */
-const onlineGuestsOf = (sessionId: string, now: Date) =>
-  Effect.gen(function* () {
-    const db = yield* Db;
-    const cutoff = new Date(now.getTime() - GUEST_ONLINE_MS);
-    const [row] = yield* db
-      .select({ n: count() })
-      .from(sessionGuests)
-      .where(
-        and(
-          eq(sessionGuests.sessionId, sessionId),
-          notKicked,
-          gt(sessionGuests.lastSeenAt, cutoff),
-        ),
-      );
-    return row?.n ?? 0;
-  });
-
-/** `join` отклонит нового гостя (не рукопожатие уже вошедшего) — переполнена ли сессия. */
-const capacityExceeded = (sessionId: string) =>
-  Effect.gen(function* () {
-    if ((yield* totalGuestsOf(sessionId)) >= MAX_GUEST_JOINS) return true;
-    const now = yield* DateTime.nowAsDate;
-    return (yield* onlineGuestsOf(sessionId, now)) >= MAX_GUESTS_ONLINE;
-  });
-
 /** Состояние ссылки и сессии — ответ `GET /api/share/:code` (без данных владельца, кроме его id). */
 export type ShareInfo = {
-  readonly state: "ok" | "ended" | "revoked" | "full" | "kicked";
+  readonly state: "ok" | "ended" | "revoked" | "kicked";
   readonly game: { readonly title: string; readonly cover: string } | null;
   readonly joined: boolean;
   readonly ownerSessionId: string | null;
@@ -627,8 +599,8 @@ const isGuestKicked = (guestId: string) =>
  * null`. Сессия нашлась, но терминальна — `ended`. `ownerSessionId` — только
  * когда `userId` совпал с владельцем сессии (ни email, ни имя владельца
  * никогда не возвращаются). Гость этой сессии по cookie — `joined: true`,
- * `kicked`, если выгнан; иначе (новый гость) — `full`, если сессия уже
- * переполнена ({@link capacityExceeded}).
+ * `kicked`, если выгнан; иначе (новый гость) — `ok` (число гостей по ссылке
+ * не ограничено, 2026-12-09).
  */
 export const shareInfo = (
   code: string,
@@ -669,9 +641,8 @@ export const shareInfo = (
         ownerSessionId,
       } as ShareInfo;
     }
-    const full = yield* capacityExceeded(row.id);
     return {
-      state: full ? "full" : "ok",
+      state: "ok",
       game,
       joined: false,
       ownerSessionId,
@@ -691,7 +662,6 @@ export type JoinResult =
     }
   | { readonly _tag: "revoked" }
   | { readonly _tag: "ended" }
-  | { readonly _tag: "full" }
   | { readonly _tag: "kicked" };
 
 /**
@@ -700,12 +670,12 @@ export type JoinResult =
  * синхронизирует конкурентные входы той же сессии. Живая (не выгнанная)
  * cookie этой же сессии — повторный вход: тот же `sessionId`, новой строки
  * нет, секрет — тот же, что принесла cookie (новый не заводится). Выгнанная
- * cookie этой сессии — `kicked`. Иначе — новый гость: лимиты
- * ({@link capacityExceeded}) — `full`; имя — обрезка до
- * {@link GUEST_NAME_MAX} или, если пустое, «Гость N» по номеру входа; новый
- * секрет ({@link newGuestSecret}, в базе — только его `sha256Hex`) и
- * собственный токен Selkies ({@link newStreamToken}); `access_version +1`
- * (как любая правка состава гостей, см. `bumpAccessVersion`).
+ * cookie этой сессии — `kicked`. Иначе — новый гость (число гостей по ссылке
+ * не ограничено, 2026-12-09): имя — обрезка до {@link GUEST_NAME_MAX} или,
+ * если пустое, «Гость N» по номеру входа; новый секрет ({@link
+ * newGuestSecret}, в базе — только его `sha256Hex`) и собственный токен
+ * Selkies ({@link newStreamToken}); `access_version +1` (как любая правка
+ * состава гостей, см. `bumpAccessVersion`).
  */
 export const join = (
   code: string,
@@ -739,9 +709,6 @@ export const join = (
             };
           }
         }
-
-        if (yield* capacityExceeded(session.id))
-          return { _tag: "full" as const };
 
         const joinedSoFar = yield* totalGuestsOf(session.id);
         const trimmed = name.trim();
