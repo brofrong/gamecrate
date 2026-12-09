@@ -414,6 +414,24 @@ export const GameEnd = Schema.Literals([
 export type GameEnd = typeof GameEnd.Type;
 
 /**
+ * Почему закончилась игра, когда это важно показать игроку (`GameState.endReason`):
+ * `epicLogin` — лаунчер EGS-игры (`cg-egs-launch`) не вошёл в Epic Games кодом
+ * обмена и вышел с кодом 3. Отдельное поле, а не новое значение `GameEnd`:
+ * старый оркестратор не декодировал бы весь отчёт с неизвестным `end`, а
+ * лишнее необязательное поле он просто не читает.
+ */
+export const GameEndReason = Schema.Literals(["epicLogin"]);
+export type GameEndReason = typeof GameEndReason.Type;
+
+/**
+ * Причина окончания сессии, когда лаунчер EGS-игры не вошёл в Epic Games
+ * (`GameEndReason` `epicLogin`): оркестратор пишет её в `failReason`, сайт
+ * показывает игроку как есть.
+ */
+export const epicSessionLoginReason =
+  "Не удалось войти в Epic Games. Попробуйте запустить игру ещё раз; если не поможет — заново привяжите Epic в профиле.";
+
+/**
  * Причина `Failed` сессии, когда её контейнер неожиданно пропал или
  * остановился (`failReasons.containerGone` агента): оркестратор пишет такой
  * сессии `game_end = crash` (спека 2026-10-29 §4.2).
@@ -443,12 +461,14 @@ export const AgentReport = Schema.Union([
   /**
    * Процесс игры запущен/завершился. `end` — при `running: false`: чем
    * закончилась игра (код выхода из обёртки `cg-game-exit`); нет поля —
-   * старый агент.
+   * старый агент. `endReason` — особая причина выхода (`GameEndReason`); нет
+   * поля — обычный выход (или старый агент).
    */
   Schema.TaggedStruct("GameState", {
     sessionId: Schema.String,
     running: Schema.Boolean,
     end: Schema.optional(GameEnd),
+    endReason: Schema.optional(GameEndReason),
   }),
   Schema.TaggedStruct("Heartbeat", { sessionIds: Schema.Array(Schema.String) }),
   /**

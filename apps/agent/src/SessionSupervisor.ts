@@ -18,6 +18,7 @@ import {
   defaultSessionSettings,
   type EgsLaunch,
   type GameEnd,
+  type GameEndReason,
   OwnGamePackage,
   type ProfileRef,
   type RunningSession,
@@ -538,6 +539,19 @@ export const parseGameExit = (
   if (n === 0) return "quit";
   return n >= 129 && n <= 192 ? "crash" : "error";
 };
+
+/**
+ * Код выхода `cg-egs-launch`, когда Legendary не вошёл в Epic Games кодом обмена
+ * (код пуст или вход не удался, контракт образа).
+ */
+const EGS_LOGIN_EXIT_CODE = 3;
+
+/**
+ * Строка `cg-game-exit` EGS-игры → особая причина выхода: `code 3` —
+ * `epicLogin` (вход в Epic внутри сессии не удался); иначе причины нет.
+ */
+export const parseEgsExitReason = (text: string): GameEndReason | undefined =>
+  text.trim() === `code ${EGS_LOGIN_EXIT_CODE}` ? "epicLogin" : undefined;
 
 /** Порядок этапов: отчёт только о более позднем, чем уже отправленный. */
 const stageRank = (stage: SessionStage | undefined) =>
@@ -1207,13 +1221,25 @@ const make = Effect.gen(function* () {
       }
     });
 
-  /** Чем закончилась игра: файл `cg-game-exit`; нет или не прочитался — `unknown`. */
-  const gameEnd = (session: Session) =>
+  /**
+   * Чем закончилась игра: файл `cg-game-exit`; нет или не прочитался —
+   * `unknown`. У EGS-игры ещё и особая причина (`parseEgsExitReason`).
+   */
+  const gameEnd = (
+    session: Session,
+  ): Effect.Effect<{ end: GameEnd; endReason?: GameEndReason }> =>
     exec(session, commands.gameExit).pipe(
-      Effect.map(({ exitCode, stdout }) =>
-        exitCode === 0 ? parseGameExit(stdout) : "unknown",
-      ),
-      Effect.orElseSucceed(() => "unknown" as const),
+      Effect.map(({ exitCode, stdout }) => {
+        if (exitCode !== 0) return { end: "unknown" as const };
+        const endReason = isEgs(session)
+          ? parseEgsExitReason(stdout)
+          : undefined;
+        return {
+          end: parseGameExit(stdout),
+          ...(endReason !== undefined ? { endReason } : {}),
+        };
+      }),
+      Effect.orElseSucceed(() => ({ end: "unknown" as const })),
     );
 
   /**
@@ -1260,7 +1286,7 @@ const make = Effect.gen(function* () {
                   _tag: "GameState",
                   sessionId: session.sessionId,
                   running: alive,
-                  ...(end !== undefined ? { end } : {}),
+                  ...end,
                 }),
               );
             }),
