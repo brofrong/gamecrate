@@ -95,7 +95,9 @@ function FilterSheetContent({
           <h2 className="text-lg font-bold text-[#eef1ff]">Фильтры</h2>
           <button
             type="button"
-            onClick={() => setDraft(DEFAULT_FILTERS)}
+            onClick={() =>
+              setDraft((prev) => ({ ...DEFAULT_FILTERS, store: prev.store }))
+            }
             className="text-sm font-semibold text-brand-accent"
           >
             Сбросить

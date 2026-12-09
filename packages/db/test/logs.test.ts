@@ -6,6 +6,7 @@ import {
   deleteInBatches,
   insertBootLines,
   insertLogs,
+  LOG_ROW_OVERHEAD_BYTES,
   type LogRow,
   logs,
   pruneLogs,
@@ -391,11 +392,20 @@ describe("logs", () => {
       }),
     ));
 
+  it("LOG_ROW_OVERHEAD_BYTES — измеренный оверхед строки, а не старая оценка в 150 байт", () => {
+    // Прод-замер 2026-12-09: 5 742 592 Б на 16 815 строк ≈ 341 Б/строку
+    // целиком (с индексами), из них текст сообщения и `fields` — в среднем
+    // 86 Б, то есть оверхед ≈ 255 Б. Старая константа 150 занижала его
+    // почти вдвое, слишком большая — чистила бы таблицу задолго до лимита.
+    expect(LOG_ROW_OVERHEAD_BYTES).toBeGreaterThanOrEqual(240);
+    expect(LOG_ROW_OVERHEAD_BYTES).toBeLessThanOrEqual(280);
+  });
+
   it("pruneLogsBySize deletes oldest container rows first", () =>
     run(
       Effect.gen(function* () {
-        // Сообщение 850 байт + 150 служебных = 1000 байт на строку (формула
-        // `pruneLogsBySize`, без `fields`).
+        // Сообщение 850 байт плюс оверхед `LOG_ROW_OVERHEAD_BYTES` — формула
+        // `pruneLogsBySize`, без `fields`.
         const msg = "x".repeat(850);
         const containerRows = Array.from({ length: 10 }, (_, i) => ({
           at: new Date(BASE.getTime() - hours(15 - i)),

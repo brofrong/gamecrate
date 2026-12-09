@@ -111,6 +111,11 @@ function GroupItem({ group }: { group: LoadingGroup }) {
             сейчас
           </span>
         )}
+        {group.status === "done" && group.duration !== null && (
+          <span className="text-sm text-brand-text/60 tabular-nums">
+            {group.duration}
+          </span>
+        )}
         {group.status === "next" && (
           <ChevronRight aria-hidden className="size-4 text-brand-text/40" />
         )}
