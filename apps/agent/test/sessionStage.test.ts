@@ -643,5 +643,74 @@ describe("cg-session-stage", () => {
         exitCode: 0,
       });
     });
+
+    it("gives up the dialog search after an overall deadline, well before many slow per-window checks would add up (Review F6)", () => {
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      // Много потомков клиента Steam, каждый с медленным (но не зависающим — короче
+      // x11_timeout_sec) `xdotool search`: без общего дедлайна их кумулятивное время заметно
+      // превысило бы dialog_deadline_sec (4 с) — 15 потомков × 0.5 с ≈ 7.5 с.
+      const descendants = Array.from({ length: 15 }, (_, i) => `71${10 + i}`);
+      setChildren(CLIENT_PID, descendants);
+      writeExecutable(
+        join(bin, "xdotool"),
+        `#!/bin/bash
+set -u
+dir="\${FAKE_XDOTOOL_DIR:?}"
+[ -n "\${DISPLAY:-}" ] || exit 1
+cmd="$1"
+shift
+case "\${cmd}" in
+  search)
+    sleep 0.5
+    mode=""
+    value=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --onlyvisible) ;;
+        --class)
+          shift
+          mode=class
+          value="$1"
+          ;;
+        --pid)
+          shift
+          mode=pid
+          value="$1"
+          ;;
+      esac
+      shift
+    done
+    safe=$(printf '%s' "\${value}" | tr -c 'A-Za-z0-9_' '_')
+    f="\${dir}/\${mode}-\${safe}"
+    [ -s "\${f}" ] && cat "\${f}"
+    exit 0
+    ;;
+  getwindowname)
+    winid="$1"
+    f="\${dir}/getwindowname-\${winid}"
+    [ -f "\${f}" ] || exit 1
+    cat "\${f}"
+    exit 0
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+`,
+      );
+
+      const start = Date.now();
+      const result = stage();
+      const elapsedMs = Date.now() - start;
+
+      // Ни одно окно не совпадает (файлов xdotool для этих pid нет) — строки `dialog` не будет
+      // ни с дедлайном, ни без него; разница видна только по времени.
+      expect(result).toEqual({ stdout: "steam", exitCode: 0 });
+      // С дедлайном — около 4 с (SECONDS считает целыми секундами, так что чуть меньше —
+      // не ошибка); без него — ~7.5 с (15 потомков × 0.5 с).
+      expect(elapsedMs).toBeGreaterThanOrEqual(3000);
+      expect(elapsedMs).toBeLessThan(6000);
+    }, 20_000);
   });
 });

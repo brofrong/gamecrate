@@ -74,6 +74,13 @@ set -u
 
 proc_root="${CG_STAGE_PROC:-/proc}"
 x11_timeout_sec=1
+# Общий лимит на весь поиск диалога Steam (steam_dialog_title), не на отдельные xdotool/xwininfo:
+# каждый вызов и так ограничен x11_timeout_sec, но потомков клиента Steam и их окон может быть
+# много, и кумулятивное время (по ≤1 с на вызов) может растянуться дальше 10 с, которые агент
+# готов ждать ответ скрипта целиком (STAGE_CHECK_TIMEOUT, SessionSupervisor.ts) — опрос раз в 2 с
+# тогда начал бы отставать. Истёк срок — строку `dialog` просто не печатаем (как и «не нашли»),
+# первая строка (этап) уже напечатана до вызова steam_dialog_title и не страдает.
+dialog_deadline_sec=4
 
 # Все потомки pid, не только прямые дети: окно игры может принадлежать процессу через несколько
 # уровней (reaper → Steam Linux Runtime → … → Proton/Wine; для своей игры — обёртка → run → игра).
@@ -293,6 +300,10 @@ is_dialog_title_ignored() {
 # не падение (как и остальные проверки окон в этом скрипте).
 steam_dialog_title() {
   local reaper="$1" client exclude pid win title clean
+  # `SECONDS` — секундный builtin bash, считает с момента старта интерпретатора (запускаем
+  # скрипт заново при каждом опросе, так что отсчёт всегда от 0); точности меньше секунды нет,
+  # но дедлайн в 4 с — грубая защита от кумулятивных таймаутов, а не точный таймер.
+  local deadline_hit=0
 
   client="$(client_pid)"
   [ -n "${client}" ] || return 0
@@ -305,6 +316,11 @@ $(descendants "${reaper}")"
   fi
 
   for pid in "${client}" $(descendants "${client}"); do
+    if [ "${SECONDS}" -ge "${dialog_deadline_sec}" ]; then
+      deadline_hit=1
+      break
+    fi
+
     case "
 ${exclude}
 " in
@@ -315,6 +331,10 @@ ${pid}
 
     for win in $(timeout "${x11_timeout_sec}" xdotool search --onlyvisible --pid \
       "${pid}" 2>/dev/null); do
+      if [ "${SECONDS}" -ge "${dialog_deadline_sec}" ]; then
+        deadline_hit=1
+        break
+      fi
       window_big_enough "${win}" || continue
       title=$(timeout "${x11_timeout_sec}" xdotool getwindowname "${win}" 2>/dev/null) || continue
       clean=$(sanitize_dialog_title "${title}")
@@ -322,6 +342,7 @@ ${pid}
       printf '%s' "${clean}"
       return 0
     done
+    [ "${deadline_hit}" -eq 1 ] && break
   done
   return 0
 }
