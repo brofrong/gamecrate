@@ -1,5 +1,5 @@
-// Раздел «Поделиться» владельца (спека «Ссылка на сессию» §7): ссылка и копирование, гости с
-// правами (смотреть / геймпад / клавиатура и мышь), выгнать, отозвать, спиннер до применения,
+// Раздел «Поделиться» владельца (спека «Ссылка на сессию» §7): «Скопировать ссылку» (сам адрес
+// не показан), гости с правами (смотреть / геймпад / клавиатура и мышь), выгнать, спиннер до применения,
 // тост о новом госте и плашка «Вернуть себе» поверх стрима.
 //
 // `../src/rpc` открывает реальный WebSocket, поэтому подменяется целиком через `mock.module`
@@ -44,14 +44,16 @@ const mutation = (rpc: string) =>
       fails.delete(rpc);
       return Effect.fail(error);
     }
-    return Effect.succeed(undefined);
+    return Effect.succeed(rpc === "share.create" ? { code: createdCode } : undefined);
   });
+
+/** Код, который «заводит» `share.create` в тестах. */
+const createdCode = "m4n8pz";
 
 mock.module("../src/rpc", () => ({
   ...rpcStub(),
   shareWatchAtom,
   shareCreateAtom: mutation("share.create"),
-  shareRevokeAtom: mutation("share.revoke"),
   shareSetGuestAtom: mutation("share.setGuest"),
   shareKickAtom: mutation("share.kick"),
   shareTakeBackAtom: mutation("share.takeBackInput"),
@@ -74,7 +76,7 @@ const guest = (
 const shareView = (patch: Partial<ShareOwnerView> = {}): ShareOwnerView => ({
   canShare: true,
   unavailable: null,
-  code: "k3F9xQ2aB7cD",
+  code: "k3f9qa",
   guests: [],
   pending: false,
   ...patch,
@@ -135,18 +137,110 @@ beforeEach(() => {
 });
 
 describe("раздел «Поделиться»", () => {
-  it("ссылки нет — «Создать ссылку» и «Друзья смогут смотреть или играть вместе с вами», клик → share.create", async () => {
-    renderShare(shareView({ code: null }));
+  it("ссылка есть — адрес не показан, одна кнопка «Скопировать ссылку» и подсказка; клик → writeText(location.origin + /w/<код>), «Скопировано»", async () => {
+    const link = `${window.location.origin}/w/k3f9qa`;
+    const writeText = mock((_text: string) => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    renderShare(shareView());
+    expect(screen.queryByText(link)).toBeNull();
     expect(
-      screen.getByText("Друзья смогут смотреть или играть вместе с вами"),
+      screen.getByText(
+        "Отправьте ссылку другу: он сможет смотреть или играть вместе с вами, регистрация не нужна.",
+      ),
     ).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Отозвать ссылку" }),
     ).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Создать ссылку" }));
-    await waitFor(() =>
-      expect(calls).toEqual([{ rpc: "share.create", payload: { sessionId } }]),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Скопировать ссылку" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(link));
+    expect(
+      await screen.findByRole("button", { name: "Скопировано" }),
+    ).toBeTruthy();
+    expect(calls).toEqual([]);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("ссылки нет — первый клик заводит её (share.create) и кладёт адрес в буфер через ClipboardItem в том же жесте", async () => {
+    const link = `${window.location.origin}/w/${createdCode}`;
+    const written: Array<Promise<Blob>> = [];
+    class FakeClipboardItem {
+      constructor(items: Record<string, Promise<Blob>>) {
+        written.push(items["text/plain"] as Promise<Blob>);
+      }
+    }
+    const saved = (globalThis as { ClipboardItem?: unknown }).ClipboardItem;
+    (globalThis as { ClipboardItem?: unknown }).ClipboardItem =
+      FakeClipboardItem;
+    const writeText = mock((_text: string) => Promise.resolve());
+    const write = mock(async (_items: unknown[]) => {
+      await written.at(-1);
+    });
+    Object.defineProperty(navigator, "clipboard", {
+      value: { write, writeText },
+      configurable: true,
+    });
+    try {
+      renderShare(shareView({ code: null }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Скопировать ссылку" }),
+      );
+      // `write` вызван сразу, ещё до ответа сервера: жест пользователя не потерян.
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(
+        await screen.findByRole("button", { name: "Скопировано" }),
+      ).toBeTruthy();
+      expect(calls).toEqual([{ rpc: "share.create", payload: { sessionId } }]);
+      expect(await (await (written[0] as Promise<Blob>)).text()).toBe(link);
+      expect(writeText).not.toHaveBeenCalled();
+    } finally {
+      (globalThis as { ClipboardItem?: unknown }).ClipboardItem = saved;
+    }
+  });
+
+  it("ссылки нет, браузер без ClipboardItem — share.create, затем writeText с новым адресом; отказ create — тост, без поля", async () => {
+    const saved = (globalThis as { ClipboardItem?: unknown }).ClipboardItem;
+    (globalThis as { ClipboardItem?: unknown }).ClipboardItem = undefined;
+    const writeText = mock((_text: string) => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const toastError = spyOn(toast, "error").mockImplementation(() => 0);
+    try {
+      const shown = renderShare(shareView({ code: null }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Скопировать ссылку" }),
+      );
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(
+          `${window.location.origin}/w/${createdCode}`,
+        ),
+      );
+      expect(
+        await screen.findByRole("button", { name: "Скопировано" }),
+      ).toBeTruthy();
+      shown.unmount();
+
+      fails.set("share.create", { _tag: "ShareUnavailable" });
+      renderShare(shareView({ code: null }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Скопировать ссылку" }),
+      );
+      await waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith(
+          "Не получилось. Попробуйте ещё раз.",
+        ),
+      );
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Скопировано" })).toBeNull();
+    } finally {
+      toastError.mockRestore();
+      (globalThis as { ClipboardItem?: unknown }).ClipboardItem = saved;
+    }
   });
 
   it("заголовок «Гости · 3 из 8» (MAX_GUESTS_ONLINE); выгнанные не показываются", () => {
@@ -184,39 +278,8 @@ describe("раздел «Поделиться»", () => {
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
   });
 
-  it("после отзыва — кнопка «Новая ссылка» → share.create", async () => {
-    const { push } = renderShare(shareView());
-    fireEvent.click(screen.getByRole("button", { name: "Отозвать ссылку" }));
-    await waitFor(() =>
-      expect(calls).toEqual([{ rpc: "share.revoke", payload: { sessionId } }]),
-    );
-    push(shareView({ code: null }));
-    expect(screen.queryByRole("button", { name: "Создать ссылку" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Новая ссылка" }));
-    await waitFor(() =>
-      expect(calls.at(-1)).toEqual({
-        rpc: "share.create",
-        payload: { sessionId },
-      }),
-    );
-  });
-
-  it("ссылка — location.origin + /w/<код>; «Копировать» → navigator.clipboard.writeText; отказ — выделенное поле", async () => {
-    const link = `${window.location.origin}/w/k3F9xQ2aB7cD`;
-    const writeText = mock((_text: string) => Promise.resolve());
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText },
-      configurable: true,
-    });
-    const shown = renderShare(shareView());
-    expect(screen.getByText(link)).toBeTruthy();
-    expect(
-      screen.getByText("Гость откроет ссылку без регистрации."),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Копировать" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(link));
-    expect(screen.queryByRole("textbox")).toBeNull();
-    shown.unmount();
+  it("буфер обмена отказал или его нет — адрес в выделенном поле", async () => {
+    const link = `${window.location.origin}/w/k3f9qa`;
 
     // Буфер обмена отказал — адрес в поле, выделен: скопировать руками.
     Object.defineProperty(navigator, "clipboard", {
@@ -224,7 +287,7 @@ describe("раздел «Поделиться»", () => {
       configurable: true,
     });
     renderShare(shareView());
-    fireEvent.click(screen.getByRole("button", { name: "Копировать" }));
+    fireEvent.click(screen.getByRole("button", { name: "Скопировать ссылку" }));
     const field = (await screen.findByRole("textbox")) as HTMLInputElement;
     expect(field.value).toBe(link);
     await waitFor(() => {
@@ -237,7 +300,7 @@ describe("раздел «Поделиться»", () => {
       value: undefined,
       configurable: true,
     });
-    fireEvent.click(screen.getByRole("button", { name: "Копировать" }));
+    fireEvent.click(screen.getByRole("button", { name: "Скопировать ссылку" }));
     expect(
       ((await screen.findByRole("textbox")) as HTMLInputElement).value,
     ).toBe(link);
@@ -347,20 +410,13 @@ describe("раздел «Поделиться»", () => {
     }
   });
 
-  it("✕ → share.kick; «Отозвать ссылку» → share.revoke", async () => {
+  it("✕ → share.kick", async () => {
     renderShare(shareView({ guests: [guest({ id: "g1", name: "Вася" })] }));
     fireEvent.click(rowButton("Вася", "Отключить Вася"));
     await waitFor(() =>
       expect(calls).toEqual([
         { rpc: "share.kick", payload: { guestId: "g1" } },
       ]),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Отозвать ссылку" }));
-    await waitFor(() =>
-      expect(calls.at(-1)).toEqual({
-        rpc: "share.revoke",
-        payload: { sessionId },
-      }),
     );
   });
 
@@ -371,10 +427,14 @@ describe("раздел «Поделиться»", () => {
     expect(
       screen.getByText("Для этой сессии недоступно: запустите игру заново"),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Создать ссылку" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Скопировать ссылку" }),
+    ).toBeNull();
     push(shareView({ canShare: false, unavailable: "old_server", code: null }));
     expect(screen.getByText("Сервер ещё не обновлён")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Создать ссылку" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Скопировать ссылку" }),
+    ).toBeNull();
   });
 
   it("pending — спиннер на нажатой иконке", async () => {

@@ -153,11 +153,8 @@ export const shareWatchAtom = Atom.family((sessionId: string) =>
   ),
 );
 
-/** Завести ссылку («Создать ссылку», «Новая ссылка»). */
+/** Завести ссылку (первое «Скопировать ссылку»). */
 export const shareCreateAtom = Api.mutation("share.create");
-
-/** Отозвать ссылку: код сбрасывается, все гости выгнаны. */
-export const shareRevokeAtom = Api.mutation("share.revoke");
 
 /** Права гостя: геймпад и/или клавиатура с мышью. */
 export const shareSetGuestAtom = Api.mutation("share.setGuest");

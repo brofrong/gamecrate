@@ -417,9 +417,7 @@ describe("session menu", () => {
         guests: [],
         pending: false,
       },
-      revoked: false,
-      create: noop,
-      revoke: noop,
+      create: () => Promise.resolve(null),
       setGuest: noop,
       kick: noop,
       takeBack: noop,
@@ -435,7 +433,9 @@ describe("session menu", () => {
       heading.compareDocumentPosition(endGame) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Создать ссылку" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Скопировать ссылку" }),
+    ).toBeTruthy();
   });
 
   it("без share раздела «Поделиться» нет", async () => {

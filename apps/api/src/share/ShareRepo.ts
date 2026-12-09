@@ -184,9 +184,10 @@ const bumpAccessVersion = (sessionId: string) =>
 /**
  * Завести (или вернуть уже заведённый) код ссылки. Недоступно сейчас
  * (`unavailableReasonOf`) — `ShareUnavailable`; уже есть код — отдаём его же,
- * без новой версии (повторное «Поделиться» — не правка доступа). Новый код —
- * {@link newShareCode}, коллизия (62^12 — исключительно редкая, но код виден
- * в адресе ссылки, а не угадывается) ловится на самой записи и код
+ * без новой версии (повторное «Поделиться» — не правка доступа). Код старого
+ * формата (12 символов base62, до rc.25) `shareInfo` уже не примет — такой
+ * заменяем новым, как если бы кода не было. Новый код — {@link newShareCode},
+ * коллизия (31^6 ≈ 887 млн — редкая) ловится на самой записи и код
  * перегенерируется — до 5 попыток.
  */
 export const createLink = (
@@ -211,7 +212,7 @@ export const createLink = (
         const reason = unavailableReasonOf(row);
         if (reason !== null)
           return { _tag: "ShareUnavailable" as const, reason };
-        if (row.shareCode !== null)
+        if (row.shareCode !== null && isShareCode(row.shareCode))
           return { _tag: "ok" as const, code: row.shareCode };
 
         for (let attempt = 0; attempt < 5; attempt++) {
@@ -571,7 +572,7 @@ const isGuestKicked = (guestId: string) =>
 /**
  * Состояние ссылки `code` для запроса (`userId` — Better Auth, если вошёл;
  * `cookie` — его `cg_guest`, если уже заходил по этой или другой ссылке).
- * Код не базовый62/12 символов, или такой сессии нет (включая отозванный —
+ * Код не из 6 символов `SHARE_CODE_ALPHABET`, или такой сессии нет (включая отозванный —
  * `share_code` после отзыва не хранится, см. `revoke`) — `revoked`, `game:
  * null`. Сессия нашлась, но терминальна — `ended`. `ownerSessionId` — только
  * когда `userId` совпал с владельцем сессии (ни email, ни имя владельца

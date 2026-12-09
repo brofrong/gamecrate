@@ -1,10 +1,19 @@
-// Раздел «Поделиться» в меню сессии (спека «Ссылка на сессию» §7): ссылка `/w/<код>` с
-// «Копировать», гости с правами (👁 только смотреть / 🎮 геймпад с номером места / ⌨️🖱
-// клавиатура и мышь), ✕ — выгнать, «Вернуть себе», «Отозвать ссылку». Пока агент не применил
+// Раздел «Поделиться» в меню сессии (спека «Ссылка на сессию» §7): кнопка «Скопировать
+// ссылку» `/w/<код>` (сам адрес не показываем) с подсказкой, гости с правами (👁 только
+// смотреть / 🎮 геймпад с номером места / ⌨️🖱 клавиатура и мышь), ✕ — выгнать, «Вернуть себе». Пока агент не применил
 // правку (`pending`), на только что нажатой иконке — маленький спиннер. Данные и действия —
 // `ShareController` (`useShare`), сам раздел в RPC не ходит.
 import { MAX_GUESTS_ONLINE, type ShareGuestRow } from "@cg/rpc";
-import { Eye, Gamepad2, Keyboard, LoaderCircle, Mouse, X } from "lucide-react";
+import {
+  Check,
+  Eye,
+  Gamepad2,
+  Keyboard,
+  Link2,
+  LoaderCircle,
+  Mouse,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -150,9 +159,27 @@ function GuestRow({
   );
 }
 
-/** Ссылка гостя и «Копировать»; буфер обмена отказал или его нет — адрес в поле, выделен. */
-function LinkRow({ link }: { link: string }) {
+/** Адрес гостевой страницы для кода ссылки. */
+const linkOf = (code: string) => `${window.location.origin}/w/${code}`;
+
+/** Создание ссылки не удалось — тост уже показал `create`, поле с адресом не нужно. */
+class CreateFailed extends Error {}
+
+/**
+ * Единственная кнопка ссылки: адрес на экране не показываем, только копируем. Ссылки ещё
+ * нет — первый клик заводит её (`create`) и кладёт в буфер в том же жесте: обещание адреса
+ * уходит в `ClipboardItem`, иначе Safari отказал бы в записи после ответа сервера. Получилось —
+ * галочка с анимацией и «Скопировано»; буфер отказал или его нет — адрес в поле, выделен.
+ */
+function CopyLinkButton({
+  code,
+  create,
+}: {
+  code: string | null;
+  create: ShareController["create"];
+}) {
   const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
   // Растёт с каждым отказом буфера: поле показано и выделяется заново на каждый клик.
   const [manual, setManual] = useState(0);
   const field = useRef<HTMLInputElement>(null);
@@ -167,43 +194,84 @@ function LinkRow({ link }: { link: string }) {
     if (manual > 0) field.current?.select();
   }, [manual]);
 
+  /** Записать адрес в буфер; `code === null` — сначала завести ссылку. */
+  const write = async () => {
+    // Нет `navigator.clipboard` (страница не по HTTPS) — TypeError, как и отказ.
+    if (code !== null) return navigator.clipboard.writeText(linkOf(code));
+    const link = create().then((created) => {
+      if (created === null) throw new CreateFailed();
+      return linkOf(created);
+    });
+    if (typeof ClipboardItem !== "undefined") {
+      try {
+        const blob = link.then(
+          (text) => new Blob([text], { type: "text/plain" }),
+        );
+        return await navigator.clipboard.write([
+          new ClipboardItem({ "text/plain": blob }),
+        ]);
+      } catch (error) {
+        if (error instanceof CreateFailed) throw error;
+        // Браузер без обещаний в `ClipboardItem` — пробуем обычной записью ниже.
+      }
+    }
+    return navigator.clipboard.writeText(await link);
+  };
+
   const copy = async () => {
+    setBusy(true);
     try {
-      // Нет `navigator.clipboard` (страница не по HTTPS) — TypeError, как и отказ.
-      await navigator.clipboard.writeText(link);
+      await write();
       setCopied(true);
-    } catch {
-      setManual((n) => n + 1);
+    } catch (error) {
+      if (!(error instanceof CreateFailed)) setManual((n) => n + 1);
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
-    <div className="flex items-center gap-2">
-      {manual > 0 ? (
+    <div className="grid gap-2">
+      <Button
+        variant="secondary"
+        className="w-full"
+        disabled={busy}
+        onClick={() => void copy()}
+      >
+        {copied ? (
+          <span
+            key="copied"
+            className="inline-flex items-center gap-2 animate-in fade-in-0 zoom-in-90 duration-200"
+          >
+            <span className="inline-flex size-5 items-center justify-center rounded-full bg-brand-cyan/20 text-brand-cyan animate-in zoom-in-50 duration-300">
+              <Check className="size-3.5" strokeWidth={3} />
+            </span>
+            Скопировано
+          </span>
+        ) : (
+          <span
+            key="copy"
+            className="inline-flex items-center gap-2 animate-in fade-in-0 duration-200"
+          >
+            {busy ? (
+              <LoaderCircle className="animate-spin" />
+            ) : (
+              <Link2 />
+            )}
+            Скопировать ссылку
+          </span>
+        )}
+      </Button>
+      {manual > 0 && code !== null && (
         <input
           ref={field}
           readOnly
-          value={link}
+          value={linkOf(code)}
           aria-label="Ссылка"
           onFocus={(event) => event.currentTarget.select()}
-          className="h-8 min-w-0 flex-1 rounded-md border bg-transparent px-2 font-mono text-xs"
+          className="h-8 min-w-0 rounded-md border bg-transparent px-2 font-mono text-xs"
         />
-      ) : (
-        <span
-          className="min-w-0 flex-1 truncate font-mono text-xs"
-          title={link}
-        >
-          {link}
-        </span>
       )}
-      <Button
-        size="sm"
-        variant="secondary"
-        className="shrink-0"
-        onClick={() => void copy()}
-      >
-        {copied ? "Скопировано" : "Копировать"}
-      </Button>
     </div>
   );
 }
@@ -235,21 +303,13 @@ export function SharePanel({ share }: { share: ShareController }) {
 
   return (
     <div className="grid gap-3">
-      {view.code === null ? (
-        <div className="grid gap-2">
-          <Button variant="secondary" className="w-full" onClick={share.create}>
-            {share.revoked ? "Новая ссылка" : "Создать ссылку"}
-          </Button>
-          <p className={note}>
-            Друзья смогут смотреть или играть вместе с вами
-          </p>
-        </div>
-      ) : (
-        <div className="grid gap-1.5">
-          <LinkRow link={`${window.location.origin}/w/${view.code}`} />
-          <p className={note}>Гость откроет ссылку без регистрации.</p>
-        </div>
-      )}
+      <div className="grid gap-1.5">
+        <CopyLinkButton code={view.code} create={share.create} />
+        <p className={note}>
+          Отправьте ссылку другу: он сможет смотреть или играть вместе с вами,
+          регистрация не нужна.
+        </p>
+      </div>
 
       {guests.length > 0 && (
         <div className="grid gap-1.5">
@@ -301,17 +361,6 @@ export function SharePanel({ share }: { share: ShareController }) {
             Вернуть себе
           </Button>
         </div>
-      )}
-
-      {view.code !== null && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="justify-self-start text-muted-foreground"
-          onClick={share.revoke}
-        >
-          Отозвать ссылку
-        </Button>
       )}
     </div>
   );

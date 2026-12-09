@@ -127,7 +127,7 @@ const guestRows = (sessionId: string) =>
   });
 
 describe("share rpc", () => {
-  it("share.create: код из 12 символов base62, повторно тот же; access_version +1 один раз", async () => {
+  it("share.create: код из 6 символов без похожих букв, повторно тот же; access_version +1 один раз", async () => {
     const result = await run(
       Effect.gen(function* () {
         yield* seed;
@@ -143,6 +143,21 @@ describe("share rpc", () => {
     expect(result.second.code).toBe(result.first.code);
     expect(result.row.shareCode).toBe(result.first.code);
     expect(result.row.accessVersion).toBe(1);
+  });
+
+  it("share.create: код старого формата (12 символов) заменяется новым коротким", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        yield* newSession("s1", { shareCode: "k3F9xQ2aB7cD" });
+        const rpc = yield* client;
+        const created = yield* rpc["share.create"]({ sessionId: "s1" });
+        const row = yield* sessionRow("s1");
+        return { created, row };
+      }),
+    );
+    expect(isShareCode(result.created.code)).toBe(true);
+    expect(result.row.shareCode).toBe(result.created.code);
   });
 
   it("share.create в очереди (stream_url null) — можно", async () => {

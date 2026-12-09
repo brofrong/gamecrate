@@ -21,13 +21,22 @@ export const GUEST_COOKIE = "cg_guest";
 /** Максимум символов имени гостя после обрезки пробелов. */
 export const GUEST_NAME_MAX = 24;
 
-/** Длина кода ссылки (`share_code`): 12 символов base62. */
-export const SHARE_CODE_LENGTH = 12;
+/**
+ * Алфавит кода ссылки: строчные буквы и цифры без похожих (0/o, 1/l/i) —
+ * ссылку можно продиктовать. 31 символ.
+ */
+export const SHARE_CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 
-const shareCodePattern = /^[0-9A-Za-z]{12}$/;
+/** Длина кода ссылки (`share_code`): 6 символов, 31⁶ ≈ 887 млн вариантов. */
+export const SHARE_CODE_LENGTH = 6;
 
-/** Формат кода ссылки — 12 символов base62, как заводит `newShareCode()`. */
+const shareCodePattern = /^[2-9a-hjkmnp-z]{6}$/;
+
+/** Формат кода ссылки — как заводит `newShareCode()`. Регистр не важен: см. {@link normalizeShareCode}. */
 export const isShareCode = (s: string): boolean => shareCodePattern.test(s);
+
+/** Код из адреса, набранного руками: без пробелов по краям, в нижнем регистре. */
+export const normalizeShareCode = (s: string): string => s.trim().toLowerCase();
 
 /**
  * Гость в представлении владельца: `slot` — место управления (2–4) или

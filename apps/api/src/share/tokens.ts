@@ -3,7 +3,7 @@
 // только их sha256 (гостя) хранится в БД, см. комментарии у каждой функции.
 import { randomBytes } from "node:crypto";
 import { sha256Hex } from "@cg/db";
-import { SHARE_CODE_LENGTH } from "@cg/rpc";
+import { SHARE_CODE_ALPHABET, SHARE_CODE_LENGTH } from "@cg/rpc";
 
 export { sha256Hex };
 
@@ -25,15 +25,11 @@ export const newStreamToken = (): string =>
 export const newGuestSecret = (): string =>
   randomBytes(32).toString("base64url");
 
-const SHARE_CODE_ALPHABET =
-  "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
 /**
- * Код ссылки (`sessions.share_code`): {@link SHARE_CODE_LENGTH} символов
- * base62 (`isShareCode`, `@cg/rpc`). Отбор без модульного смещения — как
- * `newEnrollCode()` (`packages/db/src/workerTokens.ts`), но со своим
- * алфавитом (62 символа, без исключений — код виден в адресе ссылки, не
- * вводится вручную).
+ * Код ссылки (`sessions.share_code`): {@link SHARE_CODE_LENGTH} символов из
+ * {@link SHARE_CODE_ALPHABET} (`isShareCode`, `@cg/rpc`). Отбор без модульного
+ * смещения — как `newEnrollCode()` (`packages/db/src/workerTokens.ts`).
+ * Подбор кода сдерживает лимит промахов по адресу (`ShareMissLimiter`).
  */
 export const newShareCode = (): string => {
   const limit =

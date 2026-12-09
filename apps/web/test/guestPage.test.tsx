@@ -30,7 +30,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import * as selkiesBridge from "../src/lib/selkiesBridge";
 import { rpcStub } from "./moduleStubs";
 
-const code = "k3F9xQ2aB7cD";
+const code = "k3f9qa";
 const sessionId = "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b";
 
 type Watch = AsyncResult.AsyncResult<ShareGuestView, { readonly _tag: string }>;

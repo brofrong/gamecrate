@@ -6,13 +6,12 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { ShareOwnerView } from "@cg/rpc";
 import { Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import {
   errorTag,
   shareCreateAtom,
   shareKickAtom,
-  shareRevokeAtom,
   shareSetGuestAtom,
   shareTakeBackAtom,
   shareWatchAtom,
@@ -21,10 +20,8 @@ import {
 export type ShareController = {
   /** Последнее значение `share.watch`; `null` — ещё не пришло (или сессии уже нет). */
   readonly view: ShareOwnerView | null;
-  /** Ссылку отозвали на этой странице — кнопка «Новая ссылка» вместо «Создать ссылку». */
-  readonly revoked: boolean;
-  readonly create: () => void;
-  readonly revoke: () => void;
+  /** Завести (или получить уже заведённый) код ссылки; отказ — тост и `null`. */
+  readonly create: () => Promise<string | null>;
   /** Права гостя целиком: геймпад (`gamepad`) и клавиатура с мышью (`mkControl`). */
   readonly setGuest: (
     guestId: string,
@@ -69,27 +66,17 @@ export function useShare(sessionId: string): ShareController {
   useJoinToasts(view);
 
   const create = useAtomSet(shareCreateAtom, { mode: "promiseExit" });
-  const revoke = useAtomSet(shareRevokeAtom, { mode: "promiseExit" });
   const setGuest = useAtomSet(shareSetGuestAtom, { mode: "promiseExit" });
   const kick = useAtomSet(shareKickAtom, { mode: "promiseExit" });
   const takeBack = useAtomSet(shareTakeBackAtom, { mode: "promiseExit" });
-  const [revoked, setRevoked] = useState(false);
-
-  const onCreate = useCallback(() => {
-    void create({ payload: { sessionId } }).then((exit) => {
-      if (Exit.isSuccess(exit)) setRevoked(false);
-      reportFailure(exit);
-    });
-  }, [create, sessionId]);
-
-  // Сразу: поток может прислать `code: null` раньше ответа мутации — без мигания «Создать ссылку».
-  const onRevoke = useCallback(() => {
-    setRevoked(true);
-    void revoke({ payload: { sessionId } }).then((exit) => {
-      if (Exit.isFailure(exit)) setRevoked(false);
-      reportFailure(exit);
-    });
-  }, [revoke, sessionId]);
+  const onCreate = useCallback(
+    () =>
+      create({ payload: { sessionId } }).then((exit) => {
+        reportFailure(exit);
+        return Exit.isSuccess(exit) ? exit.value.code : null;
+      }),
+    [create, sessionId],
+  );
 
   const onSetGuest = useCallback(
     (guestId: string, gamepad: boolean, mkControl: boolean) => {
@@ -114,13 +101,11 @@ export function useShare(sessionId: string): ShareController {
   return useMemo(
     () => ({
       view,
-      revoked,
       create: onCreate,
-      revoke: onRevoke,
       setGuest: onSetGuest,
       kick: onKick,
       takeBack: onTakeBack,
     }),
-    [view, revoked, onCreate, onRevoke, onSetGuest, onKick, onTakeBack],
+    [view, onCreate, onSetGuest, onKick, onTakeBack],
   );
 }

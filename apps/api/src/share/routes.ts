@@ -10,11 +10,13 @@
 // Better Auth cookie совпадает с `userId` сессии); остальным гостям та же
 // ссылка отвечает без этого поля.
 import { Db } from "@cg/db";
+import { normalizeShareCode } from "@cg/rpc";
 import { Effect, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { BetterAuth } from "../auth/auth";
 import { AppConfig, rpcAllowedOrigins } from "../config";
 import { guestSetCookie, parseGuestCookie } from "./guestCookie";
+import { clientIp, makeShareMissLimiter } from "./missLimiter";
 import * as ShareRepo from "./ShareRepo";
 
 const getPath = /^\/api\/share\/([^/?#]+)\/?$/;
@@ -37,7 +39,7 @@ const codeFromUrl = (
   const match = pattern.exec(url.pathname);
   const raw = match?.[1];
   if (raw === undefined) return "";
-  return decodeSegment(raw) ?? "";
+  return normalizeShareCode(decodeSegment(raw) ?? "");
 };
 
 const json = (body: unknown, status: number) =>
@@ -76,14 +78,22 @@ export const ShareRoute = HttpRouter.use((router) =>
     const auth = yield* BetterAuth;
     const allowedOrigins = rpcAllowedOrigins(yield* AppConfig);
     const db = yield* Db;
+    // Подбор короткого кода: адрес с исчерпанным лимитом промахов получает
+    // «ссылка не действует» на любой код, без обращения к базе.
+    const misses = makeShareMissLimiter();
+    const revokedBody = { state: "revoked", game: null, joined: false };
 
     yield* router.add("GET", "/api/share/:code", (request) =>
       Effect.gen(function* () {
+        const ip = clientIp(request.headers);
+        if (misses.blocked(ip)) return json(revokedBody, 200);
         const code = codeFromUrl(request, getPath);
         const cookie = parseGuestCookie(request.headers.cookie ?? null);
         const session = yield* auth.currentUser(request.headers);
         const userId = Option.isSome(session) ? session.value.id : null;
         const info = yield* ShareRepo.shareInfo(code, userId, cookie);
+        // `revoked` — кода нет в базе (отзыв стирает код) или он кривой: промах.
+        if (info.state === "revoked") misses.miss(ip);
         return json(
           {
             state: info.state,
@@ -103,10 +113,13 @@ export const ShareRoute = HttpRouter.use((router) =>
         const origin = request.headers.origin;
         if (origin === undefined || !allowedOrigins.has(origin))
           return HttpServerResponse.text("Forbidden origin", { status: 403 });
+        const ip = clientIp(request.headers);
+        if (misses.blocked(ip)) return json({ state: "revoked" }, 409);
         const code = codeFromUrl(request, joinPath);
         const cookie = parseGuestCookie(request.headers.cookie ?? null);
         const name = yield* readJoinName(request);
         const result = yield* ShareRepo.join(code, name, cookie);
+        if (result._tag === "revoked") misses.miss(ip);
         if (result._tag === "ok")
           return json({ sessionId: result.sessionId }, 200).pipe(
             HttpServerResponse.setHeader(

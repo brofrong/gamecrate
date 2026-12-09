@@ -49,7 +49,6 @@ export const rpcStub = () => ({
   sessionWatchAtom: queryFamily(),
   shareWatchAtom: queryFamily(),
   shareCreateAtom: mutation(),
-  shareRevokeAtom: mutation(),
   shareSetGuestAtom: mutation(),
   shareKickAtom: mutation(),
   shareTakeBackAtom: mutation(),

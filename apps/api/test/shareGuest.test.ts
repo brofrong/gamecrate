@@ -11,6 +11,8 @@ import {
   MAX_GUEST_JOINS,
   MAX_GUESTS_ONLINE,
   ShareGuestRpcs,
+  SHARE_CODE_ALPHABET,
+  SHARE_CODE_LENGTH,
 } from "@cg/rpc";
 import { BunHttpServer } from "@effect/platform-bun";
 import { eq } from "drizzle-orm";
@@ -30,6 +32,7 @@ import { RpcMiddlewares } from "../src/auth/currentUser";
 import { AppConfig } from "../src/config";
 import { SessionEvents } from "../src/session/SessionEvents";
 import { ShareGuestRpcHandlers } from "../src/share/rpc";
+import { SHARE_MISS_LIMIT } from "../src/share/missLimiter";
 import { ShareRoute } from "../src/share/routes";
 
 const player = (id: string): CurrentUserShape => ({
@@ -187,7 +190,16 @@ describe("share guest http", () => {
 
   /** Свежий (`sid`, `code`) на каждый вызов — тесты делят одну базу, но свои сессии. */
   const nextSession = () => `s-${sessionSeq++}`;
-  const nextCode = () => `CODE${String(codeSeq++).padStart(8, "0")}`;
+  /** Свой действующий код (6 символов `SHARE_CODE_ALPHABET`) на каждый вызов. */
+  const nextCode = () => {
+    let n = codeSeq++;
+    let code = "";
+    for (let i = 0; i < SHARE_CODE_LENGTH; i++) {
+      code = SHARE_CODE_ALPHABET[n % SHARE_CODE_ALPHABET.length] + code;
+      n = Math.floor(n / SHARE_CODE_ALPHABET.length);
+    }
+    return code;
+  };
 
   /**
    * Свой владелец на каждый вызов: `sessions_active_user_idx` разрешает не
@@ -248,7 +260,7 @@ describe("share guest http", () => {
     });
 
   it("GET неизвестного и кривого кода — revoked, game null", async () => {
-    const unknown = await get("ZZZZZZZZZZZZ");
+    const unknown = await get("zzzzzz");
     expect(unknown.status).toBe(200);
     expect(await unknown.json()).toEqual({
       state: "revoked",
@@ -263,6 +275,34 @@ describe("share guest http", () => {
       game: null,
       joined: false,
     });
+  });
+
+  it("код в другом регистре и с пробелами по краям — та же ссылка", async () => {
+    const sid = nextSession();
+    const code = nextCode();
+    const ownerId = await run(newOwner());
+    await run(newSession(sid, { shareCode: code, userId: ownerId }));
+
+    const response = await get(encodeURIComponent(` ${code.toUpperCase()} `));
+    expect(((await response.json()) as { state: string }).state).toBe("ok");
+  });
+
+  it(`${SHARE_MISS_LIMIT} промахов с одного адреса — дальше «не действует» даже на верный код; другой адрес — как обычно`, async () => {
+    const sid = nextSession();
+    const code = nextCode();
+    const ownerId = await run(newOwner());
+    await run(newSession(sid, { shareCode: code, userId: ownerId }));
+    const guesser = { "x-real-ip": "203.0.113.7" };
+
+    for (let i = 0; i < SHARE_MISS_LIMIT; i++) await get("zzzzzz", guesser);
+    const hit = await get(code, guesser);
+    expect(((await hit.json()) as { state: string }).state).toBe("revoked");
+    const joined = await join(code, {}, { ...guesser, origin: publicOrigin });
+    expect(joined.status).toBe(409);
+    expect(joined.headers.get("set-cookie")).toBeNull();
+
+    const other = await get(code, { "x-real-ip": "203.0.113.8" });
+    expect(((await other.json()) as { state: string }).state).toBe("ok");
   });
 
   it("GET действующей — ok с title и cover, в ответе нет userId, email, имени владельца", async () => {
