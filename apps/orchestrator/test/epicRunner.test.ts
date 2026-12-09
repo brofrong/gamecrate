@@ -18,7 +18,7 @@ import { TestClock } from "effect/testing";
 import { EpicClient, EpicError, type EpicTokenSet } from "../src/epic/EpicClient";
 import { EpicRunner, MAX_ACTIVE_LOGINS } from "../src/epic/EpicRunner";
 import { EpicTokens } from "../src/epic/EpicTokens";
-import { seal } from "../src/Sealed";
+import { open, seal } from "../src/Sealed";
 import { makeFakeEpicClient } from "./fakeEpicClient";
 import { testSeedKeyBytes } from "./seedKey";
 
@@ -206,6 +206,22 @@ const updateRevocationRaw = (id: string, values: Partial<typeof epicRevocations.
     const db = yield* Db;
     yield* db.update(epicRevocations).set(values).where(eq(epicRevocations.id, id));
   });
+
+/** Все отзывы пользователя в очереди. */
+const revocationsOf = (userId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    return yield* db.select().from(epicRevocations).where(eq(epicRevocations.userId, userId));
+  });
+
+/** Вход по коду устройства, который сразу проходит: Epic выдаёт `tokens`. */
+const instantLogin = (tokens: EpicTokenSet) => ({
+  switchClientToken: () => Effect.succeed(Redacted.make("switch-client-token")),
+  deviceAuthorization: () => Effect.succeed(deviceAuth()),
+  pollDeviceCode: () => Effect.succeed(Redacted.make("switch-access-1")),
+  exchangeCode: () => Effect.succeed(Redacted.make("exchange-1")),
+  launcherTokens: () => Effect.succeed(tokens),
+});
 
 /** Число вызовов метода `name` фейка с первым аргументом — `Redacted`-значением `value` (например,
  * чтобы различить вызов `refresh` для разных пользователей по их refresh-токену). */
@@ -796,6 +812,84 @@ describe("EpicRunner", () => {
           (n) => n >= 2,
           "old retried",
         );
+      }),
+      fake.layer,
+    );
+  });
+
+  it("relink to another Epic account revokes the previously stored token; the new link stands", async () => {
+    const fake = makeFakeEpicClient({
+      ...instantLogin(tokenSet({ accountId: "epic-new", refreshToken: Redacted.make("refresh-new") })),
+      refresh: (token) =>
+        Redacted.value(token) === "refresh-old"
+          ? Effect.succeed(tokenSet({ accessToken: Redacted.make("access-old") }))
+          : Effect.fail(new EpicError({ kind: "network", status: null, errorCode: null })),
+      killSession: () => Effect.void,
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        yield* seedAccount("u1", "epic-old", {
+          sealed: sealRefreshToken("u1", "epic-old", "refresh-old"),
+        });
+        const loginId = yield* insertLogin("u1");
+        yield* startRunner();
+        yield* TestClock.adjust("20 millis");
+
+        const done = yield* waitFor(loginRow(loginId), (row) => row.state === "done" || row.state === "failed", "login outcome");
+        expect(done.state).toBe("done");
+        const account = yield* accountRow("u1");
+        expect(account.accountId).toBe("epic-new");
+        expect(account.state).toBe("ok");
+
+        // Прежняя сессия убита у Epic тем же путём, что при отвязке (refresh → killSession), и
+        // отзыв убран из очереди.
+        yield* waitFor(
+          Effect.sync(() => callsWithToken(fake, "killSession", "access-old")),
+          (n) => n === 1,
+          "old session killed",
+        );
+        yield* waitFor(revocationsOf("u1"), (rows) => rows.length === 0, "revocation done");
+      }),
+      fake.layer,
+    );
+  });
+
+  it("relink of the same account: failed revocation of the old token does not fail the link and waits for retry", async () => {
+    const oldSealed = sealRefreshToken("u1", "epic-u1", "refresh-old");
+    const fake = makeFakeEpicClient({
+      ...instantLogin(tokenSet({ accountId: "epic-u1", refreshToken: Redacted.make("refresh-new") })),
+      refresh: () => Effect.fail(new EpicError({ kind: "network", status: null, errorCode: null })),
+      killSession: () => Effect.void,
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        const start = yield* Clock.currentTimeMillis;
+        yield* seedAccount("u1", "epic-u1", { sealed: oldSealed });
+        const loginId = yield* insertLogin("u1");
+        yield* startRunner();
+        yield* TestClock.adjust("20 millis");
+
+        const done = yield* waitFor(loginRow(loginId), (row) => row.state === "done" || row.state === "failed", "login outcome");
+        expect(done.state).toBe("done");
+        const account = yield* accountRow("u1");
+        expect(account.state).toBe("ok");
+        expect(open(testSeedKeyBytes, aadOf("u1", "epic-u1"), account.sealed)).toBe(
+          JSON.stringify({ refreshToken: "refresh-new" }),
+        );
+
+        const [revocation, ...rest] = yield* waitFor(
+          revocationsOf("u1"),
+          (rows) => rows.some((row) => row.retryAt !== null),
+          "revocation backed off",
+        );
+        expect(rest).toEqual([]);
+        expect(revocation!.accountId).toBe("epic-u1");
+        expect(revocation!.sealed).toBe(oldSealed);
+        expect(revocation!.retryAt!.getTime()).toBeGreaterThan(start + 29 * 60_000);
+        expect(callsWithToken(fake, "refresh", "refresh-old")).toBe(1);
+        expect(fake.calls.filter((call) => call.name === "killSession")).toHaveLength(1);
       }),
       fake.layer,
     );
