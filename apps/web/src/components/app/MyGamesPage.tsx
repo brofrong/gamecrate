@@ -18,7 +18,7 @@ import { Link } from "@tanstack/react-router";
 import { CloudOff, Gamepad2 } from "lucide-react";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ActiveSessionPanel } from "@/components/app/ActiveSessionPanel";
 import { AsideSlot, StickySlot } from "@/components/app/AppShell";
@@ -157,6 +157,15 @@ export function MyGamesPage() {
   const epicSyncing =
     AsyncResult.isSuccess(library) && library.value.epic?.syncing === true;
   usePolling(libraryAtom, 3000, epicSyncing);
+  // Синхронизация закончилась (`syncing` true → false) — перечитываем статус Epic:
+  // «синхр.» и `state` в панели берутся из него, а с клика «Обновить библиотеку» он
+  // запрашивался только до начала фоновой синхронизации.
+  const reloadEpicStatus = useAtomRefresh(epicStatusAtom);
+  const wasEpicSyncing = useRef(epicSyncing);
+  useEffect(() => {
+    if (wasEpicSyncing.current && !epicSyncing) reloadEpicStatus();
+    wasEpicSyncing.current = epicSyncing;
+  }, [epicSyncing, reloadEpicStatus]);
 
   const [refreshing, setRefreshing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);

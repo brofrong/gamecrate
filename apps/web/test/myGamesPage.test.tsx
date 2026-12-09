@@ -69,9 +69,18 @@ type Active = AsyncResult.AsyncResult<SessionView | null, { readonly _tag: strin
 // записать туда `AsyncResult.success` (см. тот же приём в `queueWatcher.test.tsx`).
 const activeSessionAtom = Atom.make<Active>(AsyncResult.initial());
 const providersAtom = Atom.make(AsyncResult.initial());
-const epicStatusAtom = Atom.make(
-  AsyncResult.initial<EpicStatus, { readonly _tag: string }>(),
-);
+// `epicStatusAtom` — тоже читаемый атом, по той же причине, что `libraryAtom`:
+// тест «после синхронизации перечитывает статус» проверяет, что `refresh()` реально
+// пересчитывает его (`epicStatusFetchCount`) и отдаёт `currentEpicStatus`.
+let currentEpicStatus: AsyncResult.AsyncResult<
+  EpicStatus,
+  { readonly _tag: string }
+> = AsyncResult.initial();
+let epicStatusFetchCount = 0;
+const epicStatusAtom = Atom.make(() => {
+  epicStatusFetchCount += 1;
+  return currentEpicStatus;
+});
 const trendingAtom = Atom.make(AsyncResult.initial());
 const adminPingAtom = Atom.make(AsyncResult.initial());
 const sessionSettingsAtom = Atom.make(AsyncResult.initial());
@@ -229,6 +238,10 @@ function renderMyGames(
   // `libraryAtom` (см. его определение выше); каждый рендер начинает с чистого счёта.
   currentLibrary = AsyncResult.success(values.library ?? ready([]));
   libraryFetchCount = 0;
+  currentEpicStatus = AsyncResult.success(
+    values.epicStatus ?? { enabled: false, account: null },
+  );
+  epicStatusFetchCount = 0;
   return render(
     <RegistryProvider
       initialValues={[
@@ -715,6 +728,33 @@ describe("панель Epic Games на MyGamesPage", () => {
       fireEvent.click(panel.getByRole("button", { name: "Обновить библиотеку" }));
     });
     expect(refreshEpicCalls).toBe(1);
+  });
+
+  it("синхронизация Epic закончилась — статус перечитан, «синхр.» больше не прочерк", async () => {
+    jest.useFakeTimers();
+    try {
+      renderMyGames("/app", {
+        library: egsLibrary({ epic: { state: "ok", syncing: true } }),
+        epicStatus: linked({ syncedAt: null, syncing: true }),
+      });
+      const panel = await epicPanel();
+      expect(statValue(panel, "синхр.")).toBe("—");
+      const initialStatusFetches = epicStatusFetchCount;
+
+      // Фон закончил: библиотека и статус на сервере уже обновлены.
+      currentLibrary = AsyncResult.success(
+        egsLibrary({ epic: { state: "ok", syncing: false } }),
+      );
+      currentEpicStatus = AsyncResult.success(linked());
+      act(() => {
+        jest.advanceTimersByTime(3000);
+      });
+
+      expect(epicStatusFetchCount).toBe(initialStatusFetches + 1);
+      expect(statValue(panel, "синхр.")).not.toBe("—");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("ещё не синхронизировали — в «синхр.» прочерк", async () => {
