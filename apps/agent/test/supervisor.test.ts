@@ -3983,6 +3983,12 @@ const stagesOf = (reports: ReadonlyArray<AgentReport>) =>
     report._tag === "SessionStage" ? [[report.sessionId, report.stage]] : [],
   );
 
+/** Отчёты `SessionStage`, у которых есть поле `dialog` (окно появилось/пропало/сменилось). */
+const dialogReportsOf = (reports: ReadonlyArray<AgentReport>) =>
+  reports.filter(
+    (report) => report._tag === "SessionStage" && "dialog" in report,
+  );
+
 describe("SessionSupervisor stages", () => {
   it("start reports computer, then steam after the container starts", () =>
     run((h) =>
@@ -4370,6 +4376,126 @@ describe("SessionSupervisor stages", () => {
     const pattern = new RegExp(commands.game(1794680)[2] ?? "");
     expect(pattern.test(commands.stage(1794680).join(" "))).toBe(false);
   });
+
+  it("a dialog title confirmed over 2 polls is reported once, then clears over 2 polls without it", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds"); // computer, steam (direct); poll 1: login + dialog (candidate)
+          yield* h.tick("2 seconds"); // poll 2: login + same dialog → confirmed
+          const appeared = yield* h.drainAll;
+          expect(dialogReportsOf(appeared)).toEqual([
+            {
+              _tag: "SessionStage",
+              sessionId: "s1",
+              stage: "login",
+              dialog: "Error - Steam",
+            },
+          ]);
+          expect(
+            h.fake.state.logged.filter((line) =>
+              line.includes("Steam dialog appeared"),
+            ),
+          ).toHaveLength(1);
+          expect(
+            h.fake.state.logged.filter((line) =>
+              line.includes('"Error - Steam"'),
+            ).length,
+          ).toBeGreaterThan(0);
+
+          yield* h.tick("2 seconds"); // poll 3: login, no dialog line (candidate: none)
+          expect(dialogReportsOf(yield* h.drainAll)).toEqual([]);
+          yield* h.tick("2 seconds"); // poll 4: login, no dialog line again → confirmed gone
+          expect(dialogReportsOf(yield* h.drainAll)).toEqual([
+            {
+              _tag: "SessionStage",
+              sessionId: "s1",
+              stage: "login",
+              dialog: null,
+            },
+          ]);
+          expect(
+            h.fake.state.logged.filter((line) =>
+              line.includes("Steam dialog gone"),
+            ),
+          ).toHaveLength(1);
+        }),
+      (fake) => {
+        fake.state.stages = [
+          "login\ndialog Error - Steam",
+          "login\ndialog Error - Steam",
+          "login",
+          "login",
+        ];
+      },
+      { minLogLevel: "All" },
+    ));
+
+  it("a window set before visible closes with a single SessionStage {stage: visible, dialog: null}", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds"); // poll 1: login + dialog X (candidate)
+          yield* h.tick("2 seconds"); // poll 2: login + dialog X → confirmed
+          yield* h.drainAll;
+          yield* h.tick("2 seconds"); // poll 3: visible, no dialog line
+          const reports = (yield* h.drainAll).filter(
+            (report) => report._tag === "SessionStage",
+          );
+          expect(reports).toEqual([
+            {
+              _tag: "SessionStage",
+              sessionId: "s1",
+              stage: "visible",
+              dialog: null,
+            },
+          ]);
+        }),
+      (fake) => {
+        fake.state.stages = ["login\ndialog X", "login\ndialog X", "visible"];
+      },
+      { minLogLevel: "All" },
+    ));
+
+  it("a failed stage check does not change the window state", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds"); // poll 1: login + dialog X (candidate)
+          yield* h.tick("2 seconds"); // poll 2: login + dialog X → confirmed
+          yield* h.drainAll;
+          yield* h.tick("2 seconds"); // poll 3: failed check — must not touch the window
+          expect(
+            (yield* h.drainAll).filter(
+              (report) => report._tag === "SessionStage",
+            ),
+          ).toEqual([]);
+          yield* h.tick("2 seconds"); // poll 4: login, no dialog line (one miss)
+          expect(dialogReportsOf(yield* h.drainAll)).toEqual([]);
+          yield* h.tick("2 seconds"); // poll 5: login, no dialog line again → confirmed gone
+          expect(dialogReportsOf(yield* h.drainAll)).toEqual([
+            {
+              _tag: "SessionStage",
+              sessionId: "s1",
+              stage: "login",
+              dialog: null,
+            },
+          ]);
+        }),
+      (fake) => {
+        fake.state.stages = [
+          "login\ndialog X",
+          "login\ndialog X",
+          { exitCode: 1 },
+          "login",
+          "login",
+        ];
+      },
+      { minLogLevel: "All" },
+    ));
 });
 
 /** Отчёты без `Heartbeat`. */
