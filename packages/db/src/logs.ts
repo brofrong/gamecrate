@@ -130,13 +130,26 @@ export const pruneLogs = (now: Date): Effect.Effect<number, never, Db> =>
 /** Час (`date_trunc('hour', at)`), по которому оцениваем живой объём почасово. */
 const hourBucket = sql<Date>`date_trunc('hour', ${logs.at})`;
 /**
- * Оценка объёма строки на диске (спека, алгоритм `pruneLogsBySize`, шаг 2):
- * байты текста сообщения и JSON-полей плюс 150 байт на служебные колонки
- * (`id`, `at`, `receivedAt`, индексы и т. п.) — файл не сжимается после
- * `DELETE`, поэтому решаем по этой оценке живых данных, а не по
- * `pg_total_relation_size`, которая останется прежней до `VACUUM FULL`.
+ * Оверхед служебных колонок строки (`id`, `at`, `receivedAt` и т. п.) и её
+ * доли в индексах, не считая текста сообщения и `fields` — слагаемое оценки
+ * `rowBytes` ниже. Старое значение 150 было угадано, а не измерено: прод
+ * 2026-12-09 показал 5,6 МБ на 16 806 строк (`pg_total_relation_size`) ≈
+ * 340 Б/строку целиком, то есть реальный оверхед — порядка 350–400 Б, а не
+ * 150. Заниженная константа копила отставание чистки от роста таблицы:
+ * `pruneLogsBySize` считала живые данные меньше, чем они были на самом деле,
+ * и срабатывала позже, чем нужно — таблица перерастала `LOG_SIZE_LIMIT_BYTES`
+ * примерно в 1,5 раза, прежде чем чистка догоняла её.
  */
-const rowBytes = sql<number>`(octet_length(${logs.message}) + coalesce(octet_length(${logs.fields}::text), 0) + 150)`;
+export const LOG_ROW_OVERHEAD_BYTES = 350;
+/**
+ * Оценка объёма строки на диске (спека, алгоритм `pruneLogsBySize`, шаг 2):
+ * байты текста сообщения и JSON-полей плюс `LOG_ROW_OVERHEAD_BYTES` — файл не
+ * сжимается после `DELETE`, поэтому решаем по этой оценке живых данных, а не
+ * по `pg_total_relation_size`, которая останется прежней до `VACUUM FULL`
+ * (она пригодна только для шага 1 — «нужна ли чистка вообще», где физический
+ * размер и есть искомая величина).
+ */
+const rowBytes = sql<number>`(octet_length(${logs.message}) + coalesce(octet_length(${logs.fields}::text), 0) + ${LOG_ROW_OVERHEAD_BYTES})`;
 const bucketBytes = sql<number>`sum(${rowBytes})::float8`;
 const totalBytes = sql<number>`coalesce(sum(${rowBytes}), 0)::float8`;
 /** Физический размер таблицы на диске (шаг 1 алгоритма) — не уменьшается после `DELETE` до `VACUUM FULL`. */

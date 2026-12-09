@@ -982,7 +982,7 @@ describe("loading screen: category durations", () => {
         launch: [mark("computer", -12_000, -4_000), mark("steam", -4_000, null)],
       }),
     });
-    const [server] = loadingGroups(starting, T);
+    const server = loadingGroups(starting, T)[0]!;
     expect(server.status).toBe("done");
     expect(server.duration).toBe("0:08");
     // Запуск продолжается дальше — отметка «Готовим компьютер» остаётся в `timing.launch`
@@ -998,12 +998,12 @@ describe("loading screen: category durations", () => {
         ],
       }),
     });
-    expect(loadingGroups(later, T)[0].duration).toBe("0:08");
+    expect(loadingGroups(later, T)[0]!.duration).toBe("0:08");
   });
 
   it("«Сервер» без timing — время неизвестно, не выдумываем", () => {
     const starting = view("starting", { stage: "steam" });
-    expect(loadingGroups(starting, T)[0].duration).toBeNull();
+    expect(loadingGroups(starting, T)[0]!.duration).toBeNull();
   });
 
   it("«Сервер» с установкой: время до начала установки, пока отметка жива", () => {
@@ -1019,7 +1019,7 @@ describe("loading screen: category durations", () => {
         ],
       }),
     });
-    const [server] = loadingGroups(installing, T);
+    const server = loadingGroups(installing, T)[0]!;
     expect(server.status).toBe("done");
     expect(server.duration).toBe("0:10");
   });
@@ -1032,7 +1032,7 @@ describe("loading screen: category durations", () => {
       createdAt: at(-30_000),
       timing: timing({ install: [], launch: [] }),
     });
-    const [server] = loadingGroups(queued, T);
+    const server = loadingGroups(queued, T)[0]!;
     expect(server.status).toBe("done");
     expect(server.duration).toBeNull();
   });
