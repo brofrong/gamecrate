@@ -31,7 +31,13 @@ const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
  * `GameDeleteFailed` (русский текст агента, см. `deleteReasons` в
  * `apps/agent/src/Installer.ts`), которую видит админ; новый запрос удаления
  * (`deleting_at`) сразу очищает его в том же `update`, итог `GameDeleted`
- * убирает строку целиком.
+ * убирает строку целиком. `egsCatalogBuild` — только у игр EGS: версия
+ * каталога (`egs_games.buildVersion`), под которую ставилась или обновлялась
+ * эта копия (`install_jobs.egsCatalogBuild` её задачи). Legendary ставит
+ * последнюю сборку Epic, и она может оказаться новее версии каталога (Epic
+ * выпустил её после последней синхронизации библиотеки) — тогда `buildId`
+ * не совпадёт с каталогом, но копия всё равно свежая: планировщик считает
+ * её таковой, пока каталог не сменит версию (`Scheduler.placeOne`).
  */
 export const gamestoreApps = pgTable(
   "gamestore_apps",
@@ -44,6 +50,7 @@ export const gamestoreApps = pgTable(
       .references(() => games.appId),
     sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
     buildId: text("build_id").notNull(),
+    egsCatalogBuild: text("egs_catalog_build"),
     installedAt: timestamptz("installed_at").notNull().defaultNow(),
     deletingAt: timestamptz("deleting_at"),
     deleteError: text("delete_error"),
@@ -82,7 +89,9 @@ export type InstallStage = (typeof installStages)[number];
  * `multi_server` не нашла сервера; такие не выдаются). Частичный уникальный индекс
  * гарантирует не более одной активной (`queued`/`running`) задачи на пару
  * `(workerId, appId)` — сессии, ждущие ту же игру на том же сервере,
- * присоединяются к уже идущей задаче (Task 5).
+ * присоединяются к уже идущей задаче (Task 5). `egsCatalogBuild` — только у
+ * игр EGS: `egs_games.buildVersion` в момент создания задачи (её переносит в
+ * `gamestore_apps.egsCatalogBuild` итог `InstallFinished`).
  */
 export const installJobs = pgTable(
   "install_jobs",
@@ -98,6 +107,7 @@ export const installJobs = pgTable(
       .notNull()
       .default("queued"),
     workerId: text("worker_id").references(() => workers.id),
+    egsCatalogBuild: text("egs_catalog_build"),
     // Этап установки (экран загрузки, Task 2); null — агент о нём не отчитался.
     stage: text("stage", { enum: installStages }),
     bytesDownloaded: bigint("bytes_downloaded", { mode: "number" }),

@@ -23,6 +23,7 @@ import {
   type SteamLoginSeed,
   accessDeniedReason,
   defaultSessionSettings,
+  epicSessionLoginReason,
   sessionSettingsKey,
   STREAM_ACCESS_CAPABILITY,
 } from "@cg/rpc";
@@ -661,6 +662,58 @@ describe("scheduler", () => {
 });
 
 describe("session runner", () => {
+  it("GameState with endReason epicLogin ends the session with the Epic login reason", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "starting",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+          agentSeenAt: t0,
+        });
+        yield* runner.handle(
+          report("w1", { _tag: "GameState", sessionId: "s1", running: true }),
+          at(t0, 5),
+        );
+        // Лаунчер EGS не вошёл в Epic (cg-egs-launch вышел с кодом 3).
+        yield* runner.handle(
+          report("w1", {
+            _tag: "GameState",
+            sessionId: "s1",
+            running: false,
+            end: "error",
+            endReason: "epicLogin",
+          }),
+          at(t0, 8),
+        );
+        like(yield* sessionRow("s1"), {
+          state: "stopping",
+          failReason: epicSessionLoginReason,
+        });
+        yield* runner.handle(
+          report("w1", {
+            _tag: "Stopped",
+            sessionId: "s1",
+            cloudSynced: false,
+            profileSaved: true,
+          }),
+          at(t0, 10),
+        );
+        // Причина переживает остановку контейнера — сайт покажет её игроку.
+        like(yield* sessionRow("s1"), {
+          state: "ended",
+          failReason: epicSessionLoginReason,
+        });
+      }),
+    ));
+
   it("GameState running opens billable segment, heartbeat extends it", () =>
     run((fake) =>
       Effect.gen(function* () {

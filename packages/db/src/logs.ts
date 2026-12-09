@@ -130,13 +130,24 @@ export const pruneLogs = (now: Date): Effect.Effect<number, never, Db> =>
 /** Час (`date_trunc('hour', at)`), по которому оцениваем живой объём почасово. */
 const hourBucket = sql<Date>`date_trunc('hour', ${logs.at})`;
 /**
- * Оценка объёма строки на диске (спека, алгоритм `pruneLogsBySize`, шаг 2):
- * байты текста сообщения и JSON-полей плюс 150 байт на служебные колонки
- * (`id`, `at`, `receivedAt`, индексы и т. п.) — файл не сжимается после
- * `DELETE`, поэтому решаем по этой оценке живых данных, а не по
- * `pg_total_relation_size`, которая останется прежней до `VACUUM FULL`.
+ * Оверхед строки на диске сверх текста сообщения и `fields`: служебные
+ * колонки (`id`, `at`, `receivedAt` и т. п.), заголовок кортежа и доля в
+ * индексах — слагаемое оценки `rowBytes` ниже. Измерено на проде 2026-12-09:
+ * `pg_total_relation_size('logs')` 5 742 592 Б на 16 815 строк ≈ 341 Б на
+ * строку, из них сообщение и `fields` — в среднем 86 Б, то есть оверхед
+ * ≈ 255 Б. Прежние 150 Б были угаданы и занижали оценку живых данных — чистка
+ * срабатывала позже нужного, и таблица перерастала `LOG_SIZE_LIMIT_BYTES`.
  */
-const rowBytes = sql<number>`(octet_length(${logs.message}) + coalesce(octet_length(${logs.fields}::text), 0) + 150)`;
+export const LOG_ROW_OVERHEAD_BYTES = 260;
+/**
+ * Оценка объёма строки на диске (спека, алгоритм `pruneLogsBySize`, шаг 2):
+ * байты текста сообщения и JSON-полей плюс `LOG_ROW_OVERHEAD_BYTES` — файл не
+ * сжимается после `DELETE`, поэтому решаем по этой оценке живых данных, а не
+ * по `pg_total_relation_size`, которая останется прежней до `VACUUM FULL`
+ * (она пригодна только для шага 1 — «нужна ли чистка вообще», где физический
+ * размер и есть искомая величина).
+ */
+const rowBytes = sql<number>`(octet_length(${logs.message}) + coalesce(octet_length(${logs.fields}::text), 0) + ${LOG_ROW_OVERHEAD_BYTES})`;
 const bucketBytes = sql<number>`sum(${rowBytes})::float8`;
 const totalBytes = sql<number>`coalesce(sum(${rowBytes}), 0)::float8`;
 /** Физический размер таблицы на диске (шаг 1 алгоритма) — не уменьшается после `DELETE` до `VACUUM FULL`. */

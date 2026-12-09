@@ -130,6 +130,8 @@ const makeFake = () => {
     apps: [] as ContainerInfo[],
     /** Код выхода помощника сборки: 3 — как у GE-Proton без клиента Steam. */
     helperExit: 3,
+    /** Вывод помощника сборки (`docker logs`). */
+    helperOutput: "",
     /** Что GE-Proton кладёт в префикс (относительно `compatdata/<appId>`). */
     prefix: {
       version: "GE-Proton11-17\n",
@@ -169,6 +171,11 @@ const makeFake = () => {
           return state.helperExit;
         }
         return 0;
+      }),
+    logs: (name) =>
+      Effect.sync(() => {
+        record(`logs ${name}`);
+        return state.helperOutput;
       }),
     remove: (name) => Effect.sync(() => record(`remove ${name}`)),
     createVolume: (volume) =>
@@ -317,6 +324,39 @@ describe("PrefixTemplates.ensure for an EGS game", () => {
           write(egsGameDir({ libraryDir: fake.state.libraryDir } as AgentConfigValues, APP_NAME), {
             [EGS_APP_FILE]: egsAppRecord(APP, APP_NAME, "1.0.0"),
           }),
+      },
+    );
+  });
+  it("failed build logs the tail of the helper output", () => {
+    const logs: Array<string> = [];
+    const lines = Array.from({ length: 80 }, (_, i) => `noise ${i}`);
+    lines.push("protonfixes ERROR: umu database unreachable");
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          expect(yield* h.ensure(APP)).toBe("failed");
+          const line = logs.find((l) => l.includes("Helper container failed"));
+          expect(line).toBeDefined();
+          expect(line).toContain(`cg-i-pfx-${APP}-build`);
+          expect(line).toContain("umu database unreachable");
+          // Только хвост: начало длинного вывода не попадает в лог.
+          expect(line).not.toContain("noise 0\\n");
+          expect(line).toContain("noise 79");
+          // Помощника читают до удаления.
+          const calls = h.fake.state.calls;
+          expect(calls.indexOf(`logs cg-i-pfx-${APP}-build`)).toBeLessThan(
+            calls.lastIndexOf(`remove cg-i-pfx-${APP}-build`),
+          );
+        }),
+      {
+        logs,
+        setup: (fake) => {
+          fake.state.helperExit = 1;
+          fake.state.helperOutput = `${lines.join("\n")}\n`;
+          write(egsGameDir({ libraryDir: fake.state.libraryDir } as AgentConfigValues, APP_NAME), {
+            [EGS_APP_FILE]: egsAppRecord(APP, APP_NAME, "1.0.0"),
+          });
+        },
       },
     );
   });

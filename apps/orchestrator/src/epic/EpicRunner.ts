@@ -26,7 +26,7 @@ import {
 } from "@cg/rpc";
 import type { EgsSettings } from "@cg/rpc";
 import { Cause, Data, DateTime, Duration, Effect, Fiber, Layer, Redacted, Result, Schedule, Scope } from "effect";
-import { EpicClient } from "./EpicClient";
+import { EpicClient, type EpicError } from "./EpicClient";
 import { syncLibrary } from "./EpicLibrary";
 import * as EpicRepo from "./EpicRepo";
 import { EpicTokens } from "./EpicTokens";
@@ -49,6 +49,30 @@ const MIN_POLL_INTERVAL = Duration.seconds(5);
 
 /** На сколько растёт интервал опроса при ответе Epic `slow_down`. */
 const SLOW_DOWN_STEP = Duration.seconds(5);
+
+/** Шаг привязки, на котором Epic ответил ошибкой (поле `step` предупреждения «Epic link failed»). */
+type LinkStep =
+  | "switchClientToken"
+  | "deviceAuthorization"
+  | "pollDeviceCode"
+  | "exchangeCode"
+  | "launcherTokens";
+
+/**
+ * Предупреждение о неудачном шаге привязки (в центральные логи): шаг, тег и вид ошибки, HTTP-статус
+ * и `errorCode`/`errorMessage` Epic. Ни токенов, ни кодов (устройства, обмена, игрока), ни тел
+ * запросов/ответов: `EpicError` их не несёт, а `errorMessage` уже очищен клиентом
+ * (`EpicClient.safeErrorMessage`). `attemptId`/`userId` добавляет `annotateLogs` попытки.
+ */
+const logLinkFailure = (step: LinkStep) => (error: EpicError) =>
+  Effect.logWarning("Epic link failed", {
+    step,
+    errorTag: error._tag,
+    errorKind: error.kind,
+    status: error.status,
+    errorCode: error.errorCode,
+    errorMessage: error.errorMessage ?? null,
+  });
 
 /**
  * Итог попытки уже записан в БД (отмена/истечение/обмен/крах) — сигнал
@@ -124,6 +148,7 @@ const make = (options: EpicRunnerOptions) =>
             yield* EpicRepo.finishLogin(attempt.id, "expired", null);
             return yield* Effect.fail(new AttemptStopped());
           default:
+            yield* logLinkFailure("pollDeviceCode")(polled.failure);
             yield* EpicRepo.finishLogin(attempt.id, "failed", epicLoginRetryReason);
             return yield* Effect.fail(new AttemptStopped());
         }
@@ -138,8 +163,12 @@ const make = (options: EpicRunnerOptions) =>
      */
     const runLoginAttempt = (attempt: EpicRepo.PendingEpicLogin) =>
       Effect.gen(function* () {
-        const switchToken = yield* client.switchClientToken();
-        const deviceAuth = yield* client.deviceAuthorization(switchToken);
+        const switchToken = yield* client
+          .switchClientToken()
+          .pipe(Effect.tapError(logLinkFailure("switchClientToken")));
+        const deviceAuth = yield* client
+          .deviceAuthorization(switchToken)
+          .pipe(Effect.tapError(logLinkFailure("deviceAuthorization")));
         const now = yield* DateTime.nowAsDate;
         const accepted = yield* EpicRepo.setWaitingLogin(attempt.id, {
           userCode: deviceAuth.userCode,
@@ -174,16 +203,18 @@ const make = (options: EpicRunnerOptions) =>
         );
 
         const exchangeCodeValue = yield* client.exchangeCode(switchAccessToken).pipe(
-          Effect.catchTag("EpicError", () =>
-            EpicRepo.finishLogin(attempt.id, "failed", epicExchangeFailedReason).pipe(
+          Effect.catchTag("EpicError", (error) =>
+            logLinkFailure("exchangeCode")(error).pipe(
+              Effect.andThen(EpicRepo.finishLogin(attempt.id, "failed", epicExchangeFailedReason)),
               Effect.andThen(killSwitchSession),
               Effect.andThen(Effect.fail(new AttemptStopped())),
             ),
           ),
         );
         const tokens = yield* client.launcherTokens(exchangeCodeValue).pipe(
-          Effect.catchTag("EpicError", () =>
-            EpicRepo.finishLogin(attempt.id, "failed", epicExchangeFailedReason).pipe(
+          Effect.catchTag("EpicError", (error) =>
+            logLinkFailure("launcherTokens")(error).pipe(
+              Effect.andThen(EpicRepo.finishLogin(attempt.id, "failed", epicExchangeFailedReason)),
               Effect.andThen(killSwitchSession),
               Effect.andThen(Effect.fail(new AttemptStopped())),
             ),

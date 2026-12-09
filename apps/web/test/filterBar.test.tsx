@@ -288,13 +288,35 @@ describe("FilterBar: магазин", () => {
     expect(onChange).toHaveBeenCalledWith(DEFAULT_FILTERS);
   });
 
-  it("«Сбросить» снимает store, но оставляет поиск", async () => {
+  it("«Сбросить» в строке чипов не трогает store — у чипов нет его контрола", async () => {
     const { onChange } = renderBar({
-      filters: { ...DEFAULT_FILTERS, store: "steam", q: "port" },
+      filters: {
+        ...DEFAULT_FILTERS,
+        store: "steam",
+        status: "ready",
+        q: "port",
+      },
       hasEpicGames: true,
     });
     fireEvent.click(await screen.findByRole("button", { name: "Сбросить" }));
-    expect(onChange).toHaveBeenCalledWith({ ...DEFAULT_FILTERS, q: "port" });
+    expect(onChange).toHaveBeenCalledWith({
+      ...DEFAULT_FILTERS,
+      store: "steam",
+      q: "port",
+    });
+  });
+
+  it("«Сбросить» в панели фильтров не трогает store", async () => {
+    const { onChange } = renderBar({
+      filters: { ...DEFAULT_FILTERS, store: "epic", status: "ready" },
+      hasEpicGames: true,
+    });
+    const panel = await openPanel();
+    fireEvent.click(within(panel).getByRole("button", { name: "Сбросить" }));
+    expect(onChange).toHaveBeenCalledWith({
+      ...DEFAULT_FILTERS,
+      store: "epic",
+    });
   });
 });
 
@@ -426,5 +448,21 @@ describe("FilterSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Сбросить" }));
     fireEvent.click(screen.getByRole("button", { name: "Показать 20 игр" }));
     expect(onApply).toHaveBeenCalledWith(DEFAULT_FILTERS);
+  });
+
+  it("«Сбросить» не трогает store — у шторки нет его контрола", () => {
+    const onApply = mock(() => {});
+    render(
+      <FilterSheet
+        open={true}
+        filters={{ ...DEFAULT_FILTERS, store: "epic", status: "ready" }}
+        onApply={onApply}
+        onClose={() => {}}
+        countFor={countFor}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Сбросить" }));
+    fireEvent.click(screen.getByRole("button", { name: "Показать 20 игр" }));
+    expect(onApply).toHaveBeenCalledWith({ ...DEFAULT_FILTERS, store: "epic" });
   });
 });

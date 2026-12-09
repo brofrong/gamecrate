@@ -1,6 +1,10 @@
 // Экраны сессии без стрима: сохранение, итог, ошибка, «сессия не найдена». Очередь,
 // установка и запуск — экран загрузки (`LoadingScreen` в `Player`).
-import { type SessionView, steamLoginRequiredReason } from "@cg/rpc";
+import {
+  epicSessionLoginReason,
+  type SessionView,
+  steamLoginRequiredReason,
+} from "@cg/rpc";
 import {
   CircleAlert,
   CircleCheck,
@@ -75,7 +79,10 @@ export function SessionStatus({
 }: {
   view: SessionView;
   onLibrary: () => void;
-  /** «Готово» на экране QR после пропавшего входа — запустить игру заново. */
+  /**
+   * «Готово» на экране QR после пропавшего входа, «Запустить ещё раз» после
+   * неудачного входа в Epic — запустить игру заново.
+   */
   onPlayAgain: () => void;
   QrLogin?: SteamQrLoginComponent;
 }) {
@@ -92,6 +99,24 @@ export function SessionStatus({
         </StatusScreen>
       );
     case "ended":
+      // Лаунчер EGS не вошёл в Epic: игра так и не началась — ошибка запуска с
+      // подсказкой и повтором, а не «Сессия завершена».
+      if (view.failReason === epicSessionLoginReason)
+        return (
+          <StatusScreen
+            icon={<CircleAlert className="size-6 text-destructive" />}
+            title="Не удалось запустить игру"
+            gameName={gameName}
+          >
+            <Reason text={view.failReason} />
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={onPlayAgain}>Запустить ещё раз</Button>
+              <Button variant="outline" onClick={onLibrary}>
+                В библиотеку
+              </Button>
+            </div>
+          </StatusScreen>
+        );
       // Причина у `ended` — сессию закрыл сервер (таймаут запуска, игрок не
       // вернулся): не успех, но и не ошибка.
       return view.failReason ? (

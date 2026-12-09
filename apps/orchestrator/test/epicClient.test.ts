@@ -449,6 +449,53 @@ describe("EpicClient", () => {
     await expect(run(program, client)).resolves.toBeUndefined();
   });
 
+  it("http error keeps Epic errorMessage for logs, without token-like values and capped", async () => {
+    const secretCode = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+    let errorMessage = `Sorry the exchange code ${secretCode} was not found. It is possible that it was no longer valid`;
+    const client = HttpClient.make((request) =>
+      respondJson(request, 400, {
+        errorCode: "errors.com.epicgames.account.oauth.exchange_code_not_found",
+        errorMessage,
+      }),
+    );
+    const callLauncher = () =>
+      run(
+        Effect.gen(function* () {
+          const epic = yield* EpicClient;
+          return yield* Effect.flip(epic.launcherTokens(Redacted.make(secretCode)));
+        }),
+        client,
+      );
+
+    const error = (await callLauncher()) as EpicError;
+    expect(error.errorCode).toBe("errors.com.epicgames.account.oauth.exchange_code_not_found");
+    expect(error.errorMessage).toBe(
+      "Sorry the exchange code *** was not found. It is possible that it was no longer valid",
+    );
+    expect(JSON.stringify(error)).not.toContain(secretCode);
+
+    // Длинный текст Epic — не больше 200 символов.
+    errorMessage = "x ".repeat(300);
+    const long = (await callLauncher()) as EpicError;
+    expect(long.errorMessage?.length).toBeLessThanOrEqual(200);
+  });
+
+  it("errorMessage is null when the error body has none", async () => {
+    const client = HttpClient.make((request) =>
+      Effect.succeed(HttpClientResponse.fromWeb(request, new Response("Bad Gateway", { status: 502 }))),
+    );
+    const error = await run(
+      Effect.gen(function* () {
+        const epic = yield* EpicClient;
+        return yield* Effect.flip(epic.switchClientToken());
+      }),
+      client,
+    );
+    expect((error as EpicError).kind).toBe("http");
+    expect((error as EpicError).status).toBe(502);
+    expect((error as EpicError).errorMessage ?? null).toBeNull();
+  });
+
   it("errors never contain tokens (String(error) is clean even when the request carried one)", async () => {
     const client = HttpClient.make((request) =>
       respondJson(request, 400, {

@@ -77,24 +77,42 @@ export const installedOn = (appId: number) =>
   });
 
 /**
+ * Установленная копия EGS-игры: сборка и версия каталога, под которую она
+ * ставилась (`gamestore_apps.buildId`/`egsCatalogBuild`).
+ */
+export interface InstalledBuild {
+  readonly buildId: string;
+  readonly egsCatalogBuild: string | null;
+}
+
+/**
  * Серверы, на которых игра `appId` стоит и не удаляется, со своей версией
- * сборки (`workerId → buildId`, план «Epic Games Store», задача 10): для
- * EGS-игр сравнение версии решает, устарела ли копия — `installedOn` знает
- * только «стоит/не стоит». По образцу `installedOn` (`FOR SHARE`, тот же
- * порядок).
+ * сборки (`workerId → InstalledBuild`, план «Epic Games Store», задача 10):
+ * для EGS-игр сравнение версии решает, устарела ли копия — `installedOn`
+ * знает только «стоит/не стоит». По образцу `installedOn` (`FOR SHARE`, тот
+ * же порядок).
  */
 export const installedBuilds = (appId: number) =>
   Effect.gen(function* () {
     const db = yield* Db;
     const rows = yield* db
-      .select({ workerId: gamestoreApps.workerId, buildId: gamestoreApps.buildId })
+      .select({
+        workerId: gamestoreApps.workerId,
+        buildId: gamestoreApps.buildId,
+        egsCatalogBuild: gamestoreApps.egsCatalogBuild,
+      })
       .from(gamestoreApps)
       .where(
         and(eq(gamestoreApps.appId, appId), isNull(gamestoreApps.deletingAt)),
       )
       .orderBy(asc(gamestoreApps.workerId))
       .for("share");
-    return new Map(rows.map((r) => [r.workerId, r.buildId] as const));
+    return new Map<string, InstalledBuild>(
+      rows.map((r) => [
+        r.workerId,
+        { buildId: r.buildId, egsCatalogBuild: r.egsCatalogBuild },
+      ]),
+    );
   });
 
 /**
@@ -152,15 +170,28 @@ export const lockActiveJob = (
 /**
  * Новая `queued`-задача `appId` на сервере `workerId` с `userId` — чьим Steam
  * качать (вызывать в транзакции, когда `lockActiveJob` ничего не нашёл).
- * Параллельная вставка той же задачи упирается в частичный уникальный индекс
- * `(worker_id, app_id)` — тогда берём вставленную ею.
+ * `egsCatalogBuild` — у игр EGS версия каталога (`egs_games.buildVersion`),
+ * под которую ставится копия (`null` — Steam, своя игра или версия не
+ * известна). Параллельная вставка той же задачи упирается в частичный
+ * уникальный индекс `(worker_id, app_id)` — тогда берём вставленную ею.
  */
-export const createJob = (workerId: string, appId: number, userId: string) =>
+export const createJob = (
+  workerId: string,
+  appId: number,
+  userId: string,
+  egsCatalogBuild: string | null = null,
+) =>
   Effect.gen(function* () {
     const db = yield* Db;
     const [inserted] = yield* db
       .insert(installJobs)
-      .values({ id: crypto.randomUUID(), workerId, appId, userId })
+      .values({
+        id: crypto.randomUUID(),
+        workerId,
+        appId,
+        userId,
+        egsCatalogBuild,
+      })
       .onConflictDoNothing()
       .returning({ id: installJobs.id });
     if (inserted !== undefined) return inserted.id;
@@ -444,7 +475,9 @@ const notifyWaiters = (
 
 /**
  * `InstallFinished` агента `workerId`: игра в библиотеке сервера задачи
- * (upsert `gamestore_apps` по `(worker_id, app_id)`), задача `done`, ждущие
+ * (upsert `gamestore_apps` по `(worker_id, app_id)`, вместе с
+ * `egsCatalogBuild` задачи — версией каталога EGS, под которую ставили
+ * копию), задача `done`, ждущие
  * сессии — снова `queued` (планировщик разместит их на этом сервере, как
  * только там освободится слот). Первый итог побеждает: задача уже не
  * активна (или чужая) — `undefined`, ничего не меняется. Иначе — id
@@ -464,17 +497,17 @@ export const finish = (
         if (job === undefined || job.workerId === null) return undefined;
         // Сервер задачи (`lockJob` уже сверил его с агентом, приславшим
         // итог): библиотека своя у каждого сервера (спека §5).
+        const installed = {
+          ...result,
+          egsCatalogBuild: job.egsCatalogBuild,
+          installedAt: now,
+        };
         yield* db
           .insert(gamestoreApps)
-          .values({
-            workerId: job.workerId,
-            appId: job.appId,
-            ...result,
-            installedAt: now,
-          })
+          .values({ workerId: job.workerId, appId: job.appId, ...installed })
           .onConflictDoUpdate({
             target: [gamestoreApps.workerId, gamestoreApps.appId],
-            set: { ...result, installedAt: now },
+            set: installed,
           });
         yield* db
           .update(installJobs)
