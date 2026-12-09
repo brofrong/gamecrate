@@ -4,9 +4,9 @@ import { describe, expect, it } from "bun:test";
 import { steamDialogHint } from "../src/lib/steamDialog";
 
 describe("steamDialogHint", () => {
-  it("Error - Steam: аккаунт занят на другом компьютере", () => {
+  it("Error - Steam: условная подсказка (Steam переиспользует заголовок для разных ошибок)", () => {
     expect(steamDialogHint("Error - Steam")).toBe(
-      "Этот аккаунт Steam сейчас играет на другом компьютере. Кнопка «Continue» на экране отключит ту игру.",
+      "Если Steam пишет, что аккаунт уже играет на другом компьютере, нажмите «Continue» — та игра закроется. Иначе прочитайте окно и ответьте на него.",
     );
   });
 

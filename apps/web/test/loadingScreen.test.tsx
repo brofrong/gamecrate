@@ -996,7 +996,7 @@ describe("steam dialog on the loading screen", () => {
       expect(screen.getByText("Steam ждёт вашего ответа")).toBeTruthy();
       expect(
         screen.getByText(
-          "Этот аккаунт Steam сейчас играет на другом компьютере. Кнопка «Continue» на экране отключит ту игру.",
+          "Если Steam пишет, что аккаунт уже играет на другом компьютере, нажмите «Continue» — та игра закроется. Иначе прочитайте окно и ответьте на него.",
         ),
       ).toBeTruthy();
       const button = reveal();
