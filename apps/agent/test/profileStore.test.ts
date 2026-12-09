@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { Effect, Fiber, Redacted } from "effect";
+import { Duration, Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { importProfileKey } from "../src/profile/codec";
 import {
   ProfileStore,
   ProfileStoreError,
   type ProfileStoreShape,
+  transferTimeout,
 } from "../src/profile/ProfileStore";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
@@ -101,6 +102,18 @@ describe("ProfileStore", () => {
   });
 });
 
+describe("transferTimeout", () => {
+  it("is 2 minutes for an empty transfer", () => {
+    expect(Duration.toMillis(transferTimeout(0))).toBe(120_000);
+  });
+
+  it("is 2 minutes + 512 seconds for 1 GiB", () => {
+    expect(Duration.toMillis(transferTimeout(1024 * 1024 * 1024))).toBe(
+      632_000,
+    );
+  });
+});
+
 describe("ProfileStore timeouts", () => {
   /** S3, который принимает соединение, но никогда не отвечает. */
   let hang: ReturnType<typeof Bun.serve>;
@@ -134,7 +147,13 @@ describe("ProfileStore timeouts", () => {
     hang.stop(true);
   });
 
-  /** Запускает операцию, двигает TestClock: до `before` она ещё идёт, к `after` — ProfileStoreError. */
+  /**
+   * Запускает операцию, двигает TestClock: до `before` она ещё идёт, к `after` — ProfileStoreError.
+   * Перед первым `adjust` даёт реальному микротаску прокрутиться (например, `sealProfile` в `put`
+   * до того, как таймаут посчитан от размера и гонка с `Effect.sleep` зарегистрирована) — иначе
+   * большой `adjust` может пройти раньше, чем файбер успеет дойти до регистрации таймера, и обогнать
+   * его дедлайн вперёд навсегда.
+   */
   const timesOut = <A>(
     operation: Effect.Effect<A, ProfileStoreError>,
     before: `${number} seconds`,
@@ -143,6 +162,9 @@ describe("ProfileStore timeouts", () => {
     run(
       Effect.gen(function* () {
         const fiber = yield* Effect.forkChild(Effect.flip(operation));
+        yield* Effect.promise(
+          () => new Promise((resolve) => setTimeout(resolve, 10)),
+        );
         yield* TestClock.adjust(before);
         const early = fiber.pollUnsafe();
         yield* TestClock.adjust(after);
@@ -150,10 +172,12 @@ describe("ProfileStore timeouts", () => {
       }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
     );
 
-  it("get that never answers fails with ProfileStoreError after 2 minutes", async () => {
+  it("get that never answers fails with ProfileStoreError after 30 seconds", async () => {
+    // get сначала stat() (узнать размер), а RustFS молчит и на него — таймаут падает там (30с),
+    // до таймаута самой загрузки по размеру (transferTimeout) дело не доходит.
     const { early, error } = await timesOut(
       hangingStore.get("profiles/u1/x.cgp"),
-      "119 seconds",
+      "29 seconds",
       "1 seconds",
     );
     expect(early).toBeUndefined();

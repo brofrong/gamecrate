@@ -196,6 +196,10 @@ const makeFake = () => {
     packedSize: undefined as number | undefined,
     legacySize: undefined as number | undefined,
     packExit: 0,
+    /** Вывод `cg-profile-pack --top` (список крупнейших каталогов) для сообщения об ошибке размера. */
+    packTop: undefined as string | undefined,
+    /** `cg-profile-pack --top` падает (сбой глотается, базовое сообщение не меняется). */
+    packTopFail: false,
     /** Объекты профилей в хранилище (расшифрованные tar). */
     profiles: { "profiles/u1/v7.cgp": bytes("profile-v7-tar") } as Record<
       string,
@@ -527,6 +531,16 @@ const makeFake = () => {
           case "/usr/local/bin/cg-steam-shutdown":
             return Effect.succeed({ exitCode: 0, stdout: "" });
           case "/usr/local/bin/cg-profile-pack":
+            if (cmd[1] === "--top") {
+              if (state.packTopFail)
+                return Effect.fail(
+                  new DockerError({ operation: "exec", message: "top failed" }),
+                );
+              return Effect.succeed({
+                exitCode: 0,
+                stdout: state.packTop ?? "",
+              });
+            }
             return Effect.succeed({ exitCode: state.packExit, stdout: "" });
           default:
             return Effect.succeed({ exitCode: 127, stdout: "" });
@@ -2676,7 +2690,7 @@ describe("SessionSupervisor", () => {
         },
       ));
 
-  it("profile archive over 200 MiB is not loaded: container kept, profileSaved false", () =>
+  it("profile archive over 1 GiB is not loaded: container kept, profileSaved false", () =>
     run(
       (h) =>
         Effect.gen(function* () {
@@ -2692,6 +2706,7 @@ describe("SessionSupervisor", () => {
           ).toEqual([
             "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
             "archiveSize cg-session-s1 /tmp/cg-profile.tar",
+            "exec cg-session-s1 /usr/local/bin/cg-profile-pack --top",
             "stop cg-session-s1 15",
             ...unmarked("s1"),
           ]);
@@ -2866,7 +2881,7 @@ describe("SessionSupervisor", () => {
       },
     ));
 
-  it("profile archive of exactly 200 MiB is still saved", () =>
+  it("profile archive of exactly 1 GiB is still saved", () =>
     run(
       (h) =>
         Effect.gen(function* () {
@@ -2892,7 +2907,7 @@ describe("SessionSupervisor", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const fake = makeFake();
-        fake.state.packedSize = 300 * 1024 * 1024;
+        fake.state.packedSize = 1100 * 1024 * 1024;
         const error = yield* Effect.flip(
           saveProfile({
             container: "cg-session-s1",
@@ -2906,13 +2921,61 @@ describe("SessionSupervisor", () => {
           ),
         );
         expect(error.stage).toBe("size");
-        expect(error.message).toContain("314572800 bytes");
-        expect(error.message).toContain("300 MiB");
-        expect(error.message).toContain("limit 200 MiB");
+        expect(error.message).toContain("1153433600 bytes");
+        expect(error.message).toContain("1100 MiB");
+        expect(error.message).toContain("limit 1024 MiB");
       }).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
     ));
 
-  it("legacy cg-home over 200 MiB fails the start with a clear reason", () =>
+  it("oversize error lists largest directories", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fake = makeFake();
+        fake.state.packedSize = 1100 * 1024 * 1024;
+        fake.state.packTop = "300\t.local/share/Steam/userdata/1/892970\n";
+        const error = yield* Effect.flip(
+          saveProfile({
+            container: "cg-session-s1",
+            userId: "u1",
+            baseVersion: 7,
+            steamLoginSeeded: false,
+          }).pipe(
+            Effect.provideService(DockerClient, fake.docker),
+            Effect.provideService(ProfileStore, fake.store),
+            Effect.provideService(ProfileCommitter, fake.committer),
+          ),
+        );
+        expect(error.stage).toBe("size");
+        expect(error.message).toContain(
+          "largest: 300 MiB .local/share/Steam/userdata/1/892970",
+        );
+      }).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+    ));
+
+  it("oversize error without --top output keeps the base message", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const fake = makeFake();
+        fake.state.packedSize = 1100 * 1024 * 1024;
+        fake.state.packTopFail = true;
+        const error = yield* Effect.flip(
+          saveProfile({
+            container: "cg-session-s1",
+            userId: "u1",
+            baseVersion: 7,
+            steamLoginSeeded: false,
+          }).pipe(
+            Effect.provideService(DockerClient, fake.docker),
+            Effect.provideService(ProfileStore, fake.store),
+            Effect.provideService(ProfileCommitter, fake.committer),
+          ),
+        );
+        expect(error.stage).toBe("size");
+        expect(error.message).not.toContain("largest");
+      }).pipe(Effect.provideService(References.MinimumLogLevel, "None")),
+    ));
+
+  it("legacy cg-home over 1 GiB fails the start with a clear reason", () =>
     run(
       (h) =>
         Effect.gen(function* () {
@@ -2926,7 +2989,7 @@ describe("SessionSupervisor", () => {
             },
           ]);
           expect(failReasons.profileTooLarge).toBe(
-            "Профиль пользователя слишком большой (больше 200 МиБ)",
+            "Профиль пользователя слишком большой (больше 1 ГиБ)",
           );
           const calls = h.fake.state.calls;
           expect(calls).toContain(

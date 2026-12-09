@@ -53,7 +53,11 @@ import {
   type DockerError,
   isGone,
 } from "./DockerClient";
-import { EGS_LEGENDARY_TMPFS, egsGameDir, putExchangeCode } from "./egs/EgsGames";
+import {
+  EGS_LEGENDARY_TMPFS,
+  egsGameDir,
+  putExchangeCode,
+} from "./egs/EgsGames";
 import { parseGpuProcesses, parseNvidiaSmi } from "./hostProbe";
 import { HELPER_LABEL } from "./Helper";
 import { isValidId } from "./ids";
@@ -196,7 +200,7 @@ export const failReasons = {
   containerGone: containerGoneReason,
   invalidCommand: "Некорректная команда запуска сессии",
   profileRestore: "Не удалось загрузить профиль пользователя",
-  profileTooLarge: "Профиль пользователя слишком большой (больше 200 МиБ)",
+  profileTooLarge: "Профиль пользователя слишком большой (больше 1 ГиБ)",
   noSpace: "На сервере закончилось место",
   ownGameMissing: "Игры нет на этом сервере",
   egsUnsupported: "Образ сервера не поддерживает EGS-игры",

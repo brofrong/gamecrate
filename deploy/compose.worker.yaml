@@ -114,7 +114,7 @@ services:
             - driver: nvidia
               count: all
               capabilities: [utility]
-    mem_limit: 1g # профиль (до 200 МиБ) сжимается и шифруется в памяти целиком (profile/codec.ts)
+    mem_limit: 3g # профиль (до 1 ГиБ) сжимается и шифруется в памяти несколько раз: пик ≈ 2–3× архива (profile/codec.ts)
     logging: *logging
     networks:
       default: {}

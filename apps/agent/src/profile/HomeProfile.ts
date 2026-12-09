@@ -25,17 +25,33 @@ export const PACK_TIMEOUT = Duration.minutes(10);
 
 /**
  * Предел упакованного профиля (`/tmp/cg-profile.tar`): агент держит архив в
- * памяти несколько раз (выгрузка, gzip, шифрование) при `mem_limit` 1g.
- * Больше — архив не загружается: сохранение не удалось (контейнер остаётся,
- * `profile-unsaved`), импорт старого тома — сбой запуска.
+ * памяти несколько раз (выгрузка, gzip, шифрование) — пик ≈ 2–3× архива,
+ * поэтому `mem_limit` агента 3g. Больше — архив не загружается: сохранение не
+ * удалось (контейнер остаётся, `profile-unsaved`), импорт старого тома — сбой
+ * запуска.
  */
-export const PROFILE_MAX_BYTES = 200 * 1024 * 1024;
+export const PROFILE_MAX_BYTES = 1024 * 1024 * 1024;
 
 const MiB = (bytes: number) => (bytes / (1024 * 1024)).toFixed(0);
 
+/** Строка `cg-profile-pack --top` (`<MiB>\t<путь>`) → `<MiB> MiB <путь>`. */
+const formatTopLine = (line: string) => {
+  const [mib, path] = line.split("\t");
+  return `${mib} MiB ${path}`;
+};
+
+/**
+ * До 5 крупнейших каталогов из stdout `cg-profile-pack --top` (пусто — нет
+ * строк) для сообщения об ошибке размера: `<MiB> MiB <путь>, ...`.
+ */
+const formatTop = (stdout: string) =>
+  stdout.split("\n").filter(Boolean).map(formatTopLine).join(", ");
+
 /**
  * Размер `PACK_OUTPUT` в `container` (и в остановленном) до его выгрузки; больше
- * `PROFILE_MAX_BYTES` — `ProfileError` шага `size` с размером в сообщении.
+ * `PROFILE_MAX_BYTES` — `ProfileError` шага `size` с размером в сообщении и (если
+ * `cg-profile-pack --top` в том же контейнере ответил) списком крупнейших
+ * каталогов через `; largest: `; сбой `--top` базовое сообщение не меняет.
  */
 const checkPackedSize = (container: string) =>
   Effect.gen(function* () {
@@ -43,12 +59,18 @@ const checkPackedSize = (container: string) =>
     const size = yield* docker
       .archiveSize(container, PACK_OUTPUT)
       .pipe(Effect.mapError(failed("size")));
-    if (size > PROFILE_MAX_BYTES)
-      return yield* new ProfileError({
-        stage: "size",
-        message: `profile archive is ${size} bytes (${MiB(size)} MiB), limit ${MiB(PROFILE_MAX_BYTES)} MiB`,
-      });
-    return size;
+    if (size <= PROFILE_MAX_BYTES) return size;
+    const top = yield* docker.exec(container, [PROFILE_PACK, "--top"]).pipe(
+      Effect.map(({ exitCode, stdout }) => (exitCode === 0 ? stdout : "")),
+      Effect.orElseSucceed(() => ""),
+    );
+    const largest = formatTop(top);
+    return yield* new ProfileError({
+      stage: "size",
+      message:
+        `profile archive is ${size} bytes (${MiB(size)} MiB), limit ${MiB(PROFILE_MAX_BYTES)} MiB` +
+        (largest === "" ? "" : `; largest: ${largest}`),
+    });
   });
 
 /** Старый (MVP-2) том дома: только читается, один раз — для импорта профиля. */

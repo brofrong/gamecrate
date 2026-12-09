@@ -17,6 +17,10 @@
 # молча выходит (`bin_steam.sh: ln: Permission denied`).
 #
 # --list — только напечатать записи архива по порядку (по одной на строку), архив не писать.
+# --top — по уже упакованному ${out}: топ-5 каталогов (глубина пути до 5, суммируются размеры
+#   записей под ним) по убыванию размера, строка на каталог — `<MiB><TAB><путь>` (МиБ целым,
+#   округление вверх). Для сообщения об ошибке лимита профиля (`checkPackedSize`), когда архив
+#   больше `PROFILE_MAX_BYTES` (agent/src/profile/HomeProfile.ts).
 set -euo pipefail
 shopt -s nullglob dotglob
 
@@ -79,6 +83,33 @@ unique() { awk '!seen[$0]++'; }
 
 if [ "${1:-}" = "--list" ]; then
   entries | unique
+  exit 0
+fi
+
+if [ "${1:-}" = "--top" ]; then
+  # Формат `-tv` у GNU tar (контейнер сессии): perm owner/group size date time путь — owner/group
+  # одним полем с «/». У bsdtar (libarchive, здесь только для теста на macOS): perm linkcount owner
+  # group size month day time путь — без «/» во 2-м поле. Отличаем по этому и берём size/путь с
+  # нужных полей в обоих форматах.
+  tar --numeric-owner -tvf "${out}" 2>/dev/null | awk '
+    {
+      if (index($2, "/") > 0) { size = $3; nameStart = 6 } else { size = $5; nameStart = 9 }
+      path = $nameStart
+      for (i = nameStart + 1; i <= NF; i++) path = path " " $i
+      sub(/\/$/, "", path)
+      if (path == "") next
+      n = split(path, parts, "/")
+      depth = (n < 5) ? n : 5
+      prefix = parts[1]
+      for (i = 2; i <= depth; i++) prefix = prefix "/" parts[i]
+      sums[prefix] += size
+    }
+    END {
+      for (p in sums) if (sums[p] > 0) printf "%d\t%s\n", sums[p], p
+    }
+  ' | sort -t $'\t' -k1,1 -rn | head -5 | awk -F'\t' '{
+    printf "%d\t%s\n", int(($1 + 1048575) / 1048576), $2
+  }'
   exit 0
 fi
 
