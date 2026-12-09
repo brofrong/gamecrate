@@ -178,31 +178,47 @@ function RightsLabel({
   view: ShareGuestView;
   grantedSlot: number | null;
 }) {
-  if (grantedSlot !== null)
+  const slot = grantedSlot ?? view.slot;
+  if (slot !== null) {
+    // У гостя с местом геймпада могут быть ЕЩЁ клавиатура (общая, задача «общая
+    // клавиатура») и/или мышь (контракт: `mouse` ⇒ `keyboard`) — спека §6 требует
+    // показывать гостю ВСЕ его права, а не только геймпад (находка F5).
+    const extra = view.mouse
+      ? " · у вас ещё клавиатура и мышь"
+      : view.keyboard
+        ? " · у вас ещё клавиатура"
+        : "";
+    const base =
+      grantedSlot !== null
+        ? `Вам дали геймпад: вы игрок ${slot}`
+        : `Вы игрок ${slot} — нажмите любую кнопку геймпада`;
     return (
       <>
         <Gamepad2 aria-hidden className="size-4 shrink-0" />
-        <span className="min-w-0 truncate">
-          {`Вам дали геймпад: вы игрок ${grantedSlot}`}
-        </span>
+        {view.keyboard && <Keyboard aria-hidden className="size-4 shrink-0" />}
+        {view.mouse && <Mouse aria-hidden className="-ml-1 size-4 shrink-0" />}
+        <span className="min-w-0 truncate">{base + extra}</span>
       </>
     );
-  if (view.slot !== null)
-    return (
-      <>
-        <Gamepad2 aria-hidden className="size-4 shrink-0" />
-        <span className="min-w-0 truncate">
-          {`Вы игрок ${view.slot} — нажмите любую кнопку геймпада`}
-        </span>
-      </>
-    );
-  if (view.mkControl)
+  }
+  // Мышь на стороне Selkies всегда несёт клавиатуру (см. контракт задачи 5), поэтому держателю
+  // мыши — «клавиатура и мышь», даже если его `keyboard` в данных сам по себе ложен.
+  if (view.mouse)
     return (
       <>
         <Keyboard aria-hidden className="size-4 shrink-0" />
         <Mouse aria-hidden className="-ml-1 size-4 shrink-0" />
         <span className="min-w-0 truncate">
           У вас клавиатура и мышь — кликните по игре
+        </span>
+      </>
+    );
+  if (view.keyboard)
+    return (
+      <>
+        <Keyboard aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 truncate">
+          У вас клавиатура — кликните по игре
         </span>
       </>
     );
@@ -234,19 +250,38 @@ function GuestPlayer({
   const fullscreen = useIsFullscreen();
 
   // Смена прав — плашка снова на `GUEST_BAR_MS`; выдали место — «Вам дали геймпад» на то же время.
+  // Три поля раздельно (не `keyboard || mouse`): текст плашки и подсказка различают «только
+  // клавиатура» от «клавиатура и мышь» — забрали мышь, оставив клавиатуру (или наоборот), и это
+  // тоже смена, а при `keyboard || mouse` она была бы не замечена.
   const [grantedSlot, setGrantedSlot] = useState<number | null>(null);
-  const prevRights = useRef({ slot: view.slot, mkControl: view.mkControl });
+  const prevRights = useRef({
+    slot: view.slot,
+    keyboard: view.keyboard,
+    mouse: view.mouse,
+  });
   useEffect(() => {
     const prev = prevRights.current;
-    if (prev.slot === view.slot && prev.mkControl === view.mkControl) return;
-    prevRights.current = { slot: view.slot, mkControl: view.mkControl };
+    if (
+      prev.slot === view.slot &&
+      prev.keyboard === view.keyboard &&
+      prev.mouse === view.mouse
+    )
+      return;
+    prevRights.current = {
+      slot: view.slot,
+      keyboard: view.keyboard,
+      mouse: view.mouse,
+    };
     setGrantedSlot(
       view.slot !== null && view.slot !== prev.slot ? view.slot : null,
     );
     show();
     const timer = setTimeout(() => setGrantedSlot(null), GUEST_BAR_MS);
     return () => clearTimeout(timer);
-  }, [view.slot, view.mkControl, show]);
+  }, [view.slot, view.keyboard, view.mouse, show]);
+  // Только клавиатура (без мыши и без места геймпада) — под плашкой подсказка про общий доступ.
+  const keyboardOnly =
+    grantedSlot === null && view.slot === null && view.keyboard && !view.mouse;
 
   const onFrameLoad = (frame: HTMLIFrameElement) => {
     input.attachFrame(frame);
@@ -277,26 +312,34 @@ function GuestPlayer({
       {(bar.visible || grantedSlot !== null) && (
         // Сквозной контейнер: клики берёт только сама плашка, а не полоса над игрой.
         <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-3">
-          <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-lg border border-white/15 bg-black/75 py-1 pr-1 pl-3 text-sm text-brand-text shadow-lg">
-            <RightsLabel view={view} grantedSlot={grantedSlot} />
-            {!fullscreen && (
+          <div className="pointer-events-auto grid max-w-full gap-1 rounded-lg border border-white/15 bg-black/75 px-3 py-1.5 text-sm text-brand-text shadow-lg">
+            <div className="flex items-center gap-2">
+              <RightsLabel view={view} grantedSlot={grantedSlot} />
+              {!fullscreen && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 shrink-0"
+                  onClick={goFullscreen}
+                >
+                  На весь экран
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="secondary"
                 className="h-7 shrink-0"
-                onClick={goFullscreen}
+                onClick={onExit}
               >
-                На весь экран
+                Выйти
               </Button>
+            </div>
+            {keyboardOnly && (
+              <p className="text-xs text-brand-text/70">
+                Клавиатура общая: договоритесь, кто на каких клавишах —
+                например, WASD и стрелки.
+              </p>
             )}
-            <Button
-              size="sm"
-              variant="secondary"
-              className="h-7 shrink-0"
-              onClick={onExit}
-            >
-              Выйти
-            </Button>
           </div>
         </div>
       )}

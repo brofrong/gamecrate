@@ -71,6 +71,21 @@
   - `steam` → `/usr/bin/steam` (оригинал уведён `dpkg-divert` в `steam.distrib`) — `BWRAP=/usr/local/bin/proot-bwrap`
     и `exec /usr/lib/steam/steam`; `steamdeps` → `/usr/bin/steamdeps` — `exit 0` (зависимости уже
     стоят, ставить их нечем: нет root и терминала).
+- `selkies/` — **наш патч Selkies 2.0.0** (спека `docs/superpowers/specs/2026-12-09-shared-keyboard-design.md`,
+  «Общая клавиатура»): `shared-keyboard.patch` (diff против тега `2.0.0`, файлы
+  `sessions.py`, `webrtc_engine.py`, `websockets_mode.py`) и его тест `test_shared_keyboard.py`
+  (unittest). В таблице токенов `/api/tokens` появляется `kb_control`: клавиатуру держат все токены с
+  `kb_control: true` (плюс держатель мыши и, пока его нет, `controller`), мышь, `cmd` и буфер — по-прежнему
+  один `mk_control`. Мышь от держателя одной клавиатуры и `kr` (сброс клавиш при потере фокуса)
+  при нескольких держателях отбрасываются молча; `mk_access,1` получает и держатель одной клавиатуры.
+  Таблица без `kb_control` (старый оркестратор) — поведение как у upstream. Патч правит только путь
+  WebRTC (`SELKIES_MODE=webrtc`). `Dockerfile` накладывает его на установленный пакет `selkies`
+  (`git apply -p3`: `patch` в базе нет; без fuzz, атомарно, повторно не накладывается) и сразу
+  гоняет тест; не наложился или тест упал — сборка падает.
+  Образ с патчем помечен `LABEL ru.gamecrate.selkies.shared-keyboard="1"` (агент по метке сообщает,
+  что сервер умеет общую клавиатуру). **При смене base** (новый digest или версия Selkies) патч надо
+  перенести: склонировать Selkies на нужном теге, применить, поправить, снова `git diff > shared-keyboard.patch`,
+  тест — `SELKIES_PATH=<каталог с пакетом selkies> python3 -I test_shared_keyboard.py`.
 - `cg-profile-pack` — профиль из `$HOME` в `/tmp/cg-profile.tar` (GNU tar, записи 1000:1000) по
   whitelist: `.local/share/Steam/config` (без `htmlcache`, `avatarcache`), `.local/share/Steam/local.vdf`,
   `.local/share/Steam/userdata`, `.steam/registry.vdf`, `.config`, всё в `.local/share` кроме `Steam`,

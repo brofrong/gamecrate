@@ -448,15 +448,21 @@ export const containerGoneReason = "Игровой сервер неожидан
  *
  * `StreamReady.protected` — Selkies поднят в secure mode, с `streamToken`
  * (спека «Ссылка на сессию»); нет поля — старый агент или сессия без токена,
- * как раньше (публичный доступ по URL). `StreamAccessApplied`/
- * `StreamAccessFailed` — итог `SetStreamAccess` с тем же `version`, что в
- * команде (оркестратор отбрасывает отчёт с версией старее уже примененной).
+ * как раньше (публичный доступ по URL). `StreamReady.sharedKeyboard` —
+ * контейнер сессии несёт образную метку `ru.gamecrate.selkies.shared-
+ * keyboard` (задача 1 «общая клавиатура»): Selkies этой сессии понимает
+ * `kb_control` и пускает к клавиатуре нескольких гостей одновременно; нет
+ * поля или `false` — старый образ или метки нет, клавиатуру держит только
+ * владелец `mkControl`. `StreamAccessApplied`/`StreamAccessFailed` — итог
+ * `SetStreamAccess` с тем же `version`, что в команде (оркестратор
+ * отбрасывает отчёт с версией старее уже примененной).
  */
 export const AgentReport = Schema.Union([
   Schema.TaggedStruct("StreamReady", {
     sessionId: Schema.String,
     streamUrl: Schema.String,
     protected: Schema.optional(Schema.Boolean),
+    sharedKeyboard: Schema.optional(Schema.Boolean),
   }),
   /**
    * Процесс игры запущен/завершился. `end` — при `running: false`: чем

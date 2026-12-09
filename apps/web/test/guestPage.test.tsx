@@ -111,7 +111,8 @@ const view = (patch: Partial<ShareGuestView> = {}): ShareGuestView => ({
   linkActive: true,
   name: "Вася",
   slot: null,
-  mkControl: false,
+  keyboard: false,
+  mouse: false,
   kicked: false,
   streamToken: "gtok",
   ...patch,
@@ -231,7 +232,7 @@ describe("страница гостя /w/$code: вход", () => {
     await renderAt();
     expect(screen.getByRole("button", { name: "Смотреть" })).toBeTruthy();
     expect(guestApiReads).toBe(0);
-    joinAnswer = { status: 409, body: { state: "full" } };
+    joinAnswer = { status: 409, body: { state: "revoked" } };
     await join();
     expect(guestApiReads).toBe(0);
   });
@@ -267,7 +268,6 @@ describe("страница гостя /w/$code: вход", () => {
   for (const [state, text] of [
     ["revoked", "Ссылка больше не действует"],
     ["ended", "Сессия завершена"],
-    ["full", "Все места заняты, попробуйте позже"],
     ["kicked", "Владелец отключил вас от сессии"],
   ] as const) {
     it(`GET: ${state} — «${text}» и ссылка на лендинг витрины`, async () => {
@@ -280,18 +280,22 @@ describe("страница гостя /w/$code: вход", () => {
     });
   }
 
-  it("join: 409 full — «Все места заняты, попробуйте позже»; 403 kicked — «Владелец отключил вас от сессии»", async () => {
-    joinAnswer = { status: 409, body: { state: "full" } };
-    const first = await renderAt();
-    await join();
-    expect(screen.getByText("Все места заняты, попробуйте позже")).toBeTruthy();
-    // Размонтировать, а не чистить `body`: тосты — портал в `body`, React убирает его сам.
-    first.unmount();
-
+  it("join: 403 kicked — «Владелец отключил вас от сессии»", async () => {
     joinAnswer = { status: 403, body: { state: "kicked" } };
     await renderAt();
     await join();
     expect(screen.getByText("Владелец отключил вас от сессии")).toBeTruthy();
+  });
+
+  it("join: 429 busy — «Слишком много входов с вашего адреса — попробуйте через несколько минут»", async () => {
+    joinAnswer = { status: 429, body: { state: "busy" } };
+    await renderAt();
+    await join();
+    expect(
+      screen.getByText(
+        "Слишком много входов с вашего адреса — попробуйте через несколько минут",
+      ),
+    ).toBeTruthy();
   });
 });
 
@@ -355,7 +359,7 @@ describe("страница гостя: плашка над стримом", () =
   });
 
   it("захваченная мышь (pointer lock) — pointermove плашку не показывает, ни в странице, ни в iframe", async () => {
-    await renderJoined(view({ mkControl: true }));
+    await renderJoined(view({ mouse: true }));
     const label = "У вас клавиатура и мышь — кликните по игре";
     // Документ iframe: happy-dom страницы iframe не грузит — подменяем contentDocument
     // (плашке нужны только подписка на события и `pointerLockElement`).
@@ -406,14 +410,91 @@ describe("страница гостя: плашка над стримом", () =
     ).toBeTruthy();
   });
 
-  it("клавиатура и мышь — «У вас клавиатура и мышь — кликните по игре», iframe с #shared", async () => {
-    await renderJoined(view({ mkControl: true }));
+  it("место геймпада + клавиатура — видны и геймпад, и клавиатура (F5: гость видит все свои права, не только геймпад)", async () => {
+    await renderJoined(view({ slot: 2, keyboard: true }));
+    const label = screen.getByText(
+      "Вы игрок 2 — нажмите любую кнопку геймпада · у вас ещё клавиатура",
+    );
+    const bar = label.parentElement!;
+    expect(bar.querySelector(".lucide-gamepad-2")).not.toBeNull();
+    expect(bar.querySelector(".lucide-keyboard")).not.toBeNull();
+    expect(bar.querySelector(".lucide-mouse")).toBeNull();
+  });
+
+  it("место геймпада + клавиатура и мышь — геймпад, клавиатура и мышь все видны", async () => {
+    await renderJoined(view({ slot: 2, keyboard: true, mouse: true }));
+    const label = screen.getByText(
+      "Вы игрок 2 — нажмите любую кнопку геймпада · у вас ещё клавиатура и мышь",
+    );
+    const bar = label.parentElement!;
+    expect(bar.querySelector(".lucide-gamepad-2")).not.toBeNull();
+    expect(bar.querySelector(".lucide-keyboard")).not.toBeNull();
+    expect(bar.querySelector(".lucide-mouse")).not.toBeNull();
+  });
+
+  it("мышь (и клавиатура ей подразумевается) — «У вас клавиатура и мышь — кликните по игре», iframe с #shared", async () => {
+    await renderJoined(view({ mouse: true }));
     expect(
       screen.getByText("У вас клавиатура и мышь — кликните по игре"),
     ).toBeTruthy();
     expect(frame().getAttribute("src")).toBe(
       `/stream/${sessionId}/?token=gtok#shared`,
     );
+  });
+
+  it("только клавиатура — «У вас клавиатура — кликните по игре» и подсказка про общую клавиатуру", async () => {
+    await renderJoined(view({ keyboard: true }));
+    expect(
+      screen.getByText("У вас клавиатура — кликните по игре"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Клавиатура общая: договоритесь, кто на каких клавишах — например, WASD и стрелки.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("мышь — без подсказки про общую клавиатуру (она держит мышь одна)", async () => {
+    await renderJoined(view({ mouse: true }));
+    expect(
+      screen.queryByText(
+        "Клавиатура общая: договоритесь, кто на каких клавишах — например, WASD и стрелки.",
+      ),
+    ).toBeNull();
+  });
+
+  it("дали клавиатуру на лету (false→true) — плашка прав показывается снова", async () => {
+    await renderJoined(view());
+    act(() => jest.advanceTimersByTime(4_100));
+    expect(screen.queryByText("Вы смотрите · Вася")).toBeNull();
+    push(view({ keyboard: true }));
+    expect(
+      screen.getByText("У вас клавиатура — кликните по игре"),
+    ).toBeTruthy();
+  });
+
+  it("была клавиатура и мышь, забрали только мышь — плашка показывается снова с «У вас клавиатура — кликните по игре» (не `keyboard || mouse`, а поля раздельно)", async () => {
+    await renderJoined(view({ keyboard: true, mouse: true }));
+    act(() => jest.advanceTimersByTime(4_100));
+    expect(
+      screen.queryByText("У вас клавиатура и мышь — кликните по игре"),
+    ).toBeNull();
+    push(view({ keyboard: true, mouse: false }));
+    expect(
+      screen.getByText("У вас клавиатура — кликните по игре"),
+    ).toBeTruthy();
+  });
+
+  it("была только клавиатура, добавили мышь — плашка показывается снова с «У вас клавиатура и мышь — кликните по игре»", async () => {
+    await renderJoined(view({ keyboard: true }));
+    act(() => jest.advanceTimersByTime(4_100));
+    expect(
+      screen.queryByText("У вас клавиатура — кликните по игре"),
+    ).toBeNull();
+    push(view({ keyboard: true, mouse: true }));
+    expect(
+      screen.getByText("У вас клавиатура и мышь — кликните по игре"),
+    ).toBeTruthy();
   });
 
   it("выдали место — «Вам дали геймпад: вы игрок 2» на 4 с; src с #player2 — новый iframe, а не смена якоря", async () => {

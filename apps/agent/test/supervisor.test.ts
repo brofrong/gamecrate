@@ -39,6 +39,7 @@ import {
   type DockerLogLine,
 } from "../src/DockerClient";
 import { LogSink, type LogSinkShape } from "../src/logs/LogSink";
+import { SHARED_KEYBOARD_LABEL } from "../src/StreamAccess";
 import {
   PACK_OUTPUT,
   PROFILE_MAX_BYTES,
@@ -826,7 +827,13 @@ const startReady = (h: Harness) =>
       reports.push(...(yield* h.drain));
     }
     expect(reports).toEqual([
-      { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
+      {
+        _tag: "StreamReady",
+        sessionId: "s1",
+        streamUrl,
+        protected: false,
+        sharedKeyboard: false,
+      },
     ]);
   });
 
@@ -1066,6 +1073,7 @@ describe("SessionSupervisor", () => {
               sessionId: "s1",
               streamUrl,
               protected: false,
+              sharedKeyboard: false,
             },
           ]);
           yield* h.tick("20 seconds");
@@ -1075,6 +1083,56 @@ describe("SessionSupervisor", () => {
         }),
       (fake) => {
         fake.state.selkies = false;
+      },
+    ));
+
+  it("образ с меткой общей клавиатуры → StreamReady.sharedKeyboard true (задача 2)", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "StreamReady",
+              sessionId: "s1",
+              streamUrl,
+              protected: false,
+              sharedKeyboard: true,
+            },
+          ]);
+        }),
+      (fake) => {
+        fake.state.inspected["cg-session-s1"] = {
+          name: "cg-session-s1",
+          labels: { "cg.session": "s1", [SHARED_KEYBOARD_LABEL]: "1" },
+          running: true,
+        };
+      },
+    ));
+
+  it("образ без метки общей клавиатуры → StreamReady.sharedKeyboard false (задача 2)", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "StreamReady",
+              sessionId: "s1",
+              streamUrl,
+              protected: false,
+              sharedKeyboard: false,
+            },
+          ]);
+        }),
+      (fake) => {
+        fake.state.inspected["cg-session-s1"] = {
+          name: "cg-session-s1",
+          labels: { "cg.session": "s1" },
+          running: true,
+        };
       },
     ));
 
@@ -1432,7 +1490,13 @@ describe("SessionSupervisor", () => {
         yield* h.tick("0 seconds");
         expect(sessionSpecs(h.fake)).toHaveLength(1);
         expect(yield* h.drain).toEqual([
-          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
+          {
+            _tag: "StreamReady",
+            sessionId: "s1",
+            streamUrl,
+            protected: false,
+            sharedKeyboard: false,
+          },
           { _tag: "GameState", sessionId: "s1", running: true },
         ]);
       }),
@@ -1851,6 +1915,7 @@ describe("SessionSupervisor", () => {
           "createVolume cg-s-s1-client",
           "createVolume cg-s-s1-apps",
           "create cg-session-s1",
+          "inspect cg-session-s1",
           ...held("s1"),
           "store.get profiles/u1/v7.cgp",
           "putArchive cg-session-s1 /home/ubuntu",
@@ -1870,7 +1935,13 @@ describe("SessionSupervisor", () => {
             ).toBe(true);
         expect(h.fake.state.created[0]?.labels["cg.base-version"]).toBe("7");
         expect(yield* h.drain).toEqual([
-          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
+          {
+            _tag: "StreamReady",
+            sessionId: "s1",
+            streamUrl,
+            protected: false,
+            sharedKeyboard: false,
+          },
         ]);
       }),
     ));
@@ -1885,6 +1956,7 @@ describe("SessionSupervisor", () => {
         // которое держит помощник cg-s-s1-hold.
         expect(callsFrom(h.fake, "create cg-session-s1")).toEqual([
           "create cg-session-s1",
+          "inspect cg-session-s1",
           ...held("s1"),
           "volumeExists cg-home-u1",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/local.vdf",
@@ -1950,6 +2022,7 @@ describe("SessionSupervisor", () => {
               sessionId: "s1",
               streamUrl,
               protected: false,
+              sharedKeyboard: false,
             },
           ]);
           expect(h.fake.state.calls).not.toContain("stop cg-session-s1 15");
@@ -2011,6 +2084,7 @@ describe("SessionSupervisor", () => {
               sessionId: "s1",
               streamUrl,
               protected: false,
+              sharedKeyboard: false,
             },
           ]);
         }),
@@ -2066,6 +2140,7 @@ describe("SessionSupervisor", () => {
         // (ещё четыре чтения и запись) → старт.
         expect(callsFrom(h.fake, "create cg-session-s1")).toEqual([
           "create cg-session-s1",
+          "inspect cg-session-s1",
           ...held("s1"),
           "volumeExists cg-home-u1",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/local.vdf",
@@ -2102,6 +2177,7 @@ describe("SessionSupervisor", () => {
         // Без steamLoginResetAt — только посев, одно чтение каждого файла.
         expect(callsFrom(h.fake, "create cg-session-s1")).toEqual([
           "create cg-session-s1",
+          "inspect cg-session-s1",
           ...held("s1"),
           "volumeExists cg-home-u1",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/local.vdf",
@@ -2158,6 +2234,7 @@ describe("SessionSupervisor", () => {
           yield* h.tick("0 seconds");
           expect(callsFrom(h.fake, "create cg-session-s1")).toEqual([
             "create cg-session-s1",
+            "inspect cg-session-s1",
             ...held("s1"),
             "volumeExists cg-home-u1",
             "remove cg-session-s1-import",
@@ -2220,6 +2297,7 @@ describe("SessionSupervisor", () => {
         yield* startReady(h);
         expect(callsFrom(h.fake, "create cg-session-s1")).toEqual([
           "create cg-session-s1",
+          "inspect cg-session-s1",
           ...held("s1"),
           "volumeExists cg-home-u1",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
@@ -3272,6 +3350,7 @@ describe("protected stream", () => {
                   role: "controller",
                   slot: 1,
                   mk_control: true,
+                  kb_control: false,
                 },
               },
             },
@@ -3282,6 +3361,7 @@ describe("protected stream", () => {
               sessionId: "s1",
               streamUrl,
               protected: true,
+              sharedKeyboard: false,
             },
           ]);
         }),
@@ -3339,6 +3419,7 @@ describe("protected stream", () => {
               sessionId: "s1",
               streamUrl,
               protected: true,
+              sharedKeyboard: false,
             },
           ]);
           const probes = h.fake.state.execCalls.filter(
@@ -3368,7 +3449,13 @@ describe("protected stream", () => {
         expect(probes.length).toBeGreaterThan(0);
         for (const cmd of probes) expect(cmd).toEqual(commands.probe);
         expect(yield* h.drain).toEqual([
-          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
+          {
+            _tag: "StreamReady",
+            sessionId: "s1",
+            streamUrl,
+            protected: false,
+            sharedKeyboard: false,
+          },
         ]);
       }),
     ));
@@ -3391,12 +3478,14 @@ describe("protected stream", () => {
               sessionId: "a",
               streamUrl: "http://cg-session-a:8080",
               protected: true,
+              sharedKeyboard: false,
             },
             {
               _tag: "StreamReady",
               sessionId: "b",
               streamUrl: "http://cg-session-b:8080",
               protected: false,
+              sharedKeyboard: false,
             },
           ]);
           // Усыновлённая сессия не знает таблицы токенов (`session.access`
@@ -3442,6 +3531,63 @@ describe("protected stream", () => {
       { tunnelUpstream },
     ));
 
+  it("усыновление живой сессии с меткой общей клавиатуры: StreamReady.sharedKeyboard true, повтор StartSession сохраняет его (задача 2)", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          const reports = (yield* h.drain).filter(
+            (r) => r._tag === "StreamReady",
+          );
+          expect(reports).toEqual([
+            {
+              _tag: "StreamReady",
+              sessionId: "s1",
+              streamUrl,
+              protected: false,
+              sharedKeyboard: true,
+            },
+          ]);
+          // Повтор StartSession той же сессии (ветка `known.phase === "ready"`)
+          // — агент повторяет sharedKeyboard, не трогая Docker заново.
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds");
+          expect(
+            (yield* h.drain).filter((r) => r._tag === "StreamReady"),
+          ).toEqual([
+            {
+              _tag: "StreamReady",
+              sessionId: "s1",
+              streamUrl,
+              protected: false,
+              sharedKeyboard: true,
+            },
+          ]);
+        }),
+      (fake) => {
+        mkdirSync(join(fake.state.scratch, "s1", "client", "upper"), {
+          recursive: true,
+        });
+        fake.state.existing = [
+          {
+            name: "cg-session-s1",
+            labels: {
+              "cg.session": "s1",
+              "cg.slot": "1",
+              "cg.app": "1794680",
+              "cg.user": "u1",
+              "cg.base-version": "3",
+              [SHARED_KEYBOARD_LABEL]: "1",
+            },
+            running: true,
+            env: ["PASSWD=pw-s1"],
+          },
+        ];
+        posts = [];
+        status = 200;
+      },
+      { tunnelUpstream },
+    ));
+
   it("повторный StartSession готовой сессии повторяет StreamReady с тем же protected", () =>
     run(
       (h) =>
@@ -3457,6 +3603,7 @@ describe("protected stream", () => {
               sessionId: "s1",
               streamUrl,
               protected: true,
+              sharedKeyboard: false,
             },
           ]);
           // Повтор (переотправка оркестратором) — сессия уже в фазе "ready":
@@ -3469,6 +3616,7 @@ describe("protected stream", () => {
               sessionId: "s1",
               streamUrl,
               protected: true,
+              sharedKeyboard: false,
             },
             { _tag: "GameState", sessionId: "s1", running: false },
           ]);
@@ -3557,7 +3705,12 @@ describe("protected stream", () => {
             {
               authorization: `Bearer ${masterToken}`,
               body: {
-                [guestToken]: { role: "viewer", slot: null, mk_control: false },
+                [guestToken]: {
+                  role: "viewer",
+                  slot: null,
+                  mk_control: false,
+                  kb_control: false,
+                },
               },
             },
           ]);
@@ -3720,7 +3873,12 @@ describe("protected stream", () => {
           const spec = sessionSpecs(h.fake)[0];
           const masterToken = spec?.env.SELKIES_MASTER_TOKEN;
           const ownerBody = {
-            [OWNER_TOKEN]: { role: "controller", slot: 1, mk_control: true },
+            [OWNER_TOKEN]: {
+              role: "controller",
+              slot: 1,
+              mk_control: true,
+              kb_control: false,
+            },
           };
           posts = [];
           yield* h.tick("30 seconds");
@@ -3842,7 +4000,12 @@ describe("protected stream", () => {
           expect(posts[0]).toEqual({
             authorization: `Bearer ${masterToken}`,
             body: {
-              [OWNER_TOKEN]: { role: "controller", slot: 1, mk_control: true },
+              [OWNER_TOKEN]: {
+                role: "controller",
+                slot: 1,
+                mk_control: true,
+                kb_control: false,
+              },
             },
           });
 
@@ -3868,6 +4031,7 @@ describe("protected stream", () => {
                   role: "viewer",
                   slot: null,
                   mk_control: false,
+                  kb_control: false,
                 },
               },
             },
@@ -3888,6 +4052,7 @@ describe("protected stream", () => {
                   role: "viewer",
                   slot: null,
                   mk_control: false,
+                  kb_control: false,
                 },
               },
             },
@@ -3919,7 +4084,12 @@ describe("protected stream", () => {
           // занят, пока он не отпущен (ревью задачи 5, Important #1).
           expect(posts.length).toBe(1);
           expect(posts[0]?.body).toEqual({
-            g1: { role: "viewer", slot: null, mk_control: false },
+            g1: {
+              role: "viewer",
+              slot: null,
+              mk_control: false,
+              kb_control: false,
+            },
           });
 
           // Версия 2 форкается следом, но не обходит замок — Selkies не
@@ -3946,11 +4116,25 @@ describe("protected stream", () => {
           expect(posts).toEqual([
             {
               authorization: `Bearer ${masterToken}`,
-              body: { g1: { role: "viewer", slot: null, mk_control: false } },
+              body: {
+                g1: {
+                  role: "viewer",
+                  slot: null,
+                  mk_control: false,
+                  kb_control: false,
+                },
+              },
             },
             {
               authorization: `Bearer ${masterToken}`,
-              body: { g2: { role: "viewer", slot: null, mk_control: false } },
+              body: {
+                g2: {
+                  role: "viewer",
+                  slot: null,
+                  mk_control: false,
+                  kb_control: false,
+                },
+              },
             },
           ]);
           // Обе версии в итоге применены (порядок самих отчётов — побочное
@@ -4032,7 +4216,13 @@ describe("SessionSupervisor stages", () => {
         yield* h.tick("0 seconds");
         expect(yield* h.drainAll).toEqual([
           { _tag: "SessionStage", sessionId: "s1", stage: "steam" },
-          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
+          {
+            _tag: "StreamReady",
+            sessionId: "s1",
+            streamUrl,
+            protected: false,
+            sharedKeyboard: false,
+          },
         ]);
       }),
     ));
@@ -5470,10 +5660,17 @@ describe("own game", () => {
         });
         yield* h.tick("0 seconds");
         expect(yield* h.drain).toEqual([
-          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
+          {
+            _tag: "StreamReady",
+            sessionId: "s1",
+            streamUrl,
+            protected: false,
+            sharedKeyboard: false,
+          },
         ]);
         expect(callsFrom(h.fake, "create cg-session-s1")).toEqual([
           "create cg-session-s1",
+          "inspect cg-session-s1",
           ...held("s1"),
           "volumeExists cg-home-u1",
           "start cg-session-s1",

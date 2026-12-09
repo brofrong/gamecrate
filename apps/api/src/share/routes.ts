@@ -16,7 +16,11 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { BetterAuth } from "../auth/auth";
 import { AppConfig, rpcAllowedOrigins } from "../config";
 import { guestSetCookie, parseGuestCookie } from "./guestCookie";
-import { clientIp, makeShareMissLimiter } from "./missLimiter";
+import {
+  clientIp,
+  makeShareJoinLimiter,
+  makeShareMissLimiter,
+} from "./missLimiter";
 import * as ShareRepo from "./ShareRepo";
 
 const getPath = /^\/api\/share\/([^/?#]+)\/?$/;
@@ -81,6 +85,11 @@ export const ShareRoute = HttpRouter.use((router) =>
     // Подбор короткого кода: адрес с исчерпанным лимитом промахов получает
     // «ссылка не действует» на любой код, без обращения к базе.
     const misses = makeShareMissLimiter();
+    // Флуд новых гостей по одной (валидной) ссылке: адрес с исчерпанным
+    // лимитом новых входов за окно получает «busy» на новый вход, но
+    // повторный вход своих же (живая cookie) всё равно проходит (см.
+    // `ShareRepo.join`).
+    const joins = makeShareJoinLimiter();
     const revokedBody = { state: "revoked", game: null, joined: false };
 
     yield* router.add("GET", "/api/share/:code", (request) =>
@@ -118,16 +127,24 @@ export const ShareRoute = HttpRouter.use((router) =>
         const code = codeFromUrl(request, joinPath);
         const cookie = parseGuestCookie(request.headers.cookie ?? null);
         const name = yield* readJoinName(request);
-        const result = yield* ShareRepo.join(code, name, cookie);
+        const result = yield* ShareRepo.join(
+          code,
+          name,
+          cookie,
+          !joins.blocked(ip),
+        );
         if (result._tag === "revoked") misses.miss(ip);
-        if (result._tag === "ok")
+        if (result._tag === "ok") {
+          if (result.created) joins.join(ip);
           return json({ sessionId: result.sessionId }, 200).pipe(
             HttpServerResponse.setHeader(
               "set-cookie",
               guestSetCookie(result.guestId, result.secret),
             ),
           );
+        }
         if (result._tag === "kicked") return json({ state: "kicked" }, 403);
+        if (result._tag === "busy") return json({ state: "busy" }, 429);
         return json({ state: result._tag }, 409);
       }).pipe(Effect.provideService(Db, db)),
     );

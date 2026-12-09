@@ -156,13 +156,16 @@ export const shareWatchAtom = Atom.family((sessionId: string) =>
 /** Завести ссылку (первое «Скопировать ссылку»). */
 export const shareCreateAtom = Api.mutation("share.create");
 
-/** Права гостя: геймпад и/или клавиатура с мышью. */
+/**
+ * Права гостя: геймпад, клавиатура (может быть у нескольких гостей сразу)
+ * и/или мышь (не больше одного гостя — забирает её у прежнего держателя).
+ */
 export const shareSetGuestAtom = Api.mutation("share.setGuest");
 
 /** Выгнать гостя (✕ в строке). */
 export const shareKickAtom = Api.mutation("share.kick");
 
-/** «Вернуть себе» клавиатуру и мышь. */
+/** «Вернуть себе» — только мышь у всех гостей; клавиатуру гостей не трогает. */
 export const shareTakeBackAtom = Api.mutation("share.takeBackInput");
 
 /** Heartbeat страницы сессии (`inputAgeMs` — мс с последнего ввода). */
@@ -363,13 +366,9 @@ export const adminSetOwnGamePublishedArgs = (
 ) => ({ payload: { appId, published }, reactivityKeys: adminKeys }) as const;
 
 /** Закрыть игру EGS игрокам («Не запускается в GameCrate») или снять пометку — `reason: null`. */
-export const adminSetEgsBlockedAtom = Api.mutation(
-  "admin.games.setEgsBlocked",
-);
-export const adminSetEgsBlockedArgs = (
-  appId: number,
-  reason: string | null,
-) => ({ payload: { appId, reason }, reactivityKeys: adminKeys }) as const;
+export const adminSetEgsBlockedAtom = Api.mutation("admin.games.setEgsBlocked");
+export const adminSetEgsBlockedArgs = (appId: number, reason: string | null) =>
+  ({ payload: { appId, reason }, reactivityKeys: adminKeys }) as const;
 
 /** Активные и недавние задачи установки (вкладка «Установки»). */
 export const adminInstallsAtom = Api.query("admin.installs.list", undefined, {
@@ -451,11 +450,9 @@ export const adminSetTariffArchivedArgs = (id: string, archived: boolean) =>
   ({ payload: { id, archived }, reactivityKeys: adminKeys }) as const;
 
 /** Пакеты часов (докупка сверх тарифа, пока только показ на странице-заглушке). */
-export const adminHourPacksAtom = Api.query(
-  "admin.hourPacks.list",
-  undefined,
-  { reactivityKeys: adminKeys },
-);
+export const adminHourPacksAtom = Api.query("admin.hourPacks.list", undefined, {
+  reactivityKeys: adminKeys,
+});
 
 /** Новый пакет часов («Добавить пакет»). */
 export const adminCreateHourPackAtom = Api.mutation("admin.hourPacks.create");
@@ -471,10 +468,8 @@ export const adminUpdateHourPackArgs = (id: string, input: HourPackInput) =>
 export const adminSetHourPackArchivedAtom = Api.mutation(
   "admin.hourPacks.setArchived",
 );
-export const adminSetHourPackArchivedArgs = (
-  id: string,
-  archived: boolean,
-) => ({ payload: { id, archived }, reactivityKeys: adminKeys }) as const;
+export const adminSetHourPackArchivedArgs = (id: string, archived: boolean) =>
+  ({ payload: { id, archived }, reactivityKeys: adminKeys }) as const;
 
 /** Тариф, остаток минут и история выдач/начислений пользователя (карточка пользователя). */
 export const adminUserPlanAtom = Atom.family((userId: string) =>
@@ -487,7 +482,11 @@ export const adminGrantTariffArgs = (
   userId: string,
   tariffId: string,
   endsAt: string | null,
-) => ({ payload: { userId, tariffId, endsAt }, reactivityKeys: adminKeys }) as const;
+) =>
+  ({
+    payload: { userId, tariffId, endsAt },
+    reactivityKeys: adminKeys,
+  }) as const;
 
 /** «Снять тариф»; нет действующей выдачи — `"none"`. */
 export const adminRevokeTariffAtom = Api.mutation("admin.users.revokeTariff");
@@ -500,7 +499,11 @@ export const adminAddMinutesArgs = (
   userId: string,
   minutes: number,
   comment: string,
-) => ({ payload: { userId, minutes, comment }, reactivityKeys: adminKeys }) as const;
+) =>
+  ({
+    payload: { userId, minutes, comment },
+    reactivityKeys: adminKeys,
+  }) as const;
 
 /** Данные блока «Облако Selectel» целиком (вкладка «Серверы», опрос раз в 5 с). */
 export const adminCloudAtom = Api.query("admin.cloud.get", undefined, {

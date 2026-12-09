@@ -8,8 +8,6 @@ import { DbTest } from "@cg/db/test";
 import {
   type CurrentUserShape,
   GUEST_COOKIE,
-  MAX_GUEST_JOINS,
-  MAX_GUESTS_ONLINE,
   ShareGuestRpcs,
   SHARE_CODE_ALPHABET,
   SHARE_CODE_LENGTH,
@@ -32,7 +30,7 @@ import { RpcMiddlewares } from "../src/auth/currentUser";
 import { AppConfig } from "../src/config";
 import { SessionEvents } from "../src/session/SessionEvents";
 import { ShareGuestRpcHandlers } from "../src/share/rpc";
-import { SHARE_MISS_LIMIT } from "../src/share/missLimiter";
+import { SHARE_JOIN_LIMIT, SHARE_MISS_LIMIT } from "../src/share/missLimiter";
 import { ShareRoute } from "../src/share/routes";
 
 const player = (id: string): CurrentUserShape => ({
@@ -400,59 +398,96 @@ describe("share guest http", () => {
     expect(thirdRow.name).toBe("A".repeat(24));
   });
 
-  it("9-й вход при 8 онлайн — 409 full; гость с last_seen_at 16 с назад не считается", async () => {
-    const sidFull = nextSession();
-    const codeFull = nextCode();
-    const ownerFull = await run(newOwner());
-    await run(newSession(sidFull, { shareCode: codeFull, userId: ownerFull }));
-    for (let i = 0; i < MAX_GUESTS_ONLINE; i++) {
-      await run(
-        newGuestRow(`g-online-${i}-${sidFull}`, sidFull, `secret-${i}`, {
-          lastSeenAt: new Date(),
-        }),
-      );
-    }
-    const blocked = await join(codeFull, {}, { origin: publicOrigin });
-    expect(blocked.status).toBe(409);
-    expect(await blocked.json()).toEqual({ state: "full" });
-
-    const sidStale = nextSession();
-    const codeStale = nextCode();
-    const ownerStale = await run(newOwner());
-    await run(
-      newSession(sidStale, { shareCode: codeStale, userId: ownerStale }),
-    );
-    for (let i = 0; i < MAX_GUESTS_ONLINE - 1; i++) {
-      await run(
-        newGuestRow(`g-fresh-${i}-${sidStale}`, sidStale, `fresh-${i}`, {
-          lastSeenAt: new Date(),
-        }),
-      );
-    }
-    await run(
-      newGuestRow("g-stale", sidStale, "stale-secret", {
-        lastSeenAt: new Date(Date.now() - 16_000),
-      }),
-    );
-    const allowed = await join(codeStale, {}, { origin: publicOrigin });
-    expect(allowed.status).toBe(200);
-  });
-
-  it("51-й вход — 409 full", async () => {
+  it("60 разных гостей подряд по одной ссылке — все 200, разные guestId, GET для нового — ok", async () => {
     const sid = nextSession();
     const code = nextCode();
     const ownerId = await run(newOwner());
     await run(newSession(sid, { shareCode: code, userId: ownerId }));
-    for (let i = 0; i < MAX_GUEST_JOINS; i++) {
-      await run(
-        newGuestRow(`g-total-${i}-${sid}`, sid, `total-${i}`, {
-          lastSeenAt: null,
-        }),
+
+    // Лимитёр новых гостей (F1) считает по адресу — 60 новых гостей с ОДНОГО
+    // адреса упёрлись бы в него, поэтому у каждого свой x-real-ip.
+    const guestIds = new Set<string>();
+    for (let i = 0; i < 60; i++) {
+      const response = await join(
+        code,
+        {},
+        {
+          origin: publicOrigin,
+          "x-real-ip": `203.0.114.${i}`,
+        },
       );
+      expect(response.status).toBe(200);
+      const setCookie = response.headers.get("set-cookie");
+      const match = /^cg_guest=([^.]+)\./.exec(setCookie ?? "");
+      expect(match).not.toBeNull();
+      guestIds.add(match![1]!);
     }
-    const blocked = await join(code, {}, { origin: publicOrigin });
-    expect(blocked.status).toBe(409);
-    expect(await blocked.json()).toEqual({ state: "full" });
+    expect(guestIds.size).toBe(60);
+
+    const fresh = await get(code);
+    expect(((await fresh.json()) as { state: string }).state).toBe("ok");
+  });
+
+  it(`${SHARE_JOIN_LIMIT}+1-й новый гость с одного адреса за окно — 429 busy, строка не создаётся; другой адрес входит как обычно; гость с живой cookie того же адреса перезаходит, пока лимит исчерпан`, async () => {
+    const sid = nextSession();
+    const code = nextCode();
+    const ownerId = await run(newOwner());
+    await run(newSession(sid, { shareCode: code, userId: ownerId }));
+    const flooder = "203.0.113.42";
+
+    let guestIdSecret: { id: string; secret: string } | undefined;
+    for (let i = 0; i < SHARE_JOIN_LIMIT; i++) {
+      const response = await join(
+        code,
+        {},
+        {
+          origin: publicOrigin,
+          "x-real-ip": flooder,
+        },
+      );
+      expect(response.status).toBe(200);
+      if (i === 0) {
+        const setCookie = response.headers.get("set-cookie")!;
+        const match = /^cg_guest=([^.]+)\.([^;]+);/.exec(setCookie)!;
+        guestIdSecret = { id: match[1]!, secret: match[2]! };
+      }
+    }
+
+    const blocked = await join(
+      code,
+      {},
+      {
+        origin: publicOrigin,
+        "x-real-ip": flooder,
+      },
+    );
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toEqual({ state: "busy" });
+    expect(blocked.headers.get("set-cookie")).toBeNull();
+    const rowsAfterBlocked = await run(guestRows(sid));
+    expect(rowsAfterBlocked.length).toBe(SHARE_JOIN_LIMIT);
+
+    const otherIp = await join(
+      code,
+      {},
+      {
+        origin: publicOrigin,
+        "x-real-ip": "203.0.113.43",
+      },
+    );
+    expect(otherIp.status).toBe(200);
+
+    const rejoin = await join(
+      code,
+      {},
+      {
+        origin: publicOrigin,
+        "x-real-ip": flooder,
+        cookie: guestCookie(guestIdSecret!.id, guestIdSecret!.secret),
+      },
+    );
+    expect(rejoin.status).toBe(200);
+    expect(await run(guestRows(sid))).toHaveLength(SHARE_JOIN_LIMIT + 1);
   });
 
   it("join без Origin или с чужим Origin — 403", async () => {
@@ -709,6 +744,27 @@ describe("share guest rpc", () => {
     const firstMs = result.afterFirst.lastInputAt!.getTime();
     expect(Math.abs(firstMs - (Date.now() - 5_000))).toBeLessThan(5_000);
     expect(result.afterSecond.lastInputAt!.getTime()).toBe(firstMs);
+  });
+
+  it("guestHeartbeat гостя только с kb_control (без места, без mk) двигает last_input_at", async () => {
+    const oldInput = new Date(Date.now() - 3_600_000);
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        yield* newSession("s1", { lastInputAt: oldInput });
+        yield* newGuestRow("g1", "s1", "real-secret", { kbControl: true });
+        const rpc = yield* client;
+        yield* rpc["share.guestHeartbeat"](
+          { inputAgeMs: 5_000 },
+          { headers: { cookie: guestCookie("g1", "real-secret") } },
+        );
+        const session = yield* sessionRow("s1");
+        return { session };
+      }),
+    );
+    expect(
+      Math.abs(result.session.lastInputAt!.getTime() - (Date.now() - 5_000)),
+    ).toBeLessThan(5_000);
   });
 
   it("guestHeartbeat выгнанного ничего не меняет", async () => {

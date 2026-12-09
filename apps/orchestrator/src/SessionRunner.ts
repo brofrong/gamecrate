@@ -359,6 +359,7 @@ const make = (options: SessionRunnerOptions) =>
                     report.sessionId,
                     report.streamUrl,
                     report.protected === true,
+                    report.sharedKeyboard === true,
                   ),
                 );
               case "GameState":

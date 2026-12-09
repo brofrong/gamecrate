@@ -6,6 +6,7 @@ import {
   installJobs,
   minuteCredits,
   playSegments,
+  sessionGuests,
   sessionStageMarks,
   sessions,
   settings,
@@ -2261,6 +2262,49 @@ describe("stream access (задача «Ссылка на сессию»)", () =
       }),
     ));
 
+  it("StreamReady sharedKeyboard=true пишет stream_shared_keyboard = true; без поля — false", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1);
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "starting",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+          agentSeenAt: t0,
+        });
+
+        yield* runner.handle(
+          report("w1", {
+            _tag: "StreamReady",
+            sessionId: "s1",
+            streamUrl: "http://cg-session-s1:8080",
+            sharedKeyboard: true,
+          }),
+          at(t0, 1),
+        );
+        expect((yield* sessionRow("s1")).streamSharedKeyboard).toBe(true);
+
+        // Повторный StreamReady без `sharedKeyboard` переписывает флаг
+        // обратно — как и `protected`, пишется явный `report.sharedKeyboard
+        // === true`, а не только при первом включении.
+        yield* runner.handle(
+          report("w1", {
+            _tag: "StreamReady",
+            sessionId: "s1",
+            streamUrl: "http://cg-session-s1:8080",
+          }),
+          at(t0, 2),
+        );
+        expect((yield* sessionRow("s1")).streamSharedKeyboard).toBe(false);
+      }),
+    ));
+
   it("StreamAccessApplied 5 после 7 оставляет access_applied_version = 7", () =>
     run((fake) =>
       Effect.gen(function* () {
@@ -2409,6 +2453,61 @@ describe("stream access (задача «Ссылка на сессию»)", () =
         expect(
           fake.sent.some((s) => s.command._tag === "SetStreamAccess"),
         ).toBe(false);
+      }),
+    ));
+
+  it("pendingAccess возвращает kbControl гостя — в таблице у него kbControl true", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const runner = yield* SessionRunner;
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* connectWorker(fake, "w1", 1, {
+          capabilities: [STREAM_ACCESS_CAPABILITY],
+        });
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          state: "playing",
+          workerId: "w1",
+          slot: 0,
+          stateSince: t0,
+          agentSeenAt: t0,
+          streamUrl: "http://cg-session-s1:8080",
+          streamToken: "owner-token",
+          streamProtected: true,
+          accessVersion: 1,
+          shareCode: "ABC123",
+        });
+        const db = yield* Db;
+        yield* db.insert(sessionGuests).values({
+          id: "g1",
+          sessionId: "s1",
+          name: "Гость",
+          secretHash: "h",
+          streamToken: "guest-token",
+          slot: 2,
+          kbControl: true,
+        });
+
+        yield* runner.tick(at(t0, 1));
+        const sent = fake.sent.find(
+          (s) => s.command._tag === "SetStreamAccess",
+        );
+        expect(sent).toBeDefined();
+        like(sent!.command, {
+          _tag: "SetStreamAccess",
+          sessionId: "s1",
+          tokens: [
+            { role: "controller", slot: 1, mkControl: true, kbControl: true },
+            {
+              role: "viewer",
+              slot: 2,
+              mkControl: false,
+              kbControl: true,
+            },
+          ],
+        });
       }),
     ));
 

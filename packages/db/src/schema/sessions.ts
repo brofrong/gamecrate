@@ -319,6 +319,14 @@ export const sessions = pgTable(
     steamDialogTitle: text("steam_dialog_title"),
     steamDialogSince: timestamptz("steam_dialog_since"),
     steamDialogLast: text("steam_dialog_last"),
+    // Контейнер сессии несёт образную метку общей клавиатуры (задача 1
+    // «общая клавиатура», `StreamReady.sharedKeyboard`) — пишет оркестратор
+    // по отчёту агента, не api; `false` по умолчанию и у сессий до выкладки
+    // этой задачи (старый образ без метки, клавиатуру держит только
+    // `mkControl`).
+    streamSharedKeyboard: boolean("stream_shared_keyboard")
+      .notNull()
+      .default(false),
   },
   (t) => [
     uniqueIndex("sessions_active_user_idx")
@@ -352,7 +360,11 @@ export const sessions = pgTable(
  * или `null` (только смотрит); частичный уникальный индекс не считает
  * выгнанных (`kickedAt`), так что их место можно отдать следующему. `mkControl`
  * — у него клавиатура и мышь; не больше одного не выгнанного гостя на
- * сессию (частичный уникальный индекс). `joinedAt` — вход по ссылке,
+ * сессию (частичный уникальный индекс). `kbControl` — доступ к клавиатуре
+ * без мыши (задача 1 «общая клавиатура»): в отличие от `mkControl`, его
+ * может держать сразу несколько не выгнанных гостей одновременно, своего
+ * уникального индекса нет. `mkControl` подразумевает клавиатуру и без этого
+ * флага (таблица доступа Selkies, `StreamAccess.accessTable`). `joinedAt` — вход по ссылке,
  * `lastSeenAt` — heartbeat (`share.guestHeartbeat`, раз в 5 с; `null` —
  * ещё не было), `kickedAt` — владелец отключил (`null` — не выгнан).
  * Удаление сессии удаляет её гостей (`onDelete: "cascade"`).
@@ -369,6 +381,7 @@ export const sessionGuests = pgTable(
     streamToken: text("stream_token").notNull().unique(),
     slot: integer("slot"),
     mkControl: boolean("mk_control").notNull().default(false),
+    kbControl: boolean("kb_control").notNull().default(false),
     joinedAt: timestamptz("joined_at").notNull().defaultNow(),
     lastSeenAt: timestamptz("last_seen_at"),
     kickedAt: timestamptz("kicked_at"),

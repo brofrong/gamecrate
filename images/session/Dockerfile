@@ -59,6 +59,23 @@ ARG GE_PROTON
 ARG LEGENDARY
 USER root
 
+# Общая клавиатура в ссылке на сессию (спека 2026-12-09-shared-keyboard-design.md): наш патч
+# Selkies 2.0.0 — клавиатуру держат несколько токенов (`kb_control` в таблице /api/tokens), мышь —
+# один (`mk_control`). Накладывается на установленный пакет selkies (/usr/bin/python3 базы, им
+# запускается /usr/local/bin/selkies) и сразу проверяется своим тестом; не наложился (в том числе
+# повторно) или тест упал — сборка падает. `git apply`, а не `patch`: patch в базе нет, а git есть;
+# git apply без fuzz и атомарный (при любой несовпавшей части не меняет ни одного файла).
+# При смене base (digest или версия Selkies) патч надо перенести — images/session/README.md, «selkies/».
+COPY selkies/ /tmp/selkies-patch/
+RUN set -eu; \
+    pkg="$(python3 -B -c 'import os, selkies; print(os.path.dirname(selkies.__file__))')"; \
+    cd "$pkg"; \
+    git apply -p3 --verbose /tmp/selkies-patch/shared-keyboard.patch; \
+    cd /; \
+    SELKIES_PATH="$(dirname "$pkg")" python3 -I -B /tmp/selkies-patch/test_shared_keyboard.py; \
+    rm -rf /tmp/selkies-patch
+LABEL ru.gamecrate.selkies.shared-keyboard="1"
+
 # Steam из репозитория Valve (steam-launcher, как в selkies-egl-desktop:26.04): Debian
 # steam-installer из multiverse перед первым запуском висит на диалоге zenity и ставит клиент в
 # ~/.steam/debian-installation, а не в ~/.local/share/Steam. Ключ apt (публичный) и строка

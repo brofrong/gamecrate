@@ -386,16 +386,18 @@ export const recordHeartbeat = (
  * api проксирует браузер на этот адрес, подделанный адрес был бы SSRF.
  */
 /**
- * `streamProtected` — есть только в отчёте `StreamReady` (режим Selkies
- * узнаёт сам агент), а не при сверке по списку `running` переподключившегося
- * агента (`reconcile`): там поля нет, и колонка `stream_protected` не трогается
- * (не затираем её `false` при каждом переподключении).
+ * `streamProtected`/`sharedKeyboard` — есть только в отчёте `StreamReady`
+ * (режим Selkies и метку образа узнаёт сам агент), а не при сверке по
+ * списку `running` переподключившегося агента (`reconcile`): там полей нет,
+ * и колонки `stream_protected`/`stream_shared_keyboard` не трогаются (не
+ * затираем их `false` при каждом переподключении).
  */
 export const setStreamUrl = (
   workerId: string,
   sessionId: string,
   streamUrl: string,
   streamProtected?: boolean,
+  sharedKeyboard?: boolean,
 ) =>
   Effect.gen(function* () {
     if (!isSessionStreamUrl(sessionId, streamUrl)) {
@@ -412,6 +414,9 @@ export const setStreamUrl = (
       .set({
         streamUrl: sessionStreamUrl(sessionId),
         ...(streamProtected !== undefined && { streamProtected }),
+        ...(sharedKeyboard !== undefined && {
+          streamSharedKeyboard: sharedKeyboard,
+        }),
       })
       .where(
         and(
@@ -427,6 +432,7 @@ export interface PendingGuest {
   readonly streamToken: string;
   readonly slot: number | null;
   readonly mkControl: boolean;
+  readonly kbControl: boolean;
 }
 
 /** Сессия, ждущая отправки таблицы доступа Selkies агенту (`StreamAccess.syncAccess`). */
@@ -498,6 +504,7 @@ export const pendingAccess = (
         streamToken: sessionGuests.streamToken,
         slot: sessionGuests.slot,
         mkControl: sessionGuests.mkControl,
+        kbControl: sessionGuests.kbControl,
       })
       .from(sessionGuests)
       .where(
@@ -517,6 +524,7 @@ export const pendingAccess = (
         streamToken: guest.streamToken,
         slot: guest.slot,
         mkControl: guest.mkControl,
+        kbControl: guest.kbControl,
       });
       guestsBySession.set(guest.sessionId, list);
     }

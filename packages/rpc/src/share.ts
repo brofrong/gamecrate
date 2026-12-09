@@ -6,12 +6,6 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { AuthMiddleware, Unauthorized } from "./auth";
 import { SessionNotFound, SessionState } from "./session";
 
-/** Максимум одновременно подключённых (online) гостей одной сессии. */
-export const MAX_GUESTS_ONLINE = 8;
-
-/** Максимум различных гостей, зашедших по ссылке за всю сессию (анти-спам). */
-export const MAX_GUEST_JOINS = 50;
-
 /** «Онлайн» — `last_seen_at` моложе этого (мс). */
 export const GUEST_ONLINE_MS = 15_000;
 
@@ -40,16 +34,22 @@ export const normalizeShareCode = (s: string): string => s.trim().toLowerCase();
 
 /**
  * Гость в представлении владельца: `slot` — место управления (2–4) или
- * `null` без геймпада; `mkControl` — у этого гостя клавиатура/мышь (на
- * сессию — максимум один); `online` — был на связи младше
- * {@link GUEST_ONLINE_MS}.
+ * `null` без геймпада; `keyboard` — у этого гостя клавиатура (`kb_control`
+ * как есть в базе — может быть у нескольких гостей одновременно, задача
+ * «общая клавиатура»); `mouse` — у него мышь (`mk_control` как есть — не
+ * больше одного гостя на сессию); `online` — был на связи младше
+ * {@link GUEST_ONLINE_MS}. Поля не содержат «ИЛИ»: держатель мыши без своего
+ * `kb_control` придёт сюда с `mouse: true, keyboard: false` — то, что мышь
+ * подразумевает клавиатуру на стороне Selkies, это дело оркестратора
+ * (`accessTable`), сайт сам решает, как показать ⌨️ (см. контракт задачи 5).
  */
 export const ShareGuestRow = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   online: Schema.Boolean,
   slot: Schema.NullOr(Schema.Int),
-  mkControl: Schema.Boolean,
+  keyboard: Schema.Boolean,
+  mouse: Schema.Boolean,
 });
 export type ShareGuestRow = typeof ShareGuestRow.Type;
 
@@ -60,6 +60,13 @@ export type ShareGuestRow = typeof ShareGuestRow.Type;
  * - `unavailable` — почему нельзя, когда `canShare` ложно: `old_session` —
  *   сессия без `stream_token` (старая, до этой задачи); `old_server` —
  *   стрим уже поднят без защищённого режима (старый образ воркера).
+ * - `keyboardShare` — доступен ли гостям режим общей клавиатуры (независимо
+ *   от `unavailable` — «Поделиться» вообще может быть доступна или нет):
+ *   `"not_ready"` — стрим ещё не поднят (`stream_url` пуст); `"ok"` — поднят
+ *   и образ сессии несёт метку общей клавиатуры (`stream_shared_keyboard`);
+ *   `"old_server"` — поднят, но без метки (старый образ воркера). Решает,
+ *   можно ли `share.setGuest` с `keyboard: true` (иначе
+ *   `KeyboardShareUnavailable`) и что сайт показывает у ⌨️.
  * - `code` — текущий код ссылки (`sessions.share_code`) или `null`, если
  *   «Поделиться» ещё не нажимали (или её отозвали).
  * - `guests` — гости, которые когда-либо заходили и не выгнаны.
@@ -69,6 +76,7 @@ export type ShareGuestRow = typeof ShareGuestRow.Type;
 export const ShareOwnerView = Schema.Struct({
   canShare: Schema.Boolean,
   unavailable: Schema.NullOr(Schema.Literals(["old_session", "old_server"])),
+  keyboardShare: Schema.Literals(["ok", "old_server", "not_ready"]),
   code: Schema.NullOr(Schema.String),
   guests: Schema.Array(ShareGuestRow),
   pending: Schema.Boolean,
@@ -93,6 +101,16 @@ export class GuestNotFound extends Schema.TaggedError<GuestNotFound>()(
   {},
 ) {}
 
+/**
+ * `share.setGuest` с `keyboard: true` на сессии, где `keyboardShare !==
+ * "ok"` (стрим не поднят или образ сервера без метки общей клавиатуры) —
+ * клавиатуру гостю отдать нельзя.
+ */
+export class KeyboardShareUnavailable extends Schema.TaggedError<KeyboardShareUnavailable>()(
+  "KeyboardShareUnavailable",
+  {},
+) {}
+
 const SessionId = Schema.Struct({ sessionId: Schema.String });
 
 /**
@@ -103,10 +121,14 @@ const SessionId = Schema.Struct({ sessionId: Schema.String });
  * - `share.create` — завести (или вернуть уже заведённый) код ссылки;
  *   недоступно — `ShareUnavailable`.
  * - `share.revoke` — отозвать ссылку: код сбрасывается, все гости выгнаны.
- * - `share.setGuest` — назначить/снять геймпад (`gamepad`) и/или передать
- *   клавиатуру/мышь (`mkControl`) гостю. Нет мест — `NoFreeGamepad`.
+ * - `share.setGuest` — назначить/снять геймпад (`gamepad`) и/или
+ *   клавиатуру (`keyboard`, несколько гостей сразу — требует
+ *   `keyboardShare === "ok"`, иначе `KeyboardShareUnavailable`) и/или мышь
+ *   (`mouse`, не больше одного гостя — заберёт её у прежнего держателя).
+ *   Нет мест для геймпада — `NoFreeGamepad`.
  * - `share.kick` — выгнать гостя.
- * - `share.takeBackInput` — забрать клавиатуру/мышь у всех гостей себе.
+ * - `share.takeBackInput` — забрать мышь у всех гостей себе; клавиатуру
+ *   (`keyboard`) гостей не трогает.
  */
 export const ShareRpcs = RpcGroup.make(
   Rpc.make("share.watch", {
@@ -128,9 +150,15 @@ export const ShareRpcs = RpcGroup.make(
     payload: Schema.Struct({
       guestId: Schema.String,
       gamepad: Schema.Boolean,
-      mkControl: Schema.Boolean,
+      keyboard: Schema.Boolean,
+      mouse: Schema.Boolean,
     }),
-    error: Schema.Union([SessionNotFound, GuestNotFound, NoFreeGamepad]),
+    error: Schema.Union([
+      SessionNotFound,
+      GuestNotFound,
+      NoFreeGamepad,
+      KeyboardShareUnavailable,
+    ]),
   }),
   Rpc.make("share.kick", {
     payload: Schema.Struct({ guestId: Schema.String }),
@@ -167,8 +195,8 @@ export class GuestMiddleware extends RpcMiddleware.Service<
  * - `linkActive` — ссылка ещё действует (`share_code` не отозван, и либо
  *   стрим ещё не поднят, либо он в защищённом режиме) — иначе гостя можно
  *   отключать (ссылку отозвали на лету).
- * - `name`/`slot`/`mkControl` — его собственные данные (как в
- *   `ShareGuestRow` у владельца).
+ * - `name`/`slot`/`keyboard`/`mouse` — его собственные данные (как в
+ *   `ShareGuestRow` у владельца — те же «как есть», без «ИЛИ»).
  * - `kicked` — его выгнали; `streamToken` — его токен Selkies (роль
  *   `viewer`), только пока `streamReady && stream_protected && linkActive &&
  *   !kicked` — иначе стрим не открыть или уже нечего.
@@ -180,7 +208,8 @@ export const ShareGuestView = Schema.Struct({
   linkActive: Schema.Boolean,
   name: Schema.String,
   slot: Schema.NullOr(Schema.Int),
-  mkControl: Schema.Boolean,
+  keyboard: Schema.Boolean,
+  mouse: Schema.Boolean,
   kicked: Schema.Boolean,
   streamToken: Schema.NullOr(Schema.String),
 });
@@ -193,7 +222,8 @@ const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
  * - `share.watchGuest` — поток его представления; сразу текущее, затем при
  *   каждом изменении (и не реже чем раз в 5 с).
  * - `share.guestHeartbeat` — на связи; `inputAgeMs` — мс с последнего ввода
- *   (учитывается только у гостя с местом/клавиатурой — `mkControl`/`slot`).
+ *   (учитывается только у гостя с местом, клавиатурой или мышью —
+ *   `slot`/`keyboard`/`mouse`).
  */
 export const ShareGuestRpcs = RpcGroup.make(
   Rpc.make("share.watchGuest", {

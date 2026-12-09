@@ -52,7 +52,10 @@ const decoder = new TextDecoder();
 /** Октальное ASCII-поле ustar (с замыкающим `\0`) → число. */
 const readOctal = (tar: Uint8Array, offset: number, length: number) =>
   Number.parseInt(
-    decoder.decode(tar.subarray(offset, offset + length)).replace(/\0/g, "").trim(),
+    decoder
+      .decode(tar.subarray(offset, offset + length))
+      .replace(/\0/g, "")
+      .trim(),
     8,
   );
 
@@ -158,13 +161,27 @@ describe("sessionSpec for egs", () => {
 
 describe("gameCommands for egs", () => {
   it("gameCommands for egs use launcher pattern, cg-egs-close and --egs stage", () => {
-    const target = { name: "cg-session-s1", appId: EGS_APP_ID, ownGame: undefined, egs: { appName: "epic-mock-game" } };
+    const target = {
+      name: "cg-session-s1",
+      appId: EGS_APP_ID,
+      ownGame: undefined,
+      egs: { appName: "epic-mock-game" },
+    };
     const cmd = gameCommands(target);
-    expect(cmd.game).toEqual(["pgrep", "-f", "cg-game-exit /usr/local/bin/cg-egs-launch( |$)"]);
+    expect(cmd.game).toEqual([
+      "pgrep",
+      "-f",
+      "cg-game-exit /usr/local/bin/cg-egs-launch( |$)",
+    ]);
     expect(cmd.closeGame).toEqual(["/usr/local/bin/cg-egs-close"]);
     expect(cmd.stage).toEqual(["/usr/local/bin/cg-session-stage", "--egs"]);
     // Steam-игра (нет ownGame/egs) — команды по appId, как раньше.
-    const steamTarget = { name: "cg-session-s1", appId: 1794680, ownGame: undefined, egs: undefined };
+    const steamTarget = {
+      name: "cg-session-s1",
+      appId: 1794680,
+      ownGame: undefined,
+      egs: undefined,
+    };
     expect(gameCommands(steamTarget).game).toEqual(commands.game(1794680));
   });
 });
@@ -216,8 +233,11 @@ const makeFake = () => {
       systemStep: 120_000_000_000,
       onlineCpus: 12,
       topPids: [] as number[],
-      smi: "NVIDIA GeForce GTX 1650 SUPER, 4096, 300, 0, 0, 40, 550.163.01\n" as string | undefined,
-      gpuProcesses: "<nvidia_smi_log><gpu id=\"0\"><processes></processes></gpu></nvidia_smi_log>" as string | undefined,
+      smi: "NVIDIA GeForce GTX 1650 SUPER, 4096, 300, 0, 0, 40, 550.163.01\n" as
+        string | undefined,
+      gpuProcesses:
+        '<nvidia_smi_log><gpu id="0"><processes></processes></gpu></nvidia_smi_log>' as
+          string | undefined,
     },
   };
   const record = (call: string) => {
@@ -276,7 +296,10 @@ const makeFake = () => {
         state.put.push({ container, path, tar });
         return state.putArchiveFails
           ? Effect.fail(
-              new DockerError({ operation: "putArchive", message: "disk full" }),
+              new DockerError({
+                operation: "putArchive",
+                message: "disk full",
+              }),
             )
           : Effect.void;
       }),
@@ -285,7 +308,11 @@ const makeFake = () => {
         record(`getArchive ${container} ${path}`);
         if (path !== PACK_OUTPUT)
           return Effect.fail(
-            new DockerError({ operation: "getArchive", status: 404, message: "no such file" }),
+            new DockerError({
+              operation: "getArchive",
+              status: 404,
+              message: "no such file",
+            }),
           );
         return Effect.succeed(tarOfFile("cg-profile.tar", state.packed));
       }),
@@ -294,7 +321,11 @@ const makeFake = () => {
         record(`archiveSize ${container} ${path}`);
         if (path !== PACK_OUTPUT)
           return Effect.fail(
-            new DockerError({ operation: "archiveSize", status: 404, message: "no such file" }),
+            new DockerError({
+              operation: "archiveSize",
+              status: 404,
+              message: "no such file",
+            }),
           );
         return Effect.succeed(state.packed.length);
       }),
@@ -314,15 +345,24 @@ const makeFake = () => {
         state.dockerCalls++;
         if (cmd[0] === "/usr/local/bin/cg-session-stage") {
           // Опрос этапов частый — не копим в общем журнале вызовов.
-        } else if (cmd[0] === "pkill" || cmd[0]?.startsWith("/usr/local/bin/cg-"))
+        } else if (
+          cmd[0] === "pkill" ||
+          cmd[0]?.startsWith("/usr/local/bin/cg-")
+        )
           state.calls.push(`exec ${name} ${cmd.join(" ")}`);
         switch (cmd[0]) {
           case "curl":
             if (cmd.at(-1) !== "http://localhost:8080/api/status")
               return Effect.succeed({ exitCode: 2, stdout: "" });
-            return Effect.succeed({ exitCode: state.selkies ? 0 : 7, stdout: "" });
+            return Effect.succeed({
+              exitCode: state.selkies ? 0 : 7,
+              stdout: "",
+            });
           case "pgrep":
-            if (cmd.join(" ") !== "pgrep -f cg-game-exit /usr/local/bin/cg-egs-launch( |$)")
+            if (
+              cmd.join(" ") !==
+              "pgrep -f cg-game-exit /usr/local/bin/cg-egs-launch( |$)"
+            )
               return Effect.succeed({ exitCode: 2, stdout: "" });
             return Effect.succeed({
               exitCode: state.game ? 0 : 1,
@@ -372,7 +412,10 @@ const makeFake = () => {
       Effect.sync(() => {
         state.calls.push(`store.put ${userId}`);
         state.uploaded.push({ userId, tar });
-        return { objectKey: `profiles/${userId}/new.cgp`, sizeBytes: tar.length + 32 };
+        return {
+          objectKey: `profiles/${userId}/new.cgp`,
+          sizeBytes: tar.length + 32,
+        };
       }),
     remove: () => Effect.void,
   });
@@ -428,7 +471,8 @@ const run = (
     const drain = drainAll.pipe(
       Effect.map((reports) =>
         reports.filter(
-          (report) => report._tag !== "SessionStage" && report._tag !== "SessionMetrics",
+          (report) =>
+            report._tag !== "SessionStage" && report._tag !== "SessionMetrics",
         ),
       ),
     );
@@ -450,7 +494,9 @@ const run = (
         nvidiaSmi: Effect.sync(() => fake.state.metrics.smi),
         nvidiaSmiProcesses: Effect.sync(() => fake.state.metrics.gpuProcesses),
       }),
-      Effect.provideService(FreeSpace, () => Effect.succeed(1024 * 1024 * 1024 * 1024)),
+      Effect.provideService(FreeSpace, () =>
+        Effect.succeed(1024 * 1024 * 1024 * 1024),
+      ),
       Effect.provideService(PrefixTemplates, {
         ensure: () => Effect.succeed("skipped" as const),
         building: () => false,
@@ -476,7 +522,9 @@ const run = (
               Effect.provideService(References.MinimumLogLevel, "All"),
             ),
       Effect.ensuring(
-        Effect.sync(() => rmSync(fake.state.scratch, { recursive: true, force: true })),
+        Effect.sync(() =>
+          rmSync(fake.state.scratch, { recursive: true, force: true }),
+        ),
       ),
     ),
   );
@@ -547,10 +595,17 @@ describe("EGS session lifecycle", () => {
         });
         yield* h.tick("0 seconds");
         expect(yield* h.drain).toEqual([
-          { _tag: "StreamReady", sessionId: "s1", streamUrl, protected: false },
+          {
+            _tag: "StreamReady",
+            sessionId: "s1",
+            streamUrl,
+            protected: false,
+            sharedKeyboard: false,
+          },
         ]);
         expect(callsFrom(h.fake, "create cg-session-s1")).toEqual([
           "create cg-session-s1",
+          "inspect cg-session-s1",
           // Код обмена — только пока тома держит помощник: putArchive в
           // незапущенный контейнер сам монтирует volatile-слои, а после
           // размонтирования ядро не даёт смонтировать их снова (EINVAL).
@@ -612,7 +667,8 @@ describe("EGS session lifecycle", () => {
           expect(
             reports.some(
               (report) =>
-                report._tag === "Failed" && report.reason === failReasons.dockerStart,
+                report._tag === "Failed" &&
+                report.reason === failReasons.dockerStart,
             ),
           ).toBe(true);
           const raw = Redacted.value(egsLaunch.exchangeCode);
@@ -714,7 +770,11 @@ describe("EGS session lifecycle", () => {
           yield* h.supervisor.handle(egsStart);
           yield* h.tick("0 seconds");
           expect(yield* h.drainAll).toEqual([
-            { _tag: "Failed", sessionId: "s1", reason: failReasons.ownGameMissing },
+            {
+              _tag: "Failed",
+              sessionId: "s1",
+              reason: failReasons.ownGameMissing,
+            },
           ]);
           expect(h.fake.state.dockerCalls).toBe(before);
           expect(yield* h.supervisor.snapshot).toEqual([]);
@@ -738,7 +798,9 @@ describe("EGS session lifecycle", () => {
           });
           expect(h.fake.state.calls).toContain("stop cg-session-s1 15");
           expect(
-            h.fake.state.logged.filter((line) => line.includes("no EGS support")),
+            h.fake.state.logged.filter((line) =>
+              line.includes("no EGS support"),
+            ),
           ).toHaveLength(1);
           expect(yield* h.supervisor.snapshot).toEqual([]);
         }),
