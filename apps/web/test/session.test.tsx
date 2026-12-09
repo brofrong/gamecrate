@@ -1,6 +1,7 @@
 import { describe, expect, it, mock, spyOn } from "bun:test";
 import {
   accessDeniedReason,
+  epicSessionLoginReason,
   noMinutesReason,
   noServerReason,
   type SessionState,
@@ -258,6 +259,29 @@ describe("session", () => {
     const ok = renderPlayer(view("ended", { playedSeconds: 600 }));
     expect(screen.getByText("Сессия завершена. Вы играли 10 мин")).toBeTruthy();
     expect(ok.container.querySelector(".text-emerald-400")).not.toBeNull();
+  });
+
+  it("Epic login failure inside the session shows an error with the reason and a retry", () => {
+    const onPlayAgain = mock(() => {});
+    const onLibrary = mock(() => {});
+    const failed = renderPlayer(
+      view("ended", { failReason: epicSessionLoginReason, playedSeconds: 7 }),
+      { onLibrary, onPlayAgain },
+    );
+    expect(screen.getByText("Не удалось запустить игру")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Не удалось войти в Epic Games. Попробуйте запустить игру ещё раз; если не поможет — заново привяжите Epic в профиле.",
+      ),
+    ).toBeTruthy();
+    // Игра не запускалась — ни «Сессия завершена», ни времени игры.
+    expect(screen.queryByText("Сессия завершена")).toBeNull();
+    expect(screen.queryByText(/Вы играли/)).toBeNull();
+    expect(failed.container.querySelector(".text-destructive")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Запустить ещё раз" }));
+    expect(onPlayAgain).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "В библиотеку" }));
+    expect(onLibrary).toHaveBeenCalledTimes(1);
   });
 
   it("steam login failure shows QR, offers a library escape, and plays again after done", () => {
