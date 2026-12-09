@@ -39,6 +39,7 @@ const view: SessionView = {
   stopRequested: false,
   installExpected: false,
   streamToken: null,
+  steamDialog: null,
 };
 
 const noop = () => {};

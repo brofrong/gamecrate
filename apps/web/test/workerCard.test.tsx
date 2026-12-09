@@ -38,6 +38,7 @@ const session: AdminSession = {
   lastInputAt: ago(4000),
   failReason: null,
   queuePosition: null,
+  steamDialog: null,
 };
 
 const classes: ReadonlyArray<AdminWorkerClass> = [

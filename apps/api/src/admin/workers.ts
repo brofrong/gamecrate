@@ -57,6 +57,7 @@ const workerColumns = {
   sessionLastInputAt: sessions.lastInputAt,
   sessionFailReason: sessions.failReason,
   sessionQueuePosition: sessions.queuePosition,
+  sessionSteamDialog: sessions.steamDialogTitle,
 };
 
 /** Все воркеры по `id`, с активными сессиями на каждом. */
@@ -130,6 +131,7 @@ export const listWorkers = (
             lastInputAt: row.sessionLastInputAt,
             failReason: row.sessionFailReason,
             queuePosition: row.sessionQueuePosition,
+            steamDialogTitle: row.sessionSteamDialog,
           }),
         );
       }

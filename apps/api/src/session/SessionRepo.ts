@@ -102,6 +102,8 @@ const sessionWithGame = {
   stopRequestedAt: sessions.stopRequestedAt,
   streamToken: sessions.streamToken,
   streamProtected: sessions.streamProtected,
+  steamDialogTitle: sessions.steamDialogTitle,
+  steamDialogSince: sessions.steamDialogSince,
 };
 
 type SessionWithGame = {
@@ -127,6 +129,8 @@ type SessionWithGame = {
   readonly stopRequestedAt: Date | null;
   readonly streamToken: string | null;
   readonly streamProtected: boolean;
+  readonly steamDialogTitle: string | null;
+  readonly steamDialogSince: Date | null;
 };
 
 /**
@@ -178,6 +182,22 @@ const installStageOf = (
   state: DbSessionState,
   installStage: DbInstallStage | null,
 ): DbInstallStage | null => (state === "installing" ? installStage : null);
+
+/**
+ * Окно Steam внутри сессии ждёт ответа игрока (`SessionView.steamDialog`,
+ * спека 2026-12-09-steam-dialogs): только пока `starting` и заголовок есть
+ * (`steamDialogTitle`) — иначе null, даже если колонка почему-то не очищена.
+ * `since` — `steamDialogSince`, а если его нет (старая строка) — `stateSince`.
+ */
+const steamDialogOf = (
+  row: SessionWithGame,
+): { readonly title: string; readonly since: string } | null => {
+  if (row.state !== "starting" || row.steamDialogTitle === null) return null;
+  return {
+    title: row.steamDialogTitle,
+    since: (row.steamDialogSince ?? row.stateSince).toISOString(),
+  };
+};
 
 /**
  * Игровое время сессии в секундах: сумма billable-отрезков, открытый — до `now`
@@ -408,6 +428,7 @@ const toView = (row: SessionWithGame) =>
       stopRequested: row.stopRequestedAt !== null,
       installExpected: yield* installExpectedOf(row),
       streamToken: row.streamProtected ? row.streamToken : null,
+      steamDialog: steamDialogOf(row),
     } satisfies SessionView;
   });
 

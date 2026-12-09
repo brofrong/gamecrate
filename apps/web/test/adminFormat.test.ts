@@ -99,6 +99,17 @@ describe("sessionStageLabel", () => {
     expect(sessionStageLabel("queued", null)).toBe("Ждём свободный сервер");
     expect(sessionStageLabel("failed", null)).toBe("сбой");
   });
+
+  it("окно Steam добавляется суффиксом, когда заголовок передан", () => {
+    expect(sessionStageLabel("starting", "steam", "Error - Steam")).toBe(
+      "Запускаем Steam · окно Steam: Error - Steam",
+    );
+    // Без заголовка (null) или без аргумента — как раньше, без суффикса.
+    expect(sessionStageLabel("starting", "steam", null)).toBe(
+      "Запускаем Steam",
+    );
+    expect(sessionStageLabel("playing", "visible")).toBe("играет");
+  });
 });
 
 describe("installStageLabel", () => {

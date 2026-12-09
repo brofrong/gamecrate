@@ -62,6 +62,7 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}) =>
     stopRequested: false,
     installExpected: false,
     streamToken: null,
+    steamDialog: null,
     ...patch,
   }) satisfies SessionView;
 
@@ -968,6 +969,51 @@ describe("loading screen timers", () => {
       expect(screen.getByText("Ждём свободный сервер")).toBeTruthy();
       expect(screen.queryByText(/идёт/)).toBeNull();
       expect(screen.queryByText(/обычно/)).toBeNull();
+    }));
+});
+
+/** Окно Steam внутри сессии (`SessionView.steamDialog`, спека 2026-12-09-steam-dialogs §5). */
+describe("steam dialog on the loading screen", () => {
+  it("offers the screen immediately with a dialog and a ready stream, never without a stream", () => {
+    const dialog = { title: "Error - Steam", since: at(-5_000) };
+    // Этап только начался (5 с << норма 30 с) — без окна кнопки бы не было.
+    expect(
+      revealDue(atSteam(5_000, { steamDialog: dialog, streamReady: true }), T),
+    ).toBe(true);
+    expect(
+      revealDue(atSteam(5_000, { steamDialog: dialog, streamReady: false }), T),
+    ).toBe(false);
+  });
+
+  it("shows the title and the hint for the dialog, and highlights the reveal button", () =>
+    withClock(0, () => {
+      renderPlayer(
+        atSteam(5_000, {
+          streamReady: true,
+          steamDialog: { title: "Error - Steam", since: at(-5_000) },
+        }),
+      );
+      expect(screen.getByText("Steam ждёт вашего ответа")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Этот аккаунт Steam сейчас играет на другом компьютере. Кнопка «Continue» на экране отключит ту игру.",
+        ),
+      ).toBeTruthy();
+      const button = reveal();
+      expect(button).toBeTruthy();
+      expect(button?.className).toContain("bg-brand-gradient");
+      // Окно есть — обычные подсказки про QR/задержку не показываются.
+      expect(screen.queryByText(qrHint)).toBeNull();
+    }));
+
+  it("without a dialog the screen is unchanged: no title, no hint, no highlight", () =>
+    withClock(0, () => {
+      renderPlayer(atSteam(57_000, { streamReady: true }));
+      expect(screen.queryByText("Steam ждёт вашего ответа")).toBeNull();
+      act(() => jest.advanceTimersByTime(6_000));
+      const button = reveal();
+      expect(button).toBeTruthy();
+      expect(button?.className).not.toContain("bg-brand-gradient");
     }));
 });
 

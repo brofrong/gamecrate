@@ -55,6 +55,7 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}) =>
     stopRequested: false,
     installExpected: false,
     streamToken: null,
+    steamDialog: null,
     ...patch,
   }) satisfies SessionView;
 

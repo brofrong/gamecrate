@@ -26,6 +26,7 @@ import {
   loadingTotal,
   stageOverdue,
 } from "@/lib/loadingSteps";
+import { steamDialogHint } from "@/lib/steamDialog";
 import { cn } from "@/lib/utils";
 
 /** «Отменить» с подтверждением: случайный клик не должен обрывать долгую установку. */
@@ -226,6 +227,8 @@ export function LoadingScreen({
     view.state === "starting" &&
     (view.stage === "login" || view.timing === null);
   const slowHint = view.stage !== "login" && stageOverdue(view, nowServerMs);
+  // Открытое окно Steam внутри сессии — заменяет обычные подсказки своей.
+  const steamDialog = view.steamDialog;
 
   return (
     <section
@@ -252,25 +255,43 @@ export function LoadingScreen({
           />
           {onReveal && (
             <div className="flex max-w-64 flex-col items-end gap-2 text-right">
+              {steamDialog && (
+                <p className="text-sm font-semibold text-brand-cyan">
+                  Steam ждёт вашего ответа
+                </p>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={onReveal}
-                className="border border-white/20 bg-white/10 text-brand-text/85 hover:bg-white/15 hover:text-brand-text dark:hover:bg-white/15"
+                className={cn(
+                  "border",
+                  steamDialog
+                    ? "border-transparent bg-brand-gradient text-brand-on-accent hover:brightness-110 hover:text-brand-on-accent"
+                    : "border-white/20 bg-white/10 text-brand-text/85 hover:bg-white/15 hover:text-brand-text dark:hover:bg-white/15",
+                )}
               >
                 <Monitor />
                 Показать экран
               </Button>
-              {slowHint && (
-                <p className="text-sm font-medium text-brand-cyan">
-                  Дольше обычного — загляните на экран
-                </p>
-              )}
-              {qrHint && (
+              {steamDialog ? (
                 <p className="text-xs text-brand-text/60">
-                  Если появилось окно входа Steam — отсканируйте QR-код в
-                  мобильном приложении Steam
+                  {steamDialogHint(steamDialog.title)}
                 </p>
+              ) : (
+                <>
+                  {slowHint && (
+                    <p className="text-sm font-medium text-brand-cyan">
+                      Дольше обычного — загляните на экран
+                    </p>
+                  )}
+                  {qrHint && (
+                    <p className="text-xs text-brand-text/60">
+                      Если появилось окно входа Steam — отсканируйте QR-код в
+                      мобильном приложении Steam
+                    </p>
+                  )}
+                </>
               )}
             </div>
           )}

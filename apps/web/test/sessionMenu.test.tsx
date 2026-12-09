@@ -52,6 +52,7 @@ const view = (patch: Partial<SessionView> = {}): SessionView => ({
   stopRequested: false,
   installExpected: false,
   streamToken: null,
+  steamDialog: null,
   ...patch,
 });
 

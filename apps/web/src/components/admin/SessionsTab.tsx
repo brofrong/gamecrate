@@ -31,7 +31,7 @@ function HistoryStatus({ session }: { session: AdminSession }) {
   }
   return (
     <Badge variant="outline">
-      {sessionStageLabel(session.state, session.stage)}
+      {sessionStageLabel(session.state, session.stage, session.steamDialog)}
     </Badge>
   );
 }
