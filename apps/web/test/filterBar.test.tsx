@@ -16,6 +16,7 @@ function renderBar(
     onOpenSheet: () => void;
     total: number;
     focusSearch: boolean;
+    hasEpicGames: boolean;
   }> = {},
 ) {
   const onChange = overrides.onChange ?? mock(() => {});
@@ -28,6 +29,7 @@ function renderBar(
           onChange={onChange}
           onOpenSheet={onOpenSheet}
           total={overrides.total ?? 148}
+          hasEpicGames={overrides.hasEpicGames ?? false}
           {...(overrides.focusSearch !== undefined
             ? { focusSearch: overrides.focusSearch }
             : {})}
@@ -253,6 +255,46 @@ describe("FilterBar", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Фильтры/ }));
     expect(onOpenSheet).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("FilterBar: магазин", () => {
+  it("без игр Epic и при store: all переключателя магазина нет", async () => {
+    renderBar();
+    await screen.findByLabelText("Найти игру");
+    expect(screen.queryByRole("button", { name: "Epic Games" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Steam" })).toBeNull();
+  });
+
+  it("с играми Epic: «Все» нажата, «Epic Games» ставит store: epic", async () => {
+    const { onChange } = renderBar({ hasEpicGames: true });
+    const group = await screen.findByRole("group", { name: "Магазин" });
+    expect(
+      within(group).getByRole("button", { name: "Все" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(within(group).getByRole("button", { name: "Epic Games" }));
+    expect(onChange).toHaveBeenCalledWith({ ...DEFAULT_FILTERS, store: "epic" });
+  });
+
+  it("ссылка ?store=epic без игр Epic: переключатель виден, «Все» сбрасывает", async () => {
+    const { onChange } = renderBar({
+      filters: { ...DEFAULT_FILTERS, store: "epic" },
+    });
+    const group = await screen.findByRole("group", { name: "Магазин" });
+    expect(
+      within(group).getByRole("button", { name: "Epic Games" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(within(group).getByRole("button", { name: "Все" }));
+    expect(onChange).toHaveBeenCalledWith(DEFAULT_FILTERS);
+  });
+
+  it("«Сбросить» снимает store, но оставляет поиск", async () => {
+    const { onChange } = renderBar({
+      filters: { ...DEFAULT_FILTERS, store: "steam", q: "port" },
+      hasEpicGames: true,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Сбросить" }));
+    expect(onChange).toHaveBeenCalledWith({ ...DEFAULT_FILTERS, q: "port" });
   });
 });
 

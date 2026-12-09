@@ -477,6 +477,20 @@ describe("MyGamesPage", () => {
     ).toBeTruthy();
   });
 
+  it("/app?store=epic — в сетке только игры EGS, переключатель магазина виден", async () => {
+    const portal = entry({ appId: 620, name: "Portal 2", cloud: { _tag: "Ready" } });
+    const hades = entry({
+      appId: 1800000007,
+      name: "Hades",
+      cloud: { _tag: "Ready" },
+      coverUrl: "",
+    });
+    renderMyGames("/app?store=epic", { library: ready([portal, hades]) });
+    expect(await screen.findByRole("link", { name: "Игра: Hades" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Игра: Portal 2" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Магазин" })).toBeTruthy();
+  });
+
   it("закрытый Steam-профиль, но с Epic: EGS-игры видны в сетке", async () => {
     const egsEntry = entry({
       appId: 1800000006,

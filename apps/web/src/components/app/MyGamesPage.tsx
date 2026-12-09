@@ -7,7 +7,12 @@
 // переживает перезагрузку страницы. Своих игр в сетке нет — они на «Из ящика»
 // (`/app/crate`), здесь — только в «Запускал недавно»; игроку без Steam под «Подключите
 // Steam» ссылка туда, если открытые свои игры есть.
-import { isOwnAppId, type EpicStatus, type LibraryView } from "@cg/rpc";
+import {
+  isEgsAppId,
+  isOwnAppId,
+  type EpicStatus,
+  type LibraryView,
+} from "@cg/rpc";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { CloudOff, Gamepad2 } from "lucide-react";
@@ -357,6 +362,7 @@ export function MyGamesPage() {
         onOpenSheet={() => setSheetOpen(true)}
         total={total}
         focusSearch={search.focus === "q"}
+        hasEpicGames={entries.some((entry) => isEgsAppId(entry.appId))}
       />
 
       <FilterSheet

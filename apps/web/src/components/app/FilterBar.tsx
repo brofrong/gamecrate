@@ -16,6 +16,7 @@ import {
   type ProtonFilter,
   type SortKey,
   type StatusFilter,
+  type StoreFilter,
 } from "@/lib/libraryFilters";
 import { cn } from "@/lib/utils";
 import { chipActiveClassName, PROTON_OPTIONS } from "./filterOptions";
@@ -48,6 +49,13 @@ const STATUS_CHIPS: ReadonlyArray<{
 }> = [
   { value: "ready", label: "Готовы к запуску", dot: "bg-[#3ddc97]" },
   { value: "installing", label: "Нужна установка", dot: "bg-[#ffd166]" },
+];
+
+/** Переключатель магазина в строке чипов (спека 2026-12-09). */
+const STORE_OPTIONS: ReadonlyArray<{ value: StoreFilter; label: string }> = [
+  { value: "all", label: "Все" },
+  { value: "steam", label: "Steam" },
+  { value: "epic", label: "Epic Games" },
 ];
 
 /**
@@ -216,6 +224,7 @@ export function FilterBar({
   onOpenSheet,
   total,
   focusSearch,
+  hasEpicGames,
 }: {
   filters: Filters;
   onChange: (next: Filters) => void;
@@ -223,6 +232,12 @@ export function FilterBar({
   onOpenSheet: () => void;
   total: number;
   focusSearch?: boolean;
+  /**
+   * Есть ли в сетке игры EGS. Без них переключатель магазина не нужен — кроме
+   * случая, когда `store` уже выбран (ссылка `?store=epic`): тогда его надо
+   * уметь сбросить.
+   */
+  hasEpicGames: boolean;
 }) {
   const [query, setQuery] = useState(filters.q);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -324,6 +339,33 @@ export function FilterBar({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        {(hasEpicGames || filters.store !== "all") && (
+          <div
+            role="group"
+            aria-label="Магазин"
+            className="flex h-[30px] items-center rounded-full bg-[#13161d] p-0.5"
+          >
+            {STORE_OPTIONS.map((option) => {
+              const active = filters.store === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    if (!active) onChange({ ...filters, store: option.value });
+                  }}
+                  className={cn(
+                    "h-[26px] whitespace-nowrap rounded-full px-3 text-xs font-medium text-[#cfd3e6] transition-colors hover:text-[#eef1ff]",
+                    active && chipActiveClassName,
+                  )}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {STATUS_CHIPS.map((chip) => {
           const active = filters.status === chip.value;
           return (
