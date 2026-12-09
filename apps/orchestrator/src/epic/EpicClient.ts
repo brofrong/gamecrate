@@ -6,7 +6,8 @@
 // всё остальное (ровно как в Legendary, который так и переключает `_oauth_basic`).
 // Токены и коды — `Redacted`: нигде, кроме построения запроса (где `Redacted` разворачивается
 // самим `effect/http`, см. `bearerToken`/`basicAuth`/`bodyUrlParams`), их значение не всплывает —
-// `EpicError` несёт только код/статус ошибки Epic, никогда — содержимое запроса.
+// `EpicError` несёт только код/статус ошибки Epic и очищенный текст ошибки (`safeErrorMessage`),
+// никогда — содержимое запроса.
 import { Context, Data, Effect, Layer, Redacted, Result, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
@@ -37,6 +38,12 @@ export class EpicError extends Data.TaggedError("EpicError")<{
     | "network";
   readonly status: number | null;
   readonly errorCode: string | null;
+  /**
+   * `errorMessage` из тела ответа Epic — только для логов (`safeErrorMessage`: без похожих на
+   * токены/коды значений, не длиннее `ERROR_MESSAGE_MAX`); нет поля или `null` — Epic его не
+   * прислал (или ошибка не HTTP).
+   */
+  readonly errorMessage?: string | null;
 }> {}
 
 export interface EpicTokenSet {
@@ -74,13 +81,36 @@ export interface EpicCatalogItem {
   readonly thirdParty: string | null;
 }
 
-/** Код ошибки из тела ответа Epic, если он есть (сама форма тела — без доверия заранее). */
-const errorCodeOf = (text: string): string | null => {
+/** Предел длины `errorMessage` Epic в `EpicError` (для логов хватает начала). */
+const ERROR_MESSAGE_MAX = 200;
+
+/**
+ * Похожее на токен/код значение: 16+ символов подряд без пробелов и точек из алфавита токенов
+ * Epic (hex-коды обмена и устройства, сегменты `eg1~…`/JWT). Обычные слова текста Epic короче.
+ */
+const TOKEN_LIKE = /[A-Za-z0-9_~+/=-]{16,}/g;
+
+/**
+ * Текст ошибки Epic, пригодный для логов: Epic может процитировать в нём присланное значение
+ * (код обмена, код устройства) — такие значения заменяются на `***`, текст обрезается до
+ * `ERROR_MESSAGE_MAX`.
+ */
+const safeErrorMessage = (message: string): string =>
+  message.replace(TOKEN_LIKE, "***").slice(0, ERROR_MESSAGE_MAX);
+
+/**
+ * Код и текст ошибки из тела ответа Epic, если они есть (сама форма тела — без доверия
+ * заранее); текст — через `safeErrorMessage`.
+ */
+const errorFieldsOf = (text: string): { errorCode: string | null; errorMessage: string | null } => {
   try {
-    const body = JSON.parse(text) as { errorCode?: unknown };
-    return typeof body.errorCode === "string" ? body.errorCode : null;
+    const body = JSON.parse(text) as { errorCode?: unknown; errorMessage?: unknown };
+    return {
+      errorCode: typeof body.errorCode === "string" ? body.errorCode : null,
+      errorMessage: typeof body.errorMessage === "string" ? safeErrorMessage(body.errorMessage) : null,
+    };
   } catch {
-    return null;
+    return { errorCode: null, errorMessage: null };
   }
 };
 
@@ -93,21 +123,21 @@ const errorCodeOf = (text: string): string | null => {
  * (например «такого ресурса нет» в каталоге) — не путать два разных смысла одного кода Epic.
  */
 const classify = (status: number, text: string): EpicError => {
-  const errorCode = errorCodeOf(text);
-  if (status === 429) return new EpicError({ kind: "rateLimited", status, errorCode });
+  const { errorCode, errorMessage } = errorFieldsOf(text);
+  if (status === 429) return new EpicError({ kind: "rateLimited", status, errorCode, errorMessage });
   if (errorCode !== null) {
     if (errorCode.endsWith("authorization_pending"))
-      return new EpicError({ kind: "pending", status, errorCode });
+      return new EpicError({ kind: "pending", status, errorCode, errorMessage });
     if (errorCode.endsWith("slow_down"))
-      return new EpicError({ kind: "slowDown", status, errorCode });
+      return new EpicError({ kind: "slowDown", status, errorCode, errorMessage });
     if (
       errorCode.endsWith("invalid_grant") ||
       errorCode.endsWith("invalid_refresh_token") ||
       errorCode.endsWith("invalid_token")
     )
-      return new EpicError({ kind: "invalidGrant", status, errorCode });
+      return new EpicError({ kind: "invalidGrant", status, errorCode, errorMessage });
   }
-  return new EpicError({ kind: "http", status, errorCode });
+  return new EpicError({ kind: "http", status, errorCode, errorMessage });
 };
 
 /** Только для опроса кода устройства: Epic отвечает `errors.com.epicgames.not_found`, когда
@@ -115,7 +145,12 @@ const classify = (status: number, text: string): EpicError => {
 const classifyPoll = (status: number, text: string): EpicError => {
   const error = classify(status, text);
   return error.errorCode === "errors.com.epicgames.not_found"
-    ? new EpicError({ kind: "expired", status: error.status, errorCode: error.errorCode })
+    ? new EpicError({
+        kind: "expired",
+        status: error.status,
+        errorCode: error.errorCode,
+        errorMessage: error.errorMessage ?? null,
+      })
     : error;
 };
 
