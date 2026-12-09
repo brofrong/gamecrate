@@ -1854,6 +1854,8 @@ describe("SessionSupervisor", () => {
           ...held("s1"),
           "store.get profiles/u1/v7.cgp",
           "putArchive cg-session-s1 /home/ubuntu",
+          "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
+          "putArchive cg-session-s1 /home/ubuntu",
           "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           "start cg-session-s1",
@@ -1889,6 +1891,8 @@ describe("SessionSupervisor", () => {
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.steam/registry.vdf",
+          "putArchive cg-session-s1 /home/ubuntu",
+          "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
           "putArchive cg-session-s1 /home/ubuntu",
           "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
@@ -2073,6 +2077,8 @@ describe("SessionSupervisor", () => {
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.steam/registry.vdf",
           "putArchive cg-session-s1 /home/ubuntu",
+          "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
+          "putArchive cg-session-s1 /home/ubuntu",
           "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           `archiveSize cg-session-s1 ${CONNECTION_LOG}`,
@@ -2103,6 +2109,8 @@ describe("SessionSupervisor", () => {
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.steam/registry.vdf",
           "putArchive cg-session-s1 /home/ubuntu",
+          "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
+          "putArchive cg-session-s1 /home/ubuntu",
           "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           `archiveSize cg-session-s1 ${CONNECTION_LOG}`,
@@ -2117,12 +2125,25 @@ describe("SessionSupervisor", () => {
       }),
     ));
 
-  it("session without a Steam login does not touch login files", () =>
+  it("session without a Steam login does not seed login files, shader settings still get written", () =>
     run((h) =>
       Effect.gen(function* () {
         yield* h.supervisor.handle(start);
         yield* h.tick("0 seconds");
-        expect(h.fake.state.put).toEqual([]);
+        // Без входа посев (`seedSteamLogin`) не пишет ничего, но выключение
+        // предкомпиляции шейдеров (`disableShaderPreCaching`) не зависит от
+        // входа — пишет один архив с одним только config.vdf.
+        expect(h.fake.state.put).toHaveLength(1);
+        const tar = h.fake.state.put[0]?.tar;
+        if (tar === undefined) throw new Error("expected one archive");
+        expect(findTarEntry(tar, "local.vdf")).toBeUndefined();
+        expect(findTarEntry(tar, "loginusers.vdf")).toBeUndefined();
+        expect(findTarEntry(tar, "registry.vdf")).toBeUndefined();
+        const config = findTarEntry(tar, "config.vdf");
+        expect(config).toBeDefined();
+        expect(new TextDecoder().decode(config)).toContain(
+          "DisableShaderCache",
+        );
         yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
         yield* h.tick("0 seconds");
         expect(h.fake.state.commits[0]?.steamLoginSeeded).toBe(false);
@@ -2146,6 +2167,8 @@ describe("SessionSupervisor", () => {
             "archiveSize cg-session-s1-import /tmp/cg-profile.tar",
             "getArchive cg-session-s1-import /tmp/cg-profile.tar",
             "remove cg-session-s1-import",
+            "putArchive cg-session-s1 /home/ubuntu",
+            "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
             "putArchive cg-session-s1 /home/ubuntu",
             "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
             "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
@@ -2176,14 +2199,14 @@ describe("SessionSupervisor", () => {
             user: "1000",
             entrypoint: ["/usr/local/bin/cg-profile-pack"],
           });
-          // В контейнер сессии — содержимое tar из помощника.
-          expect(h.fake.state.put).toEqual([
-            {
-              container: "cg-session-s1",
-              path: "/home/ubuntu",
-              tar: bytes("legacy-home-tar"),
-            },
-          ]);
+          // В контейнер сессии — содержимое tar из помощника, затем отдельным
+          // архивом config.vdf с выключенной предкомпиляцией шейдеров.
+          expect(h.fake.state.put[0]).toEqual({
+            container: "cg-session-s1",
+            path: "/home/ubuntu",
+            tar: bytes("legacy-home-tar"),
+          });
+          expect(h.fake.state.put).toHaveLength(2);
           expect(h.fake.state.calls).not.toContain("removeVolume cg-home-u1");
         }),
       (fake) => {
@@ -2199,12 +2222,14 @@ describe("SessionSupervisor", () => {
           "create cg-session-s1",
           ...held("s1"),
           "volumeExists cg-home-u1",
+          "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
+          "putArchive cg-session-s1 /home/ubuntu",
           "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           "start cg-session-s1",
           "remove cg-s-s1-hold",
         ]);
-        expect(h.fake.state.put).toEqual([]);
+        expect(h.fake.state.put).toHaveLength(1);
       }),
     ));
 
@@ -5213,8 +5238,10 @@ describe("game end", () => {
             "start cg-session-s1",
             "remove cg-s-s1-hold",
           ]);
+          // put[0] — config.vdf засеянный disableShaderPreCaching (home пуст,
+          // шаг раньше setLaunchOptions), put[1] — localconfig.vdf.
           const wrapped = findTarEntry(
-            h.fake.state.put[0]!.tar,
+            h.fake.state.put[1]!.tar,
             "localconfig.vdf",
           );
           expect(new TextDecoder().decode(wrapped)).toContain(
@@ -5234,7 +5261,7 @@ describe("game end", () => {
             "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
           ]);
           const restored = findTarEntry(
-            h.fake.state.put[1]!.tar,
+            h.fake.state.put[2]!.tar,
             "localconfig.vdf",
           );
           expect(new TextDecoder().decode(restored)).toContain(

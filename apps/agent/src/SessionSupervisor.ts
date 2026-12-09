@@ -105,6 +105,7 @@ import {
 import {
   clearLaunchOptions,
   clearSteamLogin,
+  disableShaderPreCaching,
   seedSteamLogin,
   setLaunchOptions,
 } from "./steam/seedContainer";
@@ -1901,6 +1902,19 @@ const make = Effect.gen(function* () {
         session.seeded = true;
         session.seedPutAt = steamLogin.putAt;
       }
+      // Выключает предкомпиляцию шейдеров Vulkan Steam (блокирующее окно
+      // «Processing Vulkan shaders … Skip» при старте игры) — в каждой
+      // Steam-сессии, независимо от посева входа; не вышло — только
+      // предупреждение, окно может появиться.
+      yield* disableShaderPreCaching({ container: session.name }).pipe(
+        withServices,
+        Effect.catchTag("SeedError", (error) =>
+          Effect.logWarning("Disabling Steam shader pre-caching failed", {
+            sessionId: session.sessionId,
+            error: error.message,
+          }),
+        ),
+      );
       // Обёртка `cg-game-exit` в параметрах запуска игры (§4.2); не вышло —
       // игра идёт без неё, её конец будет `unknown`.
       yield* setLaunchOptions({

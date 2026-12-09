@@ -15,12 +15,19 @@ import { applyLoginSeed, LOGIN_FILES } from "../src/steam/loginSeed";
 import {
   clearLaunchOptions,
   clearSteamLogin,
+  disableShaderPreCaching,
   seedSteamLogin,
   setLaunchOptions,
   unwrapLaunchOptions,
   wrapLaunchOptions,
 } from "../src/steam/seedContainer";
-import { getPath, parseVdf } from "../src/steam/vdf";
+import {
+  formatVdf,
+  getPath,
+  parseVdf,
+  setPath,
+  type VdfNode,
+} from "../src/steam/vdf";
 import { tarOfFile, testSteamLogin, unusedDocker } from "./fakes";
 import { findTarEntry } from "./tar";
 
@@ -498,6 +505,241 @@ describe("launch options", () => {
     const warnings = c.logged.filter((line) => line.level === "Warn");
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.text).toContain("localconfig.vdf unreadable");
+    expect(warnings[0]?.text).not.toContain("broken");
+  });
+});
+
+const SHADER_PATH = [
+  "InstallConfigStore",
+  "Software",
+  "Valve",
+  "Steam",
+  "ShaderCacheManager",
+] as const;
+
+/** `setPath` для набора `[путь, значение]`, в один проход от пустого дерева. */
+const buildVdf = (
+  entries: ReadonlyArray<readonly [ReadonlyArray<string>, string]>,
+): ReadonlyArray<VdfNode> =>
+  entries.reduce<ReadonlyArray<VdfNode>>(
+    (nodes, [path, value]) => setPath(nodes, path, value),
+    [],
+  );
+
+/**
+ * Реалистичный `config.vdf`: блок `ShaderCacheManager` (как у настоящего
+ * клиента — `App`, `CompatToolBucketHashes`, `CommittedDepotManifests`,
+ * прочие ключи кэша) и соседние блоки `Steam` (`CMWebSocket`, `Accounts`,
+ * `CompatToolMapping`) — всё это должно уцелеть после засева.
+ */
+const FOREIGN_CONFIG = formatVdf(
+  buildVdf([
+    [[...SHADER_PATH, "HasCurrentBucket"], "1"],
+    [[...SHADER_PATH, "CurrentBucketGPU"], "NVIDIA GeForce GTX 1650 SUPER"],
+    [[...SHADER_PATH, "CurrentBucketDriver"], "550.120"],
+    [[...SHADER_PATH, "ProcessingQueue"], ""],
+    [[...SHADER_PATH, "App", "570", "ShaderCacheSize"], "123456"],
+    [
+      [...SHADER_PATH, "CompatToolBucketHashes", "proton_9"],
+      "deadbeefdeadbeef",
+    ],
+    [[...SHADER_PATH, "CommittedDepotManifests", "570"], "1234567890"],
+    [
+      [
+        "InstallConfigStore",
+        "Software",
+        "Valve",
+        "Steam",
+        "CMWebSocket",
+        "Endpoint",
+      ],
+      "wss://cm.steampowered.com",
+    ],
+    [
+      [
+        "InstallConfigStore",
+        "Software",
+        "Valve",
+        "Steam",
+        "Accounts",
+        "test-account",
+        "SteamID",
+      ],
+      "76561197960287930",
+    ],
+    [
+      [
+        "InstallConfigStore",
+        "Software",
+        "Valve",
+        "Steam",
+        "CompatToolMapping",
+        "570",
+        "name",
+      ],
+      "proton_9",
+    ],
+  ]),
+);
+
+/** Фейковый контейнер с одним `config.vdf` (`undefined` — файла нет). */
+const configContainer = (text: string | undefined) => {
+  const put: Array<Uint8Array> = [];
+  const logged: Array<{ level: string; text: string }> = [];
+  const path = `${HOME_DIR}/${LOGIN_FILES.config}`;
+  const docker = {
+    ...unusedDocker,
+    getArchive: (_container: string, requested: string) => {
+      if (requested !== path || text === undefined)
+        return Effect.fail(
+          new DockerError({
+            operation: "getArchive",
+            status: 404,
+            message: "no such file",
+          }),
+        );
+      return Effect.succeed(
+        tarOfFile("config.vdf", new TextEncoder().encode(text)),
+      );
+    },
+    putArchive: (_container: string, _path: string, tar: Uint8Array) =>
+      Effect.sync(() => void put.push(tar)),
+  };
+  const capture = Logger.make(({ logLevel, message }) => {
+    logged.push({ level: logLevel, text: Bun.inspect(message) });
+  });
+  const run = () =>
+    disableShaderPreCaching({ container: "c1" }).pipe(
+      Effect.provideService(DockerClient, docker),
+      Effect.provide(Logger.layer([capture])),
+      Effect.provideService(References.MinimumLogLevel, "All"),
+      Effect.runPromise,
+    );
+  return { put, logged, run };
+};
+
+describe("disableShaderPreCaching", () => {
+  it("turns off shader pre-caching, other keys and blocks stay in place", async () => {
+    const c = configContainer(FOREIGN_CONFIG);
+    await c.run();
+
+    expect(c.put).toHaveLength(1);
+    const text = entry(c.put[0]!, "config.vdf");
+    expect(text).toBeDefined();
+    const tree = parseVdf(text ?? "");
+    expect(getPath(tree, [...SHADER_PATH, "DisableShaderCache"])).toBe("1");
+    expect(
+      getPath(tree, [...SHADER_PATH, "EnableShaderBackgroundProcessing"]),
+    ).toBe("0");
+    // Прочие ключи того же блока и соседние блоки — как были.
+    expect(getPath(tree, [...SHADER_PATH, "HasCurrentBucket"])).toBe("1");
+    expect(getPath(tree, [...SHADER_PATH, "CurrentBucketGPU"])).toBe(
+      "NVIDIA GeForce GTX 1650 SUPER",
+    );
+    expect(getPath(tree, [...SHADER_PATH, "CurrentBucketDriver"])).toBe(
+      "550.120",
+    );
+    expect(
+      getPath(tree, [...SHADER_PATH, "App", "570", "ShaderCacheSize"]),
+    ).toBe("123456");
+    expect(
+      getPath(tree, [...SHADER_PATH, "CompatToolBucketHashes", "proton_9"]),
+    ).toBe("deadbeefdeadbeef");
+    expect(
+      getPath(tree, [...SHADER_PATH, "CommittedDepotManifests", "570"]),
+    ).toBe("1234567890");
+    expect(
+      getPath(tree, [
+        "InstallConfigStore",
+        "Software",
+        "Valve",
+        "Steam",
+        "CMWebSocket",
+        "Endpoint",
+      ]),
+    ).toBe("wss://cm.steampowered.com");
+    expect(
+      getPath(tree, [
+        "InstallConfigStore",
+        "Software",
+        "Valve",
+        "Steam",
+        "Accounts",
+        "test-account",
+        "SteamID",
+      ]),
+    ).toBe("76561197960287930");
+    expect(
+      getPath(tree, [
+        "InstallConfigStore",
+        "Software",
+        "Valve",
+        "Steam",
+        "CompatToolMapping",
+        "570",
+        "name",
+      ]),
+    ).toBe("proton_9");
+
+    const line = tarEntryInfo(c.put[0]!, "config.vdf");
+    expect(line).toStartWith("-rw-------");
+    expect(line).toMatch(/\b1000[\s/]+1000\b/);
+  });
+
+  it("creates config.vdf with only the shader cache path when the file is missing", async () => {
+    const c = configContainer(undefined);
+    await c.run();
+
+    expect(c.put).toHaveLength(1);
+    const text = entry(c.put[0]!, "config.vdf");
+    expect(parseVdf(text ?? "")).toEqual(
+      buildVdf([
+        [[...SHADER_PATH, "DisableShaderCache"], "1"],
+        [[...SHADER_PATH, "EnableShaderBackgroundProcessing"], "0"],
+      ]),
+    );
+    const dir = tarEntryInfo(c.put[0]!, ".local/share/Steam/config/");
+    expect(dir).toMatch(/^drwx------.*\b1000[\s/]+1000\b/);
+  });
+
+  it("seeding twice leaves the file unchanged", async () => {
+    const first = configContainer(FOREIGN_CONFIG);
+    await first.run();
+    const seededOnce = entry(first.put[0]!, "config.vdf");
+    expect(seededOnce).toBeDefined();
+
+    const second = configContainer(seededOnce);
+    await second.run();
+
+    expect(second.put).toEqual([]);
+  });
+
+  it("flips existing wrong values to disabled", async () => {
+    const WRONG = formatVdf(
+      buildVdf([
+        [[...SHADER_PATH, "DisableShaderCache"], "0"],
+        [[...SHADER_PATH, "EnableShaderBackgroundProcessing"], "1"],
+      ]),
+    );
+    const c = configContainer(WRONG);
+    await c.run();
+
+    expect(c.put).toHaveLength(1);
+    const tree = parseVdf(entry(c.put[0]!, "config.vdf") ?? "");
+    expect(getPath(tree, [...SHADER_PATH, "DisableShaderCache"])).toBe("1");
+    expect(
+      getPath(tree, [...SHADER_PATH, "EnableShaderBackgroundProcessing"]),
+    ).toBe("0");
+  });
+
+  it("unparseable config.vdf is left untouched and logged", async () => {
+    const c = configContainer(GARBAGE);
+    await c.run();
+
+    expect(c.put).toEqual([]);
+    const warnings = c.logged.filter((line) => line.level === "Warn");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.text).toContain("config.vdf unreadable");
     expect(warnings[0]?.text).not.toContain("broken");
   });
 });
