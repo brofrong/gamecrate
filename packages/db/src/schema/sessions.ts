@@ -184,6 +184,12 @@ export const LIVE_CLOUD_STATES: ReadonlyArray<CloudServerState> = [
  * `drainingAt`/`readyAt`/`deletingAt`/`deletedAt` — вход в состояние,
  * `activeAt` — сервер стал ACTIVE у Selectel, переход в `booting`) — для
  * таймаутов (`activeTimeoutMinutes`/`enrollTimeoutMinutes`) и истории.
+ * `consoleReadAt`/`consoleDoneAt` (Task 2 плана «Окна Steam при запуске»):
+ * сетевая проба (`netProbe`, `userData.ts`) печатает строки `cg-net …` в
+ * консоль уже после того, как агент подключился и сервер стал `ready` —
+ * `CloudScaler` дочитывает консоль и после этого состояния, не чаще раза в
+ * 30 с и не дольше 10 мин от `readyAt`, пока не увидит финальную строку
+ * `cg-net done` (`consoleDoneAt` — когда увидел, дальше не читает).
  */
 export const cloudServers = pgTable("cloud_servers", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -203,6 +209,8 @@ export const cloudServers = pgTable("cloud_servers", {
   drainingAt: timestamptz("draining_at"),
   activeAt: timestamptz("active_at"),
   readyAt: timestamptz("ready_at"),
+  consoleReadAt: timestamptz("console_read_at"),
+  consoleDoneAt: timestamptz("console_done_at"),
   deletingAt: timestamptz("deleting_at"),
   deletedAt: timestamptz("deleted_at"),
   createdAt: timestamptz("created_at").notNull().defaultNow(),

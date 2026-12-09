@@ -119,6 +119,20 @@ const workerRow = (id: string) =>
     return row!;
   });
 
+/** Task 2: подменить метки консоли строки напрямую (готовая строка не даёт их выставить иначе). */
+const setConsoleFields = (
+  id: string,
+  fields: {
+    readonly readyAt?: Date | null;
+    readonly consoleReadAt?: Date | null;
+    readonly consoleDoneAt?: Date | null;
+  },
+) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db.update(cloudServers).set(fields).where(eq(cloudServers.id, id));
+  });
+
 const credentialsOf = (id: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -269,6 +283,9 @@ describe("userData", () => {
     expect(text.indexOf("cg-net")).toBeGreaterThan(text.indexOf("/agent/install.sh"));
     expect(steamProbeHosts).toContain("steamcloudsweden.blob.core.windows.net");
     expect(steamProbeHosts).toContain("steamcloud-finland.storage.googleapis.com");
+    // Task 2: финальная строка-маркер — по ней цикл автомасштабирования
+    // понимает, что пробу можно перестать дочитывать после `ready`.
+    expect(netProbe().trim().endsWith('echo "cg-net done"')).toBe(true);
 
     const dir = mkdtempSync(join(tmpdir(), "cg-netprobe-"));
     try {
@@ -315,6 +332,9 @@ shift; exec sh -c "$@"`,
       );
       for (const where of ["host", "session"])
         expect(lines.filter((l) => l.startsWith(`cg-net ${where} `))).toHaveLength(steamProbeHosts.length);
+      // Последняя строка — маркер конца пробы (Task 2): по ней цикл
+      // автомасштабирования перестаёт дочитывать консоль после `ready`.
+      expect(lines[lines.length - 1]).toBe("cg-net done");
       // Контейнер — образ сессии из .env, в сети сессий; секреты .env наружу не попадают.
       const run = readFileSync(join(dir, "docker-run"), "utf8");
       expect(run).toContain("--network cg-sessions");
@@ -1841,6 +1861,159 @@ describe("CloudScaler.tick", () => {
         expect(
           logged.filter((m) => m[0] === "Cloud scale decision"),
         ).toHaveLength(2);
+      }),
+    ));
+
+  // Task 2 (спека §«Загрузка облачного сервера»): строки `cg-net …` уходят в
+  // консоль уже после того, как сервер стал `ready` и агент подключился —
+  // переход booting → ready их не захватывает. Переход сам ставит
+  // `consoleReadAt`/`consoleDoneAt` по тому же чтению, что уже было
+  // (`CloudScaler.advance`, booting case).
+  it("booting → ready transition sets consoleReadAt, and consoleDoneAt when the marker is already there", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        yield* requestServer("sel-readyflag");
+        yield* CloudScaler.tick(T0, T0);
+        const created = yield* onlyRow();
+        sel.setStatus(created.osServerId!, "ACTIVE");
+        yield* CloudScaler.tick(at(T0, 10), T0);
+        yield* agentConnects(hub, created.workerId!);
+        sel.setConsole(
+          created.osServerId!,
+          "10:00:05 cg-net host ok\n10:00:06 cg-net done\n",
+        );
+
+        yield* CloudScaler.tick(at(T0, 20), T0);
+
+        const ready = yield* onlyRow();
+        expect(ready.state).toBe("ready");
+        expect(ready.consoleReadAt?.toISOString()).toBe(
+          at(T0, 20).toISOString(),
+        );
+        expect(ready.consoleDoneAt?.toISOString()).toBe(
+          at(T0, 20).toISOString(),
+        );
+      }),
+    ));
+
+  it("booting → ready transition sets consoleReadAt but leaves consoleDoneAt null without the marker", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        expect(ready.consoleReadAt?.toISOString()).toBe(
+          at(T0, 20).toISOString(),
+        );
+        expect(ready.consoleDoneAt).toBeNull();
+      }),
+    ));
+
+  // Консоль облачного сервера читается не чаще раза в 30 с и не дольше 10
+  // мин после `ready`, до строки `cg-net done` (Global Constraints).
+  it("tails the console after ready at most every 30 s, stops once the marker is read", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        sel.setConsole(ready.osServerId!, "10:00:00 cg-net host ok\n");
+        const baseline = sel.callsOf("consoleOutput").length;
+        yield* setConsoleFields(ready.id, {
+          readyAt: T0,
+          consoleReadAt: null,
+          consoleDoneAt: null,
+        });
+
+        // readyAt только что — одно чтение, consoleReadAt = now.
+        const now1 = at(T0, 60);
+        yield* CloudScaler.tick(now1, T0);
+        let row = yield* onlyRow();
+        expect(row.state).toBe("ready");
+        expect(sel.callsOf("consoleOutput")).toHaveLength(baseline + 1);
+        expect(row.consoleReadAt?.toISOString()).toBe(now1.toISOString());
+        expect(row.consoleDoneAt).toBeNull();
+
+        // Через 10 с от последнего чтения — чтения нет.
+        const now2 = at(now1, 10);
+        yield* CloudScaler.tick(now2, T0);
+        row = yield* onlyRow();
+        expect(sel.callsOf("consoleOutput")).toHaveLength(baseline + 1);
+        expect(row.consoleReadAt?.toISOString()).toBe(now1.toISOString());
+
+        // Через 30 с от последнего чтения — снова читает.
+        const now3 = at(now1, 30);
+        yield* CloudScaler.tick(now3, T0);
+        row = yield* onlyRow();
+        expect(sel.callsOf("consoleOutput")).toHaveLength(baseline + 2);
+        expect(row.consoleReadAt?.toISOString()).toBe(now3.toISOString());
+        expect(row.consoleDoneAt).toBeNull();
+
+        // Консоль с маркером — consoleDoneAt ставится, дальше чтений нет.
+        sel.setConsole(
+          ready.osServerId!,
+          "10:00:00 cg-net host ok\n10:00:01 cg-net done\n",
+        );
+        const now4 = at(now3, 30);
+        yield* CloudScaler.tick(now4, T0);
+        row = yield* onlyRow();
+        expect(sel.callsOf("consoleOutput")).toHaveLength(baseline + 3);
+        expect(row.consoleDoneAt?.toISOString()).toBe(now4.toISOString());
+
+        const now5 = at(now4, 30);
+        yield* CloudScaler.tick(now5, T0);
+        expect(sel.callsOf("consoleOutput")).toHaveLength(baseline + 3);
+        row = yield* onlyRow();
+        expect(row.consoleReadAt?.toISOString()).toBe(now4.toISOString());
+      }),
+    ));
+
+  // Review Focus 5: без маркера больше 10 мин после `ready` дочитывать
+  // бесполезно — install.sh давно закончился, а сервер не удалять (сессии
+  // могут идти), поэтому тихо прекращаем читать.
+  it("stops tailing the console once 10 minutes have passed since ready without a marker", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        sel.setConsole(ready.osServerId!, "10:00:00 booting\n");
+        const baseline = sel.callsOf("consoleOutput").length;
+        yield* setConsoleFields(ready.id, {
+          readyAt: T0,
+          consoleReadAt: null,
+          consoleDoneAt: null,
+        });
+
+        yield* CloudScaler.tick(at(T0, 10 * 60 + 1), T0);
+
+        expect(sel.callsOf("consoleOutput")).toHaveLength(baseline);
+        const row = yield* onlyRow();
+        expect(row.consoleReadAt).toBeNull();
+        expect(row.consoleDoneAt).toBeNull();
+      }),
+    ));
+
+  it("does not tail the console when the row has no osServerId", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        const baseline = sel.callsOf("consoleOutput").length;
+        const db = yield* Db;
+        yield* db
+          .update(cloudServers)
+          .set({ osServerId: null })
+          .where(eq(cloudServers.id, ready.id));
+        yield* setConsoleFields(ready.id, {
+          readyAt: T0,
+          consoleReadAt: null,
+          consoleDoneAt: null,
+        });
+
+        yield* CloudScaler.tick(at(T0, 60), T0);
+
+        expect(sel.callsOf("consoleOutput")).toHaveLength(baseline);
+        const row = yield* onlyRow();
+        expect(row.consoleReadAt).toBeNull();
       }),
     ));
 });

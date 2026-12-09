@@ -73,45 +73,60 @@ export const parseConsole = (
 };
 
 /**
+ * Строка, означающая конец сетевой пробы (`netProbe`, `userData.ts`): он
+ * печатает её последней, уже после того, как агент подключился и сервер стал
+ * `ready` (Task 2) — только по ней цикл автомасштабирования (`CloudScaler`,
+ * case `"ready"`) понимает, что строки `cg-net …` дочитаны и дальше можно не
+ * опрашивать консоль.
+ */
+const DONE_MARKER = "cg-net done";
+
+/**
  * Читает консоль облачного сервера `osServerId` и сохраняет её строки за
  * `name` (`cloudServer`/`workerId` строки лога — имя сервера, не воркера:
  * воркер может ещё не существовать, если агент не подключился). Каждая
  * строка маскируется и обрезается тем же путём, что и строки с агента
  * (`maskSecrets` + `truncateLine`, `ingest.ts`) — консоль несёт вывод
  * `install.sh`, где может мелькнуть токен воркера или пароль из `userData`.
+ * Возвращает `true`, если среди разобранных строк (до маскировки и обрезки —
+ * маркер короткий и секретов не несёт) есть сообщение, которое после
+ * `trim()` оканчивается на `DONE_MARKER`.
  *
  * Не падает и не кидает дефект ни при каком сбое — ни Selectel (сервер уже
  * удалён между проверкой и чтением, сбой API), ни хранения (`insertBootLines`
  * сам превращает ошибку БД в дефект, `Effect.orDie`): каждый вызывающий код
- * (`prepareDelete`, `advance` booting→ready, сверка сирот) должен считать эту
- * функцию безопасной и не оборачивать её сам. Оба случая — предупреждение в
- * лог, следующее чтение (если до него дойдёт) попробует снова.
+ * (`prepareDelete`, `advance` booting→ready и чтение после `ready`, сверка
+ * сирот) должен считать эту функцию безопасной и не оборачивать её сам. Оба
+ * случая — предупреждение в лог и `false` (маркер не увиден), следующее
+ * чтение (если до него дойдёт) попробует снова.
  */
 export const captureBootConsole = (
   name: string,
   osServerId: string,
   now: Date,
-): Effect.Effect<void, never, Db | Selectel> =>
+): Effect.Effect<boolean, never, Db | Selectel> =>
   Effect.gen(function* () {
     const selectel = yield* Selectel;
     const text = yield* selectel.consoleOutput(osServerId);
-    const lines = parseConsole(text, now).map((line) => ({
+    const parsed = parseConsole(text, now);
+    const lines = parsed.map((line) => ({
       at: line.at,
       message: truncateLine(maskSecrets(line.message)),
     }));
     yield* insertBootLines(name, lines);
+    return parsed.some((line) => line.message.trim().endsWith(DONE_MARKER));
   }).pipe(
     Effect.catch((error: SelectelError) =>
       Effect.logWarning("Cloud console read failed", {
         name,
         kind: error.kind,
         message: error.message,
-      }),
+      }).pipe(Effect.as(false)),
     ),
     Effect.catchDefect((defect) =>
       Effect.logWarning("Cloud console store failed", {
         name,
         error: String(defect),
-      }),
+      }).pipe(Effect.as(false)),
     ),
   );

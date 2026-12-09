@@ -100,7 +100,7 @@ describe("captureBootConsole", () => {
       }),
     ));
 
-  it("console read error is logged and does not fail", () =>
+  it("console read error is logged, does not fail, and reports no marker", () =>
     runBoot((sel) =>
       Effect.gen(function* () {
         const db = yield* Db;
@@ -117,7 +117,7 @@ describe("captureBootConsole", () => {
           }),
         );
 
-        yield* captureBootConsole(
+        const done = yield* captureBootConsole(
           "sel-x",
           "srv-missing",
           new Date("2026-12-07T10:00:00.000Z"),
@@ -125,6 +125,7 @@ describe("captureBootConsole", () => {
           Effect.provide(Logger.layer([capture])),
           Effect.provideService(References.MinimumLogLevel, "Warn"),
         );
+        expect(done).toBe(false);
 
         const rows = yield* db.select().from(logs);
         expect(rows).toHaveLength(0);
@@ -136,6 +137,41 @@ describe("captureBootConsole", () => {
           kind: "api",
           message: "сервер пропал",
         });
+      }),
+    ));
+
+  it("returns true when a parsed line ends with the cg-net done marker after trim", () =>
+    runBoot((sel) =>
+      Effect.gen(function* () {
+        const selectel = yield* Selectel;
+        const server = yield* selectel.createServer(orderReq("sel-marker1"));
+        sel.setConsole(
+          server.id,
+          "10:00:00 cg-net host ok\n10:00:01 cg-net done  \n",
+        );
+
+        const done = yield* captureBootConsole(
+          "sel-marker1",
+          server.id,
+          new Date("2026-12-07T10:05:00.000Z"),
+        );
+        expect(done).toBe(true);
+      }),
+    ));
+
+  it("returns false when there is no cg-net done marker in the console", () =>
+    runBoot((sel) =>
+      Effect.gen(function* () {
+        const selectel = yield* Selectel;
+        const server = yield* selectel.createServer(orderReq("sel-marker2"));
+        sel.setConsole(server.id, "10:00:00 cg-net host ok\n");
+
+        const done = yield* captureBootConsole(
+          "sel-marker2",
+          server.id,
+          new Date("2026-12-07T10:05:00.000Z"),
+        );
+        expect(done).toBe(false);
       }),
     ));
 

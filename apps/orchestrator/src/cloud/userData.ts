@@ -87,6 +87,14 @@ export const steamProbeHosts = [
  * сессий (MTU моста, правила изоляции). Строки `cg-net …` уходят в консоль и
  * в логи загрузки в админке. Из `.env` берётся только `SESSION_IMAGE`.
  * Не мешает установке: идёт последней, каждый запрос — не дольше 15 с.
+ *
+ * Последняя строка — маркер `cg-net done` (Task 2 плана «Окна Steam при
+ * запуске»): проба выполняется уже после того, как агент подключился и
+ * сервер стал `ready`, так что её строки не попадают в захват консоли при
+ * переходе `booting → ready` — `CloudScaler` дочитывает консоль и после
+ * `ready` (не чаще раза в 30 с, не дольше 10 мин), и маркер — единственный
+ * способ понять, что проба закончилась и дальше можно не опрашивать
+ * (`captureBootConsole`, `bootConsole.ts`).
  */
 export const netProbe = (envFile = "/opt/cloud-gaming/.env"): string => {
   const hosts = steamProbeHosts.join(" ");
@@ -97,6 +105,7 @@ export const netProbe = (envFile = "/opt/cloud-gaming/.env"): string => {
     `sh -c "$cg_probe" host ${hosts}`,
     `cg_img=$(sed -n 's/^SESSION_IMAGE=//p' ${envFile} 2>/dev/null)`,
     `if [ -n "$cg_img" ] && docker network inspect cg-sessions >/dev/null 2>&1; then docker run --rm --network cg-sessions --entrypoint sh "$cg_img" -c "$cg_probe" session ${hosts}; else echo "cg-net session skipped"; fi`,
+    `echo "cg-net done"`,
   ].join("; ");
 };
 
