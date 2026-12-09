@@ -122,15 +122,16 @@ export function toSearch(filters: Filters): Record<string, string> {
 
 /**
  * Сколько фильтров отличаются от умолчаний — число на кнопке «Фильтры». Поиск не
- * считается: он живёт в своей строке, а не в панели. Каждый чип — отдельный фильтр,
- * магазин (`store`) — тоже.
+ * считается: он живёт в своей строке, а не в панели. Магазин (`store`) тоже не
+ * считается: у него свой переключатель в строке чипов, ни панель, ни шторка «Фильтры»
+ * им не управляют и не показывают его — точка/число на кнопке о нём молчит. Каждый
+ * чип — отдельный фильтр.
  */
 export function activeFilterCount(filters: Filters): number {
   return (
     (filters.status === DEFAULT_FILTERS.status ? 0 : 1) +
     (filters.sort === DEFAULT_FILTERS.sort ? 0 : 1) +
     (filters.proton === DEFAULT_FILTERS.proton ? 0 : 1) +
-    (filters.store === DEFAULT_FILTERS.store ? 0 : 1) +
     filters.chips.length
   );
 }

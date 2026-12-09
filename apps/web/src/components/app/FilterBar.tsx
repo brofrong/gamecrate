@@ -201,7 +201,9 @@ function FilterPanel({
       <div className="flex items-center justify-between border-t border-white/10 pt-3">
         <button
           type="button"
-          onClick={() => onChange({ ...DEFAULT_FILTERS, q: filters.q })}
+          onClick={() =>
+            onChange({ ...DEFAULT_FILTERS, q: filters.q, store: filters.store })
+          }
           className="text-sm font-medium text-[#8a90a8] hover:text-[#eef1ff]"
         >
           Сбросить
@@ -391,7 +393,13 @@ export function FilterBar({
         {activeCount > 0 && (
           <button
             type="button"
-            onClick={() => onChange({ ...DEFAULT_FILTERS, q: filters.q })}
+            onClick={() =>
+              onChange({
+                ...DEFAULT_FILTERS,
+                q: filters.q,
+                store: filters.store,
+              })
+            }
             className="h-[30px] rounded-full px-3 text-xs font-medium text-[#8a90a8] hover:text-[#eef1ff]"
           >
             Сбросить
