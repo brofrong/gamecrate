@@ -70,7 +70,11 @@ export type LifecycleEvent =
   | { _tag: "Scheduled" }
   | { _tag: "StreamReady" }
   | { _tag: "GameStarted" }
-  | { _tag: "GameExited" }
+  /**
+   * `reason` — причина для игрока (`failReason`), когда игра закончилась не
+   * сама по себе (например, лаунчер EGS не вошёл в Epic); нет — обычный выход.
+   */
+  | { _tag: "GameExited"; reason?: string }
   | { _tag: "UserStop" }
   | { _tag: "StopFinished" }
   | { _tag: "Failed"; reason: string }
@@ -362,7 +366,7 @@ const onEvent = (
         s.state === "installing" ||
         s.state === "stopping"
         ? keep
-        : decision("stopping", closeAt(s, now, now));
+        : decision("stopping", closeAt(s, now, now), null, e.reason ?? null);
 
     // Из `disconnected` отрезок закрывается неоплачиваемым — разрыв не учитывается намеренно.
     case "UserStop":

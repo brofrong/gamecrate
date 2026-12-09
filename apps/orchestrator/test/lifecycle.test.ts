@@ -461,6 +461,23 @@ describe("decide", () => {
     ).toEqual(unchanged("ended"));
   });
 
+  it("game exit with a reason records it as failReason", () => {
+    const now = min(20);
+    expect(
+      decide(
+        snap("playing", {}, now),
+        { _tag: "GameExited", reason: "Не удалось войти в Epic Games" },
+        now,
+        settings,
+      ),
+    ).toEqual({
+      state: "stopping",
+      ops: [{ _tag: "Close", at: now }],
+      command: null,
+      failReason: "Не удалось войти в Epic Games",
+    });
+  });
+
   it("game exit while disconnected closes the unbilled segment", () => {
     const now = min(12);
     const s = snap("disconnected", { clientSeenAt: min(10), agentSeenAt: now });

@@ -13,7 +13,7 @@ import { Db, epicAccounts, epicLogins, epicRevocations, saveEgsSettings, user } 
 import { DbTest } from "@cg/db/test";
 import { epicAccountTakenReason, epicDisabledReason, epicLoginRetryReason } from "@cg/rpc";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Layer, Redacted, type Scope } from "effect";
+import { Clock, Effect, Layer, Logger, Redacted, References, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { EpicClient, EpicError, type EpicTokenSet } from "../src/epic/EpicClient";
 import { EpicRunner, MAX_ACTIVE_LOGINS } from "../src/epic/EpicRunner";
@@ -213,6 +213,39 @@ const callsWithToken = (fake: ReturnType<typeof makeFakeEpicClient>, name: strin
   fake.calls.filter(
     (call) => call.name === name && Redacted.value(call.args[0] as Redacted.Redacted<string>) === value,
   ).length;
+
+/**
+ * Раннер, чьи предупреждения (и выше) пишутся в `logged` как `[сообщение, поля]` — fiber'ы
+ * попыток наследуют логгер от построения слоя.
+ */
+const startRunnerLogged = (logged: Array<unknown>) =>
+  startRunner().pipe(
+    Effect.provide(
+      Logger.layer([
+        Logger.make(({ message }) => {
+          logged.push(message);
+        }),
+      ]),
+    ),
+    Effect.provideService(References.MinimumLogLevel, "Warn"),
+  );
+
+/** Значения, которых не должно быть в логах привязки (токены, коды устройства/обмена/игрока). */
+const linkSecrets = [
+  "switch-client-token",
+  "device-code",
+  "USER-CODE",
+  "switch-access-1",
+  "exchange-1",
+  "launcher-access",
+  "launcher-refresh",
+];
+
+/** Предупреждения «Epic link failed» из `logged` — только их поля. */
+const linkFailures = (logged: Array<unknown>) =>
+  logged.flatMap((message) =>
+    Array.isArray(message) && message[0] === "Epic link failed" ? [message[1]] : [],
+  );
 
 describe("EpicRunner", () => {
   it("pending login becomes waiting with user code and verify url, then done and linked", async () => {
@@ -611,6 +644,152 @@ describe("EpicRunner", () => {
         const row = yield* waitFor(loginRow(loginId), (row2) => row2.state !== "pending", "attempt outcome");
         expect(row.state).toBe("failed");
         expect(row.reason).toBe(epicLoginRetryReason);
+      }),
+      fake.layer,
+    );
+  });
+
+  it("switchClientToken failure logs the step, error kind, status and Epic error fields", async () => {
+    const logged: Array<unknown> = [];
+    const fake = makeFakeEpicClient({
+      switchClientToken: () =>
+        Effect.fail(
+          new EpicError({
+            kind: "http",
+            status: 400,
+            errorCode: "errors.com.epicgames.common.oauth.invalid_client",
+            errorMessage: "Sorry the client credentials you are using are invalid",
+          }),
+        ),
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        const loginId = yield* insertLogin("u1");
+        yield* startRunnerLogged(logged);
+        yield* TestClock.adjust("20 millis");
+        yield* waitFor(loginRow(loginId), (row) => row.state !== "pending", "attempt outcome");
+        expect(linkFailures(logged)).toEqual([
+          {
+            step: "switchClientToken",
+            errorTag: "EpicError",
+            errorKind: "http",
+            status: 400,
+            errorCode: "errors.com.epicgames.common.oauth.invalid_client",
+            errorMessage: "Sorry the client credentials you are using are invalid",
+          },
+        ]);
+      }),
+      fake.layer,
+    );
+  });
+
+  it("deviceAuthorization and poll failures log their step", async () => {
+    const logged: Array<unknown> = [];
+    let deviceFails = true;
+    const fake = makeFakeEpicClient({
+      switchClientToken: () => Effect.succeed(Redacted.make("switch-client-token")),
+      deviceAuthorization: () =>
+        deviceFails
+          ? Effect.fail(new EpicError({ kind: "network", status: null, errorCode: null }))
+          : Effect.succeed(deviceAuth()),
+      pollDeviceCode: () =>
+        Effect.fail(new EpicError({ kind: "http", status: 503, errorCode: null, errorMessage: null })),
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        const first = yield* insertLogin("u1");
+        yield* startRunnerLogged(logged);
+        yield* TestClock.adjust("20 millis");
+        yield* waitFor(loginRow(first), (row) => row.state !== "pending", "first outcome");
+        deviceFails = false;
+        const second = yield* insertLogin("u2");
+        yield* waitFor(loginRow(second), (row) => row.state === "failed", "second outcome");
+        expect(linkFailures(logged)).toEqual([
+          {
+            step: "deviceAuthorization",
+            errorTag: "EpicError",
+            errorKind: "network",
+            status: null,
+            errorCode: null,
+            errorMessage: null,
+          },
+          {
+            step: "pollDeviceCode",
+            errorTag: "EpicError",
+            errorKind: "http",
+            status: 503,
+            errorCode: null,
+            errorMessage: null,
+          },
+        ]);
+        const text = JSON.stringify(logged);
+        for (const secret of linkSecrets) expect(text).not.toContain(secret);
+      }),
+      fake.layer,
+    );
+  });
+
+  it("exchangeCode and launcherTokens failures log their step and never the tokens", async () => {
+    const logged: Array<unknown> = [];
+    let exchangeFails = true;
+    const fake = makeFakeEpicClient({
+      switchClientToken: () => Effect.succeed(Redacted.make("switch-client-token")),
+      deviceAuthorization: () => Effect.succeed(deviceAuth()),
+      pollDeviceCode: () => Effect.succeed(Redacted.make("switch-access-1")),
+      exchangeCode: () =>
+        exchangeFails
+          ? Effect.fail(
+              new EpicError({
+                kind: "invalidGrant",
+                status: 401,
+                errorCode: "errors.com.epicgames.common.authentication.token_verification_failed",
+                errorMessage: "Sorry we couldn't validate your token *** Please try with a new token.",
+              }),
+            )
+          : Effect.succeed(Redacted.make("exchange-1")),
+      launcherTokens: () =>
+        Effect.fail(
+          new EpicError({
+            kind: "http",
+            status: 400,
+            errorCode: "errors.com.epicgames.account.oauth.exchange_code_not_found",
+            errorMessage: "Sorry the exchange code you supplied was not found.",
+          }),
+        ),
+      killSession: () => Effect.void,
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        const first = yield* insertLogin("u1");
+        yield* startRunnerLogged(logged);
+        yield* TestClock.adjust("20 millis");
+        yield* waitFor(loginRow(first), (row) => row.state === "failed", "first outcome");
+        exchangeFails = false;
+        const second = yield* insertLogin("u2");
+        yield* waitFor(loginRow(second), (row) => row.state === "failed", "second outcome");
+        expect(linkFailures(logged)).toEqual([
+          {
+            step: "exchangeCode",
+            errorTag: "EpicError",
+            errorKind: "invalidGrant",
+            status: 401,
+            errorCode: "errors.com.epicgames.common.authentication.token_verification_failed",
+            errorMessage: "Sorry we couldn't validate your token *** Please try with a new token.",
+          },
+          {
+            step: "launcherTokens",
+            errorTag: "EpicError",
+            errorKind: "http",
+            status: 400,
+            errorCode: "errors.com.epicgames.account.oauth.exchange_code_not_found",
+            errorMessage: "Sorry the exchange code you supplied was not found.",
+          },
+        ]);
+        const text = JSON.stringify(logged);
+        for (const secret of linkSecrets) expect(text).not.toContain(secret);
       }),
       fake.layer,
     );

@@ -662,6 +662,50 @@ describe("EGS session lifecycle", () => {
       }),
     ));
 
+  it("cg-egs-launch exit 3 (Epic login failed) reports endReason epicLogin", () =>
+    runEgs((h) =>
+      Effect.gen(function* () {
+        yield* h.supervisor.handle(egsStart);
+        yield* h.tick("0 seconds");
+        yield* h.drain;
+        h.fake.state.game = true;
+        yield* h.tick("5 seconds");
+        h.fake.state.game = false;
+        // Лаунчер не вошёл в Epic кодом обмена — выход 3 (контракт cg-egs-launch).
+        h.fake.state.gameExit = "code 3\n";
+        yield* h.tick("5 seconds");
+        const reports = yield* h.drain;
+        expect(reports).toContainEqual({
+          _tag: "GameState",
+          sessionId: "s1",
+          running: false,
+          end: "error",
+          endReason: "epicLogin",
+        });
+      }),
+    ));
+
+  it("other non-zero exit of an EGS game has no endReason", () =>
+    runEgs((h) =>
+      Effect.gen(function* () {
+        yield* h.supervisor.handle(egsStart);
+        yield* h.tick("0 seconds");
+        yield* h.drain;
+        h.fake.state.game = true;
+        yield* h.tick("5 seconds");
+        h.fake.state.game = false;
+        h.fake.state.gameExit = "code 1\n";
+        yield* h.tick("5 seconds");
+        const reports = yield* h.drain;
+        expect(reports).toContainEqual({
+          _tag: "GameState",
+          sessionId: "s1",
+          running: false,
+          end: "error",
+        });
+      }),
+    ));
+
   it("EGS game without an installed copy fails with ownGameMissing, no docker calls", () =>
     runEgs(
       (h) =>
