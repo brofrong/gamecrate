@@ -4484,6 +4484,36 @@ describe("SessionSupervisor stages", () => {
       { minLogLevel: "All" },
     ));
 
+  it("visible always reports dialog: null, even with no dialog ever seen (agent restart loses dialog state)", () =>
+    // После перезапуска агента `session.dialog.current` снова `null` — так же,
+    // как здесь, когда окно никогда не появлялось. Если оркестратор ещё
+    // помнит старый заголовок, явный `dialog: null` на `visible` обязателен
+    // (Review F3): поле не должно быть просто пропущено.
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(start);
+          yield* h.tick("0 seconds"); // computer, steam (direct), poll 1: login, no dialog
+          yield* h.drainAll;
+          yield* h.tick("2 seconds"); // poll 2: visible
+          const reports = (yield* h.drainAll).filter(
+            (report) => report._tag === "SessionStage",
+          );
+          expect(reports).toEqual([
+            {
+              _tag: "SessionStage",
+              sessionId: "s1",
+              stage: "visible",
+              dialog: null,
+            },
+          ]);
+        }),
+      (fake) => {
+        fake.state.stages = ["login", "visible"];
+      },
+      { minLogLevel: "All" },
+    ));
+
   it("a failed stage check does not change the window state", () =>
     run(
       (h) =>

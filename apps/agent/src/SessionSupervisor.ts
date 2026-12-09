@@ -1351,10 +1351,18 @@ const make = Effect.gen(function* () {
         return changeLog.pipe(
           Effect.andThen(reportStage(session, "visible", null)),
         );
+      // На `visible` поле `dialog` шлём всегда (даже без изменения этой
+      // сессии): после перезапуска агента `current` снова `null`, и если
+      // оркестратор ещё держит прошлый заголовок — без явного `null` здесь
+      // он никогда не узнает, что окно закрыто (Review F3).
       if (movesForward)
         return changeLog.pipe(
           Effect.andThen(
-            reportStage(session, stage, changed ? current : undefined),
+            reportStage(
+              session,
+              stage,
+              stage === "visible" ? null : changed ? current : undefined,
+            ),
           ),
         );
       if (changed)
