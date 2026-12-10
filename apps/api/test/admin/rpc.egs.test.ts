@@ -61,7 +61,7 @@ const insertUser = (
     ...values,
   });
 
-/** Строка каталога EGS и `games`, на которую она ссылается (как в library/egsLibrary.test.ts). */
+/** Строка каталога EGS и `games`, на которую она ссылается (как в library/rpc.egs.test.ts). */
 const seedEgsGame = (
   db: Db["Service"],
   appId: number,

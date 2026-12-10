@@ -24,7 +24,7 @@ let db: SQL;
 let auth: Auth;
 let sent: Array<Mail>;
 
-/** Базовый конфиг `makeAuth`, как в `steamLogin.test.ts`. */
+/** Базовый конфиг `makeAuth`, как в `auth.steamLogin.test.ts`. */
 const baseConfig = () => ({
   port: 0,
   publicUrl: origin,

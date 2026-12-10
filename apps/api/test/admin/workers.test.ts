@@ -520,7 +520,7 @@ describe("admin.workers/sessions access", () => {
           slot: 0,
           state: "playing",
         });
-        // Секреты Steam (как в auth/steamLogin.test.ts: steam_logins + account с токеном).
+        // Секреты Steam (как в auth/auth.steamLogin.test.ts: steam_logins + account с токеном).
         yield* db.insert(steamLogins).values({
           id: "steam-login-1",
           userId: "u1",

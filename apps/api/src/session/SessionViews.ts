@@ -88,7 +88,7 @@ type SessionWithGame = {
 
 /**
  * Сессии с названием игры, отобранные по `where`. Экспортирована только ради
- * `session.test.ts` (`watchActive ignores another user's sessions`): тест
+ * `test/session/rpc.test.ts` (`watchActive ignores another user's sessions`): тест
  * подсчитывает по аргументу `where`, сколько раз на самом деле читалось
  * активное представление конкретного пользователя — иначе отличить "фильтр
  * `isOwnSession` отбросил чужое уведомление" от "отбросил `changesWith`,

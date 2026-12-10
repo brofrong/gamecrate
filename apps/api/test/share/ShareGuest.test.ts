@@ -1,7 +1,7 @@
 // Сторона гостя «Ссылки на сессию» (задача 8): HTTP `GET /api/share/:code` и
 // `POST /api/share/:code/join` (`ShareRoute`, реальный Bun-сервер — как
 // `session/streamProxy.test.ts`) и RPC-группа `share.watchGuest`/`share.guestHeartbeat`
-// (`ShareGuestRpcs` через `RpcTest.makeClient`, как `share.test.ts`).
+// (`ShareGuestRpcs` через `RpcTest.makeClient`, как `rpc.test.ts`).
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Db, games, sessionGuests, sessions, sha256Hex, user } from "@cg/db";
 import { DbTest } from "@cg/db/test";
@@ -45,7 +45,7 @@ const player = (id: string): CurrentUserShape => ({
 const alice = player("u-alice");
 const bob = player("u-bob");
 
-/** alice и bob в базе, игра Hades (10) — как в `share.test.ts`. */
+/** alice и bob в базе, игра Hades (10) — как в `rpc.test.ts`. */
 const seed = Effect.gen(function* () {
   const db = yield* Db;
   yield* db.insert(user).values(
@@ -58,7 +58,7 @@ const seed = Effect.gen(function* () {
   yield* db.insert(games).values({ appId: 10, name: "Hades" });
 });
 
-/** Сессия без похода через `session.start` — как в `share.test.ts`. */
+/** Сессия без похода через `session.start` — как в `rpc.test.ts`. */
 const newSession = (
   id: string,
   values: Partial<typeof sessions.$inferInsert> = {},

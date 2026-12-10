@@ -1,6 +1,6 @@
 // Вход в десктоп-приложение через системный браузер: вошедший в браузере получает
 // одноразовый токен (плагин one-time-token), приложение меняет его на cookie сессии.
-// Настоящий Better Auth на тестовой БД, вход — кодом на почту (как в emailOtp.test.ts).
+// Настоящий Better Auth на тестовой БД, вход — кодом на почту (как в auth.emailOtp.test.ts).
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { BrandId } from "@cg/brands";
 import { migrationsFolder, verification } from "@cg/db";

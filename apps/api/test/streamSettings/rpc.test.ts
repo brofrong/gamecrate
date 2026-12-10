@@ -1,5 +1,5 @@
 // Настройки стрима пользователя (`streamSettings.*`, спека §4): тест StreamSettingsRepo
-// через RPC — по образцу `time/time.test.ts`.
+// через RPC — по образцу `time/rpc.test.ts`.
 import { describe, expect, it } from "bun:test";
 import { Db, user, userStreamSettings } from "@cg/db";
 import { DbTest } from "@cg/db/test";
