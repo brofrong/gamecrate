@@ -1,4 +1,3 @@
-// Маппинг профиля Яндекс.ID (generic OAuth) на локального пользователя.
 import { describe, expect, it } from "bun:test";
 import { yandexUserInfo } from "../../src/auth/yandex";
 

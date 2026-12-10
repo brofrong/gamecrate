@@ -1,5 +1,4 @@
-// Вход через Steam отключён (Task 4): привязка живёт в auth.linking.test.ts
-// (фикстуры Steam — steamFixtures.ts, общие для обоих файлов).
+// Вход через Steam отключён: Steam только привязывается к аккаунту (см. auth.linking.test.ts).
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { migrationsFolder } from "@cg/db";
 import { SQL } from "bun";

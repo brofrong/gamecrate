@@ -1,6 +1,5 @@
 // Фикстуры Steam OpenID для тестов: подделка `fetch` (проверка подписи и Steam Web API)
 // и построение ответа Steam (`id_res`), с которым браузер возвращается на `return_to`.
-// Общие для `auth.steamLogin.test.ts` и `auth.linking.test.ts`.
 
 export const steamId = "76561197960287930";
 export const steamOpenIdUrl = "https://steamcommunity.com/openid/login";
