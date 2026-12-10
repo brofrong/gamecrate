@@ -1,7 +1,3 @@
-// Воркеры для админки: список с онлайном, снимком железа/загрузки,
-// привязкой к региону, статусом подключения (код/токен) и активными
-// сессиями на каждом; включение/выключение обслуживания; назначение класса
-// (блок «Классы», спека §5.1) и региона (спека §6).
 import {
   cloudWorkerIds,
   Db,
@@ -20,11 +16,8 @@ import { toAdminSession } from "./sessions";
 import { WORKERS_REGION_FK_CONSTRAINT } from "./workerEnroll";
 
 /**
- * Воркеры + их активные сессии одним select'ом: `left join` сессий (иначе
- * воркер без сессий пропал бы) с условием активности в `on`, затем `left
- * join` игры и пользователя сессии (без N+1). `left join`
- * `worker_credentials` — `1:1` по `workerId` (первичный ключ), так что не
- * размножает строки сессий, как и остальные поля `workers`.
+ * Условие активности сессии стоит в `on` у `left join`, чтобы воркер без сессий
+ * не пропал. `worker_credentials` — 1:1 по первичному ключу и строк не размножает.
  */
 const workerColumns = {
   id: workers.id,
@@ -60,7 +53,6 @@ const workerColumns = {
   sessionSteamDialog: sessions.steamDialogTitle,
 };
 
-/** Все воркеры по `id`, с активными сессиями на каждом. */
 export const listWorkers = (
   now: Date,
 ): Effect.Effect<Array<AdminWorker>, never, Db> =>
@@ -74,15 +66,10 @@ export const listWorkers = (
       .leftJoin(sessions, and(eq(sessions.workerId, workers.id), isActive))
       .leftJoin(games, eq(sessions.appId, games.appId))
       .leftJoin(user, eq(sessions.userId, user.id))
-      // workers.id группирует строки по воркеру (см. ниже); sessions.slot
-      // упорядочивает сессии внутри воркера — без него они прыгали бы между
-      // опросами админки (join без ORDER BY не гарантирует порядок строк).
+      // Без `sessions.slot` сессии прыгали бы между опросами админки.
       .orderBy(workers.id, sessions.slot);
 
-    // Группируем построчно: порядок выборки уже по `workers.id`, несколько
-    // строк на воркер — по одной на активную сессию (или одна без сессии).
-    // Сессии копятся в отдельной (мутируемой) карте — поле `sessions` схемы
-    // читается как `ReadonlyArray`.
+    // Сессии копятся в отдельной карте: поле `sessions` в схеме — `ReadonlyArray`.
     const byId = new Map<string, Omit<AdminWorker, "sessions">>();
     const sessionsById = new Map<string, Array<AdminSession>>();
     for (const row of rows) {
@@ -142,7 +129,7 @@ export const listWorkers = (
     }));
   }).pipe(Effect.orDie);
 
-/** Включить/выключить обслуживание воркера; уже идущие сессии/установки не трогает. */
+/** Уже идущие сессии и установки не трогает. */
 export const setDraining = (
   workerId: string,
   draining: boolean,
@@ -157,7 +144,7 @@ export const setDraining = (
     return updated.length > 0;
   }).pipe(Effect.orDie);
 
-/** Назначить класс воркеру (`null` — без класса, сессий не берёт); нет воркера — `false`. */
+/** Воркер без класса (`null`) сессий не берёт. */
 export const setClass = (
   workerId: string,
   classId: string | null,
@@ -172,11 +159,7 @@ export const setClass = (
     return updated.length > 0;
   }).pipe(Effect.orDie);
 
-/**
- * Привязать воркер к региону (`null` — без региона); нет воркера — `false`.
- * Нет региона — тоже `false`: не uuid — до БД, удалённый — по нарушению FK на
- * самом `update` (не отдельным `select`-check, см. `../dbErrors`).
- */
+/** Удалённый регион ловится по нарушению FK на самом `update`. */
 export const setRegion = (
   workerId: string,
   regionId: string | null,

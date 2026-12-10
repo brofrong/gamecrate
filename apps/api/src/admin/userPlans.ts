@@ -1,10 +1,3 @@
-// Тариф, остаток минут и история выдач/начислений пользователя (карточка
-// пользователя, спека §2, §3, §8): `loadUserPlan` отдаёт их разом (без N+1),
-// `grantTariff`/`revokeTariff`/`addMinutes` — меняют историю. Эффективный
-// тариф берётся из `loadBalance` (`@cg/db`, Task 3: `currentTariff` +
-// остаток минут одним расчётом) и `loadEffectiveTariff` (`tariffs.ts`,
-// общий с `account.plan`) — маппинг `FALLBACK_TARIFF` в полный `Tariff` не
-// дублируется здесь.
 import {
   Db,
   loadBalance,
@@ -19,10 +12,10 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import { loadEffectiveTariff } from "./tariffs";
 
-/** Алиас `user` для имени админа, выдавшего/начислившего вручную. */
+/** `user` под другим именем — админ, выдавший тариф или минуты. */
 const granter = alias(user, "granter");
 
-/** Условие «эта выдача действует на момент `now`» — как в `currentTariff` (`@cg/db`). */
+/** Должно совпадать с условием `currentTariff` в `@cg/db`. */
 const activeGrant = (userId: string, now: Date) =>
   and(
     eq(tariffGrants.userId, userId),
@@ -30,10 +23,6 @@ const activeGrant = (userId: string, now: Date) =>
     or(isNull(tariffGrants.endsAt), gt(tariffGrants.endsAt, now)),
   );
 
-/**
- * Карточка пользователя: действующий тариф, остаток минут и история выдач/
- * начислений (новые сверху). Нет пользователя — `null`.
- */
 export const loadUserPlan = (
   userId: string,
   now: Date,
@@ -105,16 +94,9 @@ export const loadUserPlan = (
   }).pipe(Effect.orDie);
 
 /**
- * Выдать тариф: закрывает действующую выдачу текущим моментом (если она
- * есть) и открывает новую с этого же момента (спека §2, «новая выдача
- * заменяет предыдущую»). Лочит строку пользователя (`for("update")`) первым
- * делом в транзакции — как `setBlocked` (`users.ts`): без этого лока два
- * конкурентных вызова оба видят "нет действующей выдачи" (пустой список под
- * `activeGrant`) и оставляют две открытые выдачи одновременно; с локом
- * второй вызов блокируется до коммита первого и видит его свежую выдачу уже
- * под `select ... for update`. `endsAt <= now` — `"badEnd"` (проверяется до
- * транзакции — чистое сравнение дат, без похода в БД); архивный тариф —
- * `"archived"`; нет пользователя или тарифа — `"notFound"`.
+ * Новая выдача заменяет действующую. Лок строки пользователя первым делом:
+ * без него два конкурентных вызова оба не видят действующей выдачи и оставляют
+ * две открытые.
  */
 export const grantTariff = (
   userId: string,
@@ -162,10 +144,7 @@ export const grantTariff = (
     );
   }).pipe(Effect.orDie);
 
-/**
- * «Снять тариф»: закрыть действующую выдачу текущим моментом (пользователь
- * падает на тариф по умолчанию). Нет действующей выдачи — `"none"`.
- */
+/** После снятия действует тариф по умолчанию. */
 export const revokeTariff = (
   userId: string,
   now: Date,
@@ -180,11 +159,7 @@ export const revokeTariff = (
     return updated.length > 0 ? ("ok" as const) : ("none" as const);
   }).pipe(Effect.orDie);
 
-/**
- * Начислить минуты сверх тарифа с комментарием (докупка/компенсация, спека
- * §3: «ручное начисление… не сгорает никогда»). Нет пользователя —
- * `"notFound"`.
- */
+/** Ручное начисление сверх тарифа не сгорает никогда. */
 export const addMinutes = (
   userId: string,
   minutes: number,
