@@ -7,7 +7,7 @@
 #
 # На стенде .env лежит в ~/cloud-gaming/.env (на игровых серверах — /opt/cloud-gaming/.env, там
 # скрипт запускают прямо на сервере: `sudo /opt/cloud-gaming/build-steam-client.sh`). Пути,
-# которых в серверном .env нет, — пути стенда, как в deploy/compose.stand.yaml (менять вместе).
+# которых в серверном .env нет, — пути прежнего стенда brofrong.
 # sudo не нужен: на brofrong всё делает пользователь brofrong (uid 1000).
 set -euo pipefail
 

@@ -7,7 +7,8 @@
 **Прод с 2026-11-16:** главный — **srv5** (`gamecrate.srv5.wbrofrong.ru`, витрина Билайна
 `beeline.srv5.wbrofrong.ru`), игровой сервер — **brofrong** (только агент). Прежний стенд brofrong
 (`game.brofrong.ru`, главный и игровой на одной машине) выключен — раздел «Стенд brofrong» оставлен
-как история.
+как история; его файлы `compose.stand.yaml` и `deploy-stand.sh` удалены из репозитория (последняя
+версия — в коммите `ecc320b`).
 
 ## Что здесь
 
@@ -22,14 +23,10 @@
 - `compose.worker.yaml` — игровой сервер: только `cg-agent`.
 - `compose.srv5.yaml` — оверлей главного на srv5: порты на `127.0.0.1` под nginx хоста вместо
   внешней сети `proxy` (раздел «Прод: srv5»).
-- `compose.stand.yaml` — оверлей стенда brofrong поверх двух предыдущих (агент по внутренней сети
-  `cg`, пути brofrong).
 - `worker/install.sh` — установка игрового сервера одной командой (её показывает админка);
   `worker/build-steam-client.sh` — сборка шаблона клиента Steam на самом сервере. Оба отдаёт
   оркестратор: `GET /agent/install.sh`, `/agent/build-steam-client.sh`, а также
   `/agent/session-isolation.sh` и `/agent/compose.worker.yaml`.
-- `deploy-stand.sh <тег>` — деплой стенда brofrong по тегу; `deploy-stand.sh enroll <код>` —
-  токен сервера brofrong.
 - `build-steam-client.sh [ssh-хост=brofrong]` — обёртка: `worker/build-steam-client.sh` на стенде
   по ssh.
 - `session-isolation.sh` — правила iptables для сети `cg-sessions` (`apply-local` на сервере,
@@ -415,7 +412,8 @@ brofrong sudo нет — там правила не применяются.
 > **Выключен 2026-11-16.** Контейнеры главного на brofrong (`cg-api`, `cg-orchestrator`,
 > `cg-postgres`, `cg-rustfs`) удалены, тома `cg-postgres-data` и `cg-rustfs-data` оставлены;
 > маршрут `game.brofrong.ru` в Ingressi выключен (`enabled=false`). brofrong теперь игровой сервер
-> srv5 (раздел «Прод: srv5»), `deploy-stand.sh` к нему больше не применять. Ниже — как было.
+> srv5 (раздел «Прод: srv5»). `compose.stand.yaml` и `deploy-stand.sh` удалены из репозитория
+> (последняя версия — `git show ecc320b:deploy/deploy-stand.sh`). Ниже — как было.
 
 `~/cloud-gaming` на brofrong: `.env`, `compose.main.yaml`, `compose.worker.yaml`,
 `compose.stand.yaml` (копирует `deploy-stand.sh`; старая копия репозитория от прежнего `deploy.sh`
@@ -580,10 +578,9 @@ Steam»; своя строка — действия неактивны. Подр
 
 **«На обслуживание» перед деплоем.** Кнопка на карточке сервера (там же «Вернуть в работу»):
 сервер на обслуживании доигрывает текущие сессии и установки, но новых не берёт — так можно
-заранее перекрыть приток новых сессий, не дожидаясь, пока `deploy-stand.sh` откажется деплоить из-за
-живых `cg.session`/`cg.install` (см. «Стенд brofrong»). Флаг (`workers.draining`) переживает
-перезапуск агента и оркестратора; сам деплой его не трогает — возвращать воркер в работу нужно
-руками, после деплоя.
+заранее перекрыть приток новых сессий и деплоить, когда живых `cg.session`/`cg.install` не
+останется. Флаг (`workers.draining`) переживает перезапуск агента и оркестратора; сам деплой его
+не трогает — возвращать воркер в работу нужно руками, после деплоя.
 
 ## Сессии: как посмотреть
 
@@ -1029,7 +1026,7 @@ ssh brofrong 'docker logs cg-agent 2>&1 | grep "Seeded Steam login was not accep
 ## Смена образа сессии: перетег и откат
 
 С релизами через CI образ сессии приходит из реестра (`SESSION_IMAGE=…/cg-session:<драйвер>-<тег>`,
-его пишут `install.sh` и `deploy-stand.sh`); откат — прежний тег в `SESSION_IMAGE` и `up -d`.
+его пишет `install.sh`); откат — прежний тег в `SESSION_IMAGE` и `up -d`.
 Ниже — прежний способ для опытов на стенде: образ, собранный на brofrong, и перетег.
 
 Агент берёт образ сессии по `SESSION_IMAGE`. Новый образ
@@ -1106,9 +1103,7 @@ ssh brofrong 'docker tag cg-session:550.163.01-nocc cg-session:550.163.01'
    `/usr/lib/x86_64-linux-gnu/nvidia/current/`, Ubuntu — `/usr/lib/x86_64-linux-gnu/`).
 3. Игровой сервер: в `/opt/cloud-gaming/.env` — `SESSION_IMAGE=…/cg-session:<ver>-<тег>` и
    `GBM_ALLOCATOR_PATH=…/libnvidia-allocator.so.<ver>`, `docker pull <SESSION_IMAGE>`, `up -d`,
-   `apply-local`. Стенд: `GBM_ALLOCATOR_PATH` в `~/cloud-gaming/.env` (по умолчанию в
-   `compose.stand.yaml` — для 550.163.01), затем `./deploy/deploy-stand.sh <тег>` (сам определит
-   драйвер и `SESSION_IMAGE`).
+   `apply-local`.
 4. Шаблон клиента Steam от драйвера не зависит. Старые образы — `docker rmi`, когда на них нет
    сессий.
 
