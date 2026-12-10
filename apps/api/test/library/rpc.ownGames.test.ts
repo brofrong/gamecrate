@@ -1,6 +1,5 @@
-// Свои игры в api (спека 2026-11-03 «Свои игры»): библиотека без Steam и при
-// закрытом профиле, игровое время из отрезков, запуск без Steam, скрытая игра,
-// страница игры без Steam Store и загрузчик каталога `games/*/game.json`.
+// Свои игры (сборки вне Steam, каталог `games/*/game.json`) работают без Steam: библиотека при
+// закрытом профиле, запуск, страница игры без Steam Store.
 import { describe, expect, it } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

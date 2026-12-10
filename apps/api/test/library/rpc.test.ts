@@ -1,4 +1,3 @@
-// Синхронизация библиотеки Steam, тиры ProtonDB и RPC `library.*` на временной БД.
 import { describe, expect, it } from "bun:test";
 import { Db, games, user, userGames } from "@cg/db";
 import { DbTest } from "@cg/db/test";

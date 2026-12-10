@@ -1,5 +1,3 @@
-// Статус облачной версии игры, облачный профиль Steam и время последней
-// сессии в `library.list` — тесты CloudRepo и интеграция через RPC.
 import { describe, expect, it } from "bun:test";
 import {
   Db,
@@ -104,7 +102,7 @@ describe("cloud status and steam profile in library.list", () => {
         yield* insertUser(db);
         yield* insertGames(db, [1, 2, 3, 4, 5]);
         yield* insertOwned(db, cloudUser.id, [1, 2, 3, 4, 5]);
-        // Библиотека своя у каждого сервера (спека §5) — нужен владелец строки.
+        // Библиотека своя у каждого сервера — нужен владелец строки.
         yield* db
           .insert(workers)
           .values({ id: "gs1", publicIp: "203.0.113.8", slots: 0 });

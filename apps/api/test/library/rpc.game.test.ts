@@ -1,7 +1,5 @@
-// `library.game` — страница игры (спека 2026-10-27 §4): кэш Steam Store на 7 суток
-// (свежий — Steam не зовём; устаревший — перезаписываем; Steam упал — отдаём старое;
-// `success: false` тоже кэшируется), достижения (Ready/Private/Unlinked), сессии
-// пользователя по игре, `GameNotFound`. Тест на настоящей БД через RPC.
+// `library.game` (страница игры): кэш Steam Store на 7 суток — свежий не перезапрашивается,
+// устаревший перезаписывается, при падении Steam отдаётся старый, `success: false` тоже кэшируется.
 import { describe, expect, it } from "bun:test";
 import {
   Db,
@@ -463,7 +461,7 @@ describe("library.game", () => {
       Effect.gen(function* () {
         const db = yield* Db;
         yield* seedGame(db);
-        // Библиотека своя у каждого сервера (спека §5) — нужен владелец строки.
+        // Библиотека своя у каждого сервера — нужен владелец строки.
         yield* db
           .insert(workers)
           .values({ id: "gs1", publicIp: "203.0.113.8", slots: 0 });
@@ -542,8 +540,7 @@ describe("library.game", () => {
         const withoutWorker = yield* game();
         // Миграция уже завела класс «Стандарт» (rank 1) — переиспользуем его.
         const [cls] = yield* db.select().from(workerClasses);
-        // Воркер без шаблона клиента Steam Steam-игру не запустит (спека
-        // 2026-11-09 §5) — игра всё ещё недоступна.
+        // Воркер без шаблона клиента Steam Steam-игру не запустит — игра всё ещё недоступна.
         yield* db.insert(workers).values({
           id: "w1",
           publicIp: "203.0.113.1",

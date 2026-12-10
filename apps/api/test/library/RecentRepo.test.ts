@@ -1,5 +1,4 @@
-// Блок «Недавние» на главной /app: последняя не-failed сессия на игру,
-// продолжительность из закрытых play_segments — тест RecentRepo через RPC.
+// Блок «Недавние» на /app: последняя не-failed сессия на игру, длительность из закрытых play_segments.
 import { describe, expect, it } from "bun:test";
 import { Db, games, playSegments, sessions, user } from "@cg/db";
 import { DbTest } from "@cg/db/test";
@@ -134,7 +133,6 @@ describe("library.recent", () => {
             open: false,
           },
         ]);
-        // C.
         yield* db.insert(sessions).values({
           id: "s-c",
           userId: recentUser.id,
