@@ -1,9 +1,6 @@
 import { Cause, Effect } from "effect";
 
-/**
- * Сбой обработчика не должен ронять цикл: логируем (кроме прерывания).
- * Общий для фоновых циклов оркестратора.
- */
+/** Сбой обработчика не должен ронять фоновый цикл: логируем (кроме прерывания). */
 export const logFailure =
   (message: string, annotations: Record<string, unknown> = {}) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<void, never, R> =>
