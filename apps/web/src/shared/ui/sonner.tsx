@@ -28,7 +28,6 @@ export function useToastContainer(): HTMLElement | null {
  * Тема всегда тёмная — светлой у приложения нет. При смене контейнера `Toaster` монтируется
  * заново, и открытые тосты пропадают: sonner держит их в своём состоянии.
  */
-
 const Toaster = (props: ToasterProps) => {
   const container = useToastContainer();
   if (container === null) return null;

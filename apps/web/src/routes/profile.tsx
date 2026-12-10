@@ -1,4 +1,3 @@
-// `/profile`: способы входа, смена почты, выход — для вошедшего пользователя.
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { LoginProviderId } from "@cg/rpc";
 import { createRoute } from "@tanstack/react-router";
@@ -36,17 +35,15 @@ import { meAtom, providersAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 
 /**
- * Привязка способа входа через `linkSocial`. Steam через сюда не ходит: его
- * «Подключить» открывает `SteamQrLogin` прямо в `LoginMethods` (OpenID-привязка
- * убрана из интерфейса, `linkSteam` остаётся определённой, но не вызывается) —
- * ранний выход ниже просто сужает тип для `linkProvider` и не должен срабатывать.
+ * Steam сюда не ходит: его «Подключить» открывает `SteamQrLogin` в `LoginMethods` (OpenID
+ * убран из интерфейса). Ранний выход только сужает тип для `linkProvider`.
  */
 export const handleLink = async (provider: LoginProviderId): Promise<void> => {
   if (provider === "steam") return;
   await linkProvider(provider);
 };
 
-/** Отвязка способа входа; при успехе перезагружает список, а для Steam — ещё и `meAtom` (пропадёт `steamId`). */
+/** Для Steam перезагружает ещё и `meAtom` — пропадёт `steamId`. */
 export const handleUnlink = async (
   account: LinkedAccount,
   callbacks: { reloadAccounts: () => void; reloadMe: () => void },
@@ -113,7 +110,7 @@ function ProfilePage() {
     );
   };
 
-  /** «Отключить» Epic Games; при успехе `unlink.reactivityKeys` сами обновят `epicStatusAtom`. */
+  /** `epicStatusAtom` обновят `reactivityKeys`. */
   const onEpicUnlink = () => {
     setBusy("epic");
     void unlinkEpicCall(unlinkEpicArgs)
@@ -121,7 +118,7 @@ function ProfilePage() {
       .finally(() => setBusy(null));
   };
 
-  /** «Обновить библиотеку»; при успехе `reactivityKeys` сами обновят `epicStatusAtom` и `libraryAtom`. */
+  /** `epicStatusAtom` и `libraryAtom` обновят `reactivityKeys`. */
   const onEpicRefresh = () => {
     setBusy("epic");
     void refreshEpicCall(refreshEpicArgs)

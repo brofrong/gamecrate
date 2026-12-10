@@ -36,7 +36,6 @@ export function retryStreamUnless<
           );
           if (Exit.isSuccess(exit)) {
             // В проде `watchActive` бесконечен; конечные потоки гоняют тесты.
-
             yield* Queue.end(queue);
             return;
           }

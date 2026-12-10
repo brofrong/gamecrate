@@ -116,7 +116,6 @@ export function monthShift(month: string, delta: -1 | 1): string {
 }
 
 /** По местному времени. */
-
 export function currentMonth(now: Date): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }

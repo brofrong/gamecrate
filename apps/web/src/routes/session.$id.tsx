@@ -95,7 +95,6 @@ export const exitSession = (
 const RESUBSCRIBE_MS = 2_000;
 
 /** `SessionNotFound` — сессия закончилась или чужая: больше не шлём. Возвращает «послать сейчас». */
-
 function useHeartbeat(
   sessionId: string,
   enabled: boolean,

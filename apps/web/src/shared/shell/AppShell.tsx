@@ -36,7 +36,6 @@ export function StickySlot({ children }: { children: React.ReactNode }) {
 }
 
 /** `AppLayout` передаёт `user` только после проверки `meAtom`: тип гарантирует вход. */
-
 export function AppShell(props: {
   user: CurrentUserShape;
   children: React.ReactNode;

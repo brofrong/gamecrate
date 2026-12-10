@@ -1,6 +1,5 @@
-// Адреса картинок и магазина Steam по `appId` (у себя не хранятся): страница игры
-// (спека 2026-10-27-app-cards-and-game-page §3.5, §4.1) и экран загрузки сессии.
-// У своей игры (`isOwnAppId`) картинки — наши, статикой сайта `/own-games/<appId>/`.
+// Картинки Steam у себя не храним. У своей игры (`isOwnAppId`) картинки — наши, статикой
+// сайта `/own-games/<appId>/`.
 // У игры EGS (`isEgsAppId`) угадать Steam CDN нельзя — appId искусственный;
 // картинку берёт вызывающий код из `GameView.egs.heroUrl`/`LibraryEntry.coverUrl`.
 import { isEgsAppId, isOwnAppId, ownGameAssetUrl } from "@cg/rpc";
@@ -21,6 +20,5 @@ export const coverUrl = (appId: number): string | null => {
     : `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/library_600x900.jpg`;
 };
 
-/** Страница игры в магазине Steam. */
 export const storeUrl = (appId: number) =>
   `https://store.steampowered.com/app/${appId}`;

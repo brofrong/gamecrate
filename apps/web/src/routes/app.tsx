@@ -112,7 +112,6 @@ export const appPlansRoute = createRoute({
 });
 
 /** Нечисловой или не положительный `appId` — редирект на `/app`. */
-
 function GameRoutePage() {
   const { appId } = appGameRoute.useParams();
   if (!Number.isInteger(appId) || appId <= 0) return <Navigate to="/app" />;

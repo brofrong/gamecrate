@@ -58,7 +58,6 @@ function LaunchPage() {
 
   // Поток повторяет состояние, StrictMode запускает эффекты дважды, а TanStack переиспользует
   // компонент при смене params — поэтому храним appId, а не флаг: один `session.start` на визит.
-
   const startedAppId = useRef<number | null>(null);
   const left = useRef(false);
   useEffect(() => {

@@ -1,11 +1,7 @@
-// Общие атомы для панелей правой колонки `/app` (`SteamPanel`, `TimePanel`,
-// `ActiveSessionPanel`, `InstallsPanel`, `ComingSoonPanel`): карточка-контейнер,
-// заголовок с иконкой-кружком и плашкой справа, и ячейка числа/подписи («игр»/«готовы»
-// и т.д., прототип `docs/brand/prototypes/app-home.html`).
+// Прототип — `docs/brand/prototypes/app-home.html`.
 import type * as React from "react";
 import { cn } from "@/shared/lib/utils";
 
-/** Карточка панели: `rounded-[20px] bg-[#13161d] p-[18px]`, колонка с зазором. */
 export function Panel({
   children,
   className,
@@ -25,10 +21,6 @@ export function Panel({
   );
 }
 
-/**
- * Заголовок панели: кружок-иконка (lucide-иконка или текст-инициалы), название,
- * необязательная плашка справа (готовый `<span>`, бейдж «Скоро» или кнопка).
- */
 export function PanelHeader({
   icon,
   title,
@@ -61,7 +53,6 @@ export function PanelHeader({
   );
 }
 
-/** Число с подписью сверху (строка статистики `SteamPanel`: «игр»/«готовы»/«синхр.»). */
 export function Stat({
   label,
   value,

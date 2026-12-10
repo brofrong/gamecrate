@@ -91,7 +91,6 @@ export const onDesktopGameFullscreen = (
 };
 
 /** `false` — вне приложения или отказ (например, не https). Не бросает. */
-
 export const desktopOpenExternal = async (url: string): Promise<boolean> => {
   const b = bridge();
   if (b === undefined) return false;

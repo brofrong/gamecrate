@@ -1,4 +1,3 @@
-// Геометрия логотипа GameCrate — чистые функции без DOM.
 // Источник чисел: docs/brand/prototypes/logo-morph.html (buildLogo). Координаты в боксе
 // 200×220 (знак) и шире (лок-ап, ширина viewBox зависит от прогресса). Прогресс 0 — полный
 // лок-ап (шестигранное кольцо + «GameCrate»), 1 — компактный GC-куб.
@@ -59,7 +58,7 @@ export const LEFT_BAND =
   "13.4,60 33.1,71.4 33.1,148.6 100,187.25 100,210 13.4,160";
 export const RIGHT_BAND =
   "186.6,60 186.6,160 100,210 100,187.25 166.9,148.6 166.9,71.4";
-/** Швы между гранями (рисуются чёрным в маске). */
+/** Рисуются чёрным в маске. */
 export const SEAMS = "M100 110L13.4 60M100 110L186.6 60M100 110L100 210";
 
 export const MARK_WIDTH = 200;
@@ -133,7 +132,6 @@ export type LogoFrame = {
 const onFace = (face: Matrix) =>
   multiply(face, multiply(translate(2.5, 2.5), scale(0.95)));
 
-/** Кадр логотипа для прогресса 0..1 (0 — полный лок-ап, 1 — компактный знак). */
 export const logoFrame = (
   progress: number,
   metrics: LogoMetrics,
