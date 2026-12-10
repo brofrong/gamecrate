@@ -43,7 +43,6 @@ const reportFailure = (exit: Exit.Exit<unknown, { readonly _tag: string }>) => {
 };
 
 /** Первое значение потока — без тоста: это уже бывшие гости, а не вход на глазах владельца. */
-
 function useJoinToasts(view: ShareOwnerView | null) {
   const seen = useRef<ReadonlySet<string> | null>(null);
   useEffect(() => {

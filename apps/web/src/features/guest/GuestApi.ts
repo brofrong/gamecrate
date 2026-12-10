@@ -40,5 +40,4 @@ export const guestWatchAtom = GuestApi.runtime.atom(
 );
 
 /** `inputAgeMs` — мс с последнего ввода. */
-
 export const guestHeartbeatAtom = GuestApi.mutation("share.guestHeartbeat");

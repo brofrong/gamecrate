@@ -300,7 +300,6 @@ function CopyLinkButton({
 export function SharePanel({ share }: { share: ShareController }) {
   // `<id гостя>:<вид>` — на ней спиннер, пока `pending`. Снялся `pending` — забываем: иначе
   // следующий (выгон, «Вернуть себе») крутил бы спиннер на давно отжатой иконке.
-
   const [pressed, setPressed] = useState<string | null>(null);
   const pending = share.view?.pending ?? false;
   useEffect(() => {

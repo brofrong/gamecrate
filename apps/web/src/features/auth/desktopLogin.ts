@@ -86,7 +86,6 @@ export const desktopAuthLink = (token: string, state: string): string =>
   `gamecrate://auth?${new URLSearchParams({ token, state })}`;
 
 /** Чего-то нет или формат кривой — `null`. */
-
 export const fromHash = (
   hash: string,
 ): { token: string; state: string } | null => {

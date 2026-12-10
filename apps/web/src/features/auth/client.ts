@@ -120,7 +120,6 @@ export const confirmEmailChange = (newEmail: string, otp: string) =>
   authClient.emailOtp.changeEmail({ newEmail, otp });
 
 /** Сессия RPC-сокета привязана к cookie апгрейда: перезагрузка открывает новый сокет без сессии. */
-
 export const signOut = async () => {
   await authClient.signOut();
   window.location.assign(homePath());

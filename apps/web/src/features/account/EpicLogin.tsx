@@ -302,7 +302,6 @@ export function EpicLoginDialog({
 }
 
 /** Для DI-пропа `EpicLogin` в `LoginMethods`. */
-
 export type EpicLoginDialogComponent = (props: {
   open: boolean;
   onClose: () => void;

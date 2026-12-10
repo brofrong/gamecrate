@@ -227,7 +227,6 @@ export const SteamQrLogin: SteamQrLoginComponent = ({ title, onDone }) => {
 };
 
 /** `QrLogin` подменяется в тестах, чтобы не тянуть настоящий RPC-клиент. */
-
 export function SteamQrLoginDialog({
   open,
   title,
