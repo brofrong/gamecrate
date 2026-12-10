@@ -13,6 +13,7 @@ import {
   egsGameOf,
   egsNotRunnable,
   eligibleWorkers,
+  holdsSlot,
   installJobs,
   isActiveInstallJob,
   LIVE_CLOUD_STATES,
@@ -49,7 +50,6 @@ import * as EpicRepo from "../epic/EpicRepo";
 import { EpicTokens, exchangeCodeWithin } from "../epic/EpicTokens";
 import * as InstallRepo from "../installs/InstallRepo";
 import * as SessionRepo from "../sessions/SessionRepo";
-import { holdsSlot } from "../sessions/SessionRepo";
 import {
   ownerFree,
   placeableGame,

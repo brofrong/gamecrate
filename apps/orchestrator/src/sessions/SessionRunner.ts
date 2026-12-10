@@ -27,8 +27,6 @@ import * as MetricsRepo from "./MetricsRepo";
 import * as SessionRepo from "./SessionRepo";
 import * as StreamAccess from "./StreamAccess";
 
-export { logFailure };
-
 /** Период таймеров сессий. */
 export const RUNNER_INTERVAL = "5 seconds";
 

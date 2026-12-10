@@ -3,7 +3,6 @@
 import {
   currentTariff,
   Db,
-  holdsSlot,
   isActive,
   playSegments,
   profiles,
@@ -57,10 +56,6 @@ import {
 } from "../lifecycle";
 
 export type SessionRow = typeof sessions.$inferSelect;
-
-// Условия живут в `@cg/db` (общие с api); отсюда их импортируют планировщик,
-// автомасштабирование и релей стрима.
-export { holdsSlot, isActive };
 
 const isTerminal = (state: SessionState) => terminalStates.includes(state);
 
