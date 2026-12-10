@@ -1,18 +1,14 @@
-// Окно статистики стрима (спека §5, бриф задачи 3): скользящее окно в 60 с поверх времени
-// кадров и выборок Selkies (`SelkiesSample`, см. `selkiesBridge.ts`), перцентили ближайшего
-// ранга и 1% low FPS. Чистая логика без React и DOM — наполняется из хука (задача 5).
+// Без React и DOM; наполняется из `useStreamStats`.
 import type { SelkiesSample } from "./selkiesBridge";
 
-/** Ширина окна статистики. */
 export const STATS_WINDOW_MS = 60_000;
-/** Пороги «плохого» значения для подсветки в таблице (задача 5). */
+/** Пороги «плохого» значения для подсветки в таблице. */
 export const BAD_FRAME_MS = 25;
 export const BAD_PING_MS = 50;
 export const BAD_DECODE_MS = 10;
 /** Разрыв между кадрами длиннее этого не считается кадром (пауза/сворачивание вкладки). */
 export const MAX_FRAME_GAP_MS = 1_000;
 
-/** Перцентили ближайшего ранга плюс максимум. */
 export type Percentiles = {
   readonly p50: number;
   readonly p90: number;
@@ -21,13 +17,12 @@ export type Percentiles = {
   readonly max: number;
 };
 
-/** Точка временного ряда: момент на часах родителя и значение. */
+/** `at` — на часах родителя. */
 export type Point = {
   readonly at: number;
   readonly value: number;
 };
 
-/** Статистика окна по состоянию на момент `now`. */
 export type StatsSnapshot = {
   /** Кадров за последнюю секунду; если кадров в окне нет — `fps` из последней выборки Selkies. */
   readonly fps: number | null;
@@ -74,11 +69,10 @@ export function onePercentLowFps(
   return 1000 / average;
 }
 
-/** `true`, если значение можно добавить точкой/в таблицу — не `null` и не `NaN`/`Infinity`. */
 const isUsable = (value: number | null): value is number =>
   value !== null && Number.isFinite(value);
 
-/** Отбрасывает из начала массива (сортированного по `at`) точки старше `at − STATS_WINDOW_MS`. */
+/** Массив отсортирован по `at`. */
 function evictStale(points: Point[], at: number): void {
   const threshold = at - STATS_WINDOW_MS;
   let dropCount = 0;
@@ -87,7 +81,6 @@ function evictStale(points: Point[], at: number): void {
   if (dropCount > 0) points.splice(0, dropCount);
 }
 
-/** Скользящее окно статистики стрима: копится `addFrame`/`addSample`, читается `snapshot`. */
 export function createStatsWindow(): {
   addFrame(at: number, frameMs: number): void;
   addSample(at: number, sample: SelkiesSample): void;

@@ -1,9 +1,5 @@
-// Запуск игры с главной `/app` — общий для `MyGamesPage` (библиотека, «Запускал
-// недавно») и `TrendingPage` («В тренде»): активная сессия пользователя, запуск
-// новой («Играть») и переход к активной («Вернуться в игру»). Ошибки
-// `session.start` разбирает `reportStartError` — его же зовёт «Играть снова»
-// на экране сессии. Пока прошлая сессия завершается, «Играть» ведёт на
-// `/launch/$appId` — новая игра дождётся её конца и стартует сама.
+// Пока прошлая сессия завершается, «Играть» ведёт на `/launch/$appId`: новая игра дождётся
+// её конца и стартует сама.
 import {
   accessDeniedReason,
   isFinishing,
@@ -26,12 +22,10 @@ import {
 import { errorTag } from "@/shared/rpc";
 
 /**
- * Тост (или уход на вход) по `_tag` ошибки `session.start`:
- * `GameNotOwned`/`AccessDenied`/`NoServer`/`NoMinutes`/`Unauthorized`/остальное.
- * `NoMinutes` (спека §4, §7) — минут по тарифу не осталось: тост с «Докупить» на
- * страницу тарифов-заглушку; без роутера под рукой (зовётся и из статических
- * мест вроде `playAgain`) — прямой переход, как у `Unauthorized`.
+ * Роутера под рукой нет (зовётся и из `playAgain`), поэтому «Докупить» у `NoMinutes` —
+ * прямой переход, как у `Unauthorized`.
  */
+
 export function reportStartError(tag: string | undefined): void {
   if (tag === "GameNotOwned") {
     toast.error("Эта игра не найдена в вашей библиотеке Steam");

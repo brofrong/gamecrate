@@ -1,5 +1,4 @@
-// Экраны сессии без стрима: сохранение, итог, ошибка, «сессия не найдена». Очередь,
-// установка и запуск — экран загрузки (`LoadingScreen` в `Player`).
+// Очередь, установка и запуск сюда не попадают — их показывает `LoadingScreen` в `Player`.
 import {
   epicSessionLoginReason,
   type SessionView,
@@ -70,7 +69,6 @@ function Played({ seconds }: { seconds: number }) {
   return <p className="text-sm">{`Вы играли ${formatPlayed(seconds)}`}</p>;
 }
 
-/** Состояние сессии, когда стрим не показан. */
 export function SessionStatus({
   view,
   onLibrary,
@@ -146,8 +144,9 @@ export function SessionStatus({
     case "failed": {
       // Игра успела идти — сбой прервал её, а не помешал запуску.
       const played = view.playedSeconds > 0;
-      // Установщик не дождался входа в Steam внутри контейнера: показываем тот же
-      // экран с QR, что и при первом подключении, вместо общей ошибки запуска (§3.2).
+      // Установщик не дождался входа в Steam внутри контейнера: тот же экран с QR, что при
+      // первом подключении, вместо общей ошибки запуска.
+
       if (!played && view.failReason === steamLoginRequiredReason) {
         return (
           <main className="flex min-h-dvh items-center justify-center px-6">
