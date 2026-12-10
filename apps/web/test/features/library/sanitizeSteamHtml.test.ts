@@ -1,5 +1,3 @@
-// Очистка HTML описания из Steam Store (спека 2026-10-27 §3.5): allowlist тегов,
-// атрибуты срезаются, `img` только с steamstatic.com по https, скрипты удаляются.
 import { describe, expect, it } from "bun:test";
 import {
   sanitizeSteamHtml,

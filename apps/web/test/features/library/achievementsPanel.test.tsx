@@ -1,6 +1,3 @@
-// Панель достижений на странице игры (спека 2026-10-27 §3.5): Private — подсказка
-// про приватность Steam, Ready — «N из M», открытые первыми, закрытые приглушены,
-// скрытые без названия, «ещё N»; None/Unlinked — панели нет.
 import { describe, expect, it } from "bun:test";
 import type { GameAchievements } from "@cg/rpc";
 import { fireEvent, render, screen } from "@testing-library/react";

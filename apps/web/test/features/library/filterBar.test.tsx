@@ -1,6 +1,6 @@
 // Фильтры библиотеки: строка на десктопе (FilterBar) и шторка на телефоне
 // (FilterSheet). Оба компонента контролируемые и ничего не знают про URL —
-// адрес хранит родитель (Task 10, MyGamesPage).
+// адрес хранит родитель (`MyGamesPage`).
 import { describe, expect, it, jest, mock } from "bun:test";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";

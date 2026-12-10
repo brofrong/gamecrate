@@ -1,9 +1,5 @@
-// `ConnectSteam` (`/app`, карточка для пользователя без привязанного Steam):
-// кнопка открывает диалог с QR-входом вместо старой OpenID-привязки, «готово» в
-// фейковом `QrLogin` закрывает диалог и зовёт `onDone`. Сам QR-экран (поллинг,
-// рисование QR, повтор после ошибки) проверяется отдельно в `steamQrLogin.test.tsx`;
-// здесь — только карточка и то, что она правильно подключает диалог (DI-проп `QrLogin`,
-// как в `session.test.tsx`/`profile.test.tsx`).
+// Сам QR-экран (поллинг, рисование QR, повтор) проверяет `steamQrLogin.test.tsx`;
+// здесь — только карточка и подключение диалога через DI-проп `QrLogin`.
 import { describe, expect, it, mock } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ConnectSteam } from "../../../src/features/library/ConnectSteam";

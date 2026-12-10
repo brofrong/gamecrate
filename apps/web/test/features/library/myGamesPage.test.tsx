@@ -1,14 +1,8 @@
-// «Мои игры» (`/app`) целиком: секции по статусу облака, «Нужен вход в Steam» без
-// облачного профиля, поиск скрывает «Запускал недавно» и фильтрует секции, Private/
-// `steamId: null`/заголовочная строка со сводкой.
-//
-// Клиент RPC открывает реальный WebSocket, поэтому RPC-модули фич подменяются целиком
-// через `mockRpc` (`mock.module`) — глобально на весь прогон `bun test` (любой импорт
-// `@/features/<фича>/rpc`, в этом файле или в другом, получает эту подмену). Все имена
-// настоящих модулей даёт `rpcStubs` (`moduleStubs.ts`), поверх — атомы этого файла.
-// Сами данные (`meAtom`, `libraryAtom`, ...) — простые писуемые атомы (`Atom.make`),
-// их значение на каждый тест задаёт `RegistryProvider` через `initialValues` — так
-// тесты не делят состояние между собой, хотя атомы создаются один раз на файл.
+// Клиент RPC открывает реальный WebSocket, поэтому RPC подменяется через `mockRpc`:
+// подмена глобальна на весь прогон `bun test`, все имена даёт `rpcStubs`
+// (`moduleStubs.ts`), поверх — атомы этого файла. Значения атомов на каждый тест
+// задаёт `RegistryProvider` через `initialValues` — так тесты не делят состояние,
+// хотя атомы создаются один раз на файл.
 import { describe, expect, it, jest } from "bun:test";
 import type {
   CurrentUserShape,
@@ -38,18 +32,11 @@ import { mockRpc } from "../../moduleStubs";
 const meAtom = Atom.make(
   AsyncResult.initial<CurrentUserShape, { readonly _tag: string }>(),
 );
-// `libraryAtom` — читаемый (derived) атом, не атом-значение: `renderMyGames` всё
-// равно задаёт его стартовое значение через `initialValues` (как раньше), но
-// `usePolling`/`useAtomRefresh` у атома-значения просто не пересчитывают его —
-// `refresh()` на нём no-op. Чтобы тест опроса (`epic.syncing`) мог проверить, что
-// опрос реально перезапрашивает библиотеку, `refresh()` должен пересчитать функцию
-// и вернуть то, что сейчас лежит в `currentLibrary`; `libraryFetchCount` считает,
-// сколько раз это произошло. ВАЖНО: `effect`'s `AtomRegistry` всё равно один раз
-// вызывает и эту функцию при самом первом чтении атома (чтобы решить, остаётся ли
-// узел «stale»), даже когда стартовое значение задано через `initialValues` — её
-// результат в этом случае просто отбрасывается в пользу засеянного значения, но
-// счётчик уже увеличивается. Поэтому «запросов пока 0» после первого рендера
-// неверно — после монтирования `libraryFetchCount` уже 1.
+// `libraryAtom` — вычисляемый атом, а не атом-значение: у атома-значения `refresh()` —
+// no-op, и тест опроса (`epic.syncing`) не увидел бы перезапроса. `refresh()` отдаёт
+// текущее `currentLibrary`, `libraryFetchCount` считает перезапросы. Ловушка: `AtomRegistry`
+// вызывает функцию один раз при первом чтении даже при `initialValues` (результат
+// отбрасывается), поэтому после монтирования счётчик уже 1, а не 0.
 let currentLibrary: AsyncResult.AsyncResult<
   LibraryView,
   { readonly _tag: string }
@@ -156,7 +143,7 @@ mockRpc(() => ({
   }),
 }));
 
-// `appIndexRoute.component` (routes/app.tsx) уже указывает на `MyGamesPage` — роутер
+// `appIndexRoute.component` (`src/routes/app.tsx`) уже указывает на `MyGamesPage` — роутер
 // рендерит её сам, импортировать компонент напрямую не нужно.
 const {
   appRoute,
@@ -535,7 +522,7 @@ describe("MyGamesPage", () => {
     const input = await screen.findByLabelText("Найти игру");
     expect(screen.getAllByRole("button", { name: /Фильтры/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Поиск" })).toBeNull();
-    // Строка поиска не прячется на телефоне (раньше её оборачивал `hidden md:flex`).
+    // Строка поиска не прячется на телефоне (обёртка без `hidden md:flex`).
     const wrapper =
       input.closest("div")?.parentElement?.parentElement?.parentElement;
     expect(Array.from(wrapper?.classList ?? [])).not.toContain("hidden");
@@ -627,10 +614,9 @@ describe("активная сессия в узком окне и на план�
   });
 
   it("session card appears when the active stream emits a session started elsewhere", async () => {
-    // `activeSessionAtom` — живой поток `session.watchActive`: сервер сам присылает
-    // новое значение (сессия началась на другом устройстве/вкладке) без ручного
-    // перезапроса. `Driver` ниже имитирует именно это — пушит новое значение в уже
-    // смонтированный атом, как это сделал бы поток, а не перерисовывает страницу.
+    // `activeSessionAtom` — живой поток `session.watchActive` (сессия началась на другом
+    // устройстве/вкладке): `Driver` пушит значение в уже смонтированный атом, как поток,
+    // а не перерисовывает страницу.
     const apiRef: { set?: (v: SessionView | null) => void } = {};
     function Driver() {
       const setActive = useAtomSet(activeSessionAtom);

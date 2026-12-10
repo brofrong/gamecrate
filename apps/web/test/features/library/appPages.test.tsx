@@ -1,26 +1,14 @@
-// «В тренде», «Из ящика», «Время» (`/app/trending`, `/app/crate`, `/app/time`, Task 12):
-// секции тренда с подписями числа игроков, свои игры в «Из ящика», сводка месяца
-// с переключателем, долями по играм и лентой сессий (с «показать ещё N»).
+// Клиент RPC открывает реальный WebSocket, поэтому RPC подменяется через `mockRpc`
+// (подмена общая на прогон, см. `moduleStubs.ts`); маршруты импортируются динамически
+// после неё, и атомы `myGamesPage.test.tsx` и этого файла не пересекаются.
 //
-// Клиент RPC открывает реальный WebSocket, поэтому RPC-модули фич подменяются целиком
-// через `mockRpc` — как в `myGamesPage.test.tsx` (см. его комментарий к `mock.module`
-// про то, что подмена общая на весь прогон `bun test`, но каждый файл всё равно
-// получает свой собственный граф модулей при собственном динамическом `import()`,
-// так что атомы `myGamesPage.test.tsx` и этого файла не пересекаются).
-//
-// `trendingAtom` в этом файле — обычный писуемый атом (`Atom.make`), поэтому
-// `registry.refresh` (который зовёт `useAtomRefresh`) не умеет пересчитать его из
-// сети — он просто восстанавливает значение, с которым атом был создан (так
-// работает `invalidate()` для не-эффектного атома), отбрасывая то, что до этого
-// задал `RegistryProvider` через `initialValues`. Тест на 30-секундный опрос
-// («requeries trending...») использует это намеренно: «после» зашито в сам атом,
-// «до» приходит через `initialValues`. Сам интервал там же проверяется через
-// `spyOn(globalThis, "setInterval"/"clearInterval")` — без фейковых таймеров:
-// связка bun + React 19 + `act()` + `jest.useFakeTimers()` однажды дала
-// интервалу сработать на 1 мс раньше срока (воспроизвели на синтетическом
-// компоненте без атомов — баг самой связки, не этого кода), так что фейковый
-// таймер здесь не нужен — важно, с каким `timeout` вызван `setInterval` и что
-// `clearInterval` снимает ровно этот `id` при размонтировании.
+// `trendingAtom` — писуемый атом: `refresh` (`useAtomRefresh`) не идёт в сеть, а
+// восстанавливает значение, с которым атом создан, отбрасывая `initialValues`. Тест
+// 30-секундного опроса этим пользуется: «до» — из `initialValues`, «после» — в самом атоме.
+// Интервал проверяется через `spyOn(setInterval/clearInterval)`, без фейковых таймеров:
+// bun + React 19 + `act()` + `jest.useFakeTimers()` срабатывали на 1 мс раньше срока (баг
+// связки, воспроизводится без атомов). Важно лишь, с каким `timeout` вызван `setInterval`
+// и что `clearInterval` снимает этот `id` при размонтировании.
 import { describe, expect, it, spyOn } from "bun:test";
 import type {
   CurrentUserShape,
@@ -291,14 +279,10 @@ describe("TrendingPage", () => {
       week: [],
     };
 
-    // `findByText`/`waitFor` из Testing Library сами опрашивают DOM через
-    // `setInterval(…, 50)` — мок должен не трогать их, иначе он же и ломает
-    // собственные `await screen.findByText(...)` в этом тесте. Перехватываем
-    // только вызов с `timeout === 30_000` (ровно `TRENDING_REFRESH_MS` из
-    // `TrendingPage.tsx`), остальные — настоящему `setInterval`/`clearInterval`.
-    // Смотрим на `globalThis` через свой узкий интерфейс — у настоящих
-    // `setInterval`/`clearInterval` в этом проекте смешаны перегрузки DOM,
-    // Node и Bun (разные типы id), которые здесь не нужны.
+    // `findByText`/`waitFor` сами опрашивают DOM через `setInterval(…, 50)` — их мок
+    // пропускает, иначе сломал бы собственные `findByText`. Перехватывается только
+    // `timeout === 30_000` (`TRENDING_REFRESH_MS` в `src/features/library/TrendingPage.tsx`).
+    // Узкий интерфейс — у настоящих таймеров смешаны перегрузки DOM, Node и Bun.
     interface IntervalGlobals {
       setInterval(handler: () => void, timeout?: number): number;
       clearInterval(id?: number): void;
