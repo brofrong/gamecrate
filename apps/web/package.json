@@ -7,7 +7,7 @@
     "dev": "bun dev.ts",
     "build": "bun build.ts",
     "check": "bun check",
-    "lint": "bun lint src test scripts build.ts dev.ts",
+    "lint": "bun lint --no-script .",
     "brand-assets": "bun scripts/brand-assets.tsx",
     "test": "bun test"
   },

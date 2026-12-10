@@ -7,7 +7,7 @@
   "types": "src/index.ts",
   "scripts": {
     "check": "bun check",
-    "lint": "bun lint src",
+    "lint": "bun lint --no-script .",
     "test": "bun test"
   }
 }
