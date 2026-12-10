@@ -25,7 +25,7 @@ import {
 import { asc, eq } from "drizzle-orm";
 import { Effect, Fiber, Layer, Redacted, References, type Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { AgentHub, type AgentHubEvent } from "../src/AgentHub";
+import { AgentHub, type AgentHubEvent } from "../src/agents/AgentHub";
 import { Selectel } from "../src/cloud/Selectel";
 import { EpicTokenError, EpicTokens } from "../src/epic/EpicTokens";
 import { InstallDispatcher } from "../src/InstallDispatcher";

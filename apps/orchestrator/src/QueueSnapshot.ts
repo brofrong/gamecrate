@@ -26,7 +26,7 @@ import {
   or,
 } from "drizzle-orm";
 import { Effect } from "effect";
-import { AgentHub } from "./AgentHub";
+import { AgentHub } from "./agents/AgentHub";
 import * as InstallRepo from "./InstallRepo";
 import {
   placeableGame,

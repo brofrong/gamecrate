@@ -53,7 +53,7 @@ import {
 } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 import { AgentHub } from "./AgentHub";
-import { OrchestratorConfig } from "./config";
+import { OrchestratorConfig } from "../config";
 import { TunnelError, Tunnels } from "./Tunnels";
 
 /** Сколько ждём ответа агента (заголовков HTTP или открытия WebSocket) после открытия канала. */

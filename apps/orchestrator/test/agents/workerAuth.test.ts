@@ -18,17 +18,17 @@ import {
 } from "effect";
 import { HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
-import { AgentHub, type AgentHubEvent } from "../src/AgentHub";
-import { HttpApp } from "../src/http";
-import { Tunnels } from "../src/Tunnels";
-import { WorkerAuth } from "../src/WorkerAuth";
-import { SteamLoginSeedsTest } from "./seedKey";
+import { AgentHub, type AgentHubEvent } from "../../src/agents/AgentHub";
+import { HttpApp } from "../../src/http";
+import { Tunnels } from "../../src/agents/Tunnels";
+import { WorkerAuth } from "../../src/agents/WorkerAuth";
+import { SteamLoginSeedsTest } from "../seedKey";
 import {
   seedWorker,
   TestOrchestratorConfig,
   testDockerComposeBin,
   testProfileKey,
-} from "./support";
+} from "../support";
 
 const SPB_TOKEN = "cgw_spb-1-test-token";
 const MSK_TOKEN = "cgw_msk-1-test-token";

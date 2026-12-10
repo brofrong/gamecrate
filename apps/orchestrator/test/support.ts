@@ -40,7 +40,7 @@ import {
   type AgentHubEvent,
   type AgentHubShape,
   type WorkerInfo,
-} from "../src/AgentHub";
+} from "../src/agents/AgentHub";
 import {
   type CreateServerRequest,
   Selectel,

@@ -14,13 +14,13 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
-import { AgentHub } from "./AgentHub";
+import { AgentHub } from "./agents/AgentHub";
 import { agentWebsocketUrl, OrchestratorConfig } from "./config";
 import { ingestAgentLogs } from "./logs/ingest";
 import * as SessionRepo from "./SessionRepo";
 import { SteamLoginSeeds } from "./SteamLoginSeeds";
-import { TunnelRoute } from "./Tunnels";
-import { bearerToken, WorkerAuth, type WorkerAuthShape } from "./WorkerAuth";
+import { TunnelRoute } from "./agents/Tunnels";
+import { bearerToken, WorkerAuth, type WorkerAuthShape } from "./agents/WorkerAuth";
 
 /**
  * Healthcheck Docker стучится сюда каждые несколько секунд — без строки

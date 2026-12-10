@@ -29,7 +29,7 @@ import {
 } from "@cg/rpc";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Logger, Redacted, References } from "effect";
-import { AgentHub, type AgentHubEvent } from "../src/AgentHub";
+import { AgentHub, type AgentHubEvent } from "../src/agents/AgentHub";
 import { failReasons } from "../src/lifecycle";
 import * as Scheduler from "../src/Scheduler";
 import * as SessionRepo from "../src/SessionRepo";

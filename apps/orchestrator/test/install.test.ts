@@ -26,7 +26,7 @@ import {
 } from "@cg/rpc";
 import { asc, eq } from "drizzle-orm";
 import { Effect, Layer, Redacted, References, type Scope } from "effect";
-import { AgentHub, type AgentHubEvent } from "../src/AgentHub";
+import { AgentHub, type AgentHubEvent } from "../src/agents/AgentHub";
 import { Selectel } from "../src/cloud/Selectel";
 import { EpicTokens } from "../src/epic/EpicTokens";
 import {

@@ -15,7 +15,7 @@ import {
   PubSub,
   Schedule,
 } from "effect";
-import { AgentHub, type AgentHubEvent } from "./AgentHub";
+import { AgentHub, type AgentHubEvent } from "./agents/AgentHub";
 import {
   AGENT_TIMEOUT_MS,
   failReasons,

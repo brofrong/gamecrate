@@ -42,7 +42,7 @@ import {
   not,
 } from "drizzle-orm";
 import { Cause, DateTime, Duration, Effect, Layer, Schedule } from "effect";
-import { AgentHub } from "../AgentHub";
+import { AgentHub } from "../agents/AgentHub";
 import { OrchestratorConfig } from "../config";
 import {
   placeableGame,

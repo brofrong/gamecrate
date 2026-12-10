@@ -11,7 +11,7 @@ import {
   type AgentHubEvent,
   type AgentHubShape,
   type WorkerInfo,
-} from "../src/AgentHub";
+} from "../src/agents/AgentHub";
 import { GameDeleter } from "../src/GameDeleter";
 
 /** Фейковый хаб: подключённые агенты и отправленные команды — в памяти. */

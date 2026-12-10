@@ -5,7 +5,7 @@ import { Db, runMigrations } from "@cg/db";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { Cause, DateTime, Effect, Layer, Redacted, Schedule } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
-import { AgentHub } from "./AgentHub";
+import { AgentHub } from "./agents/AgentHub";
 import * as CloudScaler from "./cloud/CloudScaler";
 import { Selectel } from "./cloud/Selectel";
 import { OrchestratorConfig } from "./config";
@@ -18,14 +18,14 @@ import { InstallDispatcher } from "./InstallDispatcher";
 import * as DbLogger from "./logs/DbLogger";
 import * as LogPruner from "./logs/LogPruner";
 import { QUEUE_REFRESH_INTERVAL, refreshQueue } from "./QueueSnapshot";
-import { RelayServer } from "./relay";
+import { RelayServer } from "./agents/relay";
 import * as Scheduler from "./Scheduler";
 import { SessionRunner } from "./SessionRunner";
 import { StreamAccessListener } from "./StreamAccess";
 import { SteamLoginRunner, SteamQr } from "./SteamLoginRunner";
 import { SteamLoginSeeds } from "./SteamLoginSeeds";
-import { Tunnels } from "./Tunnels";
-import { WorkerAuth } from "./WorkerAuth";
+import { Tunnels } from "./agents/Tunnels";
+import { WorkerAuth } from "./agents/WorkerAuth";
 
 const BunServer = Layer.unwrap(
   OrchestratorConfig.useSync((config) =>

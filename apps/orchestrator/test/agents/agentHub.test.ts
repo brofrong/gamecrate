@@ -22,19 +22,19 @@ import {
 } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
-import { AgentHub, type AgentHubEvent } from "../src/AgentHub";
-import { agentWebsocketUrl, orchestratorConfig } from "../src/config";
-import { HttpApp } from "../src/http";
-import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
-import { Tunnels } from "../src/Tunnels";
-import { WorkerAuth } from "../src/WorkerAuth";
-import { testSeedKey } from "./seedKey";
+import { AgentHub, type AgentHubEvent } from "../../src/agents/AgentHub";
+import { agentWebsocketUrl, orchestratorConfig } from "../../src/config";
+import { HttpApp } from "../../src/http";
+import { SteamLoginSeeds } from "../../src/SteamLoginSeeds";
+import { Tunnels } from "../../src/agents/Tunnels";
+import { WorkerAuth } from "../../src/agents/WorkerAuth";
+import { testSeedKey } from "../seedKey";
 import {
   seedWorker,
   TestOrchestratorConfig,
   testProfileKey,
   testRelaySecret,
-} from "./support";
+} from "../support";
 
 /** Постоянный токен сервера `workerId` в этих тестах. */
 const tokenOf = (workerId: string) => `cgw_test-token-of-${workerId}`;

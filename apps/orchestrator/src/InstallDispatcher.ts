@@ -12,7 +12,7 @@ import {
 } from "@cg/rpc";
 import { and, eq } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, PubSub, Result, Schedule } from "effect";
-import { AgentHub, type AgentHubEvent } from "./AgentHub";
+import { AgentHub, type AgentHubEvent } from "./agents/AgentHub";
 import { EpicTokens, exchangeCodeWithin } from "./epic/EpicTokens";
 import * as InstallRepo from "./InstallRepo";
 import { AGENT_TIMEOUT_MS } from "./lifecycle";

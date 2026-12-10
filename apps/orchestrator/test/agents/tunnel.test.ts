@@ -33,12 +33,12 @@ import {
 import { HttpRouter, HttpServer } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { TestClock } from "effect/testing";
-import { AgentHub } from "../src/AgentHub";
-import { HttpApp } from "../src/http";
-import { RelayHttp } from "../src/relay";
-import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
-import { MAX_TUNNELS_PER_WORKER, TunnelError, Tunnels } from "../src/Tunnels";
-import { WorkerAuth } from "../src/WorkerAuth";
+import { AgentHub } from "../../src/agents/AgentHub";
+import { HttpApp } from "../../src/http";
+import { RelayHttp } from "../../src/agents/relay";
+import { SteamLoginSeeds } from "../../src/SteamLoginSeeds";
+import { MAX_TUNNELS_PER_WORKER, TunnelError, Tunnels } from "../../src/agents/Tunnels";
+import { WorkerAuth } from "../../src/agents/WorkerAuth";
 import {
   insertSession,
   makeFakeHub,
@@ -46,7 +46,7 @@ import {
   seedWorker,
   TestOrchestratorConfig,
   testRelaySecret,
-} from "./support";
+} from "../support";
 
 const tokenOf = (workerId: string) => `cgw_tunnel-test-token-of-${workerId}`;
 

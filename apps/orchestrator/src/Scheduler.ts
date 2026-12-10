@@ -43,7 +43,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { Cause, DateTime, Effect, Layer, Redacted, Result, Schedule } from "effect";
-import { AgentHub, type WorkerInfo } from "./AgentHub";
+import { AgentHub, type WorkerInfo } from "./agents/AgentHub";
 import { Selectel } from "./cloud/Selectel";
 import * as EpicRepo from "./epic/EpicRepo";
 import { EpicTokens, exchangeCodeWithin } from "./epic/EpicTokens";
