@@ -18,7 +18,8 @@ export const streamMasterToken = (): string =>
 /**
  * Метка на образе: его Selkies патчен — читает `kb_control` и пускает к
  * клавиатуре несколько гостей. Агент её не ставит, а читает через
- * `docker.inspect` (`Config.Labels` сливает метки образа и контейнера).
+ * `docker.inspect` (`Config.Labels` сливает метки образа и контейнера) один раз
+ * при старте или усыновлении сессии.
  */
 export const SHARED_KEYBOARD_LABEL = "ru.gamecrate.selkies.shared-keyboard";
 
@@ -57,7 +58,10 @@ export class StreamAccessError extends Schema.TaggedError<StreamAccessError>()(
   },
 ) {}
 
-/** Таблица уходит целиком. Повторы — забота вызывающего. */
+/**
+ * Таблица уходит целиком. Повторы — забота вызывающего: `supervisor/streamAccess.ts`
+ * повторяет каждые `READY_POLL` до `READY_TIMEOUT`.
+ */
 export const postTokens = (
   base: string,
   master: string,

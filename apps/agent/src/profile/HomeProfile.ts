@@ -174,7 +174,10 @@ export const saveProfile = (options: {
   readonly baseVersion: number | null;
   /** Вход в Steam вписан в этот запуск (`seedSteamLogin`). */
   readonly steamLoginSeeded: boolean;
-  /** `SteamLoginSeed.putAt`: по нему оркестратор снимает именно этот вход. */
+  /**
+   * `SteamLoginSeed.putAt`: по нему оркестратор снимает именно этот вход.
+   * Нет — посева не было или вход пришёл без метки.
+   */
   readonly steamLoginPutAt?: string;
   /** Есть, только если агент стёр вход в этом запуске (`clearSteamLogin`) по сбросу админом. */
   readonly steamLoginResetAt?: string;

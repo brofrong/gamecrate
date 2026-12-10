@@ -10,7 +10,8 @@ export const STEAM_LOGON_OK = /RecvMsgClientLogOnResponse\(\).*'OK'/;
 
 /**
  * Попытка входа. До неё `steamLoginTimeoutSeconds` не считается: клиент ещё
- * готовит своё UI, а не ждёт ответа сервера.
+ * готовит своё UI, а не ждёт ответа сервера. `LogOn() called` — подключения ещё
+ * нет; `Logging on [U:` — уже стадия входа.
  */
 export const STEAM_LOGON_ATTEMPT = /LogOn\(\) called|Logging on \[U:/;
 

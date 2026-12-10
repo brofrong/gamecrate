@@ -489,6 +489,7 @@ const TopResponse = Schema.Struct({
   Processes: Schema.NullOr(Schema.Array(Schema.Array(Schema.String))),
 });
 
+/** Выход контейнера-помощника. */
 const WAIT_TIMEOUT = Duration.minutes(10);
 
 export const make = (socketPath: string): DockerClientShape => {

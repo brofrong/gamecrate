@@ -91,7 +91,7 @@ const fields = Config.all({
   udpPortBase: Config.Port("UDP_PORT_BASE").pipe(Config.withDefault(59000)),
   /** Напр. `cg-session:550.163.01`. */
   sessionImage: Config.NonEmptyString("SESSION_IMAGE"),
-  /** Ставит деплой; не задан или пуст — `unknown`. */
+  /** Ставит деплой; не задан или пуст — `unknown`. Уходит в `WorkerVersions` (блок «Версии» админки). */
   agentCommit: Config.String("CG_COMMIT").pipe(
     Config.withDefault(""),
     Config.map((commit) => commit.trim() || "unknown"),
@@ -107,7 +107,7 @@ const fields = Config.all({
   dockerSocket: Config.NonEmptyString("DOCKER_SOCKET").pipe(
     Config.withDefault("/var/run/docker.sock"),
   ),
-  /** Деплой ставит тег релиза. */
+  /** Деплой ставит тег релиза; уходит в `WorkerVersions.agentVersion`. */
   cgVersion: Config.String("CG_VERSION").pipe(Config.withDefault("dev")),
   /** Внутри — `steamapps/`: lower для `steamapps` сессий. */
   libraryDir: HostDir("LIBRARY_DIR"),

@@ -112,6 +112,7 @@ export const sessionLayers = (config: AgentConfigValues, sessionId: string) =>
  * рантайма мелкими файлами с fsync, на RAID это часы. `apps` — на ФС библиотеки
  * (готовая игра переносится `rename`) и без `volatile`: его upper уходит в
  * библиотеку, и после сбоя хоста без fsync там оказалась бы битая игра.
+ * Без `INSTALL_SCRATCH_DIR` бросает: `agentConfig` требует его для роли gamestore.
  */
 export const installLayers = (config: AgentConfigValues, jobId: string) =>
   layers(config, {

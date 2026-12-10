@@ -1,4 +1,4 @@
-// Зашифрованные профили в S3-совместимом бакете (RustFS); нужен path-style.
+// Зашифрованные профили в S3-совместимом бакете (RustFS), поверх `Bun.S3Client` (path-style).
 import { Context, Duration, Effect, Layer, Redacted, Schema } from "effect";
 import { AgentConfig } from "../config";
 import {

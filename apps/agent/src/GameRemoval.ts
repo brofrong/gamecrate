@@ -116,6 +116,7 @@ export const planRemoval = (
 /**
  * Каталог игры стоит на месте манифеста Steam, поэтому запись в корзине
  * называется `app-<stamp>`, а не `<appId>-<stamp>`; так оставлено намеренно.
+ * Legendary про общий id не знает; compatdata — общий со Steam ключ по appId.
  */
 export const planEgsRemoval = (
   steamapps: string,
