@@ -6,6 +6,7 @@ spike/nv/
 node_modules
 dist
 .turbo
+.DS_Store
 *.tgz
 .superpowers/
 images/session/nv/
