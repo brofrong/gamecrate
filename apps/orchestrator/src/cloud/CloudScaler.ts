@@ -15,6 +15,7 @@ import {
   cloudServers,
   Db,
   hasSteamClient,
+  holdsSlot,
   LIVE_CLOUD_STATES,
   cloudCanCreate,
   cloudFitsGame,
@@ -49,7 +50,6 @@ import {
   userBlocked,
   waitingInQueue,
 } from "../Scheduler";
-import { holdsSlot } from "../SessionRepo";
 import { captureBootConsole } from "./bootConsole";
 import {
   type CloudRow,

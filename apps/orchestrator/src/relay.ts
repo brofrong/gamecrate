@@ -20,7 +20,7 @@
 // (`RELAY_SECRET` в заголовке `x-cg-relay-secret`) — 403 сразу, до разбора
 // пути, БД и `OpenTunnel`.
 import { createHash, timingSafeEqual } from "node:crypto";
-import { Db, sessions } from "@cg/db";
+import { Db, isActive, sessions } from "@cg/db";
 import {
   encodeTunnelControl,
   decodeTunnelControl,
@@ -54,7 +54,6 @@ import {
 import * as Socket from "effect/socket/Socket";
 import { AgentHub } from "./AgentHub";
 import { OrchestratorConfig } from "./config";
-import { isActive } from "./SessionRepo";
 import { TunnelError, Tunnels } from "./Tunnels";
 
 /** Сколько ждём ответа агента (заголовков HTTP или открытия WebSocket) после открытия канала. */
