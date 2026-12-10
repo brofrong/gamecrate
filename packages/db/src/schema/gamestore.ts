@@ -11,9 +11,13 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type { AdminInstall, SteamLoginView } from "@cg/rpc";
+import { installStages } from "@cg/rpc/literals";
 import { games } from "./library";
 import { user } from "./auth";
 import { workers } from "./sessions";
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -68,16 +72,14 @@ export const installJobStates = [
   "failed",
 ] as const;
 export type InstallJobState = (typeof installJobStates)[number];
+// Тот же список объявлен в контракте админки (`AdminInstall.state`), отдельно
+// он оттуда не экспортируется; расхождение ловит компилятор.
+const installJobStatesMatch: Same<InstallJobState, AdminInstall["state"]> =
+  true;
+void installJobStatesMatch;
 
 /** Этапы задачи установки, см. `InstallStage` в `@cg/rpc`. */
-export const installStages = [
-  "preparing",
-  "login",
-  "library",
-  "components",
-  "downloading",
-  "moving",
-] as const;
+export { installStages };
 export type InstallStage = (typeof installStages)[number];
 
 /**
@@ -181,6 +183,11 @@ export const steamLoginStates = [
   "cancelled",
 ] as const;
 export type SteamLoginState = (typeof steamLoginStates)[number];
+// Шире контракта `SteamLoginView.status`: `pending` и `cancelled` — внутренние.
+const steamLoginStatusInDb: SteamLoginView["status"] extends SteamLoginState
+  ? true
+  : never = true;
+void steamLoginStatusInDb;
 
 /**
  * Попытка входа в Steam по QR на сайте (спека §4): API заводит строку

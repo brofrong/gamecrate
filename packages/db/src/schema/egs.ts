@@ -6,9 +6,8 @@
 //
 // Диапазон appId — `EGS_APP_ID_MIN/MAX` в `@cg/rpc` (`egs.ts`); сюда значения
 // просто повторяются литералами: drizzle-kit транспилирует файлы схемы без
-// алиасов монорепы, рантайм-импорт из другого пакета сюда не резолвится — как
-// `OWN_APP_ID_MIN` в `own_games_app_id_range` (`library.ts`) и
-// `maxResolutions` в `tariffs.ts`.
+// алиасов монорепы, рантайм-импорт корня `@cg/rpc` сюда не резолвится — как
+// `OWN_APP_ID_MIN` в `own_games_app_id_range` (`library.ts`).
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -20,6 +19,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import { epicAccountStates, epicLoginStates } from "@cg/rpc/literals";
 import { user } from "./auth";
 import { games } from "./library";
 
@@ -85,7 +85,7 @@ export const egsGames = pgTable(
 );
 
 /** Состояние привязанного аккаунта Epic — как `EpicAccountState` в `@cg/rpc`. */
-export const epicAccountStates = ["ok", "relink"] as const;
+export { epicAccountStates };
 export type EpicAccountState = (typeof epicAccountStates)[number];
 
 /**
@@ -127,14 +127,7 @@ export const epicAccounts = pgTable(
 );
 
 /** Состояние попытки привязки аккаунта Epic — как `EpicLoginStatus` в `@cg/rpc`. */
-export const epicLoginStates = [
-  "pending",
-  "waiting",
-  "done",
-  "expired",
-  "failed",
-  "cancelled",
-] as const;
+export { epicLoginStates };
 export type EpicLoginState = (typeof epicLoginStates)[number];
 
 /**

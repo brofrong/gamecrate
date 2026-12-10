@@ -8,30 +8,9 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
-import type { LogLevelName, LogSource } from "@cg/rpc";
+import { logLevels, logSources } from "@cg/rpc/literals";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
-
-// Те же значения, что `LogSource`/`LogLevelName` в @cg/rpc (packages/rpc/src/logs.ts):
-// drizzle-kit транспилирует файлы схемы без алиасов монорепы, рантайм-импорт
-// из другого пакета сюда не резолвится — как `gameEnds`/`sessionStates` в
-// `sessions.ts` и `maxResolutions` в `tariffs.ts`, значения просто повторяются
-// локальной константой. `satisfies` на компиляции подтверждает, что список не
-// расходится с rpc.
-const logSources = [
-  "agent",
-  "steam",
-  "container",
-  "boot",
-  "orchestrator",
-] as const satisfies readonly LogSource[];
-
-const logLevels = [
-  "Info",
-  "Warn",
-  "Error",
-  "Fatal",
-] as const satisfies readonly LogLevelName[];
 
 /**
  * Строка лога (спека §«Хранение»). `at` — время события на источнике (агент,

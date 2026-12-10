@@ -3,6 +3,7 @@
 // `AppRpcs` не входит — браузерный API её никогда не обслуживает.
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
+import { gameEnds } from "./literals";
 import { AgentLogBatch } from "./logs";
 import { OwnGamePackage } from "./ownGames";
 import { InstallStage, SessionStage } from "./session";
@@ -404,13 +405,7 @@ export type VramSource = typeof VramSource.Type;
  * остановили раньше, `unknown` — код выхода узнать не удалось. Агент в
  * `GameState` шлёт только `quit`/`error`/`crash`/`unknown`.
  */
-export const GameEnd = Schema.Literals([
-  "quit",
-  "crash",
-  "error",
-  "stopped",
-  "unknown",
-]);
+export const GameEnd = Schema.Literals(gameEnds);
 export type GameEnd = typeof GameEnd.Type;
 
 /**

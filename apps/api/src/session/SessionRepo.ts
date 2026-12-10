@@ -29,7 +29,6 @@ import {
   isSessionId,
   type SessionLimitView,
   type SessionQueue,
-  type SessionState,
   type SessionTiming,
   type SessionView,
   type StageTiming,
@@ -50,11 +49,6 @@ import * as EgsRepo from "../library/EgsRepo";
 import * as CloudRepo from "../library/CloudRepo";
 import { newStreamToken } from "../share/tokens";
 import * as StageNorms from "./StageNorms";
-
-// Состояния в `@cg/db` и `@cg/rpc` — один и тот же список строк.
-type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
-const statesMatch: Same<SessionState, DbSessionState> = true;
-void statesMatch;
 
 // Условия живут в `@cg/db` (общие с оркестратором); отсюда их импортируют
 // админка и ссылки на сессию.

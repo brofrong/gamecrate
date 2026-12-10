@@ -3,23 +3,18 @@
 // (Task 4) — оба логгера и приём `agent.logs` строят строки через этот модуль,
 // чтобы маскирование и формат совпадали на обеих сторонах канала.
 import { Cause, Redacted, Schema } from "effect";
+import { logLevels, logSources } from "./literals";
 
 /**
  * Откуда строка лога: сам агент (`Effect.log*`), файл/поток Steam
  * (`content_log`, `connection_log`...), вывод контейнера (stdout/stderr),
  * консоль загрузки облачного сервера, оркестратор.
  */
-export const LogSource = Schema.Literals([
-  "agent",
-  "steam",
-  "container",
-  "boot",
-  "orchestrator",
-]);
+export const LogSource = Schema.Literals(logSources);
 export type LogSource = typeof LogSource.Type;
 
 /** Имена уровней Effect Logger, которые собираем (спека §1: от Info, Debug/Trace — нет). */
-export const LogLevelName = Schema.Literals(["Info", "Warn", "Error", "Fatal"]);
+export const LogLevelName = Schema.Literals(logLevels);
 export type LogLevelName = typeof LogLevelName.Type;
 
 /**
