@@ -1,7 +1,7 @@
 // Тесты сессии EGS-игры (Task 5, план «Epic Games Store»): `sessionSpec`,
 // `gameCommands` и жизненный цикл сессии (старт, этапы, выход игры) на
-// фейковом dockerd. По образцу `test/supervisor.test.ts` (его `describe("own
-// game")`), но с `command.egs` вместо `command.ownGame`: код обмена кладётся
+// фейковом dockerd. По образцу `test/supervisor/ownGame.test.ts`, но с
+// `command.egs` вместо `command.ownGame`: код обмена кладётся
 // `putArchive` под holdVolumes до `docker.start`, Steam не трогается (ни вход, ни параметры
 // запуска, ни выгрузка облака), игру заканчивает `cg-egs-close`/обёртка
 // `cg-game-exit`, а не `pkill` по `AppId=`.
