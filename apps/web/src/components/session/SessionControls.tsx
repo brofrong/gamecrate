@@ -56,7 +56,7 @@ import {
   type QualityLimits,
   SessionMenu,
 } from "./SessionMenu";
-import type { ShareController } from "./useShare";
+import type { ShareController } from "@/features/share";
 
 /**
  * Полупрозрачная квадратная кнопка поверх игры: ярче при наведении и фокусе. Клики берут

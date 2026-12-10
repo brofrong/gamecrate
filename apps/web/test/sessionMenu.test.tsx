@@ -25,7 +25,7 @@ import {
 } from "@testing-library/react";
 import { Player } from "../src/components/Player";
 import { afterBreak } from "../src/components/session/SessionControls";
-import type { ShareController } from "../src/components/session/useShare";
+import type { ShareController } from "../src/features/share/useShare";
 import type { SelkiesBridge } from "../src/lib/selkiesBridge";
 import type { StreamSettingsControl } from "../src/lib/useStreamSettings";
 

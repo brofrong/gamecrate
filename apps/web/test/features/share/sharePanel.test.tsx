@@ -23,7 +23,7 @@ import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { toast } from "sonner";
-import { mockRpc } from "./moduleStubs";
+import { mockRpc } from "../../moduleStubs";
 
 const sessionId = "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b";
 
@@ -59,10 +59,10 @@ mockRpc(() => ({
   shareTakeBackAtom: mutation("share.takeBackInput"),
 }));
 
-const { useShare } = await import("../src/components/session/useShare");
-const { SharePanel } = await import("../src/components/session/SharePanel");
+const { useShare } = await import("../../../src/features/share/useShare");
+const { SharePanel } = await import("../../../src/features/share/SharePanel");
 const { InputTakenBar } =
-  await import("../src/components/session/InputTakenBar");
+  await import("../../../src/components/session/InputTakenBar");
 
 const guest = (
   patch: Partial<ShareGuestRow> & { id: string; name: string },

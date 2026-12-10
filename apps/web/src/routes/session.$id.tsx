@@ -12,7 +12,7 @@ import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
 import { Player } from "@/components/Player";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { SessionMissing } from "@/components/SessionStatus";
-import { useShare } from "@/components/session/useShare";
+import { useShare } from "@/features/share";
 import { Button } from "@/shared/ui/button";
 import { homePath } from "@/shared/lib/desktop";
 import { useDesktopGameStatus } from "@/lib/desktopStatus";

@@ -24,7 +24,7 @@ import { InputTakenBar } from "./session/InputTakenBar";
 import { LimitWarning } from "./session/LimitWarning";
 import { noQualityLimits, type QualityLimits } from "./session/SessionMenu";
 import { StatsOverlay } from "./session/StatsOverlay";
-import type { ShareController } from "./session/useShare";
+import type { ShareController } from "@/features/share";
 import { SessionStatus } from "./SessionStatus";
 import { SteamQrLogin, type SteamQrLoginComponent } from "./SteamQrLogin";
 

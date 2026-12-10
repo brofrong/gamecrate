@@ -20,8 +20,7 @@ import { Switch } from "@/shared/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
 import { formatClock } from "@/shared/lib/formatTime";
 import { cn } from "@/shared/lib/utils";
-import { SharePanel } from "./SharePanel";
-import type { ShareController } from "./useShare";
+import { SharePanel, type ShareController } from "@/features/share";
 
 const resolutions: ReadonlyArray<StreamResolution> = ["720p", "1080p", "1440p"];
 
