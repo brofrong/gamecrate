@@ -12,17 +12,30 @@ import {
   type Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { EpicClient, EpicError, type EpicTokenSet } from "../../src/epic/EpicClient";
+import {
+  EpicClient,
+  EpicError,
+  type EpicTokenSet,
+} from "../../src/epic/EpicClient";
 import { EpicTokenError, EpicTokens } from "../../src/epic/EpicTokens";
 import { open, seal } from "../../src/Sealed";
 import { makeFakeEpicClient } from "./fakeEpicClient";
 import { testSeedKeyBytes } from "../seedKey";
 
 /** Привязка шифротекста — ровно как в `EpicTokens.ts` (не экспортируется оттуда, воспроизводим). */
-const aadOf = (userId: string, accountId: string) => JSON.stringify([userId, accountId]);
+const aadOf = (userId: string, accountId: string) =>
+  JSON.stringify([userId, accountId]);
 
-const sealRefreshToken = (userId: string, accountId: string, refreshToken: string) =>
-  seal(testSeedKeyBytes, aadOf(userId, accountId), JSON.stringify({ refreshToken }));
+const sealRefreshToken = (
+  userId: string,
+  accountId: string,
+  refreshToken: string,
+) =>
+  seal(
+    testSeedKeyBytes,
+    aadOf(userId, accountId),
+    JSON.stringify({ refreshToken }),
+  );
 
 const ACCOUNT_ID = "epic-acc-1";
 
@@ -38,7 +51,10 @@ const tokenSet = (overrides: Partial<EpicTokenSet> = {}): EpicTokenSet => ({
 
 type Env = Db | EpicTokens | EpicClient | Scope.Scope;
 
-const run = <A, E>(body: Effect.Effect<A, E, Env>, clientLayer: Layer.Layer<EpicClient>) =>
+const run = <A, E>(
+  body: Effect.Effect<A, E, Env>,
+  clientLayer: Layer.Layer<EpicClient>,
+) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
@@ -89,7 +105,10 @@ const seedAccount = (
 const accountRow = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
-    const [row] = yield* db.select().from(epicAccounts).where(eq(epicAccounts.userId, userId));
+    const [row] = yield* db
+      .select()
+      .from(epicAccounts)
+      .where(eq(epicAccounts.userId, userId));
     return row;
   });
 
@@ -114,10 +133,18 @@ describe("EpicTokens", () => {
         expect(Redacted.value(token)).toBe("fresh-access");
 
         const row = yield* accountRow("u1");
-        expect(row?.refreshExpiresAt.toISOString()).toBe("2099-02-01T00:00:00.000Z");
-        const plaintext = open(testSeedKeyBytes, aadOf("u1", ACCOUNT_ID), row?.sealed ?? "");
+        expect(row?.refreshExpiresAt.toISOString()).toBe(
+          "2099-02-01T00:00:00.000Z",
+        );
+        const plaintext = open(
+          testSeedKeyBytes,
+          aadOf("u1", ACCOUNT_ID),
+          row?.sealed ?? "",
+        );
         expect(plaintext).toBeDefined();
-        expect(JSON.parse(plaintext ?? "{}")).toEqual({ refreshToken: "rotated-refresh" });
+        expect(JSON.parse(plaintext ?? "{}")).toEqual({
+          refreshToken: "rotated-refresh",
+        });
       }),
       client.layer,
     );
@@ -144,20 +171,26 @@ describe("EpicTokens", () => {
 
         const first = yield* tokens.accessToken("u1");
         expect(Redacted.value(first)).toBe("access-1");
-        expect(client.calls.filter((call) => call.name === "refresh")).toHaveLength(1);
+        expect(
+          client.calls.filter((call) => call.name === "refresh"),
+        ).toHaveLength(1);
 
         // Доступ до истечения минутного запаса — кэш, без нового `refresh`.
         yield* TestClock.adjust("3 minutes");
         yield* TestClock.adjust("59 seconds");
         const second = yield* tokens.accessToken("u1");
         expect(Redacted.value(second)).toBe("access-1");
-        expect(client.calls.filter((call) => call.name === "refresh")).toHaveLength(1);
+        expect(
+          client.calls.filter((call) => call.name === "refresh"),
+        ).toHaveLength(1);
 
         // Ещё секунда — ровно минута до истечения (5 минут от выдачи), кэш уже не годится.
         yield* TestClock.adjust("1 second");
         const third = yield* tokens.accessToken("u1");
         expect(Redacted.value(third)).toBe("access-2");
-        expect(client.calls.filter((call) => call.name === "refresh")).toHaveLength(2);
+        expect(
+          client.calls.filter((call) => call.name === "refresh"),
+        ).toHaveLength(2);
       }),
       client.layer,
     );
@@ -193,7 +226,9 @@ describe("EpicTokens", () => {
         const secondToken = yield* Fiber.join(second);
         expect(Redacted.value(firstToken)).toBe("only-access");
         expect(Redacted.value(secondToken)).toBe("only-access");
-        expect(client.calls.filter((call) => call.name === "refresh")).toHaveLength(1);
+        expect(
+          client.calls.filter((call) => call.name === "refresh"),
+        ).toHaveLength(1);
       }),
       client.layer,
     );
@@ -203,7 +238,11 @@ describe("EpicTokens", () => {
     const client = makeFakeEpicClient({
       refresh: () =>
         Effect.fail(
-          new EpicError({ kind: "invalidGrant", status: 400, errorCode: "errors.com.epicgames.account.invalid_grant" }),
+          new EpicError({
+            kind: "invalidGrant",
+            status: 400,
+            errorCode: "errors.com.epicgames.account.invalid_grant",
+          }),
         ),
     });
     return run(
@@ -222,8 +261,12 @@ describe("EpicTokens", () => {
         // стучится к Epic вовсе (ни `refresh`, ни `exchangeCode`).
         const exchangeError = yield* Effect.flip(tokens.exchangeCode("u1"));
         expect(exchangeError.kind).toBe("relink");
-        expect(client.calls.filter((call) => call.name === "refresh")).toHaveLength(1);
-        expect(client.calls.filter((call) => call.name === "exchangeCode")).toHaveLength(0);
+        expect(
+          client.calls.filter((call) => call.name === "refresh"),
+        ).toHaveLength(1);
+        expect(
+          client.calls.filter((call) => call.name === "exchangeCode"),
+        ).toHaveLength(0);
       }),
       client.layer,
     );
@@ -234,8 +277,12 @@ describe("EpicTokens", () => {
     return run(
       Effect.gen(function* () {
         const tokens = yield* EpicTokens;
-        expect(yield* tokens.link("u1", tokenSet({ accountId: ACCOUNT_ID }))).toBe("linked");
-        expect(yield* tokens.link("u2", tokenSet({ accountId: ACCOUNT_ID }))).toBe("taken");
+        expect(
+          yield* tokens.link("u1", tokenSet({ accountId: ACCOUNT_ID })),
+        ).toBe("linked");
+        expect(
+          yield* tokens.link("u2", tokenSet({ accountId: ACCOUNT_ID })),
+        ).toBe("taken");
 
         const row = yield* accountRow("u1");
         expect(row?.accountId).toBe(ACCOUNT_ID);
@@ -250,7 +297,10 @@ describe("EpicTokens", () => {
   it("revoke kills the session; invalidGrant counts as done", () => {
     const killed: Array<string> = [];
     const okClient = makeFakeEpicClient({
-      refresh: () => Effect.succeed(tokenSet({ accessToken: Redacted.make("session-access") })),
+      refresh: () =>
+        Effect.succeed(
+          tokenSet({ accessToken: Redacted.make("session-access") }),
+        ),
       killSession: (accessToken) => {
         killed.push(Redacted.value(accessToken));
         return Effect.void;
@@ -258,7 +308,13 @@ describe("EpicTokens", () => {
     });
     const deadClient = makeFakeEpicClient({
       refresh: () =>
-        Effect.fail(new EpicError({ kind: "invalidGrant", status: 400, errorCode: "errors.com.epicgames.account.invalid_grant" })),
+        Effect.fail(
+          new EpicError({
+            kind: "invalidGrant",
+            status: 400,
+            errorCode: "errors.com.epicgames.account.invalid_grant",
+          }),
+        ),
     });
 
     const row = {
@@ -281,7 +337,9 @@ describe("EpicTokens", () => {
           const tokens = yield* EpicTokens;
           // Токен уже мёртв у Epic (`invalid_grant`) — отзыв всё равно успешен.
           yield* tokens.revoke(row);
-          expect(deadClient.calls.filter((call) => call.name === "killSession")).toHaveLength(0);
+          expect(
+            deadClient.calls.filter((call) => call.name === "killSession"),
+          ).toHaveLength(0);
         }),
         deadClient.layer,
       ),
@@ -293,13 +351,25 @@ describe("EpicTokens", () => {
     return run(
       Effect.gen(function* () {
         const tokens = yield* EpicTokens;
-        yield* tokens.link("u1", tokenSet({ accountId: ACCOUNT_ID, refreshToken: Redacted.make("r1") }));
+        yield* tokens.link(
+          "u1",
+          tokenSet({
+            accountId: ACCOUNT_ID,
+            refreshToken: Redacted.make("r1"),
+          }),
+        );
         const row = yield* accountRow("u1");
         const sealed = row?.sealed ?? "";
 
-        expect(open(testSeedKeyBytes, aadOf("u1", ACCOUNT_ID), sealed)).toBeDefined();
-        expect(open(testSeedKeyBytes, aadOf("u2", ACCOUNT_ID), sealed)).toBeUndefined();
-        expect(open(testSeedKeyBytes, aadOf("u1", "some-other-account"), sealed)).toBeUndefined();
+        expect(
+          open(testSeedKeyBytes, aadOf("u1", ACCOUNT_ID), sealed),
+        ).toBeDefined();
+        expect(
+          open(testSeedKeyBytes, aadOf("u2", ACCOUNT_ID), sealed),
+        ).toBeUndefined();
+        expect(
+          open(testSeedKeyBytes, aadOf("u1", "some-other-account"), sealed),
+        ).toBeUndefined();
       }),
       client.layer,
     );
@@ -330,24 +400,34 @@ describe("EpicTokens", () => {
         expect(
           yield* tokens.link(
             "u1",
-            tokenSet({ accountId: ACCOUNT_ID, refreshToken: Redacted.make("refresh-A") }),
+            tokenSet({
+              accountId: ACCOUNT_ID,
+              refreshToken: Redacted.make("refresh-A"),
+            }),
           ),
         ).toBe("linked");
         const first = yield* tokens.accessToken("u1");
         expect(Redacted.value(first)).toBe("access-A");
-        expect(client.calls.filter((call) => call.name === "refresh")).toHaveLength(1);
+        expect(
+          client.calls.filter((call) => call.name === "refresh"),
+        ).toHaveLength(1);
 
         // Перепривязка к другому аккаунту Epic — второй `accessToken` не должен
         // отдать токен, кэшированный для A: он обновляется заново и для B.
         expect(
           yield* tokens.link(
             "u1",
-            tokenSet({ accountId: ACCOUNT_B, refreshToken: Redacted.make("refresh-B") }),
+            tokenSet({
+              accountId: ACCOUNT_B,
+              refreshToken: Redacted.make("refresh-B"),
+            }),
           ),
         ).toBe("linked");
         const second = yield* tokens.accessToken("u1");
         expect(Redacted.value(second)).toBe("access-B");
-        expect(client.calls.filter((call) => call.name === "refresh")).toHaveLength(2);
+        expect(
+          client.calls.filter((call) => call.name === "refresh"),
+        ).toHaveLength(2);
 
         const row = yield* accountRow("u1");
         expect(row?.accountId).toBe(ACCOUNT_B);
@@ -358,7 +438,10 @@ describe("EpicTokens", () => {
 
   it("account row deleted after caching → accessToken/exchangeCode fail notLinked without HTTP", () => {
     const client = makeFakeEpicClient({
-      refresh: () => Effect.succeed(tokenSet({ accessToken: Redacted.make("cached-access") })),
+      refresh: () =>
+        Effect.succeed(
+          tokenSet({ accessToken: Redacted.make("cached-access") }),
+        ),
     });
     return run(
       Effect.gen(function* () {
@@ -367,7 +450,9 @@ describe("EpicTokens", () => {
 
         const first = yield* tokens.accessToken("u1");
         expect(Redacted.value(first)).toBe("cached-access");
-        expect(client.calls.filter((call) => call.name === "refresh")).toHaveLength(1);
+        expect(
+          client.calls.filter((call) => call.name === "refresh"),
+        ).toHaveLength(1);
 
         // Отвязка (в процессе API) удаляет строку — кэш больше не должен обслуживать запросы.
         const db = yield* Db;
@@ -378,8 +463,12 @@ describe("EpicTokens", () => {
         const exchangeError = yield* Effect.flip(tokens.exchangeCode("u1"));
         expect(exchangeError.kind).toBe("notLinked");
 
-        expect(client.calls.filter((call) => call.name === "refresh")).toHaveLength(1);
-        expect(client.calls.filter((call) => call.name === "exchangeCode")).toHaveLength(0);
+        expect(
+          client.calls.filter((call) => call.name === "refresh"),
+        ).toHaveLength(1);
+        expect(
+          client.calls.filter((call) => call.name === "exchangeCode"),
+        ).toHaveLength(0);
       }),
       client.layer,
     );
@@ -387,7 +476,10 @@ describe("EpicTokens", () => {
 
   it("account marked relink after caching → accessToken fails relink without HTTP", () => {
     const client = makeFakeEpicClient({
-      refresh: () => Effect.succeed(tokenSet({ accessToken: Redacted.make("cached-access") })),
+      refresh: () =>
+        Effect.succeed(
+          tokenSet({ accessToken: Redacted.make("cached-access") }),
+        ),
     });
     return run(
       Effect.gen(function* () {
@@ -396,16 +488,23 @@ describe("EpicTokens", () => {
 
         const first = yield* tokens.accessToken("u1");
         expect(Redacted.value(first)).toBe("cached-access");
-        expect(client.calls.filter((call) => call.name === "refresh")).toHaveLength(1);
+        expect(
+          client.calls.filter((call) => call.name === "refresh"),
+        ).toHaveLength(1);
 
         // Например, фоновый отзыв/перепривязка извне помечает строку `relink`
         // пока токен ещё в кэше — следующий вызов должен увидеть это, не кэш.
         const db = yield* Db;
-        yield* db.update(epicAccounts).set({ state: "relink" }).where(eq(epicAccounts.userId, "u1"));
+        yield* db
+          .update(epicAccounts)
+          .set({ state: "relink" })
+          .where(eq(epicAccounts.userId, "u1"));
 
         const error = yield* Effect.flip(tokens.accessToken("u1"));
         expect(error.kind).toBe("relink");
-        expect(client.calls.filter((call) => call.name === "refresh")).toHaveLength(1);
+        expect(
+          client.calls.filter((call) => call.name === "refresh"),
+        ).toHaveLength(1);
       }),
       client.layer,
     );
@@ -416,7 +515,11 @@ describe("EpicTokens", () => {
       const client = makeFakeEpicClient({
         refresh: () =>
           Effect.fail(
-            new EpicError({ kind, status: kind === "rateLimited" ? 429 : 500, errorCode: null }),
+            new EpicError({
+              kind,
+              status: kind === "rateLimited" ? 429 : 500,
+              errorCode: null,
+            }),
           ),
       });
       await run(

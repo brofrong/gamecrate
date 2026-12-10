@@ -42,7 +42,11 @@ const entry = (value: unknown): DesktopDownload | null => {
 };
 
 export const parseRelease = (json: unknown): Release | null => {
-  if (!isRecord(json) || typeof json.version !== "string" || json.version === "")
+  if (
+    !isRecord(json) ||
+    typeof json.version !== "string" ||
+    json.version === ""
+  )
     return null;
   const downloads = isRecord(json.downloads) ? json.downloads : {};
   const platforms = isRecord(json.platforms) ? json.platforms : {};
@@ -50,7 +54,9 @@ export const parseRelease = (json: unknown): Release | null => {
   for (const os of ["windows", "macos", "linux"] as const) {
     const found =
       entry(downloads[os]) ??
-      updaterKeys[os].map((key) => entry(platforms[key])).find((e) => e !== null) ??
+      updaterKeys[os]
+        .map((key) => entry(platforms[key]))
+        .find((e) => e !== null) ??
       null;
     if (found !== null) result[os] = found;
   }

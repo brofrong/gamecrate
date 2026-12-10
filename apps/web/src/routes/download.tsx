@@ -71,7 +71,13 @@ function DownloadButton({
     >
       <span>Скачать для {osNames[os]}</span>
       {size !== null && (
-        <span className={big ? "text-sm font-normal text-white/80" : "text-xs text-brand-muted"}>
+        <span
+          className={
+            big
+              ? "text-sm font-normal text-white/80"
+              : "text-xs text-brand-muted"
+          }
+        >
           {size}
         </span>
       )}
@@ -93,8 +99,8 @@ function UnsignedHelp() {
       <ul className="grid gap-2">
         <li>
           <b className="text-brand-text">Windows.</b> Появилось окно «Windows
-          защитила ваш компьютер»: нажмите «Подробнее», затем «Выполнить в
-          любом случае».
+          защитила ваш компьютер»: нажмите «Подробнее», затем «Выполнить в любом
+          случае».
         </li>
         <li>
           <b className="text-brand-text">macOS.</b> Если система не открывает
@@ -143,7 +149,12 @@ function ReadyContent({
       {os === null ? (
         <div className="flex flex-wrap gap-3">
           {osOrder.map((name) => (
-            <DownloadButton key={name} os={name} release={release} big={false} />
+            <DownloadButton
+              key={name}
+              os={name}
+              release={release}
+              big={false}
+            />
           ))}
         </div>
       ) : (
@@ -151,7 +162,12 @@ function ReadyContent({
           <span className="text-sm text-brand-muted">Другие системы</span>
           <div className="flex flex-wrap gap-3">
             {others.map((name) => (
-              <DownloadButton key={name} os={name} release={release} big={false} />
+              <DownloadButton
+                key={name}
+                os={name}
+                release={release}
+                big={false}
+              />
             ))}
           </div>
         </div>
@@ -193,7 +209,9 @@ export function DownloadContent({
         <p className="text-brand-muted">Загружаем сведения о приложении…</p>
       )}
       {state.kind === "missing" && <SoonContent />}
-      {state.kind === "ready" && <ReadyContent release={state.release} os={os} />}
+      {state.kind === "ready" && (
+        <ReadyContent release={state.release} os={os} />
+      )}
     </div>
   );
 }

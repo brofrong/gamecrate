@@ -12,9 +12,7 @@ import { parseArgs } from "node:util";
 
 /** Файл обновления с платформы сборки: macOS — один универсальный архив на обе архитектуры. */
 export type UpdaterPlatform =
-  | "darwin-universal"
-  | "windows-x86_64"
-  | "linux-x86_64";
+  "darwin-universal" | "windows-x86_64" | "linux-x86_64";
 
 export type ManifestFile = {
   readonly platform: UpdaterPlatform;
@@ -86,18 +84,19 @@ const checkFileName = (file: string): void => {
 export const buildManifest = (input: BuildManifestInput): TauriManifest => {
   if (!versionPattern.test(input.version))
     throw new Error(`версия должна быть вида X.Y.Z, а не «${input.version}»`);
-  if (input.files.length === 0) throw new Error("нет ни одного файла обновления");
+  if (input.files.length === 0)
+    throw new Error("нет ни одного файла обновления");
   const baseUrl = input.baseUrl.replace(/\/+$/, "");
   const platforms: Record<string, TauriPlatformEntry> = {};
   const seen = new Set<UpdaterPlatform>();
   for (const { platform, file, signature } of input.files) {
     if (!(platform in updaterKeys))
       throw new Error(`неизвестная платформа «${platform}»`);
-    if (seen.has(platform)) throw new Error(`платформа ${platform} повторяется`);
+    if (seen.has(platform))
+      throw new Error(`платформа ${platform} повторяется`);
     seen.add(platform);
     checkFileName(file);
-    if (signature.trim() === "")
-      throw new Error(`пустая подпись у ${file}`);
+    if (signature.trim() === "") throw new Error(`пустая подпись у ${file}`);
     const entry = {
       signature: signature.trim(),
       url: `${baseUrl}/${input.version}/${file}`,
@@ -152,7 +151,9 @@ export const findUpdaterFiles = (
   return allPlatforms
     .filter((platform) => platforms.includes(platform))
     .map((platform) => {
-      const candidates = paths.filter((p) => p.endsWith(updaterSuffix[platform]));
+      const candidates = paths.filter((p) =>
+        p.endsWith(updaterSuffix[platform]),
+      );
       if (candidates.length !== 1)
         throw new Error(
           `${platform}: ожидался один файл *${updaterSuffix[platform]}, найдено ${candidates.length}`,
@@ -171,7 +172,10 @@ const installerSuffix: Record<InstallerOs, string> = {
   linux: ".AppImage",
 };
 
-export type FoundInstaller = { readonly os: InstallerOs; readonly path: string };
+export type FoundInstaller = {
+  readonly os: InstallerOs;
+  readonly path: string;
+};
 
 /** Установщики среди путей артефактов: нет — ОС пропускается (страница возьмёт ссылку updater), несколько — ошибка. */
 export const findInstallers = (

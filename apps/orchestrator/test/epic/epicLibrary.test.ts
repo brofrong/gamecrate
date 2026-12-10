@@ -2,9 +2,17 @@ import { describe, expect, it } from "bun:test";
 import { Db, egsGames, epicAccounts, games, user, userGames } from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Redacted, type Scope } from "effect";
-import { EpicClient, type EpicAsset, type EpicCatalogItem } from "../../src/epic/EpicClient";
-import { classifyCatalogItem, pickImages, syncLibrary } from "../../src/epic/EpicLibrary";
+import { Effect, Layer, type Scope } from "effect";
+import {
+  EpicClient,
+  type EpicAsset,
+  type EpicCatalogItem,
+} from "../../src/epic/EpicClient";
+import {
+  classifyCatalogItem,
+  pickImages,
+  syncLibrary,
+} from "../../src/epic/EpicLibrary";
 import { EpicTokens } from "../../src/epic/EpicTokens";
 import { makeFakeEpicClient } from "./fakeEpicClient";
 
@@ -16,7 +24,9 @@ const ACCESS_TOKEN = "access-u1";
 const run = <A, E>(
   body: Effect.Effect<A, E, Env>,
   clientLayer: Layer.Layer<EpicClient>,
-  tokensLayer: Layer.Layer<EpicTokens> = EpicTokens.fake({ [USER_ID]: ACCESS_TOKEN }),
+  tokensLayer: Layer.Layer<EpicTokens> = EpicTokens.fake({
+    [USER_ID]: ACCESS_TOKEN,
+  }),
 ) =>
   Effect.runPromise(
     Effect.scoped(
@@ -33,25 +43,11 @@ const run = <A, E>(
 const seedUser = (id: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
-    yield* db.insert(user).values({ id, name: id, email: `${id}@example.invalid`, emailVerified: true });
-  });
-
-/** Строка каталога EGS (`egs_games`); заводит также `games`, на которую ссылается `appId`. */
-const seedEgsGame = (
-  appId: number,
-  overrides: Partial<typeof egsGames.$inferInsert> = {},
-) =>
-  Effect.gen(function* () {
-    const db = yield* Db;
-    yield* db.insert(games).values({ appId, name: overrides.title ?? `game-${appId}` });
-    yield* db.insert(egsGames).values({
-      appId,
-      appName: `app-${appId}`,
-      namespace: `ns-${appId}`,
-      catalogItemId: `cat-${appId}`,
-      title: `game-${appId}`,
-      buildVersion: "1",
-      ...overrides,
+    yield* db.insert(user).values({
+      id,
+      name: id,
+      email: `${id}@example.invalid`,
+      emailVerified: true,
     });
   });
 
@@ -66,14 +62,20 @@ const seedSteamOwnership = (userId: string, appId: number) =>
 const userOwns = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
-    const rows = yield* db.select({ appId: userGames.appId }).from(userGames).where(eq(userGames.userId, userId));
+    const rows = yield* db
+      .select({ appId: userGames.appId })
+      .from(userGames)
+      .where(eq(userGames.userId, userId));
     return rows.map((row) => row.appId).sort((a, b) => a - b);
   });
 
 const egsGameOf = (appId: number) =>
   Effect.gen(function* () {
     const db = yield* Db;
-    const [row] = yield* db.select().from(egsGames).where(eq(egsGames.appId, appId));
+    const [row] = yield* db
+      .select()
+      .from(egsGames)
+      .where(eq(egsGames.appId, appId));
     return row;
   });
 
@@ -94,7 +96,10 @@ const seedEpicAccount = (userId: string) =>
 const epicAccountOf = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
-    const [row] = yield* db.select().from(epicAccounts).where(eq(epicAccounts.userId, userId));
+    const [row] = yield* db
+      .select()
+      .from(epicAccounts)
+      .where(eq(epicAccounts.userId, userId));
     return row;
   });
 
@@ -108,7 +113,9 @@ const asset = (overrides: Partial<EpicAsset> = {}): EpicAsset => ({
 });
 
 /** Карточка каталога Epic минимального вида, достаточного для `classifyCatalogItem`/`syncLibrary`. */
-const catalogItem = (overrides: Partial<EpicCatalogItem> = {}): EpicCatalogItem => ({
+const catalogItem = (
+  overrides: Partial<EpicCatalogItem> = {},
+): EpicCatalogItem => ({
   id: "cat-1",
   title: "Game One",
   description: null,
@@ -124,10 +131,19 @@ const NOW = new Date("2026-12-08T00:00:00Z");
 
 describe("classifyCatalogItem", () => {
   it("DLC, ue namespace and items without games/applications are skipped", () => {
-    expect(classifyCatalogItem(asset({ namespace: "ue" }), catalogItem())).toEqual({ kind: "skip" });
+    expect(
+      classifyCatalogItem(asset({ namespace: "ue" }), catalogItem()),
+    ).toEqual({ kind: "skip" });
     expect(classifyCatalogItem(asset(), undefined)).toEqual({ kind: "skip" });
-    expect(classifyCatalogItem(asset(), catalogItem({ mainGameItemId: "base-game" }))).toEqual({ kind: "skip" });
-    expect(classifyCatalogItem(asset(), catalogItem({ categories: ["music"] }))).toEqual({ kind: "skip" });
+    expect(
+      classifyCatalogItem(
+        asset(),
+        catalogItem({ mainGameItemId: "base-game" }),
+      ),
+    ).toEqual({ kind: "skip" });
+    expect(
+      classifyCatalogItem(asset(), catalogItem({ categories: ["music"] })),
+    ).toEqual({ kind: "skip" });
     const applicationItem = catalogItem({ categories: ["applications"] });
     expect(classifyCatalogItem(asset(), applicationItem)).toEqual({
       kind: "game",
@@ -158,12 +174,16 @@ describe("pickImages", () => {
       ]),
     ).toEqual({ coverUrl: "tall-preferred", heroUrl: "wide-preferred" });
 
-    expect(pickImages([{ type: "OfferImageTall", url: "tall-fallback" }])).toEqual({
+    expect(
+      pickImages([{ type: "OfferImageTall", url: "tall-fallback" }]),
+    ).toEqual({
       coverUrl: "tall-fallback",
       heroUrl: null,
     });
 
-    expect(pickImages([{ type: "DieselStoreFrontWide", url: "wide-last-resort" }])).toEqual({
+    expect(
+      pickImages([{ type: "DieselStoreFrontWide", url: "wide-last-resort" }]),
+    ).toEqual({
       coverUrl: null,
       heroUrl: "wide-last-resort",
     });
@@ -187,7 +207,10 @@ describe("syncLibrary", () => {
 
         // Второй прогон того же набора ассетов не заводит новую игру каталога —
         // тот же `appName` даёт тот же `appId` (upsert, не новая строка `games`).
-        const second = yield* syncLibrary(USER_ID, new Date(NOW.getTime() + 1000));
+        const second = yield* syncLibrary(
+          USER_ID,
+          new Date(NOW.getTime() + 1000),
+        );
         expect(second.games).toBe(1);
         const owned2 = yield* userOwns(USER_ID);
         expect(owned2).toEqual(owned1);
@@ -204,11 +227,18 @@ describe("syncLibrary", () => {
     return run(
       Effect.gen(function* () {
         yield* syncLibrary(USER_ID, NOW);
-        expect(client.calls.filter((call) => call.name === "catalogItems")).toHaveLength(1);
+        expect(
+          client.calls.filter((call) => call.name === "catalogItems"),
+        ).toHaveLength(1);
 
         // Через сутки каталог ещё свежий (TTL — 7 суток) — повторный запрос каталога не идёт.
-        yield* syncLibrary(USER_ID, new Date(NOW.getTime() + 24 * 60 * 60 * 1000));
-        expect(client.calls.filter((call) => call.name === "catalogItems")).toHaveLength(1);
+        yield* syncLibrary(
+          USER_ID,
+          new Date(NOW.getTime() + 24 * 60 * 60 * 1000),
+        );
+        expect(
+          client.calls.filter((call) => call.name === "catalogItems"),
+        ).toHaveLength(1);
       }),
       client.layer,
     );
@@ -222,12 +252,20 @@ describe("syncLibrary", () => {
       assets: () =>
         Effect.succeed(
           phase === "first"
-            ? [asset({ appName: "game-1" }), asset({ appName: "game-2", catalogItemId: "cat-2" })]
+            ? [
+                asset({ appName: "game-1" }),
+                asset({ appName: "game-2", catalogItemId: "cat-2" }),
+              ]
             : [asset({ appName: "game-1" })],
         ),
       catalogItems: () =>
         Effect.succeed(
-          phase === "first" ? [catalogItem({ id: "cat-1" }), catalogItem({ id: "cat-2", title: "Game Two" })] : [],
+          phase === "first"
+            ? [
+                catalogItem({ id: "cat-1" }),
+                catalogItem({ id: "cat-2", title: "Game Two" }),
+              ]
+            : [],
         ),
     });
     return run(
@@ -280,11 +318,18 @@ describe("syncLibrary", () => {
     return run(
       Effect.gen(function* () {
         yield* syncLibrary(USER_ID, NOW);
-        expect(client.calls.filter((call) => call.name === "catalogItems")).toHaveLength(1);
+        expect(
+          client.calls.filter((call) => call.name === "catalogItems"),
+        ).toHaveLength(1);
 
         // Через 8 суток (> CATALOG_TTL — 7 суток) каталог считается устаревшим — запрос повторяется.
-        yield* syncLibrary(USER_ID, new Date(NOW.getTime() + 8 * 24 * 60 * 60 * 1000));
-        expect(client.calls.filter((call) => call.name === "catalogItems")).toHaveLength(2);
+        yield* syncLibrary(
+          USER_ID,
+          new Date(NOW.getTime() + 8 * 24 * 60 * 60 * 1000),
+        );
+        expect(
+          client.calls.filter((call) => call.name === "catalogItems"),
+        ).toHaveLength(2);
       }),
       client.layer,
     );
@@ -294,17 +339,24 @@ describe("syncLibrary", () => {
     const nsAIds = Array.from({ length: 60 }, (_, i) => `cat-a-${i}`);
     const nsBIds = Array.from({ length: 50 }, (_, i) => `cat-b-${i}`);
     const assetsList = [
-      ...nsAIds.map((id, i) => asset({ appName: `a-${i}`, namespace: "ns-a", catalogItemId: id })),
-      ...nsBIds.map((id, i) => asset({ appName: `b-${i}`, namespace: "ns-b", catalogItemId: id })),
+      ...nsAIds.map((id, i) =>
+        asset({ appName: `a-${i}`, namespace: "ns-a", catalogItemId: id }),
+      ),
+      ...nsBIds.map((id, i) =>
+        asset({ appName: `b-${i}`, namespace: "ns-b", catalogItemId: id }),
+      ),
     ];
     const client = makeFakeEpicClient({
       assets: () => Effect.succeed(assetsList),
-      catalogItems: (_accessToken, _namespace, ids) => Effect.succeed(ids.map((id) => catalogItem({ id }))),
+      catalogItems: (_accessToken, _namespace, ids) =>
+        Effect.succeed(ids.map((id) => catalogItem({ id }))),
     });
     return run(
       Effect.gen(function* () {
         yield* syncLibrary(USER_ID, NOW);
-        const catalogCalls = client.calls.filter((call) => call.name === "catalogItems");
+        const catalogCalls = client.calls.filter(
+          (call) => call.name === "catalogItems",
+        );
 
         for (const call of catalogCalls) {
           const ids = call.args[2] as ReadonlyArray<string>;
@@ -315,7 +367,10 @@ describe("syncLibrary", () => {
         for (const call of catalogCalls) {
           const namespace = call.args[1] as string;
           const ids = call.args[2] as ReadonlyArray<string>;
-          byNamespace.set(namespace, [...(byNamespace.get(namespace) ?? []), ...ids]);
+          byNamespace.set(namespace, [
+            ...(byNamespace.get(namespace) ?? []),
+            ...ids,
+          ]);
         }
         // 60 ns-a + 50 ns-b, пачками по 50 — минимум 3 запроса (2 на ns-a, 1 на ns-b).
         expect(catalogCalls).toHaveLength(3);
@@ -329,7 +384,8 @@ describe("syncLibrary", () => {
   it("egs_games.third_party is persisted to the DB", () => {
     const client = makeFakeEpicClient({
       assets: () => Effect.succeed([asset()]),
-      catalogItems: () => Effect.succeed([catalogItem({ thirdParty: "EpicLauncher" })]),
+      catalogItems: () =>
+        Effect.succeed([catalogItem({ thirdParty: "EpicLauncher" })]),
     });
     return run(
       Effect.gen(function* () {
@@ -355,11 +411,16 @@ describe("syncLibrary", () => {
 
         // Через 8 суток каталог устарел — перезапрашивается, но appId той же
         // игры (по `appName`) не должен поменяться.
-        const second = yield* syncLibrary(USER_ID, new Date(NOW.getTime() + 8 * 24 * 60 * 60 * 1000));
+        const second = yield* syncLibrary(
+          USER_ID,
+          new Date(NOW.getTime() + 8 * 24 * 60 * 60 * 1000),
+        );
         expect(second.games).toBe(1);
         const owned2 = yield* userOwns(USER_ID);
         expect(owned2).toEqual(owned1);
-        expect(client.calls.filter((call) => call.name === "catalogItems")).toHaveLength(2);
+        expect(
+          client.calls.filter((call) => call.name === "catalogItems"),
+        ).toHaveLength(2);
       }),
       client.layer,
     );
@@ -368,8 +429,12 @@ describe("syncLibrary", () => {
   it("a known game missing from the catalog response stays in the user's library", () => {
     let phase: "first" | "second" = "first";
     const client = makeFakeEpicClient({
-      assets: () => Effect.succeed([asset({ buildVersion: phase === "first" ? "1" : "2" })]),
-      catalogItems: () => Effect.succeed(phase === "first" ? [catalogItem()] : []),
+      assets: () =>
+        Effect.succeed([
+          asset({ buildVersion: phase === "first" ? "1" : "2" }),
+        ]),
+      catalogItems: () =>
+        Effect.succeed(phase === "first" ? [catalogItem()] : []),
     });
     return run(
       Effect.gen(function* () {
@@ -383,7 +448,10 @@ describe("syncLibrary", () => {
         // не возвращает карточку для этого `catalogItemId` (пустой список) —
         // игра уже известна (есть строка `egs_games`), владение не должно
         // пропасть, обновляется только версия сборки.
-        const second = yield* syncLibrary(USER_ID, new Date(NOW.getTime() + 8 * 24 * 60 * 60 * 1000));
+        const second = yield* syncLibrary(
+          USER_ID,
+          new Date(NOW.getTime() + 8 * 24 * 60 * 60 * 1000),
+        );
         expect(second.games).toBe(1);
         const owned2 = yield* userOwns(USER_ID);
         expect(owned2).toEqual(owned1);
@@ -414,7 +482,9 @@ describe("syncLibrary", () => {
         const db = yield* Db;
         // Как `EpicLoginRepo.unlink`: строка привязки и EGS-часть библиотеки.
         duringFetch = Effect.gen(function* () {
-          yield* db.delete(epicAccounts).where(eq(epicAccounts.userId, USER_ID));
+          yield* db
+            .delete(epicAccounts)
+            .where(eq(epicAccounts.userId, USER_ID));
           yield* db.delete(userGames).where(eq(userGames.userId, USER_ID));
         }).pipe(Effect.orDie);
 

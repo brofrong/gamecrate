@@ -88,9 +88,7 @@ function EgsBlockCell({
           variant="outline"
           size="sm"
           disabled={!canSave}
-          onClick={() =>
-            onSave(game.appId, checked ? trimmedReason : null)
-          }
+          onClick={() => onSave(game.appId, checked ? trimmedReason : null)}
         >
           Сохранить
         </Button>
@@ -150,10 +148,17 @@ export function EgsGamesTable({
                       )}
                     </div>
                   </td>
-                  <td className={cn(td, game.appName === null && "text-muted-foreground")}>
+                  <td
+                    className={cn(
+                      td,
+                      game.appName === null && "text-muted-foreground",
+                    )}
+                  >
                     {game.appName ?? "—"}
                   </td>
-                  <td className={cn(td, "whitespace-nowrap")}>{game.workerId}</td>
+                  <td className={cn(td, "whitespace-nowrap")}>
+                    {game.workerId}
+                  </td>
                   <td className={cn(td, "whitespace-nowrap")}>
                     {formatBytes(game.sizeBytes)}
                   </td>

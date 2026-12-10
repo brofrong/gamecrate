@@ -17,7 +17,10 @@ import { HttpApp } from "./http";
 import { InstallDispatcher } from "./installs/InstallDispatcher";
 import * as DbLogger from "./logs/DbLogger";
 import * as LogPruner from "./logs/LogPruner";
-import { QUEUE_REFRESH_INTERVAL, refreshQueue } from "./scheduler/QueueSnapshot";
+import {
+  QUEUE_REFRESH_INTERVAL,
+  refreshQueue,
+} from "./scheduler/QueueSnapshot";
 import { RelayServer } from "./agents/relay";
 import * as Scheduler from "./scheduler/Scheduler";
 import { SessionRunner } from "./sessions/SessionRunner";
@@ -48,7 +51,9 @@ const SelectelLayer = Layer.unwrap(
  * `EpicTokens` шифрует refresh-токен тем же `SEED_KEY` (32 байта base64), что и
  * `SteamLoginSeeds`: ключ не связан с форматом Steam-посевов, общий секрет допустим.
  */
-const EpicClientLayer = EpicClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const EpicClientLayer = EpicClient.layer.pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const EpicTokensLayer = Layer.unwrap(
   OrchestratorConfig.useSync((config) =>
@@ -84,7 +89,10 @@ const Sessions = Layer.mergeAll(
   InstallDispatcher.layer,
   GameDeleter.layer,
   SteamLoginRunner.layer.pipe(Layer.provide(SteamQr.live)),
-  EpicRunner.layer.pipe(Layer.provide(EpicTokensLayer), Layer.provide(EpicClientLayer)),
+  EpicRunner.layer.pipe(
+    Layer.provide(EpicTokensLayer),
+    Layer.provide(EpicClientLayer),
+  ),
   CloudScaler.layer,
   StreamAccessListener.layer,
 );

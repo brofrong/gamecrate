@@ -5,11 +5,7 @@ import { Trophy } from "lucide-react";
 import { useState } from "react";
 import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { Button } from "@/shared/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/shared/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { formatRelativeDate } from "@/shared/lib/formatTime";
 import { cn } from "@/shared/lib/utils";
 

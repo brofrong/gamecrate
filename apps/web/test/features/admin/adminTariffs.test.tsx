@@ -29,7 +29,9 @@ const adminHourPacksAtom = Atom.make(
   AsyncResult.initial<ReadonlyArray<HourPack>, { readonly _tag: string }>(),
 );
 const adminUserPlanAtom = Atom.family((_userId: string) =>
-  Atom.make(AsyncResult.initial<AdminUserPlan | null, { readonly _tag: string }>()),
+  Atom.make(
+    AsyncResult.initial<AdminUserPlan | null, { readonly _tag: string }>(),
+  ),
 );
 
 const createCalls: Array<unknown> = [];
@@ -122,7 +124,11 @@ mockRpc(() => ({
   }),
   adminUserPlanAtom,
   adminGrantTariffAtom,
-  adminGrantTariffArgs: (userId: string, tariffId: string, endsAt: string | null) => ({
+  adminGrantTariffArgs: (
+    userId: string,
+    tariffId: string,
+    endsAt: string | null,
+  ) => ({
     payload: { userId, tariffId, endsAt },
     reactivityKeys: ["admin"],
   }),
@@ -139,9 +145,12 @@ mockRpc(() => ({
 }));
 
 const { TariffsTab } = await import("../../../src/features/admin/TariffsTab");
-const { UserPlanDialog } = await import("../../../src/features/admin/UserPlanDialog");
+const { UserPlanDialog } =
+  await import("../../../src/features/admin/UserPlanDialog");
 
-const tariff = (patch: Partial<Tariff> & { id: string; name: string }): Tariff => ({
+const tariff = (
+  patch: Partial<Tariff> & { id: string; name: string },
+): Tariff => ({
   priceRub: null,
   queuePriority: 0,
   monthlyMinutes: null,
@@ -196,15 +205,18 @@ describe("TariffsTab", () => {
   });
 
   it("hour pack price is a one-time «₽», not «₽/мес»", async () => {
-    renderTariffsTab([basic, pro], [
-      {
-        id: "h1",
-        name: "10 часов",
-        minutes: 600,
-        priceRub: 300,
-        archived: false,
-      },
-    ]);
+    renderTariffsTab(
+      [basic, pro],
+      [
+        {
+          id: "h1",
+          name: "10 часов",
+          minutes: 600,
+          priceRub: 300,
+          archived: false,
+        },
+      ],
+    );
     const packRow = (await screen.findByText("10 часов")).parentElement;
     if (packRow === null) throw new Error("row not found");
     expect(within(packRow).getByText("300 ₽")).toBeTruthy();
@@ -225,7 +237,9 @@ describe("TariffsTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
 
     await waitFor(() => {
-      const call = createCalls.at(-1) as { payload: { input: { monthlyMinutes: unknown } } };
+      const call = createCalls.at(-1) as {
+        payload: { input: { monthlyMinutes: unknown } };
+      };
       expect(call.payload.input.monthlyMinutes).toBe(600);
     });
   });
@@ -241,14 +255,18 @@ describe("TariffsTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
 
     await waitFor(() => {
-      const call = createCalls.at(-1) as { payload: { input: { monthlyMinutes: unknown } } };
+      const call = createCalls.at(-1) as {
+        payload: { input: { monthlyMinutes: unknown } };
+      };
       expect(call.payload.input.monthlyMinutes).toBeNull();
     });
   });
 
   it("shows a duplicate-name error next to the form, not as a toast", async () => {
     createResult = "duplicate";
-    const toastError = spyOn(toast, "error").mockImplementation(() => "" as never);
+    const toastError = spyOn(toast, "error").mockImplementation(
+      () => "" as never,
+    );
     renderTariffsTab();
 
     fireEvent.click(screen.getByRole("button", { name: "Добавить тариф" }));
@@ -331,15 +349,26 @@ describe("UserPlanDialog", () => {
     fireEvent.change(await screen.findByLabelText("Тариф для выдачи"), {
       target: { value: "t-pro" },
     });
-    fireEvent.change(screen.getByLabelText("Дата окончания (пусто — бессрочно)"), {
-      target: { value: "2026-12-31" },
-    });
+    fireEvent.change(
+      screen.getByLabelText("Дата окончания (пусто — бессрочно)"),
+      {
+        target: { value: "2026-12-31" },
+      },
+    );
     fireEvent.click(screen.getByRole("button", { name: "Выдать" }));
 
     // Дата окончания включительна: «до 31 декабря» уходит как конец дня по местному
     // времени, а не `new Date("2026-12-31")` (полночь UTC на api). Расчёт — как в
     // `endOfLocalDay` компонента, поэтому тест не зависит от часового пояса прогона.
-    const expectedEndsAt = new Date(2026, 11, 31, 23, 59, 59, 999).toISOString();
+    const expectedEndsAt = new Date(
+      2026,
+      11,
+      31,
+      23,
+      59,
+      59,
+      999,
+    ).toISOString();
     await waitFor(() => {
       expect(grantCalls.at(-1)).toEqual({
         payload: { userId: "u1", tariffId: "t-pro", endsAt: expectedEndsAt },
@@ -367,9 +396,13 @@ describe("UserPlanDialog", () => {
     });
     // Поля очищены — повторное «Начислить» не начислит второй раз.
     await waitFor(() => {
-      expect((screen.getByLabelText("Часы") as HTMLInputElement).value).toBe("");
+      expect((screen.getByLabelText("Часы") as HTMLInputElement).value).toBe(
+        "",
+      );
     });
-    expect((screen.getByLabelText("Комментарий") as HTMLInputElement).value).toBe("");
+    expect(
+      (screen.getByLabelText("Комментарий") as HTMLInputElement).value,
+    ).toBe("");
     const callsAfter = addMinutesCalls.length;
     fireEvent.click(screen.getByRole("button", { name: "Начислить" }));
     expect(addMinutesCalls.length).toBe(callsAfter);

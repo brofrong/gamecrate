@@ -32,7 +32,9 @@ export const LogLine = Schema.Struct({
 });
 export type LogLine = typeof LogLine.Type;
 
-/** `flushed` — `flushId` из `FlushLogs`: последняя пачка, её ждёт скейлер перед удалением сервера. */
+/**
+ * `flushed` — `flushId` из `FlushLogs`: последняя пачка, её ждёт скейлер перед удалением сервера.
+ */
 export const AgentLogBatch = Schema.Struct({
   lines: Schema.Array(LogLine),
   flushed: Schema.optional(Schema.String),

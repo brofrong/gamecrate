@@ -31,7 +31,11 @@ const insertUser = (db: Db["Service"], id: string) =>
   });
 
 /** Привязка Epic пользователя — без неё `replaceUserEgsGames` ничего не пишет. */
-const insertEpicAccount = (db: Db["Service"], userId: string, accountId: string) =>
+const insertEpicAccount = (
+  db: Db["Service"],
+  userId: string,
+  accountId: string,
+) =>
   db.insert(epicAccounts).values({
     userId,
     accountId,
@@ -43,7 +47,14 @@ const insertEpicAccount = (db: Db["Service"], userId: string, accountId: string)
 
 const oneEgsGame = (now: Date) =>
   upsertEgsGames(
-    [{ appName: "A-game", namespace: "ns", catalogItemId: "ci-a", buildVersion: "1" }],
+    [
+      {
+        appName: "A-game",
+        namespace: "ns",
+        catalogItemId: "ci-a",
+        buildVersion: "1",
+      },
+    ],
     now,
   ).pipe(Effect.map((upserted) => upserted.get("A-game")!));
 
@@ -213,7 +224,9 @@ describe("replaceUserEgsGames", () => {
         const now = new Date("2026-12-08T00:00:00Z");
         const appId = yield* oneEgsGame(now);
 
-        expect(yield* replaceUserEgsGames("u-egs-2", "epic-2", [appId], now)).toBe(true);
+        expect(
+          yield* replaceUserEgsGames("u-egs-2", "epic-2", [appId], now),
+        ).toBe(true);
         const [account] = yield* db
           .select()
           .from(epicAccounts)
@@ -231,7 +244,9 @@ describe("replaceUserEgsGames", () => {
         const now = new Date();
         const appId = yield* oneEgsGame(now);
 
-        expect(yield* replaceUserEgsGames("u-egs-3", "epic-3", [appId], now)).toBe(false);
+        expect(
+          yield* replaceUserEgsGames("u-egs-3", "epic-3", [appId], now),
+        ).toBe(false);
         const rows = yield* db
           .select()
           .from(userGames)
@@ -249,7 +264,9 @@ describe("replaceUserEgsGames", () => {
         const now = new Date();
         const appId = yield* oneEgsGame(now);
 
-        expect(yield* replaceUserEgsGames("u-egs-4", "epic-old", [appId], now)).toBe(false);
+        expect(
+          yield* replaceUserEgsGames("u-egs-4", "epic-old", [appId], now),
+        ).toBe(false);
         const rows = yield* db
           .select()
           .from(userGames)
@@ -305,12 +322,14 @@ describe("egs settings", () => {
 
 describe("egsNotRunnable", () => {
   it("blockedReason wins over thirdParty, thirdParty wins over null", () => {
-    expect(
-      egsNotRunnable({ blockedReason: "скрыта", thirdParty: "EA" }),
-    ).toBe("скрыта");
+    expect(egsNotRunnable({ blockedReason: "скрыта", thirdParty: "EA" })).toBe(
+      "скрыта",
+    );
     expect(egsNotRunnable({ blockedReason: null, thirdParty: "EA" })).toBe(
       "Эта игра не запускается в GameCrate",
     );
-    expect(egsNotRunnable({ blockedReason: null, thirdParty: null })).toBeNull();
+    expect(
+      egsNotRunnable({ blockedReason: null, thirdParty: null }),
+    ).toBeNull();
   });
 });

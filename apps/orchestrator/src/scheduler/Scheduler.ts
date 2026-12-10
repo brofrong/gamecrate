@@ -33,14 +33,16 @@ import {
   accessDeniedReason,
   STREAM_ACCESS_CAPABILITY,
 } from "@cg/rpc";
+import { and, eq, inArray, isNotNull, type SQL } from "drizzle-orm";
 import {
-  and,
-  eq,
-  inArray,
-  isNotNull,
-  type SQL,
-} from "drizzle-orm";
-import { Cause, DateTime, Effect, Layer, Redacted, Result, Schedule } from "effect";
+  Cause,
+  DateTime,
+  Effect,
+  Layer,
+  Redacted,
+  Result,
+  Schedule,
+} from "effect";
 import { AgentHub, type WorkerInfo } from "../agents/AgentHub";
 import { Selectel } from "../cloud/Selectel";
 import * as EpicRepo from "../epic/EpicRepo";
@@ -96,11 +98,11 @@ interface Placement {
   /** Пакет своей игры; нет поля — обычный запуск Steam. */
   readonly ownGame?: OwnGamePackage;
   /**
-   * Аккаунт Epic, которым запускается EGS-игра: `appName` — код приложения каталога EGS, `accountId`/
-   * `displayName` — привязанный аккаунт игрока. Код обмена сюда не входит —
-   * его берёт `tick`, прямо перед отправкой агенту (`EpicTokens.exchangeCode`,
-   * не раньше: код одноразовый и короткоживущий). Нет поля — обычная
-   * Steam-игра или своя игра.
+   * Аккаунт Epic, которым запускается EGS-игра: `appName` — код приложения
+   * каталога EGS, `accountId`/`displayName` — привязанный аккаунт игрока. Код
+   * обмена сюда не входит — его берёт `tick`, прямо перед отправкой агенту
+   * (`EpicTokens.exchangeCode`, не раньше: код одноразовый и короткоживущий).
+   * Нет поля — обычная Steam-игра или своя игра.
    */
   readonly egs?: {
     readonly appName: string;
@@ -139,12 +141,7 @@ const installCancellingApps = () =>
     const rows = yield* db
       .selectDistinct({ appId: installJobs.appId })
       .from(installJobs)
-      .where(
-        and(
-          isActiveInstallJob,
-          isNotNull(installJobs.cancelRequestedAt),
-        ),
-      );
+      .where(and(isActiveInstallJob, isNotNull(installJobs.cancelRequestedAt)));
     return new Set(rows.map((r) => r.appId));
   });
 
@@ -316,7 +313,11 @@ export const startInstall = (
  */
 const startEgsUpdate = (
   now: Date,
-  session: { readonly id: string; readonly userId: string; readonly appId: number },
+  session: {
+    readonly id: string;
+    readonly userId: string;
+    readonly appId: number;
+  },
   workerId: string,
   egsCatalogBuild: string | null,
 ) =>
@@ -356,17 +357,16 @@ const startEgsUpdate = (
  *    `accessDeniedReason` (`blockedFailure`), итог `Retry`.
  * 2. `eligible = eligibleWorkers(userId, appId, { workerIds: candidates })`
  *    (подключённые воркеры с ролью `worker`; классы и железо; для Steam-игры —
- *    собранный клиент Steam, для своей игры —
- *    раскатанный пакет, `hasPackage`). Пусто — следующая сессия (резерв
- *    места, если был, снимается: его сервер ей больше не годится).
+ *    собранный клиент Steam, для своей игры — раскатанный пакет, `hasPackage`).
+ *    Пусто — следующая сессия (резерв места, если был, снимается: его сервер ей
+ *    больше не годится).
  * 3. Своя игра: строка `own_games` под `FOR SHARE`, пропавшая или
  *    непубликованная — следующая сессия; иначе её размещают на первом из
  *    `eligible` со свободным слотом. Своя игра никогда не уходит в установку.
- * 4. Steam-игра — библиотека сервера: `installed` —
- *    серверы, где игра стоит и не удаляется (`InstallRepo.installedOn`,
- *    строки под `FOR SHARE` — api помечает удаление под `FOR UPDATE` и
- *    проверяет сессии этого сервера: либо мы видим пометку, либо api видит
- *    нашу сессию).
+ * 4. Steam-игра — библиотека сервера: `installed` — серверы, где игра стоит и
+ *    не удаляется (`InstallRepo.installedOn`, строки под `FOR SHARE` — api
+ *    помечает удаление под `FOR UPDATE` и проверяет сессии этого сервера: либо
+ *    мы видим пометку, либо api видит нашу сессию).
  *    a. У сессии резерв (`reservedWorkerId`/`reservedSlot`), его сервер в
  *       `eligible` и игра там стоит — размещение на зарезервированном слоте
  *       (слот вдруг держит другая сессия — ждём). Игры там нет, но идёт
@@ -580,7 +580,8 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
                 session.appId,
                 stale,
               );
-              if (busy.size > 0) eligible = eligible.filter((id) => !busy.has(id));
+              if (busy.size > 0)
+                eligible = eligible.filter((id) => !busy.has(id));
             }
           }
 
@@ -778,13 +779,13 @@ const unplace = (placement: Placement) =>
 /**
  * Один проход планировщика: по одной сессии за транзакцию (`placeOne`), не
  * больше `SCHEDULE_BATCH` за проход. Сессии размещаются только на агентах с
- * ролью `worker`. StartSession (`udpPort = udpPortBase + slot`)
- * уходит после коммита, поэтому сбой не откатит уже отправленные команды.
- * Есть пометка сброса входа Steam — посеянный раньше неё вход забывается
- * (`clearOlderThan`), а команда несёт `steamLoginResetAt` (ISO); пометки нет —
- * поля в команде нет. Своя игра (`placement.ownGame`) не входит в Steam: `steamLoginResetAt` для неё всегда `null`
- * (`placeOne` его не читал), `seeds.get` не вызывается — команда несёт
- * `steamLogin: null` и `ownGame` вместо обычного Steam-входа.
+ * ролью `worker`. StartSession (`udpPort = udpPortBase + slot`) уходит после
+ * коммита, поэтому сбой не откатит уже отправленные команды. Есть пометка
+ * сброса входа Steam — посеянный раньше неё вход забывается (`clearOlderThan`),
+ * а команда несёт `steamLoginResetAt` (ISO); пометки нет — поля в команде нет.
+ * Своя игра (`placement.ownGame`) не входит в Steam: `steamLoginResetAt` для
+ * неё всегда `null` (`placeOne` его не читал), `seeds.get` не вызывается —
+ * команда несёт `steamLogin: null` и `ownGame` вместо обычного Steam-входа.
  * `send` вернул `false` — сессия возвращается в `queued` (`unplace`), а воркер
  * до конца прохода не используется. Если процесс упадёт между коммитом и
  * отправкой, сессия останется `starting` без агента и её завершит таймаут
@@ -827,7 +828,9 @@ export const tick = (now: Date) =>
       // привязка, иначе (и при превышении `LAUNCH_EXCHANGE_TIMEOUT`) — недоступность Epic.
       let exchangeCode: Redacted.Redacted<string> | undefined;
       if (egs !== undefined) {
-        const code = yield* exchangeCodeWithin(epic, session.userId).pipe(Effect.result);
+        const code = yield* exchangeCodeWithin(epic, session.userId).pipe(
+          Effect.result,
+        );
         if (Result.isFailure(code)) {
           const reason =
             code.failure.kind === "relink" || code.failure.kind === "notLinked"

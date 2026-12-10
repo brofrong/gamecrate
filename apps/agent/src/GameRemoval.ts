@@ -124,7 +124,10 @@ export const planEgsRemoval = (
   gameDir: string,
 ): RemovalPlan => {
   const compat = join(steamapps, "compatdata", String(appId));
-  return { manifest: gameDir, dirs: lstat(compat) !== undefined ? [compat] : [] };
+  return {
+    manifest: gameDir,
+    dirs: lstat(compat) !== undefined ? [compat] : [],
+  };
 };
 
 /**

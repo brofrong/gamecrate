@@ -57,7 +57,10 @@ export const SessionTiming = Schema.Struct({
 });
 export type SessionTiming = typeof SessionTiming.Type;
 
-/** `ordering` — Selectel выделяет машину (`requested`/`creating`), `booting` — загрузка и подключение. */
+/**
+ * `ordering` — Selectel выделяет машину (`requested`/`creating`), `booting` — загрузка и
+ * подключение.
+ */
 export const CloudStage = Schema.Literals(["ordering", "booting"]);
 export type CloudStage = typeof CloudStage.Type;
 

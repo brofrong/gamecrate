@@ -25,7 +25,8 @@ export const detectOs = (
 ): DesktopOs | null => {
   if (nav === undefined) return null;
   const platform = nav.userAgentData?.platform;
-  if (typeof platform === "string" && platform !== "") return fromPlatform(platform);
+  if (typeof platform === "string" && platform !== "")
+    return fromPlatform(platform);
   const agent = nav.userAgent;
   // Android и ChromeOS в User-Agent тоже «Linux», а iOS — «like Mac OS X».
   if (/android|iphone|ipad|ipod|cros/i.test(agent)) return null;

@@ -1,5 +1,5 @@
-// Общий счётчик «не больше N попаданий на ключ за окно» (`makeFixedWindowLimiter`) не экспортируется:
-// проверяется через собранные из него `makeShareMissLimiter` (промахи по коду) и
+// Общий счётчик «не больше N попаданий на ключ за окно» (`makeFixedWindowLimiter`) не
+// экспортируется: проверяется через собранные из него `makeShareMissLimiter` (промахи по коду) и
 // `makeShareJoinLimiter` (новые гости). Адрес клиента берётся из X-Real-IP.
 import { describe, expect, it } from "bun:test";
 import {

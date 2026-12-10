@@ -1,4 +1,5 @@
-// Блок «Недавние» на /app: последняя не-failed сессия на игру, длительность из закрытых play_segments.
+// Блок «Недавние» на /app: последняя не-failed сессия на игру, длительность из закрытых
+// play_segments.
 import { describe, expect, it } from "bun:test";
 import { Db, games, playSegments, sessions, user } from "@cg/db";
 import { DbTest } from "@cg/db/test";

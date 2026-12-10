@@ -16,8 +16,10 @@ import { testRouter } from "../../router";
 // Все имена `src/features/auth/client` (подмена — на весь прогон, см. `moduleStubs.ts`).
 mock.module("../../../src/features/auth/client", authStub);
 
-const { LandingPage } = await import("../../../src/features/landing/LandingPage");
-const { IndexPage, landingSignedIn } = await import("../../../src/routes/index");
+const { LandingPage } =
+  await import("../../../src/features/landing/LandingPage");
+const { IndexPage, landingSignedIn } =
+  await import("../../../src/routes/index");
 
 const user: CurrentUserShape = {
   id: "u1",

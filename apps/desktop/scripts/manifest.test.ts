@@ -86,7 +86,9 @@ describe("buildManifest", () => {
 
   test("не принимает ни версию не из X.Y.Z, ни пустой список, ни повтор платформы, ни пустую подпись", () => {
     expect(() => buildManifest({ ...base, version: "1.0", files })).toThrow();
-    expect(() => buildManifest({ ...base, version: "v1.0.0", files })).toThrow();
+    expect(() =>
+      buildManifest({ ...base, version: "v1.0.0", files }),
+    ).toThrow();
     expect(() => buildManifest({ ...base, files: [] })).toThrow();
     expect(() =>
       buildManifest({ ...base, files: [files[0]!, files[0]!] }),

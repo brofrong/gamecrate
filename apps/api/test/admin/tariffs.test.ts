@@ -42,9 +42,7 @@ const run = <A, E>(
 
 const client = RpcTest.makeClient(AdminRpcs);
 
-const tariffInput = (
-  overrides: Partial<TariffInput> = {},
-): TariffInput => ({
+const tariffInput = (overrides: Partial<TariffInput> = {}): TariffInput => ({
   name: "Плюс",
   priceRub: 50_000,
   queuePriority: 10,
@@ -237,7 +235,15 @@ describe("admin.tariffs", () => {
           input: { name: "x", minutes: 60, priceRub: null },
         });
         const after = yield* rpc["admin.hourPacks.list"]();
-        return { created, updated, archived, unarchived, notFound, after, pack };
+        return {
+          created,
+          updated,
+          archived,
+          unarchived,
+          notFound,
+          after,
+          pack,
+        };
       }),
     );
     expect(result.created).toBe("ok");

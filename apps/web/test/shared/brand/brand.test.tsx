@@ -15,11 +15,13 @@ const { BrandProvider, WEB_BRANDS, currentBrand, providersForPage, useBrand } =
   await import("../../../src/brands");
 const { BrandSlot } = await import("../../../src/shared/brand/BrandSlot");
 const { BrandLogo } = await import("../../../src/shared/brand/BrandLogo");
-const { LandingPage } = await import("../../../src/features/landing/LandingPage");
+const { LandingPage } =
+  await import("../../../src/features/landing/LandingPage");
 const { LoginPanel } = await import("../../../src/features/auth/LoginPanel");
 const { Rail } = await import("../../../src/shared/shell/Rail");
 const { AppHeader } = await import("../../../src/features/auth/AppHeader");
-const { authErrorMessage } = await import("../../../src/features/auth/authErrors");
+const { authErrorMessage } =
+  await import("../../../src/features/auth/authErrors");
 
 const noop = () => {};
 

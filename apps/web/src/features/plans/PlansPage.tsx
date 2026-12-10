@@ -57,7 +57,9 @@ function TariffCard({
       <p className="text-sm text-[#8a90a8]">
         {tariffPriorityLabel(tariff, tariffs)}
       </p>
-      <p className="text-sm text-[#cfd3e6]">{hoursLabel(tariff.monthlyMinutes)}</p>
+      <p className="text-sm text-[#cfd3e6]">
+        {hoursLabel(tariff.monthlyMinutes)}
+      </p>
       <p className="text-sm text-[#cfd3e6]">{qualityLabel(tariff)}</p>
       <p className="text-sm text-[#cfd3e6]">
         {sessionLengthLabel(tariff.maxSessionMinutes)}

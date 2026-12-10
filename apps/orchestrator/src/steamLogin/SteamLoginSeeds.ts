@@ -108,7 +108,11 @@ const make = (seedKey: Redacted.Redacted<string>) =>
           accountName: Redacted.value(seed.accountName),
           refreshToken: Redacted.value(seed.refreshToken),
         };
-        const sealed = seal(key, aadOf(userId, seed.steamId), JSON.stringify(secret));
+        const sealed = seal(
+          key,
+          aadOf(userId, seed.steamId),
+          JSON.stringify(secret),
+        );
         yield* db
           .delete(steamLoginSeeds)
           .where(lte(steamLoginSeeds.expiresAt, putAt));

@@ -16,7 +16,9 @@ export function retryTarget(search) {
   if (!raw) return null;
   try {
     const url = new URL(raw);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+    return url.protocol === "https:" || url.protocol === "http:"
+      ? url.href
+      : null;
   } catch {
     return null;
   }
@@ -30,7 +32,11 @@ export function retryTarget(search) {
  * @param {number} [timeoutMs]
  * @returns {Promise<boolean>}
  */
-export async function reachable(url, fetchImpl = fetch, timeoutMs = PROBE_TIMEOUT_MS) {
+export async function reachable(
+  url,
+  fetchImpl = fetch,
+  timeoutMs = PROBE_TIMEOUT_MS,
+) {
   try {
     await fetchImpl(url, {
       mode: "no-cors",

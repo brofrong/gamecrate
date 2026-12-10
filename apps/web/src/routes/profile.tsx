@@ -114,7 +114,9 @@ function ProfilePage() {
   const onEpicUnlink = () => {
     setBusy("epic");
     void unlinkEpicCall(unlinkEpicArgs)
-      .then((exit) => reportEpicFailure(exit, "Не удалось отключить Epic Games"))
+      .then((exit) =>
+        reportEpicFailure(exit, "Не удалось отключить Epic Games"),
+      )
       .finally(() => setBusy(null));
   };
 
@@ -122,7 +124,9 @@ function ProfilePage() {
   const onEpicRefresh = () => {
     setBusy("epic");
     void refreshEpicCall(refreshEpicArgs)
-      .then((exit) => reportEpicFailure(exit, "Не удалось обновить библиотеку Epic"))
+      .then((exit) =>
+        reportEpicFailure(exit, "Не удалось обновить библиотеку Epic"),
+      )
       .finally(() => setBusy(null));
   };
 

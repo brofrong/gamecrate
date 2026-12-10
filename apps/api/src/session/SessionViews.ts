@@ -161,7 +161,10 @@ const playedSeconds = (sessionId: string, now: Date) =>
     return Math.floor(totalMs / 1000);
   });
 
-/** Конец последнего отрезка в других сессиях (индекс `play_segments_user_ended_idx`); null — не играл. */
+/**
+ * Конец последнего отрезка в других сессиях (индекс `play_segments_user_ended_idx`); null — не
+ * играл.
+ */
 const previousPlayedAt = (userId: string, sessionId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;

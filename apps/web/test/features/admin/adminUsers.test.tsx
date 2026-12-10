@@ -420,7 +420,9 @@ describe("UsersTab", () => {
     const daveCells = daveRow.querySelectorAll("td");
     const daveEpicCell = daveCells[3];
     if (daveEpicCell === undefined) throw new Error("epic cell not found");
-    expect(within(daveEpicCell as HTMLElement).getByText(/DaveEpic/)).toBeTruthy();
+    expect(
+      within(daveEpicCell as HTMLElement).getByText(/DaveEpic/),
+    ).toBeTruthy();
     expect(
       within(daveEpicCell as HTMLElement).getByText(/нужна повторная привязка/),
     ).toBeTruthy();
@@ -436,7 +438,9 @@ describe("UsersTab", () => {
     const bobCells = bobRow.querySelectorAll("td");
     const bobEpicCell = bobCells[3];
     if (bobEpicCell === undefined) throw new Error("epic cell not found");
-    expect(within(bobEpicCell as HTMLElement).getByText("не привязан")).toBeTruthy();
+    expect(
+      within(bobEpicCell as HTMLElement).getByText("не привязан"),
+    ).toBeTruthy();
   });
 
   it("I1: shows «ещё не синхронизирован» for a linked Epic account that never synced", async () => {

@@ -113,7 +113,8 @@ mockRpc(() => ({
   }),
 }));
 
-const { GamePage } = await import("../../../src/features/library/game/GamePage");
+const { GamePage } =
+  await import("../../../src/features/library/game/GamePage");
 const { appRoute, appIndexRoute, appGameRoute } =
   await import("../../../src/routes/app");
 const { rootRoute } = await import("../../../src/routes/__root");
@@ -524,8 +525,7 @@ describe("GamePage: EGS game", () => {
     );
     await screen.findByRole("heading", { name: "Hades II" });
     expect(
-      screen.getAllByText("Требует EGS-клиент, пока не поддерживается")
-        .length,
+      screen.getAllByText("Требует EGS-клиент, пока не поддерживается").length,
     ).toBeGreaterThan(0);
     expect(
       screen.queryByRole("button", { name: /Играть|Установить/ }),
@@ -547,7 +547,9 @@ describe("GamePage: EGS game", () => {
     expect(header).toBeTruthy();
     fireEvent.error(header);
     expect(
-      document.querySelector('header img[src="https://egs.example.com/hero.jpg"]'),
+      document.querySelector(
+        'header img[src="https://egs.example.com/hero.jpg"]',
+      ),
     ).toBeNull();
   });
 });

@@ -28,7 +28,11 @@ import {
 import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider } from "@effect/atom-react";
-import { currentMonth, formatMonth, monthShift } from "../../../src/shared/lib/formatTime";
+import {
+  currentMonth,
+  formatMonth,
+  monthShift,
+} from "../../../src/shared/lib/formatTime";
 import { mockRpc } from "../../moduleStubs";
 
 /** Элемент `initialValues` у `RegistryProvider` — без своего `any` в этом файле. */

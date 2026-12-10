@@ -49,7 +49,11 @@ const readAppRecord = (path: string): EgsAppRecord | undefined => {
     typeof record.version !== "string"
   )
     return undefined;
-  return { appId: record.appId, appName: record.appName, version: record.version };
+  return {
+    appId: record.appId,
+    appName: record.appName,
+    version: record.version,
+  };
 };
 
 /** Полный перебор каталогов не дорог: EGS-игр на сервере единицы, десятки. */
@@ -121,7 +125,11 @@ export const parseLegendaryLine = (
   if (done !== null)
     return { _tag: "Done", version: done[1] ?? "", sizeBytes: Number(done[2]) };
   const progress = PROGRESS_LINE.exec(line);
-  if (progress !== null && progress[1] !== undefined && progress[2] !== undefined)
+  if (
+    progress !== null &&
+    progress[1] !== undefined &&
+    progress[2] !== undefined
+  )
     return {
       _tag: "Progress",
       downloadedBytes: sizeToBytes(progress[1], progress[2]),
@@ -136,7 +144,10 @@ export const egsInstallContainerName = (jobId: string) => `cg-i-${jobId}`;
 
 /** Только для `install`: при `update` установщик пишет прямо в `egsGameDir`. */
 export const egsScratchDir = (config: AgentConfigValues, jobId: string) =>
-  join(Option.getOrElse(config.installScratchDir, () => ""), `egs-${jobId}`);
+  join(
+    Option.getOrElse(config.installScratchDir, () => ""),
+    `egs-${jobId}`,
+  );
 
 /** Код обмена кладётся файлом сюда (путь внутри контейнера), а не в env. */
 export const EGS_CODE_DIR = "/var/lib/cg-egs";
@@ -157,12 +168,16 @@ export const putExchangeCode = (
     yield* docker.putArchive(
       container,
       EGS_CODE_DIR,
-      singleFileTar(EGS_CODE_FILE, new TextEncoder().encode(Redacted.value(code)), {
-        uid: 1000,
-        gid: 1000,
-        mode: 0o400,
-        mtime,
-      }),
+      singleFileTar(
+        EGS_CODE_FILE,
+        new TextEncoder().encode(Redacted.value(code)),
+        {
+          uid: 1000,
+          gid: 1000,
+          mode: 0o400,
+          mtime,
+        },
+      ),
     );
   });
 

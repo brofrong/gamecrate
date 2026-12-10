@@ -93,12 +93,13 @@ export function CloudServersList({
   /** Текущее время, мс — для столбца «Возраст». */
   now: number;
 }) {
-  const [deleteTarget, setDeleteTarget] = React.useState<AdminCloudServer | null>(
-    null,
-  );
+  const [deleteTarget, setDeleteTarget] =
+    React.useState<AdminCloudServer | null>(null);
 
   if (servers.length === 0) {
-    return <p className="text-sm text-muted-foreground">Облачных серверов нет</p>;
+    return (
+      <p className="text-sm text-muted-foreground">Облачных серверов нет</p>
+    );
   }
 
   const th = "px-2 py-1.5 text-left font-medium";
@@ -123,7 +124,9 @@ export function CloudServersList({
               <td className={td}>{server.name}</td>
               <td className={td}>
                 <Badge
-                  variant={server.state === "failed" ? "destructive" : "outline"}
+                  variant={
+                    server.state === "failed" ? "destructive" : "outline"
+                  }
                 >
                   {cloudServerStateLabel(server.state)}
                 </Badge>
@@ -134,7 +137,9 @@ export function CloudServersList({
                   </p>
                 )}
               </td>
-              <td className={cn(td, "whitespace-nowrap")}>{age(server, now)}</td>
+              <td className={cn(td, "whitespace-nowrap")}>
+                {age(server, now)}
+              </td>
               <td className={cn(td, "text-muted-foreground")}>
                 {server.publicIp ?? "—"}
               </td>

@@ -27,7 +27,6 @@ import { AgentHub, type AgentHubEvent } from "../../src/agents/AgentHub";
 import { Selectel } from "../../src/cloud/Selectel";
 import { EpicTokenError, EpicTokens } from "../../src/epic/EpicTokens";
 import { InstallDispatcher } from "../../src/installs/InstallDispatcher";
-import * as InstallRepo from "../../src/installs/InstallRepo";
 import * as Scheduler from "../../src/scheduler/Scheduler";
 import { SessionRunner } from "../../src/sessions/SessionRunner";
 import { SteamLoginSeeds } from "../../src/steamLogin/SteamLoginSeeds";
@@ -67,9 +66,12 @@ const fakeEpicTokensCounted = (
   const resolve = (userId: string) => {
     calls.count++;
     const value = codes[userId];
-    if (value === undefined) return Effect.fail(new EpicTokenError({ kind: "notLinked" }));
-    if (value === "relink") return Effect.fail(new EpicTokenError({ kind: "relink" }));
-    if (value === "unavailable") return Effect.fail(new EpicTokenError({ kind: "unavailable" }));
+    if (value === undefined)
+      return Effect.fail(new EpicTokenError({ kind: "notLinked" }));
+    if (value === "relink")
+      return Effect.fail(new EpicTokenError({ kind: "relink" }));
+    if (value === "unavailable")
+      return Effect.fail(new EpicTokenError({ kind: "unavailable" }));
     return Effect.succeed(Redacted.make(value));
   };
   return Layer.succeed(EpicTokens, {
@@ -118,7 +120,9 @@ const runUnderTestClock = <E, R>(pass: Effect.Effect<unknown, E, R>) =>
       yield* TestClock.adjust("1 second");
     }
     yield* Fiber.interrupt(fiber);
-    return yield* Effect.die(new Error("pass did not finish in 60 virtual seconds"));
+    return yield* Effect.die(
+      new Error("pass did not finish in 60 virtual seconds"),
+    );
   }).pipe(Effect.provide(TestClock.layer()));
 
 /**
@@ -176,17 +180,15 @@ const seedEgsGame = (
       .insert(games)
       .values({ appId, name: overrides.title ?? `game-${appId}` })
       .onConflictDoNothing();
-    yield* db
-      .insert(egsGames)
-      .values({
-        appId,
-        appName: `app-${appId}`,
-        namespace: `ns-${appId}`,
-        catalogItemId: `cat-${appId}`,
-        title: `game-${appId}`,
-        buildVersion: "1",
-        ...overrides,
-      });
+    yield* db.insert(egsGames).values({
+      appId,
+      appName: `app-${appId}`,
+      namespace: `ns-${appId}`,
+      catalogItemId: `cat-${appId}`,
+      title: `game-${appId}`,
+      buildVersion: "1",
+      ...overrides,
+    });
   });
 
 /** Привязанный аккаунт Epic пользователя (`epic_accounts`); `sealed` тут не важен — тесты не ходят к Epic. */
@@ -267,14 +269,33 @@ describe("egs scheduler: размещение, установка и запус�
           yield* saveEgsSettings({ enabled: true });
           yield* seedUsers("u1");
           yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "1" });
-          yield* linkEpicAccount("u1", { accountId: "acc-1", displayName: "Hero" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* linkEpicAccount("u1", {
+            accountId: "acc-1",
+            displayName: "Hero",
+          });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
           const job = yield* onlyJob();
-          like(job, { appId: EGS_APP, userId: "u1", state: "queued", workerId: "gs" });
-          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+          like(job, {
+            appId: EGS_APP,
+            userId: "u1",
+            state: "queued",
+            workerId: "gs",
+          });
+          like(yield* sessionRow("s1"), {
+            state: "installing",
+            installJobId: job.id,
+          });
           // Нет копии — не требуется вход в Steam (это игра EGS, а не Steam).
           expect(fake.sent).toEqual([]);
 
@@ -317,13 +338,21 @@ describe("egs scheduler: размещение, установка и запус�
             library: [],
             steamClient: false,
           });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
 
           const job = yield* onlyJob();
           like(job, { appId: EGS_APP, workerId: "gs" });
-          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+          like(yield* sessionRow("s1"), {
+            state: "installing",
+            installJobId: job.id,
+          });
         }),
       { u1: "code-u1" },
     ));
@@ -339,15 +368,35 @@ describe("egs scheduler: размещение, установка и запус�
           yield* linkEpicAccount("u1");
           // Агент старше EGS: про `egs` в StartSession/InstallGame он не знает
           // и принял бы такую команду за Steam-игру.
-          yield* connectWorker(fake, "gs", 2, { roles: GAME_SERVER, egs: false });
-          yield* insertSession({ id: "s-egs", userId: "u1", appId: EGS_APP, createdAt: t0 });
-          yield* insertSession({ id: "s-steam", userId: "u2", appId: 570, createdAt: at(t0, 1) });
+          yield* connectWorker(fake, "gs", 2, {
+            roles: GAME_SERVER,
+            egs: false,
+          });
+          yield* insertSession({
+            id: "s-egs",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
+          yield* insertSession({
+            id: "s-steam",
+            userId: "u2",
+            appId: 570,
+            createdAt: at(t0, 1),
+          });
 
           yield* Scheduler.tick(at(t0, 2));
 
-          like(yield* sessionRow("s-egs"), { state: "queued", workerId: null, installJobId: null });
+          like(yield* sessionRow("s-egs"), {
+            state: "queued",
+            workerId: null,
+            installJobId: null,
+          });
           expect(yield* jobs()).toEqual([]);
-          like(yield* sessionRow("s-steam"), { state: "starting", workerId: "gs" });
+          like(yield* sessionRow("s-steam"), {
+            state: "starting",
+            workerId: "gs",
+          });
           expect(fake.sent.map((s) => [s.workerId, s.command._tag])).toEqual([
             ["gs", "StartSession"],
           ]);
@@ -366,9 +415,22 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1", "u2");
           yield* seedEgsGame(EGS_APP);
           yield* linkEpicAccount("u1");
-          yield* connectWorker(fake, "gs", 2, { roles: GAME_SERVER, library: [] });
-          yield* insertSession({ id: "s-egs", userId: "u1", appId: EGS_APP, createdAt: t0 });
-          yield* insertSession({ id: "s-steam", userId: "u2", appId: 570, createdAt: at(t0, 1) });
+          yield* connectWorker(fake, "gs", 2, {
+            roles: GAME_SERVER,
+            library: [],
+          });
+          yield* insertSession({
+            id: "s-egs",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
+          yield* insertSession({
+            id: "s-steam",
+            userId: "u2",
+            appId: 570,
+            createdAt: at(t0, 1),
+          });
           yield* Scheduler.tick(at(t0, 2));
           const queued = yield* jobs();
           expect(queued.map((job) => job.appId)).toEqual([EGS_APP, 570]);
@@ -379,17 +441,25 @@ describe("egs scheduler: размещение, установка и запус�
             .select({ versions: workers.versions })
             .from(workers)
             .where(eq(workers.id, "gs")))[0]!.versions!;
-          yield* db.update(workers).set({ versions: oldVersions }).where(eq(workers.id, "gs"));
+          yield* db
+            .update(workers)
+            .set({ versions: oldVersions })
+            .where(eq(workers.id, "gs"));
 
           yield* dispatcher.tick(at(t0, 3));
 
           expect(
             installCommands(fake).map((s) =>
-              s.command._tag === "InstallGame" ? s.command.appId : s.command._tag,
+              s.command._tag === "InstallGame"
+                ? s.command.appId
+                : s.command._tag,
             ),
           ).toEqual([570]);
           const after = yield* jobs();
-          like(after.find((job) => job.appId === EGS_APP)!, { state: "queued" });
+          like(
+            after.find((job) => job.appId === EGS_APP)!,
+            { state: "queued" },
+          );
         }),
       { u1: "code-u1" },
     ));
@@ -402,14 +472,29 @@ describe("egs scheduler: размещение, установка и запус�
           yield* saveEgsSettings({ enabled: true });
           yield* seedUsers("u1");
           yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "1" });
-          yield* linkEpicAccount("u1", { accountId: "acc-1", displayName: "Hero" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* linkEpicAccount("u1", {
+            accountId: "acc-1",
+            displayName: "Hero",
+          });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
           yield* installOn("gs", EGS_APP, { buildId: "1" });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
 
-          like(yield* sessionRow("s1"), { state: "starting", workerId: "gs", slot: 0 });
+          like(yield* sessionRow("s1"), {
+            state: "starting",
+            workerId: "gs",
+            slot: 0,
+          });
           expect(fake.sent).toEqual([
             {
               workerId: "gs",
@@ -451,15 +536,26 @@ describe("egs scheduler: размещение, установка и запус�
           // Версия у игры «2», на сервере стоит «1» — копия устарела.
           yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "2" });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
           yield* installOn("gs", EGS_APP, { buildId: "1" });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
 
           const job = yield* onlyJob();
           like(job, { appId: EGS_APP, workerId: "gs", state: "queued" });
-          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+          like(yield* sessionRow("s1"), {
+            state: "installing",
+            installJobId: job.id,
+          });
 
           yield* dispatcher.tick(at(t0, 1));
           expect(installCommands(fake)).toEqual([
@@ -494,7 +590,10 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1", "u-busy");
           yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "2" });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
-          yield* connectWorker(fake, "gs", 2, { roles: GAME_SERVER, library: [] });
+          yield* connectWorker(fake, "gs", 2, {
+            roles: GAME_SERVER,
+            library: [],
+          });
           yield* installOn("gs", EGS_APP, { buildId: "1" });
           // Сервер уже занят активной сессией этой же игры — обновление
           // (переустановка на него) не начинается, пока она идёт.
@@ -506,11 +605,19 @@ describe("egs scheduler: размещение, установка и запус�
             slot: 0,
             state: "playing",
           });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
 
-          like(yield* sessionRow("s1"), { state: "queued", installJobId: null });
+          like(yield* sessionRow("s1"), {
+            state: "queued",
+            installJobId: null,
+          });
           expect(yield* jobs()).toEqual([]);
           expect(fake.sent).toEqual([]);
         }),
@@ -527,12 +634,23 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1");
           yield* seedEgsGame(EGS_APP);
           yield* linkEpicAccount("u1");
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
 
-          like(yield* sessionRow("s1"), { state: "failed", failReason: epicDisabledReason });
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: epicDisabledReason,
+          });
           expect(yield* jobs()).toEqual([]);
           expect(fake.sent).toEqual([]);
           expect(calls.count).toBe(0);
@@ -552,9 +670,20 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u-unlinked", "u-relink");
           yield* seedEgsGame(EGS_APP);
           // u-unlinked: нет строки epic_accounts вообще.
-          yield* linkEpicAccount("u-relink", { accountId: "acc-relink", state: "relink" });
-          yield* connectWorker(fake, "gs", 2, { roles: GAME_SERVER, library: [] });
-          yield* insertSession({ id: "s1", userId: "u-unlinked", appId: EGS_APP, createdAt: t0 });
+          yield* linkEpicAccount("u-relink", {
+            accountId: "acc-relink",
+            state: "relink",
+          });
+          yield* connectWorker(fake, "gs", 2, {
+            roles: GAME_SERVER,
+            library: [],
+          });
+          yield* insertSession({
+            id: "s1",
+            userId: "u-unlinked",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
           yield* insertSession({
             id: "s2",
             userId: "u-relink",
@@ -566,8 +695,14 @@ describe("egs scheduler: размещение, установка и запус�
           // дело не доходит — обе сессии проваливаются на предпроверке.
           yield* Scheduler.tick(t0);
 
-          like(yield* sessionRow("s1"), { state: "failed", failReason: epicRelinkReason });
-          like(yield* sessionRow("s2"), { state: "failed", failReason: epicRelinkReason });
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: epicRelinkReason,
+          });
+          like(yield* sessionRow("s2"), {
+            state: "failed",
+            failReason: epicRelinkReason,
+          });
           expect(yield* jobs()).toEqual([]);
           expect(fake.sent).toEqual([]);
           expect(calls.count).toBe(0);
@@ -587,12 +722,23 @@ describe("egs scheduler: размещение, установка и запус�
           const reason = "Игру временно сняли с публикации";
           yield* seedEgsGame(EGS_APP, { blockedReason: reason });
           yield* linkEpicAccount("u1");
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
 
-          like(yield* sessionRow("s1"), { state: "failed", failReason: reason });
+          like(yield* sessionRow("s1"), {
+            state: "failed",
+            failReason: reason,
+          });
           expect(yield* jobs()).toEqual([]);
           expect(fake.sent).toEqual([]);
         }),
@@ -608,11 +754,19 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1");
           yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
           // Копия свежая — размещение дошло бы до старта сессии, если бы не
           // код обмена.
           yield* installOn("gs", EGS_APP, { buildId: "1" });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           // u1 помечен «unavailable» — Epic временно недоступен (а не
           // отвязан/нужна новая привязка), значит причина — общая
@@ -647,19 +801,33 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1");
           yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
           const job = yield* onlyJob();
-          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+          like(yield* sessionRow("s1"), {
+            state: "installing",
+            installJobId: job.id,
+          });
 
           // u1 помечен «unavailable» — обмен провалится при выдаче задачи
           // агенту по временной недоступности Epic, а не по отвязке (та
           // причина проверяется отдельным тестом ниже).
           yield* dispatcher.tick(at(t0, 1));
 
-          like(yield* onlyJob(), { state: "failed", error: epicExchangeFailedReason });
+          like(yield* onlyJob(), {
+            state: "failed",
+            error: epicExchangeFailedReason,
+          });
           like(yield* sessionRow("s1"), {
             state: "failed",
             failReason: epicExchangeFailedReason,
@@ -679,9 +847,17 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1");
           yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
           yield* installOn("gs", EGS_APP, { buildId: "1" });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           // Epic не отвечает: проход заканчивается по общему сроку (10 с), а
           // не через 45 с запроса EpicClient и не никогда.
@@ -721,19 +897,33 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1");
           yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
           const job = yield* onlyJob();
-          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+          like(yield* sessionRow("s1"), {
+            state: "installing",
+            installJobId: job.id,
+          });
           expect(calls.count).toBe(0);
 
           const waited = yield* runUnderTestClock(dispatcher.tick(at(t0, 1)));
           expect(waited).toBeGreaterThanOrEqual(10);
           expect(waited).toBeLessThan(45);
 
-          like(yield* onlyJob(), { state: "failed", error: epicExchangeFailedReason });
+          like(yield* onlyJob(), {
+            state: "failed",
+            error: epicExchangeFailedReason,
+          });
           like(yield* sessionRow("s1"), {
             state: "failed",
             failReason: epicExchangeFailedReason,
@@ -757,12 +947,23 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1");
           yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
           const job = yield* onlyJob();
-          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+          like(yield* sessionRow("s1"), {
+            state: "installing",
+            installJobId: job.id,
+          });
 
           // Игрок отвязал Epic уже после постановки задачи в очередь — в
           // фейке у u1 нет кода ⇒ `EpicTokenError.kind === "notLinked"`:
@@ -790,12 +991,23 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1");
           yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
           const job = yield* onlyJob();
-          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+          like(yield* sessionRow("s1"), {
+            state: "installing",
+            installJobId: job.id,
+          });
 
           // Админ выключил EGS уже после того, как задача встала в очередь —
           // `InstallDispatcher.dispatch` читает настройку заново перед самой
@@ -803,7 +1015,10 @@ describe("egs scheduler: размещение, установка и запус�
           yield* saveEgsSettings({ enabled: false });
           yield* dispatcher.tick(at(t0, 1));
 
-          like(yield* onlyJob(), { state: "failed", error: epicDisabledReason });
+          like(yield* onlyJob(), {
+            state: "failed",
+            error: epicDisabledReason,
+          });
           like(yield* sessionRow("s1"), {
             state: "failed",
             failReason: epicDisabledReason,
@@ -838,10 +1053,16 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1", "u2");
           // Версия у игры «2», на сервере стоит «1» — копия устарела.
           yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "2" });
-          yield* seedEgsGame(EGS_APP_2, { appName: "other", buildVersion: "1" });
+          yield* seedEgsGame(EGS_APP_2, {
+            appName: "other",
+            buildVersion: "1",
+          });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
           yield* linkEpicAccount("u2", { accountId: "acc-2" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
           yield* installOn("gs", EGS_APP, { buildId: "1" });
           yield* insertSession({
             id: "s1",
@@ -853,7 +1074,10 @@ describe("egs scheduler: размещение, установка и запус�
           yield* Scheduler.tick(t0);
           const jobA = yield* onlyJob();
           like(jobA, { appId: EGS_APP, state: "queued" });
-          like(yield* sessionRow("s1"), { state: "installing", installJobId: jobA.id });
+          like(yield* sessionRow("s1"), {
+            state: "installing",
+            installJobId: jobA.id,
+          });
 
           yield* requestCancel(jobA.id, at(t0, 1));
 
@@ -877,11 +1101,20 @@ describe("egs scheduler: размещение, установка и запус�
           if (jobB === undefined)
             return yield* Effect.die("expected a job for the second EGS app");
           like(jobB, { state: "queued", userId: "u2" });
-          like(yield* sessionRow("s2"), { state: "installing", installJobId: jobB.id });
+          like(yield* sessionRow("s2"), {
+            state: "installing",
+            installJobId: jobB.id,
+          });
 
           // Задачу и сессию первой игры прохождение второй не затронуло.
-          like(allJobs.find((j) => j.appId === EGS_APP), { id: jobA.id, state: "queued" });
-          like(yield* sessionRow("s1"), { state: "installing", installJobId: jobA.id });
+          like(
+            allJobs.find((j) => j.appId === EGS_APP),
+            { id: jobA.id, state: "queued" },
+          );
+          like(yield* sessionRow("s1"), {
+            state: "installing",
+            installJobId: jobA.id,
+          });
         }),
       {},
     ));
@@ -897,20 +1130,39 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedEgsGame(EGS_APP, { buildVersion: "1" });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
           yield* linkEpicAccount("u2", { accountId: "acc-2" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
           const job = yield* onlyJob();
           like(job, { appId: EGS_APP, userId: "u1", state: "queued" });
-          like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
+          like(yield* sessionRow("s1"), {
+            state: "installing",
+            installJobId: job.id,
+          });
 
           // Вторая сессия (другой игрок) присоединяется к той же, ещё не
           // отправленной агенту задаче — у каждого свой аккаунт Epic, но
           // задача (и код обмена для неё) — общая, владельца.
-          yield* insertSession({ id: "s2", userId: "u2", appId: EGS_APP, createdAt: at(t0, 1) });
+          yield* insertSession({
+            id: "s2",
+            userId: "u2",
+            appId: EGS_APP,
+            createdAt: at(t0, 1),
+          });
           yield* Scheduler.tick(at(t0, 2));
-          like(yield* sessionRow("s2"), { state: "installing", installJobId: job.id });
+          like(yield* sessionRow("s2"), {
+            state: "installing",
+            installJobId: job.id,
+          });
           expect(yield* jobs()).toHaveLength(1);
 
           // Код обмена владельца (u1) не прошёл — задача проваливается, но
@@ -918,7 +1170,10 @@ describe("egs scheduler: размещение, установка и запус�
           // очередь (`requeueOthers`), а не проваливается вместе с ней.
           yield* dispatcher.tick(at(t0, 3));
 
-          like(yield* onlyJob(), { state: "failed", error: epicExchangeFailedReason });
+          like(yield* onlyJob(), {
+            state: "failed",
+            error: epicExchangeFailedReason,
+          });
           like(yield* sessionRow("s1"), {
             state: "failed",
             failReason: epicExchangeFailedReason,
@@ -944,9 +1199,17 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1");
           yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "2" });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
           yield* installOn("gs", EGS_APP, { buildId: "1" });
-          yield* insertSession({ id: "s1", userId: "u1", appId: EGS_APP, createdAt: t0 });
+          yield* insertSession({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            createdAt: t0,
+          });
 
           yield* Scheduler.tick(t0);
           const job = yield* onlyJob();
@@ -980,13 +1243,21 @@ describe("egs scheduler: размещение, установка и запус�
           yield* seedUsers("u1");
           yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "2" });
           yield* linkEpicAccount("u1", { accountId: "acc-1" });
-          yield* connectWorker(fake, "gs", 1, { roles: GAME_SERVER, library: [] });
+          yield* connectWorker(fake, "gs", 1, {
+            roles: GAME_SERVER,
+            library: [],
+          });
           yield* installOn("gs", EGS_APP, { buildId: "1" });
 
           /** Сессия `id` в момент `t`: запуск, (обновление — если нужно), итог, конец сессии. */
           const launch = (id: string, t: Date, installedBuild: string) =>
             Effect.gen(function* () {
-              yield* insertSession({ id, userId: "u1", appId: EGS_APP, createdAt: t });
+              yield* insertSession({
+                id,
+                userId: "u1",
+                appId: EGS_APP,
+                createdAt: t,
+              });
               yield* Scheduler.tick(t);
               const row = yield* sessionRow(id);
               if (row.state === "installing") {
@@ -1002,7 +1273,10 @@ describe("egs scheduler: размещение, установка и запус�
                 );
                 yield* Scheduler.tick(at(t, 3));
               }
-              like(yield* sessionRow(id), { state: "starting", workerId: "gs" });
+              like(yield* sessionRow(id), {
+                state: "starting",
+                workerId: "gs",
+              });
               const db = yield* Db;
               yield* db
                 .update(sessions)

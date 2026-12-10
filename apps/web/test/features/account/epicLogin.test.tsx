@@ -129,12 +129,10 @@ describe("EpicLoginScreen", () => {
 
   it("opening calls start exactly once", async () => {
     const start = mock(async () => pendingView());
-    const status = mock(
-      async (): Promise<EpicLoginStatusResult> => ({
-        kind: "view",
-        view: pendingView(),
-      }),
-    );
+    const status = mock(async (): Promise<EpicLoginStatusResult> => ({
+      kind: "view",
+      view: pendingView(),
+    }));
     render(
       <EpicLoginScreen
         onDone={() => {}}
@@ -157,12 +155,10 @@ describe("EpicLoginScreen", () => {
       n += 1;
       return n === 1 ? view({ status: "expired" }) : pendingView();
     });
-    const status = mock(
-      async (): Promise<EpicLoginStatusResult> => ({
-        kind: "view",
-        view: pendingView(),
-      }),
-    );
+    const status = mock(async (): Promise<EpicLoginStatusResult> => ({
+      kind: "view",
+      view: pendingView(),
+    }));
     render(
       <EpicLoginScreen
         onDone={() => {}}
@@ -182,12 +178,10 @@ describe("EpicLoginScreen", () => {
 
   it("polling stops on a terminal status", async () => {
     const start = mock(async () => pendingView());
-    const status = mock(
-      async (): Promise<EpicLoginStatusResult> => ({
-        kind: "view",
-        view: view({ status: "done" }),
-      }),
-    );
+    const status = mock(async (): Promise<EpicLoginStatusResult> => ({
+      kind: "view",
+      view: view({ status: "done" }),
+    }));
     render(
       <EpicLoginScreen
         onDone={() => {}}
@@ -206,12 +200,10 @@ describe("EpicLoginScreen", () => {
 
   it("polling stops on unmount", async () => {
     const start = mock(async () => pendingView());
-    const status = mock(
-      async (): Promise<EpicLoginStatusResult> => ({
-        kind: "view",
-        view: pendingView(),
-      }),
-    );
+    const status = mock(async (): Promise<EpicLoginStatusResult> => ({
+      kind: "view",
+      view: pendingView(),
+    }));
     const { unmount } = render(
       <EpicLoginScreen
         onDone={() => {}}
@@ -231,12 +223,10 @@ describe("EpicLoginScreen", () => {
 
   it("closing (unmounting) while pending/waiting calls cancel", async () => {
     const start = mock(async () => pendingView());
-    const status = mock(
-      async (): Promise<EpicLoginStatusResult> => ({
-        kind: "view",
-        view: pendingView(),
-      }),
-    );
+    const status = mock(async (): Promise<EpicLoginStatusResult> => ({
+      kind: "view",
+      view: pendingView(),
+    }));
     const cancel = mock(() => {});
     const { unmount } = render(
       <EpicLoginScreen
@@ -255,12 +245,10 @@ describe("EpicLoginScreen", () => {
 
   it("closing (unmounting) after done does not call cancel", async () => {
     const start = mock(async () => pendingView());
-    const status = mock(
-      async (): Promise<EpicLoginStatusResult> => ({
-        kind: "view",
-        view: view({ status: "done" }),
-      }),
-    );
+    const status = mock(async (): Promise<EpicLoginStatusResult> => ({
+      kind: "view",
+      view: view({ status: "done" }),
+    }));
     const cancel = mock(() => {});
     const { unmount } = render(
       <EpicLoginScreen
@@ -279,12 +267,10 @@ describe("EpicLoginScreen", () => {
 
   it("done calls onDone exactly once", async () => {
     const start = mock(async () => pendingView());
-    const status = mock(
-      async (): Promise<EpicLoginStatusResult> => ({
-        kind: "view",
-        view: view({ status: "done" }),
-      }),
-    );
+    const status = mock(async (): Promise<EpicLoginStatusResult> => ({
+      kind: "view",
+      view: view({ status: "done" }),
+    }));
     const onDone = mock(() => {});
     render(
       <EpicLoginScreen
@@ -373,9 +359,7 @@ describe("LoginMethods — Epic Games", () => {
       screen.getByRole("button", { name: "Обновить библиотеку" }),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Отключить" })).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: "Переподключить" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Переподключить" })).toBeNull();
   });
 
   it("relink shows reconnect", () => {
@@ -400,9 +384,7 @@ describe("LoginMethods — Epic Games", () => {
         EpicLogin={NoEpicDialog}
       />,
     );
-    expect(
-      screen.getByRole("button", { name: "Переподключить" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Переподключить" })).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Обновить библиотеку" }),
     ).toBeNull();

@@ -123,12 +123,7 @@ export const cancelInstall = (
       .set({
         cancelRequestedAt: sql`coalesce(${installJobs.cancelRequestedAt}, ${now.toISOString()}::timestamptz)`,
       })
-      .where(
-        and(
-          eq(installJobs.id, jobId),
-          isActiveInstallJob,
-        ),
-      )
+      .where(and(eq(installJobs.id, jobId), isActiveInstallJob))
       .returning({ id: installJobs.id });
     return updated.length > 0;
   }).pipe(Effect.orDie);

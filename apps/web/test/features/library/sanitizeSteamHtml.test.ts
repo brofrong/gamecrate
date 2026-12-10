@@ -1,7 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-  sanitizeSteamHtml,
-} from "../../../src/features/library/sanitizeSteamHtml";
+import { sanitizeSteamHtml } from "../../../src/features/library/sanitizeSteamHtml";
 
 describe("sanitizeSteamHtml", () => {
   it("keeps allowed tags and strips attributes", () => {

@@ -57,7 +57,13 @@ export const cloudServerStates = [
 ] as const;
 
 /** Чем закончилась игра (`GameEnd`, `session_metrics.game_end`). */
-export const gameEnds = ["quit", "crash", "error", "stopped", "unknown"] as const;
+export const gameEnds = [
+  "quit",
+  "crash",
+  "error",
+  "stopped",
+  "unknown",
+] as const;
 
 /** Состояния попытки привязки Epic (`EpicLoginStatus`, `epic_logins.state`). */
 export const epicLoginStates = [

@@ -21,10 +21,13 @@ const { TechFlow, nudgeAwayFromCursor, anchorsFor, drawTechFlow, gamepadPose } =
 const { Hud } = await import("../../../src/features/landing/Hud");
 type HudHandle = import("../../../src/features/landing/Hud").HudHandle;
 const { HowItWorks } = await import("../../../src/features/landing/HowItWorks");
-const { Plans, formatRub } = await import("../../../src/features/landing/Plans");
+const { Plans, formatRub } =
+  await import("../../../src/features/landing/Plans");
 const { FaqChat } = await import("../../../src/features/landing/FaqChat");
-const { Achievements } = await import("../../../src/features/landing/Achievements");
-const { StreamVideo } = await import("../../../src/features/landing/StreamVideo");
+const { Achievements } =
+  await import("../../../src/features/landing/Achievements");
+const { StreamVideo } =
+  await import("../../../src/features/landing/StreamVideo");
 const {
   achievements,
   faq,

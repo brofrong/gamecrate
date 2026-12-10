@@ -69,15 +69,14 @@ export const gameDetails = pgTable("game_details", {
   achievementsTotal: integer("achievements_total").notNull().default(0),
   screenshots:
     jsonb("screenshots").$type<Array<{ thumb: string; full: string }>>(),
-  movies:
-    jsonb("movies").$type<
-      Array<{
-        name: string;
-        thumbnail: string;
-        hls: string;
-        highlight: boolean;
-      }>
-    >(),
+  movies: jsonb("movies").$type<
+    Array<{
+      name: string;
+      thumbnail: string;
+      hls: string;
+      highlight: boolean;
+    }>
+  >(),
   achievementsFetchedAt: timestamptz("achievements_fetched_at"),
 });
 

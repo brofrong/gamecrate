@@ -2,11 +2,7 @@
 // как `game: AdminGame` — структурно содержит все его поля.
 import type { AdminGame } from "@cg/rpc";
 import { Button } from "@/shared/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/shared/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
 /**
  * `deleting` — текст «Удаляется…» вместо кнопки; при активной сессии или установке

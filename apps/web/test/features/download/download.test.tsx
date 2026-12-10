@@ -3,10 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { DownloadLink } from "../../../src/features/download/DownloadLink";
 import { LandingFooter } from "../../../src/features/landing/LandingFooter";
-import {
-  DownloadContent,
-  DownloadPage,
-} from "../../../src/routes/download";
+import { DownloadContent, DownloadPage } from "../../../src/routes/download";
 import { detectOs } from "../../../src/features/download/detectOs";
 import {
   parseRelease,
@@ -54,7 +51,10 @@ describe("detectOs", () => {
       detectOs({ userAgent: "", userAgentData: { platform: "Linux" } }),
     ).toBe("linux");
     expect(
-      detectOs({ userAgent: ua.windows, userAgentData: { platform: "Android" } }),
+      detectOs({
+        userAgent: ua.windows,
+        userAgentData: { platform: "Android" },
+      }),
     ).toBeNull();
   });
 
@@ -89,14 +89,29 @@ const manifest = {
   notes: "Первая версия",
   pub_date: "2026-11-16T12:00:00Z",
   platforms: {
-    "darwin-aarch64": { signature: "s", url: "/download/desktop/0.1.0/m.app.tar.gz" },
-    "darwin-x86_64": { signature: "s", url: "/download/desktop/0.1.0/m.app.tar.gz" },
-    "windows-x86_64": { signature: "s", url: "/download/desktop/0.1.0/w-setup.exe" },
-    "linux-x86_64": { signature: "s", url: "/download/desktop/0.1.0/l.AppImage" },
+    "darwin-aarch64": {
+      signature: "s",
+      url: "/download/desktop/0.1.0/m.app.tar.gz",
+    },
+    "darwin-x86_64": {
+      signature: "s",
+      url: "/download/desktop/0.1.0/m.app.tar.gz",
+    },
+    "windows-x86_64": {
+      signature: "s",
+      url: "/download/desktop/0.1.0/w-setup.exe",
+    },
+    "linux-x86_64": {
+      signature: "s",
+      url: "/download/desktop/0.1.0/l.AppImage",
+    },
   },
   downloads: {
     macos: { url: "/download/desktop/0.1.0/m.dmg", size: 95 * 1024 * 1024 },
-    windows: { url: "/download/desktop/0.1.0/w-setup.exe", size: 80 * 1024 * 1024 },
+    windows: {
+      url: "/download/desktop/0.1.0/w-setup.exe",
+      size: 80 * 1024 * 1024,
+    },
   },
 };
 
@@ -134,18 +149,25 @@ describe("parseRelease", () => {
         platforms: {},
         downloads: {
           windows: { url: "javascript:alert(1)" },
-          linux: { url: "https://game.brofrong.ru/download/desktop/1.0.0/l.AppImage" },
+          linux: {
+            url: "https://game.brofrong.ru/download/desktop/1.0.0/l.AppImage",
+          },
         },
       })?.downloads,
     ).toEqual({
-      linux: { url: "https://game.brofrong.ru/download/desktop/1.0.0/l.AppImage" },
+      linux: {
+        url: "https://game.brofrong.ru/download/desktop/1.0.0/l.AppImage",
+      },
     });
   });
 });
 
 const release = parseRelease(manifest) as Release;
 
-const renderContent = (state: Parameters<typeof DownloadContent>[0]["state"], os: "windows" | "macos" | "linux" | null) =>
+const renderContent = (
+  state: Parameters<typeof DownloadContent>[0]["state"],
+  os: "windows" | "macos" | "linux" | null,
+) =>
   render(
     <RouterProvider
       router={testRouter(<DownloadContent state={state} os={os} />)}
@@ -158,7 +180,9 @@ describe("DownloadContent", () => {
     const main = await screen.findByRole("link", {
       name: /Скачать для Windows/,
     });
-    expect(main.getAttribute("href")).toBe("/download/desktop/0.1.0/w-setup.exe");
+    expect(main.getAttribute("href")).toBe(
+      "/download/desktop/0.1.0/w-setup.exe",
+    );
     expect(main.textContent).toContain("80 МБ");
     expect(screen.getByText(/Версия 0\.1\.0/)).toBeTruthy();
     const others = screen.getByRole("group", { name: "Другие системы" });
@@ -181,8 +205,12 @@ describe("DownloadContent", () => {
     expect(
       await screen.findByRole("link", { name: /Скачать для Windows/ }),
     ).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Скачать для macOS/ })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Скачать для Linux/ })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /Скачать для macOS/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /Скачать для Linux/ }),
+    ).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Другие системы" })).toBeNull();
   });
 
@@ -190,11 +218,16 @@ describe("DownloadContent", () => {
     const partial = parseRelease({
       version: "0.2.0",
       platforms: {
-        "windows-x86_64": { signature: "s", url: "/download/desktop/0.2.0/w-setup.exe" },
+        "windows-x86_64": {
+          signature: "s",
+          url: "/download/desktop/0.2.0/w-setup.exe",
+        },
       },
     }) as Release;
     renderContent({ kind: "ready", release: partial }, "linux");
-    expect(screen.queryByRole("link", { name: /Скачать для Linux/ })).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: /Скачать для Linux/ }),
+    ).toBeNull();
     expect(
       await screen.findByRole("link", { name: /Скачать для Windows/ }),
     ).toBeTruthy();
@@ -207,7 +240,9 @@ describe("DownloadContent", () => {
     expect(screen.getByText(/Подробнее/).textContent).toContain(
       "Выполнить в любом случае",
     );
-    expect(screen.getByText(/правой кнопкой/i).textContent).toContain("Открыть");
+    expect(screen.getByText(/правой кнопкой/i).textContent).toContain(
+      "Открыть",
+    );
     expect(screen.getByText(/chmod \+x/)).toBeTruthy();
   });
 
@@ -231,10 +266,12 @@ describe("DownloadPage", () => {
   afterEach(() => fetchSpy.mockReset());
 
   it("читает /download/desktop/latest.json и показывает версию", async () => {
-    fetchSpy.mockImplementation((async () =>
-      new Response(JSON.stringify(manifest), {
-        headers: { "content-type": "application/json" },
-      })) as unknown as typeof fetch);
+    fetchSpy.mockImplementation(
+      (async () =>
+        new Response(JSON.stringify(manifest), {
+          headers: { "content-type": "application/json" },
+        })) as unknown as typeof fetch,
+    );
     render(<RouterProvider router={testRouter(<DownloadPage />)} />);
     expect(await screen.findByText(/Версия 0\.1\.0/)).toBeTruthy();
     const url = String(fetchSpy.mock.calls[0]?.[0]);
@@ -242,8 +279,10 @@ describe("DownloadPage", () => {
   });
 
   it("404 от сервера — «Скоро»", async () => {
-    fetchSpy.mockImplementation((async () =>
-      new Response("Not found", { status: 404 })) as unknown as typeof fetch);
+    fetchSpy.mockImplementation(
+      (async () =>
+        new Response("Not found", { status: 404 })) as unknown as typeof fetch,
+    );
     render(<RouterProvider router={testRouter(<DownloadPage />)} />);
     expect(await screen.findByText("Скоро")).toBeTruthy();
   });
@@ -252,12 +291,15 @@ describe("DownloadPage", () => {
     fetchSpy.mockImplementation((async () => {
       throw new TypeError("Failed to fetch");
     }) as unknown as typeof fetch);
-    const first = render(<RouterProvider router={testRouter(<DownloadPage />)} />);
+    const first = render(
+      <RouterProvider router={testRouter(<DownloadPage />)} />,
+    );
     expect(await screen.findByText("Скоро")).toBeTruthy();
     first.unmount();
 
-    fetchSpy.mockImplementation((async () =>
-      new Response("<html>spa</html>")) as unknown as typeof fetch);
+    fetchSpy.mockImplementation(
+      (async () => new Response("<html>spa</html>")) as unknown as typeof fetch,
+    );
     render(<RouterProvider router={testRouter(<DownloadPage />)} />);
     await waitFor(() => expect(screen.getByText("Скоро")).toBeTruthy());
   });
@@ -270,7 +312,9 @@ describe("ссылка «Скачать приложение»", () => {
 
   it("в браузере ведёт на /download", async () => {
     render(<RouterProvider router={testRouter(<DownloadLink />)} />);
-    const link = await screen.findByRole("link", { name: "Скачать приложение" });
+    const link = await screen.findByRole("link", {
+      name: "Скачать приложение",
+    });
     expect(link.getAttribute("href")).toBe("/download");
   });
 
@@ -278,13 +322,17 @@ describe("ссылка «Скачать приложение»", () => {
     Object.assign(window, { __TAURI_INTERNALS__: { invoke: async () => {} } });
     render(<RouterProvider router={testRouter(<DownloadLink />)} />);
     await waitFor(() =>
-      expect(screen.queryByRole("link", { name: "Скачать приложение" })).toBeNull(),
+      expect(
+        screen.queryByRole("link", { name: "Скачать приложение" }),
+      ).toBeNull(),
     );
   });
 
   it("есть в подвале лендинга", async () => {
     render(<RouterProvider router={testRouter(<LandingFooter />)} />);
-    const link = await screen.findByRole("link", { name: "Скачать приложение" });
+    const link = await screen.findByRole("link", {
+      name: "Скачать приложение",
+    });
     expect(link.getAttribute("href")).toBe("/download");
   });
 
@@ -292,6 +340,8 @@ describe("ссылка «Скачать приложение»", () => {
     Object.assign(window, { __TAURI_INTERNALS__: { invoke: async () => {} } });
     render(<RouterProvider router={testRouter(<LandingFooter />)} />);
     await screen.findByText(/торговой маркой Valve/);
-    expect(screen.queryByRole("link", { name: "Скачать приложение" })).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "Скачать приложение" }),
+    ).toBeNull();
   });
 });

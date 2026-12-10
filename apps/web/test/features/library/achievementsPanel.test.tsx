@@ -1,9 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { GameAchievements } from "@cg/rpc";
 import { fireEvent, render, screen } from "@testing-library/react";
-import {
-  AchievementsPanel,
-} from "../../../src/features/library/game/AchievementsPanel";
+import { AchievementsPanel } from "../../../src/features/library/game/AchievementsPanel";
 
 const unlocked = (n: number, name = `Открытое ${n}`) => ({
   apiName: `U${n}`,

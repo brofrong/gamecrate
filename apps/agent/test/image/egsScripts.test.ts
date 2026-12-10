@@ -27,10 +27,22 @@ import { join } from "node:path";
  * Фейковые `legendary` и `proton` — на отдельных путях (CG_EGS_LEGENDARY/CG_EGS_PROTON), как в
  * cgLaunch.test.ts: дописывают свой argv в общий журнал (LOG).
  */
-const launchScript = join(import.meta.dir, "../../../../images/session/cg-egs-launch");
-const installScript = join(import.meta.dir, "../../../../images/session/cg-egs-install");
-const closeScript = join(import.meta.dir, "../../../../images/session/cg-egs-close");
-const metaScript = join(import.meta.dir, "../../../../images/session/cg-egs-meta");
+const launchScript = join(
+  import.meta.dir,
+  "../../../../images/session/cg-egs-launch",
+);
+const installScript = join(
+  import.meta.dir,
+  "../../../../images/session/cg-egs-install",
+);
+const closeScript = join(
+  import.meta.dir,
+  "../../../../images/session/cg-egs-close",
+);
+const metaScript = join(
+  import.meta.dir,
+  "../../../../images/session/cg-egs-meta",
+);
 const scriptsDir = join(import.meta.dir, "../../../../images/session");
 
 const APP = "Hazelnut";
@@ -236,14 +248,20 @@ describe("cg-egs-launch", () => {
     const lines = journal();
     expect(lines[0]).toBe("auth --token CODE stage=prepare");
     expect(lines[1]).toMatch(/^waitforexitandrun regedit \/S /);
-    expect(lines[2]).toBe(`launch ${APP} --json --skip-version-check stage=loading`);
-    expect(lines[3]).toBe(`waitforexitandrun ${game}/Game.exe --arg1 -epicapp=X`);
+    expect(lines[2]).toBe(
+      `launch ${APP} --json --skip-version-check stage=loading`,
+    );
+    expect(lines[3]).toBe(
+      `waitforexitandrun ${game}/Game.exe --arg1 -epicapp=X`,
+    );
 
     expect(existsSync(codeFile)).toBe(false);
 
     // Заголовок — первая строка файла, иначе `regedit /S` молча его отвергает (см. ниже).
     const regContent = readFileSync(regCopy, "utf8");
-    expect(regContent.split("\n")[0]).toBe("Windows Registry Editor Version 5.00");
+    expect(regContent.split("\n")[0]).toBe(
+      "Windows Registry Editor Version 5.00",
+    );
     expect(regContent).toContain('"Default"="1920x1080"');
 
     // Временный .reg удалён после запуска regedit, не оставлен в /tmp.
@@ -261,7 +279,9 @@ describe("cg-egs-launch", () => {
     );
 
     const lines = journal();
-    expect(lines[3]).toBe(`waitforexitandrun ${game}/Game.exe --arg1 -epicapp=X`);
+    expect(lines[3]).toBe(
+      `waitforexitandrun ${game}/Game.exe --arg1 -epicapp=X`,
+    );
   });
 
   it("merges legendary's --json environment with the compat variables before running the game", () => {
@@ -272,8 +292,12 @@ describe("cg-egs-launch", () => {
     const env = parseEnvFile(envFile);
     expect(env.GAMEID).toBe("umu-0");
     expect(env.STORE).toBe("egs");
-    expect(env.STEAM_COMPAT_DATA_PATH).toBe(`${steamapps}/compatdata/1800000001`);
-    expect(env.STEAM_COMPAT_CLIENT_INSTALL_PATH).toBe(`${home}/.local/share/Steam`);
+    expect(env.STEAM_COMPAT_DATA_PATH).toBe(
+      `${steamapps}/compatdata/1800000001`,
+    );
+    expect(env.STEAM_COMPAT_CLIENT_INSTALL_PATH).toBe(
+      `${home}/.local/share/Steam`,
+    );
     expect(env.STEAM_COMPAT_INSTALL_PATH).toBe(`${steamapps}/egs/${APP}`);
     expect(existsSync(env.STEAM_COMPAT_DATA_PATH!)).toBe(true);
     // Из JSON-плана launch-plan — слито поверх окружения, а не потеряно.
@@ -313,7 +337,9 @@ describe("cg-egs-launch", () => {
     expect(result.exitCode).toBe(0);
 
     const lines = journal();
-    const gameLineIndex = lines.findIndex((l) => l.startsWith(`waitforexitandrun ${game}/`));
+    const gameLineIndex = lines.findIndex((l) =>
+      l.startsWith(`waitforexitandrun ${game}/`),
+    );
     const logoutLineIndex = lines.indexOf("logout");
     expect(gameLineIndex).toBeGreaterThanOrEqual(0);
     expect(logoutLineIndex).toBeGreaterThan(gameLineIndex);
@@ -350,7 +376,9 @@ describe("cg-egs-install", () => {
   it("retries after a failed attempt (resume file, no installed.json entry) and prints CG-EGS-DONE", () => {
     const result = install({ FAKE_SUCCEED_AT: "2" });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toContain(`CG-EGS-DONE version=1.2.3 size=555`);
+    expect(result.stdout.toString()).toContain(
+      `CG-EGS-DONE version=1.2.3 size=555`,
+    );
 
     const installLines = journal().filter((l) => l.startsWith("install "));
     expect(installLines).toHaveLength(2);
@@ -407,19 +435,26 @@ describe("cg-egs-install", () => {
     expect(result.exitCode).toBe(0);
 
     const updateLines = journal().filter((l) => l.startsWith("update "));
-    expect(updateLines).toEqual([`update ${APP} -y --max-shared-memory 1024 --max-workers 8`]);
+    expect(updateLines).toEqual([
+      `update ${APP} -y --max-shared-memory 1024 --max-workers 8`,
+    ]);
 
     const seen = journal().find((l) => l.startsWith("update-saw: "));
     expect(seen).toBeDefined();
     const installedBefore = JSON.parse(seen!.slice("update-saw: ".length));
     expect(installedBefore[APP].install_path).toBe(join(installDir, APP));
     // Манифест долетел в конфиг Legendary ДО вызова update — иначе update перекачал бы игру с нуля.
-    expect(existsSync(join(config, "manifests", `${APP}_1.0.0.manifest`))).toBe(true);
+    expect(existsSync(join(config, "manifests", `${APP}_1.0.0.manifest`))).toBe(
+      true,
+    );
 
     // После успеха cg-egs-meta save унёс манифест обратно в .cg-egs — в обе стороны.
-    expect(readFileSync(join(savedDir, "manifests", `${APP}_1.0.0.manifest`), "utf8")).toBe(
-      "OLD-MANIFEST",
-    );
+    expect(
+      readFileSync(
+        join(savedDir, "manifests", `${APP}_1.0.0.manifest`),
+        "utf8",
+      ),
+    ).toBe("OLD-MANIFEST");
   });
 
   it("update mode: legendary saying it's already up to date (same version) still counts as success", () => {
@@ -433,11 +468,16 @@ describe("cg-egs-install", () => {
 
     const result = install({ CG_EGS_MODE: "update", FAKE_UP_TO_DATE: "1" });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toContain("CG-EGS-DONE version=1.0.0 size=100");
+    expect(result.stdout.toString()).toContain(
+      "CG-EGS-DONE version=1.0.0 size=100",
+    );
   });
 
   it("update mode: a failed launch-config stops the script before calling legendary", () => {
-    const result = install({ CG_EGS_MODE: "update", FAKE_LAUNCH_CONFIG_FAIL: "1" });
+    const result = install({
+      CG_EGS_MODE: "update",
+      FAKE_LAUNCH_CONFIG_FAIL: "1",
+    });
     expect(result.exitCode).toBe(1);
     expect(journal().filter((l) => l.startsWith("update "))).toHaveLength(0);
   });
@@ -461,7 +501,9 @@ describe("cg-egs-close", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    expect(journal()).toEqual([`-k WINEPREFIX=${steamapps}/compatdata/1800000001/pfx`]);
+    expect(journal()).toEqual([
+      `-k WINEPREFIX=${steamapps}/compatdata/1800000001/pfx`,
+    ]);
   });
 });
 
@@ -481,10 +523,19 @@ describe("cg-egs-meta", () => {
         },
       }),
     );
-    writeFileSync(join(config1, "metadata", `${APP}.json`), JSON.stringify({ foo: "bar" }));
-    writeFileSync(join(config1, "manifests", `${APP}_1.0.0.manifest`), "MANIFEST-BYTES");
+    writeFileSync(
+      join(config1, "metadata", `${APP}.json`),
+      JSON.stringify({ foo: "bar" }),
+    );
+    writeFileSync(
+      join(config1, "manifests", `${APP}_1.0.0.manifest`),
+      "MANIFEST-BYTES",
+    );
     // Манифест другого приложения не должен попасть в выборку по шаблону <app>*.manifest.
-    writeFileSync(join(config1, "manifests", "OtherGame_1.0.0.manifest"), "OTHER");
+    writeFileSync(
+      join(config1, "manifests", "OtherGame_1.0.0.manifest"),
+      "OTHER",
+    );
 
     const game1 = join(steamapps, "egs", APP);
     const dest = join(game1, ".cg-egs");
@@ -492,36 +543,60 @@ describe("cg-egs-meta", () => {
     const save = Bun.spawnSync([metaScript, "save", config1, APP, dest]);
     expect(save.exitCode).toBe(0);
     expect(save.stdout.toString().trim()).toBe("version=1.0.0 size=1000");
-    expect(JSON.parse(readFileSync(join(dest, "installed.json"), "utf8")).install_path).toBe(
-      "/install/Hazelnut",
-    );
-    expect(JSON.parse(readFileSync(join(dest, "metadata.json"), "utf8"))).toEqual({ foo: "bar" });
-    expect(readFileSync(join(dest, "manifests", `${APP}_1.0.0.manifest`), "utf8")).toBe(
-      "MANIFEST-BYTES",
-    );
-    expect(existsSync(join(dest, "manifests", "OtherGame_1.0.0.manifest"))).toBe(false);
+    expect(
+      JSON.parse(readFileSync(join(dest, "installed.json"), "utf8"))
+        .install_path,
+    ).toBe("/install/Hazelnut");
+    expect(
+      JSON.parse(readFileSync(join(dest, "metadata.json"), "utf8")),
+    ).toEqual({ foo: "bar" });
+    expect(
+      readFileSync(join(dest, "manifests", `${APP}_1.0.0.manifest`), "utf8"),
+    ).toBe("MANIFEST-BYTES");
+    expect(
+      existsSync(join(dest, "manifests", "OtherGame_1.0.0.manifest")),
+    ).toBe(false);
 
     const config2 = join(dir, "config2");
-    const launchConfig = Bun.spawnSync([metaScript, "launch-config", game1, config2]);
+    const launchConfig = Bun.spawnSync([
+      metaScript,
+      "launch-config",
+      game1,
+      config2,
+    ]);
     expect(launchConfig.exitCode).toBe(0);
 
-    const installed2 = JSON.parse(readFileSync(join(config2, "installed.json"), "utf8"));
+    const installed2 = JSON.parse(
+      readFileSync(join(config2, "installed.json"), "utf8"),
+    );
     expect(installed2[APP].install_path).toBe(game1);
     expect(installed2[APP].version).toBe("1.0.0");
-    expect(JSON.parse(readFileSync(join(config2, "metadata", `${APP}.json`), "utf8"))).toEqual({
+    expect(
+      JSON.parse(
+        readFileSync(join(config2, "metadata", `${APP}.json`), "utf8"),
+      ),
+    ).toEqual({
       foo: "bar",
     });
-    expect(readFileSync(join(config2, "manifests", `${APP}_1.0.0.manifest`), "utf8")).toBe(
-      "MANIFEST-BYTES",
-    );
+    expect(
+      readFileSync(join(config2, "manifests", `${APP}_1.0.0.manifest`), "utf8"),
+    ).toBe("MANIFEST-BYTES");
   });
 
   it("installed-version prints the version when installed with no resume file", () => {
     const config1 = join(dir, "config-iv-ok");
     mkdirSync(config1, { recursive: true });
-    writeFileSync(join(config1, "installed.json"), JSON.stringify({ [APP]: { version: "2.0.0" } }));
+    writeFileSync(
+      join(config1, "installed.json"),
+      JSON.stringify({ [APP]: { version: "2.0.0" } }),
+    );
 
-    const result = Bun.spawnSync([metaScript, "installed-version", config1, APP]);
+    const result = Bun.spawnSync([
+      metaScript,
+      "installed-version",
+      config1,
+      APP,
+    ]);
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString().trim()).toBe("2.0.0");
   });
@@ -529,10 +604,18 @@ describe("cg-egs-meta", () => {
   it("installed-version fails when a resume file exists, even if installed.json has an entry", () => {
     const config1 = join(dir, "config-iv-resume");
     mkdirSync(join(config1, "tmp"), { recursive: true });
-    writeFileSync(join(config1, "installed.json"), JSON.stringify({ [APP]: { version: "2.0.0" } }));
+    writeFileSync(
+      join(config1, "installed.json"),
+      JSON.stringify({ [APP]: { version: "2.0.0" } }),
+    );
     writeFileSync(join(config1, "tmp", `${APP}.resume`), "");
 
-    const result = Bun.spawnSync([metaScript, "installed-version", config1, APP]);
+    const result = Bun.spawnSync([
+      metaScript,
+      "installed-version",
+      config1,
+      APP,
+    ]);
     expect(result.exitCode).toBe(1);
     expect(result.stdout.toString()).toBe("");
   });
@@ -542,7 +625,12 @@ describe("cg-egs-meta", () => {
     mkdirSync(config1, { recursive: true });
     writeFileSync(join(config1, "installed.json"), JSON.stringify({}));
 
-    const result = Bun.spawnSync([metaScript, "installed-version", config1, APP]);
+    const result = Bun.spawnSync([
+      metaScript,
+      "installed-version",
+      config1,
+      APP,
+    ]);
     expect(result.exitCode).toBe(1);
   });
 
@@ -570,7 +658,9 @@ describe("cg-egs-meta", () => {
     ]);
     expect(result.exitCode).toBe(0);
 
-    const argv = readFileSync(join(planDir, "argv"), "utf8").split("\0").filter(Boolean);
+    const argv = readFileSync(join(planDir, "argv"), "utf8")
+      .split("\0")
+      .filter(Boolean);
     expect(argv).toEqual([
       "/opt/ge-proton/proton",
       "waitforexitandrun",
@@ -580,7 +670,9 @@ describe("cg-egs-meta", () => {
       "-epicenv=Prod",
     ]);
 
-    const envLines = readFileSync(join(planDir, "env"), "utf8").split("\0").filter(Boolean);
+    const envLines = readFileSync(join(planDir, "env"), "utf8")
+      .split("\0")
+      .filter(Boolean);
     expect(envLines.sort()).toEqual(["BAZ=1", "FOO=bar"]);
 
     expect(readFileSync(join(planDir, "cwd"), "utf8")).toBe("/games/Hazelnut");

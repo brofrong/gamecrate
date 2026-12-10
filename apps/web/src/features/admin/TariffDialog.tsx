@@ -164,7 +164,9 @@ export function TariffDialog({
         : await update(adminUpdateTariffArgs(tariff.id, input));
     setSaving(false);
     if (Exit.isFailure(exit)) {
-      setError("Не удалось сохранить тариф. Сервер отклонил значения или недоступен.");
+      setError(
+        "Не удалось сохранить тариф. Сервер отклонил значения или недоступен.",
+      );
     } else if (exit.value !== "ok") {
       setError(errorText(exit.value));
     } else {
@@ -245,7 +247,10 @@ export function TariffDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="tariff-session-minutes" className="text-sm font-medium">
+              <label
+                htmlFor="tariff-session-minutes"
+                className="text-sm font-medium"
+              >
                 Максимальная длина сессии, мин
               </label>
               <input
@@ -260,7 +265,10 @@ export function TariffDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="tariff-resolution" className="text-sm font-medium">
+              <label
+                htmlFor="tariff-resolution"
+                className="text-sm font-medium"
+              >
                 Максимальное разрешение
               </label>
               <select

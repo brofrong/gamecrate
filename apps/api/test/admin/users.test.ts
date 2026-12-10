@@ -291,7 +291,13 @@ describe("admin.users.setRole", () => {
           role: "admin",
         });
 
-        return { ok, self, notFound, roleAfterOk: rowAfterOk?.role, roleAfterSelf: rowAfterSelf?.role };
+        return {
+          ok,
+          self,
+          notFound,
+          roleAfterOk: rowAfterOk?.role,
+          roleAfterSelf: rowAfterSelf?.role,
+        };
       }),
     );
     expect(result.ok).toBe("ok");
@@ -381,7 +387,6 @@ describe("admin.users.setBlocked", () => {
 
 describe("admin.users.resetSteamLogin", () => {
   it("marks the user", async () => {
-    const now = new Date();
     const result = await run(
       Effect.gen(function* () {
         const db = yield* Db;

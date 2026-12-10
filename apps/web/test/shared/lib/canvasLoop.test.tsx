@@ -1,7 +1,10 @@
 import { describe, expect, it, mock } from "bun:test";
 import { render, waitFor } from "@testing-library/react";
 import { useRef } from "react";
-import { type DrawFrame, useCanvasLoop } from "../../../src/shared/lib/useCanvasLoop";
+import {
+  type DrawFrame,
+  useCanvasLoop,
+} from "../../../src/shared/lib/useCanvasLoop";
 
 const stubMotion = (reduced: boolean) => {
   window.matchMedia = (() => ({

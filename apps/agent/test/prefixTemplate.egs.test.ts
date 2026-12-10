@@ -97,10 +97,7 @@ describe("egsTemplateBuildSpec", () => {
 
   it("EGS_PROTON_BUILD matches ARG GE_PROTON in images/session/Dockerfile", () => {
     const dockerfile = readFileSync(
-      new URL(
-        "../../../images/session/Dockerfile",
-        import.meta.url,
-      ),
+      new URL("../../../images/session/Dockerfile", import.meta.url),
       "utf8",
     );
     const match = /^ARG GE_PROTON=(\S+)/m.exec(dockerfile);
@@ -320,9 +317,15 @@ describe("PrefixTemplates.ensure for an EGS game", () => {
       {
         logs,
         setup: (fake) =>
-          write(egsGameDir({ libraryDir: fake.state.libraryDir } as AgentConfigValues, APP_NAME), {
-            [EGS_APP_FILE]: egsAppRecord(APP, APP_NAME, "1.0.0"),
-          }),
+          write(
+            egsGameDir(
+              { libraryDir: fake.state.libraryDir } as AgentConfigValues,
+              APP_NAME,
+            ),
+            {
+              [EGS_APP_FILE]: egsAppRecord(APP, APP_NAME, "1.0.0"),
+            },
+          ),
       },
     );
   });
@@ -352,9 +355,15 @@ describe("PrefixTemplates.ensure for an EGS game", () => {
         setup: (fake) => {
           fake.state.helperExit = 1;
           fake.state.helperOutput = `${lines.join("\n")}\n`;
-          write(egsGameDir({ libraryDir: fake.state.libraryDir } as AgentConfigValues, APP_NAME), {
-            [EGS_APP_FILE]: egsAppRecord(APP, APP_NAME, "1.0.0"),
-          });
+          write(
+            egsGameDir(
+              { libraryDir: fake.state.libraryDir } as AgentConfigValues,
+              APP_NAME,
+            ),
+            {
+              [EGS_APP_FILE]: egsAppRecord(APP, APP_NAME, "1.0.0"),
+            },
+          );
         },
       },
     );

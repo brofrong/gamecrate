@@ -17,7 +17,11 @@ import { ingestAgentLogs } from "./logs/ingest";
 import * as SessionRepo from "./sessions/SessionRepo";
 import { SteamLoginSeeds } from "./steamLogin/SteamLoginSeeds";
 import { TunnelRoute } from "./agents/Tunnels";
-import { bearerToken, WorkerAuth, type WorkerAuthShape } from "./agents/WorkerAuth";
+import {
+  bearerToken,
+  WorkerAuth,
+  type WorkerAuthShape,
+} from "./agents/WorkerAuth";
 
 /**
  * Healthcheck Docker стучится сюда каждые несколько секунд: без строки «Sent HTTP response»,

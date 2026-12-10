@@ -189,7 +189,10 @@ export const sessionLimit = (
     const sessionRemainingMs = maxSessionMinutes * 60_000 - usedMs;
 
     if (balance.remainingMs === null) {
-      return { remainingMs: sessionRemainingMs, reason: "session_length" as const };
+      return {
+        remainingMs: sessionRemainingMs,
+        reason: "session_length" as const,
+      };
     }
     return sessionRemainingMs < balance.remainingMs
       ? { remainingMs: sessionRemainingMs, reason: "session_length" as const }

@@ -233,7 +233,8 @@ const advance = (ctx: TickContext, row: CloudRow) =>
         const osServerId = row.osServerId;
         const timeoutMs = settings.activeTimeoutMinutes * 60_000;
         const timedOut = now.getTime() - row.createdAt.getTime() > timeoutMs;
-        // Асинхронные сбои создания — та же нарастающая пауза, что и сбой при заказе (`failCreating`).
+        // Асинхронные сбои создания — та же нарастающая пауза, что и сбой при заказе
+        // (`failCreating`).
         const found = yield* selectel.getServer(osServerId);
         if (found._tag === "None")
           return yield* failCreating(
@@ -263,8 +264,9 @@ const advance = (ctx: TickContext, row: CloudRow) =>
               "api",
             );
           const fipId = row.floatingIpId;
-          // Связать FIP и пометить диски пробуем и после таймаута: сервер может быть медленным, но рабочим.
-          // Шаг упал после таймаута — `failed` с его ошибкой, до таймаута — повтор через `contained`.
+          // Связать FIP и пометить диски пробуем и после таймаута: сервер может быть медленным, но
+          // рабочим. Шаг упал после таймаута — `failed` с его ошибкой, до таймаута — повтор через
+          // `contained`.
           const step = Effect.gen(function* () {
             yield* selectel.associateFloatingIp(fipId, osServerId);
             for (const volumeId of server.volumeIds)
@@ -283,7 +285,8 @@ const advance = (ctx: TickContext, row: CloudRow) =>
           });
           yield* step.pipe(
             Effect.catch((error) => {
-              // Фатальные ошибки Selectel (`auth`, `notConfigured`) — наружу: `contained` завершает тик.
+              // Фатальные ошибки Selectel (`auth`, `notConfigured`) — наружу: `contained` завершает
+              // тик.
               if (error instanceof SelectelError && isFatal(error))
                 return Effect.fail(error);
               if (timedOut)
@@ -313,8 +316,8 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             .from(workers)
             .where(eq(workers.id, row.workerId!));
           if (hasSteamClient(worker?.versions ?? null)) {
-            // Отметки `consoleReadAt`/`consoleDoneAt`: строки `cg-net …` netProbe печатает уже после
-            // этого перехода, их дочитывает `case "ready"` ниже по этим меткам.
+            // Отметки `consoleReadAt`/`consoleDoneAt`: строки `cg-net …` netProbe печатает уже
+            // после этого перехода, их дочитывает `case "ready"` ниже по этим меткам.
             let consoleReadAt: Date | null = null;
             let consoleDoneAt: Date | null = null;
             if (row.osServerId !== null) {
@@ -324,7 +327,12 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             }
             yield* db
               .update(cloudServers)
-              .set({ state: "ready", readyAt: now, consoleReadAt, consoleDoneAt })
+              .set({
+                state: "ready",
+                readyAt: now,
+                consoleReadAt,
+                consoleDoneAt,
+              })
               .where(eq(cloudServers.id, row.id));
             // Сервер поднялся — пауза и счёт ошибок подряд сбрасываются.
             ctx.status.createFailures = 0;
@@ -332,7 +340,8 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             ctx.status.error = null;
             ctx.status.errorKind = null;
             const bootSeconds = Math.round(
-              (now.getTime() - (row.activeAt ?? row.createdAt).getTime()) / 1000,
+              (now.getTime() - (row.activeAt ?? row.createdAt).getTime()) /
+                1000,
             );
             yield* Effect.logInfo("Cloud server ready", {
               name: row.name,
@@ -360,9 +369,9 @@ const advance = (ctx: TickContext, row: CloudRow) =>
       case "ready": {
         if (row.workerId === null) return;
         if (hub.connected().has(row.workerId)) {
-          // Строки `cg-net …` сетевой пробы печатаются уже после `ready` — дочитываем консоль до маркера
-          // `cg-net done`, не чаще раза в 30 с и не дольше 10 мин от `readyAt` (дальше install.sh давно
-          // закончился).
+          // Строки `cg-net …` сетевой пробы печатаются уже после `ready` — дочитываем консоль до
+          // маркера `cg-net done`, не чаще раза в 30 с и не дольше 10 мин от `readyAt` (дальше
+          // install.sh давно закончился).
           if (
             row.readyAt !== null &&
             row.consoleDoneAt === null &&
@@ -385,7 +394,8 @@ const advance = (ctx: TickContext, row: CloudRow) =>
         }
         // Агент готового сервера пропал: места он не даёт, а платим за него. Был на связи недавно —
         // ждём переподключения; дольше ожидания агента — `failed` и пауза. После рестарта
-        // оркестратора метки не обновлены — до `startedAt + enrollTimeout` сервер не считаем упавшим.
+        // оркестратора метки не обновлены — до `startedAt + enrollTimeout` сервер не считаем
+        // упавшим.
         const [worker] = yield* db
           .select({ lastSeenAt: workers.lastSeenAt, statsAt: workers.statsAt })
           .from(workers)
@@ -406,8 +416,8 @@ const advance = (ctx: TickContext, row: CloudRow) =>
         return;
       }
       case "draining": {
-        // Повторная проверка через тик после пометки: планировщик мог разместить сессию до того, как
-        // увидел пометку.
+        // Повторная проверка через тик после пометки: планировщик мог разместить сессию до того,
+        // как увидел пометку.
         if (row.workerId !== null && (yield* workerBusy(row.workerId))) {
           // Удалить просил админ — ждём, пока освободится; иначе сервер
           // снова нужен — возвращаем в работу.
@@ -483,7 +493,8 @@ export const tick = (
     const body = Effect.gen(function* () {
       // 1. Доступ к Selectel и срок токена.
       const expiresAt = yield* selectel.tokenExpiresAt();
-      status.tokenExpiresAt = expiresAt === null ? null : expiresAt.toISOString();
+      status.tokenExpiresAt =
+        expiresAt === null ? null : expiresAt.toISOString();
 
       // 2. Однократная инфраструктура; без неё сервер не создать, но
       // удалять и доводить строки можно.
@@ -614,9 +625,9 @@ export const tick = (
         servers,
       });
 
-      // Решение в лог — только когда оно что-то делает и отличается от прошлого: иначе цикл раз в 5 с
-      // писал бы тысячи одинаковых строк, пока создание заблокировано шлюзом (ниже). Дедуп через
-      // `ctx.memo`: старый ключ `scaleDecision:` убирается перед добавлением нового.
+      // Решение в лог — только когда оно что-то делает и отличается от прошлого: иначе цикл раз в
+      // 5 с писал бы тысячи одинаковых строк, пока создание заблокировано шлюзом (ниже). Дедуп
+      // через `ctx.memo`: старый ключ `scaleDecision:` убирается перед добавлением нового.
       if (decision.create > 0 || decision.drain.length > 0) {
         const decisionKey = `scaleDecision:${JSON.stringify({
           create: decision.create,
@@ -718,11 +729,11 @@ export const tick = (
   });
 
 /**
- * Сверка — только если учётные данные Selectel заданы. Не по `enabled`: облако выключили при живых серверах
- * или сбой оставил объекты без строк — сироты всё равно должны найтись и
- * удалиться. Без учётных данных ходить в Selectel незачем — `reconcile` не
- * вызывается. Сама `reconcile` условия не проверяет — её работа именно в
- * том, чтобы находить объекты Selectel без строки в базе.
+ * Сверка — только если учётные данные Selectel заданы. Не по `enabled`: облако
+ * выключили при живых серверах или сбой оставил объекты без строк — сироты всё
+ * равно должны найтись и удалиться. Без учётных данных ходить в Selectel
+ * незачем — `reconcile` не вызывается. Сама `reconcile` условия не проверяет —
+ * её работа именно в том, чтобы находить объекты Selectel без строки в базе.
  */
 export const reconcileIfNeeded = (
   now: Date,

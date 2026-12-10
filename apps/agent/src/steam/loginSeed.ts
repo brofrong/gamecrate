@@ -223,8 +223,9 @@ const clearLocalVdf = (nodes: ReadonlyArray<VdfNode>): ReadonlyArray<VdfNode> =>
     [],
   );
 
-const clearLoginUsers = (nodes: ReadonlyArray<VdfNode>): ReadonlyArray<VdfNode> =>
-  setPath(nodes, ["users"], []);
+const clearLoginUsers = (
+  nodes: ReadonlyArray<VdfNode>,
+): ReadonlyArray<VdfNode> => setPath(nodes, ["users"], []);
 
 /** `CompatToolMapping` и прочие настройки в `config.vdf` сохраняются. */
 const clearConfig = (nodes: ReadonlyArray<VdfNode>): ReadonlyArray<VdfNode> =>
@@ -234,7 +235,9 @@ const clearConfig = (nodes: ReadonlyArray<VdfNode>): ReadonlyArray<VdfNode> =>
     [],
   );
 
-const clearRegistry = (nodes: ReadonlyArray<VdfNode>): ReadonlyArray<VdfNode> => {
+const clearRegistry = (
+  nodes: ReadonlyArray<VdfNode>,
+): ReadonlyArray<VdfNode> => {
   const withoutUser = setPath(
     nodes,
     ["Registry", "HKCU", "Software", "Valve", "Steam", "AutoLoginUser"],

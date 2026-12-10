@@ -38,7 +38,10 @@ import {
 import * as InstallRepo from "../../src/installs/InstallRepo";
 import { AGENT_TIMEOUT_MS, failReasons } from "../../src/lifecycle";
 import * as Scheduler from "../../src/scheduler/Scheduler";
-import { RECONCILE_GRACE_MS, SessionRunner } from "../../src/sessions/SessionRunner";
+import {
+  RECONCILE_GRACE_MS,
+  SessionRunner,
+} from "../../src/sessions/SessionRunner";
 import { SteamLoginSeeds } from "../../src/steamLogin/SteamLoginSeeds";
 import { SteamLoginSeedsTest, sentToken } from "../seedKey";
 import {

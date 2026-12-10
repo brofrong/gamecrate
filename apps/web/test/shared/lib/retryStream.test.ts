@@ -62,7 +62,9 @@ describe("retryStreamUnless", () => {
       const stream = retryStreamUnless<number, Unauthorized, never>(
         () => {
           attempts += 1;
-          return attempts === 1 ? Stream.failCause(Cause.interrupt()) : Stream.make(42);
+          return attempts === 1
+            ? Stream.failCause(Cause.interrupt())
+            : Stream.make(42);
         },
         (error) => error._tag === "Unauthorized",
         DELAY_MS,

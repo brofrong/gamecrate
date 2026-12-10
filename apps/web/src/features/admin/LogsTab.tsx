@@ -373,7 +373,6 @@ export function LogsTab() {
       el.scrollTop =
         el.scrollHeight - pending.previousHeight + pending.previousScrollTop;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.lines]);
 
   const onScroll = () => {

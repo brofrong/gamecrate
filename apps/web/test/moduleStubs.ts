@@ -269,7 +269,11 @@ export const rpcStubs = {
       reactivityKeys: adminKeys,
     }),
     adminAddMinutesAtom: mutation(),
-    adminAddMinutesArgs: (userId: string, minutes: number, comment: string) => ({
+    adminAddMinutesArgs: (
+      userId: string,
+      minutes: number,
+      comment: string,
+    ) => ({
       payload: { userId, minutes, comment },
       reactivityKeys: adminKeys,
     }),

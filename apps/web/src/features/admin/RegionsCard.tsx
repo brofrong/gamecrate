@@ -70,7 +70,11 @@ function RenameForm({
  * Код задаётся только при создании. Метки отличаются от `RenameForm`, иначе строка в
  * режиме правки и эта форма дали бы два поля с одинаковым `aria-label`.
  */
-function AddRegionForm({ onSubmit }: { onSubmit: (code: string, name: string) => void }) {
+function AddRegionForm({
+  onSubmit,
+}: {
+  onSubmit: (code: string, name: string) => void;
+}) {
   const [code, setCode] = React.useState("");
   const [name, setName] = React.useState("");
   return (
@@ -129,7 +133,11 @@ function RegionRow({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t py-2 first:border-t-0">
       {editing ? (
-        <RenameForm initial={region.name} onSubmit={onRename} onCancel={onCancelRename} />
+        <RenameForm
+          initial={region.name}
+          onSubmit={onRename}
+          onCancel={onCancelRename}
+        />
       ) : (
         <div className="flex items-center gap-2">
           <span className="font-medium">{region.name}</span>
@@ -207,7 +215,9 @@ export function RegionsCard() {
   };
 
   const onRename = async (region: AdminRegion, name: string) => {
-    const exit = await update(adminUpdateRegionArgs(region.id, name, region.position));
+    const exit = await update(
+      adminUpdateRegionArgs(region.id, name, region.position),
+    );
     if (Exit.isFailure(exit)) toast.error("Не удалось переименовать регион");
     else if (exit.value === "notFound") toast.error("Регион не найден");
     else {
@@ -227,7 +237,9 @@ export function RegionsCard() {
     if (neighbor === undefined) return;
     const [exitRegion, exitNeighbor] = await Promise.all([
       update(adminUpdateRegionArgs(region.id, region.name, neighbor.position)),
-      update(adminUpdateRegionArgs(neighbor.id, neighbor.name, region.position)),
+      update(
+        adminUpdateRegionArgs(neighbor.id, neighbor.name, region.position),
+      ),
     ]);
     const failed = (exit: typeof exitRegion) =>
       Exit.isFailure(exit) || exit.value === "notFound";
@@ -270,7 +282,9 @@ export function RegionsCard() {
                     onStartRename={() => setEditingId(region.id)}
                     onCancelRename={() => setEditingId(null)}
                     onRename={(name) => void onRename(region, name)}
-                    onMove={(direction) => void onMove(value, region, direction)}
+                    onMove={(direction) =>
+                      void onMove(value, region, direction)
+                    }
                     onDelete={() => void onDelete(region)}
                   />
                 ))}
@@ -278,7 +292,10 @@ export function RegionsCard() {
             )
           }
         </Polled>
-        <AddRegionForm key={addKey} onSubmit={(code, name) => void onCreate(code, name)} />
+        <AddRegionForm
+          key={addKey}
+          onSubmit={(code, name) => void onCreate(code, name)}
+        />
       </CardContent>
     </Card>
   );

@@ -20,11 +20,7 @@ import {
   AlertDialogTitle,
 } from "@/shared/ui/alert-dialog";
 import { Button } from "@/shared/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/shared/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import { isDesktop } from "@/shared/lib/desktop";
 import {
   enterFullscreen,
@@ -38,9 +34,7 @@ import {
 } from "@/features/session/fullscreen";
 import { physicalKeysInFrame } from "@/features/session/physicalKeys";
 import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
-import type {
-  StreamSettingsControl,
-} from "@/features/session/useStreamSettings";
+import type { StreamSettingsControl } from "@/features/session/useStreamSettings";
 import { cn } from "@/shared/lib/utils";
 import { EscPrompt, type EscPromptState } from "./EscPrompt";
 import {

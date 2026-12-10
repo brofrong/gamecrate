@@ -242,7 +242,9 @@ export function SessionMenu({
                 min={minBitrateMbps}
                 max={sliderMaxMbps}
                 step={1}
-                value={[Math.min(dragMbps ?? settings.bitrateMbps, sliderMaxMbps)]}
+                value={[
+                  Math.min(dragMbps ?? settings.bitrateMbps, sliderMaxMbps),
+                ]}
                 onValueChange={([value]) => {
                   if (value !== undefined) setDragMbps(value);
                 }}

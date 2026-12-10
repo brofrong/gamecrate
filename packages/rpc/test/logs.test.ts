@@ -116,7 +116,11 @@ describe("safeFields", () => {
 
   it("masks Epic exchange/device codes by key name", () => {
     expect(
-      safeFields({ exchangeCode: "0123456789abcdef", device_code: "x", appName: "Fortnite" }),
+      safeFields({
+        exchangeCode: "0123456789abcdef",
+        device_code: "x",
+        appName: "Fortnite",
+      }),
     ).toEqual({ exchangeCode: "***", device_code: "***", appName: "Fortnite" });
   });
 

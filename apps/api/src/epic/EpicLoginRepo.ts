@@ -179,12 +179,14 @@ export const unlink = (userId: string): Effect.Effect<void, never, Db> =>
           sealed: existing.sealed,
         });
         yield* tx.delete(epicAccounts).where(eq(epicAccounts.userId, userId));
-        yield* tx.delete(userGames).where(
-          and(
-            eq(userGames.userId, userId),
-            between(userGames.appId, EGS_APP_ID_MIN, EGS_APP_ID_MAX),
-          ),
-        );
+        yield* tx
+          .delete(userGames)
+          .where(
+            and(
+              eq(userGames.userId, userId),
+              between(userGames.appId, EGS_APP_ID_MIN, EGS_APP_ID_MAX),
+            ),
+          );
       }),
     );
   }).pipe(Effect.orDie);

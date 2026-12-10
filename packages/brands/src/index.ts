@@ -17,7 +17,10 @@ export type BrandMeta = {
   /** meta theme-color. */
   readonly themeColor: string;
   /** Пути favicon/apple-touch-icon в dist; `null` — оставить из шаблона index.html. */
-  readonly icons: { readonly favicon: string; readonly appleTouchIcon: string } | null;
+  readonly icons: {
+    readonly favicon: string;
+    readonly appleTouchIcon: string;
+  } | null;
 };
 
 const DESCRIPTION =
@@ -52,7 +55,9 @@ export const isBrandId = (value: string): value is BrandId =>
  * `"a.ru=beeline, b.ru=gamecrate"` → Map(host→id); хосты в нижнем регистре;
  * неизвестный id или строка без `=` — ошибка (Error с текстом пары), пустая строка — пустая Map.
  */
-export const parseBrandHosts = (value: string): ReadonlyMap<string, BrandId> => {
+export const parseBrandHosts = (
+  value: string,
+): ReadonlyMap<string, BrandId> => {
   const map = new Map<string, BrandId>();
   const trimmed = value.trim();
   if (trimmed === "") {
@@ -78,7 +83,8 @@ export const parseBrandHosts = (value: string): ReadonlyMap<string, BrandId> => 
 };
 
 /** Хост без порта, в нижнем регистре (`"Play.X.ru:443"` → `"play.x.ru"`). */
-export const normalizeHost = (host: string): string => host.trim().toLowerCase().split(":")[0] ?? "";
+export const normalizeHost = (host: string): string =>
+  host.trim().toLowerCase().split(":")[0] ?? "";
 
 /** `<id>.localhost` → id, иначе по карте, иначе DEFAULT_BRAND. */
 export const brandForHost = (

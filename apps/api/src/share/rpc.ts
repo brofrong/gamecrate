@@ -139,8 +139,7 @@ const watchGuest = (
       const events = yield* SessionEvents;
       const subscription = yield* events.subscribe;
       const read = Effect.gen(function* () {
-        const now = yield* DateTime.nowAsDate;
-        const view = yield* ShareRepo.guestView(guestId, now);
+        const view = yield* ShareRepo.guestView(guestId);
         if (view === undefined)
           return yield* Effect.die(
             new Error(`share.watchGuest: guest ${guestId} vanished`),

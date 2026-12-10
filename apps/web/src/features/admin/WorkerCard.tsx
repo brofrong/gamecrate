@@ -98,7 +98,8 @@ function Versions({
 }) {
   const line = "text-sm text-muted-foreground";
   // Нет снимка версий или поля в нём: старый агент, Steam ещё качается впервые и т. п.
-  const steamNotBuilt = versions === null || versions.steamClientBuiltAt === null;
+  const steamNotBuilt =
+    versions === null || versions.steamClientBuiltAt === null;
   return (
     <>
       {versions === null ? (
@@ -355,7 +356,11 @@ export function WorkerCard({
         )}
         {worker.cloud && <Badge variant="secondary">облако</Badge>}
         <span className="flex-1" />
-        <RegionPicker worker={worker} regions={regions} onChange={onSetRegion} />
+        <RegionPicker
+          worker={worker}
+          regions={regions}
+          onChange={onSetRegion}
+        />
         <ClassPicker worker={worker} classes={classes} onChange={onSetClass} />
         {worker.draining && <Badge variant="secondary">на обслуживании</Badge>}
         <Button

@@ -2,16 +2,17 @@
 // `CloudScaler` каждые ~5 с.
 import { describe, expect, it } from "bun:test";
 import { type CloudSettings, defaultCloudSettings } from "@cg/rpc";
-import { inDeleteWindow, planScale, type ScaleServer } from "../../src/cloud/planScale";
+import {
+  inDeleteWindow,
+  planScale,
+  type ScaleServer,
+} from "../../src/cloud/planScale";
 
 const T0 = new Date("2026-12-02T14:00:00.000Z");
 const at = (minute: number) =>
   new Date(`2026-12-02T14:${String(minute).padStart(2, "0")}:00.000Z`);
 
-const server = (
-  id: string,
-  opts: Partial<ScaleServer> = {},
-): ScaleServer => ({
+const server = (id: string, opts: Partial<ScaleServer> = {}): ScaleServer => ({
   id,
   state: "ready",
   createdAt: T0,
@@ -207,7 +208,10 @@ describe("planScale — ready server without agent", () => {
 
 describe("inDeleteWindow", () => {
   it("is inclusive on both ends", () => {
-    const s = settings({ deleteWindowStartMinute: 50, deleteWindowEndMinute: 58 });
+    const s = settings({
+      deleteWindowStartMinute: 50,
+      deleteWindowEndMinute: 58,
+    });
     expect(inDeleteWindow(at(49), s)).toBe(false);
     expect(inDeleteWindow(at(50), s)).toBe(true);
     expect(inDeleteWindow(at(58), s)).toBe(true);

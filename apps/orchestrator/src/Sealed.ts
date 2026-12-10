@@ -10,7 +10,11 @@ const IV_LENGTH = 12;
 const TAG_LENGTH = 16;
 
 /** Зашифровать `plaintext` под `key` (32 байта, AES-256) с привязкой `aad`. */
-export const seal = (key: Uint8Array, aad: string, plaintext: string): string => {
+export const seal = (
+  key: Uint8Array,
+  aad: string,
+  plaintext: string,
+): string => {
   const iv = randomBytes(IV_LENGTH);
   const cipher = createCipheriv("aes-256-gcm", key, iv, {
     authTagLength: TAG_LENGTH,

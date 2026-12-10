@@ -115,9 +115,7 @@ describe("sessionStageLabel", () => {
 describe("installStageLabel", () => {
   it("queued — «В очереди», иначе этап как на экране загрузки установки", () => {
     expect(installStageLabel("queued", null)).toBe("В очереди");
-    expect(installStageLabel("running", "downloading")).toBe(
-      "Скачиваем игру",
-    );
+    expect(installStageLabel("running", "downloading")).toBe("Скачиваем игру");
     expect(installStageLabel("running", "moving")).toBe(
       "Переносим игру в библиотеку",
     );

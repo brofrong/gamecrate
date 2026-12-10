@@ -336,7 +336,8 @@ export function loadingGroups(
     key: group.key,
     label: group.label,
     status: group.status,
-    duration: group.key === "server" ? serverDuration(view, group.status) : null,
+    duration:
+      group.key === "server" ? serverDuration(view, group.status) : null,
     steps: group.rows.map((row, i) =>
       stepOf(view, row, rowStatus(group, i), nowServerMs),
     ),

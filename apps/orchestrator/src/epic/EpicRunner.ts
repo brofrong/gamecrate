@@ -4,14 +4,13 @@
 // иначе опрос/обмен шёл бы в фоне), синхронизации и отзывы ждут включения.
 //
 // Устройство попытки входа — как `SteamLoginRunner`: раннер подхватывает `pending`-строки раз в
-// `EPIC_RUNNER_INTERVAL`, на каждую — свой fiber в scope слоя, который сам ведёт её до конца
-// (код устройства → ожидание подтверждения опросом → обмен → привязка → закрытие Switch-сессии).
+// `EPIC_RUNNER_INTERVAL`, на каждую — свой fiber в scope слоя, который сам ведёт её до конца (код
+// устройства → ожидание подтверждения опросом → обмен → привязка → закрытие Switch-сессии).
 // `device_code` живёт только в памяти этого fiber'а, поэтому при перезапуске оркестратора все
 // `waiting`-попытки предыдущего процесса безнадёжны — `failWaitingOnStart` проваливает их сразу.
-// Fiber каждой попытки
-// отслеживается в `active` (не только для подсчёта `MAX_ACTIVE_LOGINS`, но и чтобы выключатель
-// мог их прервать), поэтому при выключении магазина это не только запись в БД, но и настоящая
-// остановка фонового опроса/обмена.
+// Fiber каждой попытки отслеживается в `active` (не только для подсчёта `MAX_ACTIVE_LOGINS`, но и
+// чтобы выключатель мог их прервать), поэтому при выключении магазина это не только запись в БД, но
+// и настоящая остановка фонового опроса/обмена.
 import { Db, loadEgsSettings } from "@cg/db";
 import {
   epicAccountTakenReason,
@@ -20,7 +19,19 @@ import {
   epicLoginRetryReason,
 } from "@cg/rpc";
 import type { EgsSettings } from "@cg/rpc";
-import { Cause, Data, DateTime, Duration, Effect, Fiber, Layer, Redacted, Result, Schedule, Scope } from "effect";
+import {
+  Cause,
+  Data,
+  DateTime,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Redacted,
+  Result,
+  Schedule,
+  Scope,
+} from "effect";
 import { EpicClient, type EpicError } from "./EpicClient";
 import { syncLibrary } from "./EpicLibrary";
 import * as EpicRepo from "./EpicRepo";
@@ -30,13 +41,18 @@ import { logFailure } from "../logFailure";
 /** Период подхвата новых попыток привязки, очереди синхронизаций и очереди отзывов. */
 export const EPIC_RUNNER_INTERVAL = "2 seconds";
 
-/** Не больше стольких попыток привязки одновременно на процесс (как `SteamLoginRunner.MAX_ACTIVE`). */
+/**
+ * Не больше стольких попыток привязки одновременно на процесс (как `SteamLoginRunner.MAX_ACTIVE`).
+ */
 export const MAX_ACTIVE_LOGINS = 20;
 
 /** Не больше стольких синхронизаций/отзывов одновременно за тик. */
 export const SYNC_CONCURRENCY = 2;
 
-/** Синхронизация не удалась (сеть/лимиты/перепривязка Epic) — следующая попытка не раньше этого срока. */
+/**
+ * Синхронизация не удалась (сеть/лимиты/перепривязка Epic) — следующая попытка не раньше этого
+ * срока.
+ */
 export const SYNC_RETRY_AFTER = Duration.minutes(30);
 
 /** Опрос кода устройства — не чаще, чем раз в это время, даже если Epic выдал меньший интервал. */
@@ -45,7 +61,9 @@ const MIN_POLL_INTERVAL = Duration.seconds(5);
 /** На сколько растёт интервал опроса при ответе Epic `slow_down`. */
 const SLOW_DOWN_STEP = Duration.seconds(5);
 
-/** Шаг привязки, на котором Epic ответил ошибкой (поле `step` предупреждения «Epic link failed»). */
+/**
+ * Шаг привязки, на котором Epic ответил ошибкой (поле `step` предупреждения «Epic link failed»).
+ */
 type LinkStep =
   | "switchClientToken"
   | "deviceAuthorization"
@@ -78,7 +96,9 @@ const logLinkFailure = (step: LinkStep) => (error: EpicError) =>
 class AttemptStopped extends Data.TaggedError("AttemptStopped")<{}> {}
 
 export interface EpicRunnerOptions {
-  /** Период подхвата/синхронизаций/отзывов (по умолчанию `EPIC_RUNNER_INTERVAL`; тесты — короче). */
+  /**
+   * Период подхвата/синхронизаций/отзывов (по умолчанию `EPIC_RUNNER_INTERVAL`; тесты — короче).
+   */
   readonly interval?: Duration.Input;
 }
 
@@ -94,7 +114,8 @@ const make = (options: EpicRunnerOptions) =>
      */
     const active = new Map<string, Fiber.Fiber<void, never>>();
 
-    const staleWaiting = yield* EpicRepo.failWaitingOnStart(epicLoginRetryReason);
+    const staleWaiting =
+      yield* EpicRepo.failWaitingOnStart(epicLoginRetryReason);
     if (staleWaiting.length > 0)
       yield* Effect.logWarning("Interrupted Epic logins failed on start", {
         attempts: staleWaiting,
@@ -117,24 +138,37 @@ const make = (options: EpicRunnerOptions) =>
         if (row === undefined || row.state !== "waiting")
           return yield* Effect.fail(new AttemptStopped());
         const now = yield* DateTime.nowAsDate;
-        if (row.expiresAt !== null && now.getTime() >= row.expiresAt.getTime()) {
+        if (
+          row.expiresAt !== null &&
+          now.getTime() >= row.expiresAt.getTime()
+        ) {
           yield* EpicRepo.finishLogin(attempt.id, "expired", null);
           return yield* Effect.fail(new AttemptStopped());
         }
-        const polled = yield* client.pollDeviceCode(deviceCode).pipe(Effect.result);
+        const polled = yield* client
+          .pollDeviceCode(deviceCode)
+          .pipe(Effect.result);
         if (Result.isSuccess(polled)) return polled.success;
         switch (polled.failure.kind) {
           case "pending":
             return yield* pollFor(attempt, deviceCode, pollInterval);
           case "slowDown":
           case "rateLimited":
-            return yield* pollFor(attempt, deviceCode, Duration.sum(pollInterval, SLOW_DOWN_STEP));
+            return yield* pollFor(
+              attempt,
+              deviceCode,
+              Duration.sum(pollInterval, SLOW_DOWN_STEP),
+            );
           case "expired":
             yield* EpicRepo.finishLogin(attempt.id, "expired", null);
             return yield* Effect.fail(new AttemptStopped());
           default:
             yield* logLinkFailure("pollDeviceCode")(polled.failure);
-            yield* EpicRepo.finishLogin(attempt.id, "failed", epicLoginRetryReason);
+            yield* EpicRepo.finishLogin(
+              attempt.id,
+              "failed",
+              epicLoginRetryReason,
+            );
             return yield* Effect.fail(new AttemptStopped());
         }
       });
@@ -162,44 +196,66 @@ const make = (options: EpicRunnerOptions) =>
         const switchAccessToken = yield* pollFor(
           attempt,
           deviceAuth.deviceCode,
-          Duration.max(Duration.seconds(deviceAuth.interval), MIN_POLL_INTERVAL),
+          Duration.max(
+            Duration.seconds(deviceAuth.interval),
+            MIN_POLL_INTERVAL,
+          ),
         );
 
-        // Третий рубеж выключателя (после прерывания fiber'а и проверки строки в `pollFor`): магазин
-        // мог выключиться между опросом и обменом. Выключен — никакого запроса, даже `killSession`:
-        // Switch-токен протухнет сам.
+        // Третий рубеж выключателя (после прерывания fiber'а и проверки строки в `pollFor`):
+        // магазин мог выключиться между опросом и обменом. Выключен — никакого запроса, даже
+        // `killSession`: Switch-токен протухнет сам.
         const settingsNow = yield* loadEgsSettings;
-        if (!settingsNow.enabled) return yield* Effect.fail(new AttemptStopped());
+        if (!settingsNow.enabled)
+          return yield* Effect.fail(new AttemptStopped());
 
         // Switch-токен закрывается при любом исходе отсюда (успех, неудача обмена/токенов лаунчера,
         // отмена перед `link`) — кроме выключателя выше: тот не делает запросов к Epic.
         const killSwitchSession = client.killSession(switchAccessToken).pipe(
           Effect.catchTag("EpicError", (error) =>
-            Effect.logWarning("Epic killSession (Switch) failed", { errorKind: error.kind }),
+            Effect.logWarning("Epic killSession (Switch) failed", {
+              errorKind: error.kind,
+            }),
           ),
         );
 
-        const exchangeCodeValue = yield* client.exchangeCode(switchAccessToken).pipe(
-          Effect.catchTag("EpicError", (error) =>
-            logLinkFailure("exchangeCode")(error).pipe(
-              Effect.andThen(EpicRepo.finishLogin(attempt.id, "failed", epicExchangeFailedReason)),
-              Effect.andThen(killSwitchSession),
-              Effect.andThen(Effect.fail(new AttemptStopped())),
+        const exchangeCodeValue = yield* client
+          .exchangeCode(switchAccessToken)
+          .pipe(
+            Effect.catchTag("EpicError", (error) =>
+              logLinkFailure("exchangeCode")(error).pipe(
+                Effect.andThen(
+                  EpicRepo.finishLogin(
+                    attempt.id,
+                    "failed",
+                    epicExchangeFailedReason,
+                  ),
+                ),
+                Effect.andThen(killSwitchSession),
+                Effect.andThen(Effect.fail(new AttemptStopped())),
+              ),
             ),
-          ),
-        );
-        const tokens = yield* client.launcherTokens(exchangeCodeValue).pipe(
-          Effect.catchTag("EpicError", (error) =>
-            logLinkFailure("launcherTokens")(error).pipe(
-              Effect.andThen(EpicRepo.finishLogin(attempt.id, "failed", epicExchangeFailedReason)),
-              Effect.andThen(killSwitchSession),
-              Effect.andThen(Effect.fail(new AttemptStopped())),
+          );
+        const tokens = yield* client
+          .launcherTokens(exchangeCodeValue)
+          .pipe(
+            Effect.catchTag("EpicError", (error) =>
+              logLinkFailure("launcherTokens")(error).pipe(
+                Effect.andThen(
+                  EpicRepo.finishLogin(
+                    attempt.id,
+                    "failed",
+                    epicExchangeFailedReason,
+                  ),
+                ),
+                Effect.andThen(killSwitchSession),
+                Effect.andThen(Effect.fail(new AttemptStopped())),
+              ),
             ),
-          ),
-        );
+          );
 
-        // Строку могли отменить (игрок или выключатель) после опроса — перечитываем перед привязкой:
-        // не `waiting` — только закрываем Switch-сессию.
+        // Строку могли отменить (игрок или выключатель) после опроса — перечитываем перед
+        // привязкой: не `waiting` — только закрываем Switch-сессию.
         const current = yield* EpicRepo.loginState(attempt.id);
         if (current === undefined || current.state !== "waiting") {
           yield* killSwitchSession;
@@ -210,8 +266,8 @@ const make = (options: EpicRunnerOptions) =>
         yield* linkResult === "taken"
           ? EpicRepo.finishLogin(attempt.id, "failed", epicAccountTakenReason)
           : EpicRepo.finishLogin(attempt.id, "done", null);
-        // Обмен кода прошёл — Switch-сессия у Epic закрывается независимо от итога привязки; неудача
-        // закрытия — только лог.
+        // Обмен кода прошёл — Switch-сессия у Epic закрывается независимо от итога привязки;
+        // неудача закрытия — только лог.
         yield* killSwitchSession;
       }).pipe(
         Effect.catchTag("AttemptStopped", () => Effect.void),
@@ -221,8 +277,17 @@ const make = (options: EpicRunnerOptions) =>
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.interrupt
-            : Effect.logError("Epic login attempt crashed", Cause.pretty(cause)).pipe(
-                Effect.andThen(EpicRepo.finishLogin(attempt.id, "failed", epicLoginRetryReason)),
+            : Effect.logError(
+                "Epic login attempt crashed",
+                Cause.pretty(cause),
+              ).pipe(
+                Effect.andThen(
+                  EpicRepo.finishLogin(
+                    attempt.id,
+                    "failed",
+                    epicLoginRetryReason,
+                  ),
+                ),
               ),
         ),
         logFailure("Closing an Epic login attempt failed"),
@@ -242,19 +307,23 @@ const make = (options: EpicRunnerOptions) =>
           if (fibers.length > 0) yield* Fiber.interruptAll(fibers);
           const failed = yield* EpicRepo.failAllPending(epicDisabledReason);
           if (failed.length > 0)
-            yield* Effect.logInfo("Epic logins failed: store disabled", { attempts: failed });
+            yield* Effect.logInfo("Epic logins failed: store disabled", {
+              attempts: failed,
+            });
           return;
         }
-        const fresh = yield* EpicRepo.pendingLogins(MAX_ACTIVE_LOGINS - active.size, [
-          ...active.keys(),
-        ]);
+        const fresh = yield* EpicRepo.pendingLogins(
+          MAX_ACTIVE_LOGINS - active.size,
+          [...active.keys()],
+        );
         for (const attempt of fresh) {
           const fiber = yield* Effect.forkIn(runLoginAttempt(attempt), scope);
           active.set(attempt.id, fiber);
         }
       }).pipe(logFailure("Picking up Epic logins failed"));
 
-    const retryAt = (now: Date): Date => new Date(now.getTime() + Duration.toMillis(SYNC_RETRY_AFTER));
+    const retryAt = (now: Date): Date =>
+      new Date(now.getTime() + Duration.toMillis(SYNC_RETRY_AFTER));
 
     /**
      * `relink` — аккаунт уже помечен и ждёт новой привязки; прочая неудача — отсрочка на
@@ -276,7 +345,9 @@ const make = (options: EpicRunnerOptions) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.interrupt
             : Effect.logError("Epic sync crashed", Cause.pretty(cause)).pipe(
-                Effect.andThen(EpicRepo.markSyncFailed(userId, "defect", retryAt(now))),
+                Effect.andThen(
+                  EpicRepo.markSyncFailed(userId, "defect", retryAt(now)),
+                ),
               ),
         ),
       );
@@ -305,8 +376,12 @@ const make = (options: EpicRunnerOptions) =>
             epicTokens.revoke(row).pipe(
               Effect.andThen(EpicRepo.deleteRevocation(row.id)),
               Effect.catchTag("EpicError", (error) =>
-                Effect.logWarning("Epic revocation failed", { errorKind: error.kind }).pipe(
-                  Effect.andThen(EpicRepo.markRevocationRetry(row.id, retryAt(now))),
+                Effect.logWarning("Epic revocation failed", {
+                  errorKind: error.kind,
+                }).pipe(
+                  Effect.andThen(
+                    EpicRepo.markRevocationRetry(row.id, retryAt(now)),
+                  ),
                 ),
               ),
             ),

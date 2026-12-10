@@ -219,7 +219,9 @@ export const EgsLaunch = Schema.Struct({
 });
 export type EgsLaunch = typeof EgsLaunch.Type;
 
-/** Установка игры EGS в общую библиотеку; `update` — обновить установленную, а не ставить с нуля. */
+/**
+ * Установка игры EGS в общую библиотеку; `update` — обновить установленную, а не ставить с нуля.
+ */
 export const EgsInstall = Schema.Struct({
   appName: Schema.String,
   exchangeCode: Schema.RedactedFromValue(Schema.String),

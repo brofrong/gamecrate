@@ -325,7 +325,10 @@ describe("admin.egs / admin.games.setEgsBlocked / admin.users.resetEpic", () => 
         };
       }),
     );
-    expect(result.beforeEpic).toMatchObject({ displayName: "Player", state: "ok" });
+    expect(result.beforeEpic).toMatchObject({
+      displayName: "Player",
+      state: "ok",
+    });
     expect(result.afterEpic).toBeNull();
     expect(result.account).toEqual([]);
     expect(result.revocations).toHaveLength(1);

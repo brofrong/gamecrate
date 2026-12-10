@@ -134,7 +134,11 @@ export function createSelkiesBridge(
 
   const onMessage = (event: MessageEvent): void => {
     const data = event.data as { type?: unknown } | null | undefined;
-    if (data !== null && typeof data === "object" && data.type === "serverSettings")
+    if (
+      data !== null &&
+      typeof data === "object" &&
+      data.type === "serverSettings"
+    )
       applyAll();
   };
 

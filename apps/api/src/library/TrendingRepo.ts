@@ -2,16 +2,7 @@
 // разных пользователей за 7 суток; игра может попасть в оба списка.
 import { Db, games, isActive, loadEgsSettings, sessions } from "@cg/db";
 import { isEgsAppId, type TrendingEntry, type TrendingView } from "@cg/rpc";
-import {
-  and,
-  asc,
-  count,
-  countDistinct,
-  desc,
-  eq,
-  gte,
-  ne,
-} from "drizzle-orm";
+import { and, asc, count, countDistinct, desc, eq, gte, ne } from "drizzle-orm";
 import { Effect } from "effect";
 import * as CloudRepo from "./CloudRepo";
 import * as EgsRepo from "./EgsRepo";
@@ -40,7 +31,7 @@ const toEntries = (
     name: game.name,
     // `coverUrl` ведёт на Steam CDN — для appId EGS там гарантированный 404.
     coverUrl: isEgsAppId(game.appId)
-      ? egsCovers.get(game.appId) ?? ""
+      ? (egsCovers.get(game.appId) ?? "")
       : coverUrl(game.appId),
     cloud: CloudRepo.cloudStatusOf(cloudStatuses, game.appId),
     players: game.players,

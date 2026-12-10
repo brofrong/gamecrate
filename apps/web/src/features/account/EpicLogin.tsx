@@ -26,8 +26,7 @@ const MAX_CONSECUTIVE_FAILURES = 10;
 const UNOFFICIAL_WARNING =
   "Вход идёт неофициальным путём, как в Heroic и Legendary. Epic может его изменить без предупреждения.";
 
-const STEPS_HINT =
-  "Откройте ссылку на телефоне → войдите в Epic → подтвердите";
+const STEPS_HINT = "Откройте ссылку на телефоне → войдите в Epic → подтвердите";
 
 /** На `done` зовёт `onClose` ровно один раз. */
 export function EpicLoginPanel({
@@ -75,7 +74,7 @@ export function EpicLoginPanel({
     const message =
       view.status === "expired"
         ? "Время вышло"
-        : view.reason ?? "Вход не завершён";
+        : (view.reason ?? "Вход не завершён");
     return (
       <div className="flex flex-col items-center gap-4 text-center">
         <p className="text-sm text-destructive">{message}</p>
@@ -188,7 +187,10 @@ export function EpicLoginScreen({
       }
       failures = 0;
       setView(result.view);
-      if (result.view.status === "pending" || result.view.status === "waiting") {
+      if (
+        result.view.status === "pending" ||
+        result.view.status === "waiting"
+      ) {
         schedule(() => void poll());
       }
     };

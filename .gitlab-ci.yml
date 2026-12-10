@@ -31,17 +31,18 @@ check:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
     - bun install --frozen-lockfile
     - bun run check
-    # Линта нет: в релизах Bun до 1.4.5 `bun lint` есть только в canary.
+    # Линта нет: в релизе Bun 1.4.5 команды `bun lint` нет, она пока только в canary.
     # Пакеты делят одну базу и параллельно ждут друг друга на блокировках, а на медленном
-    # раннере тест с базой не укладывается в стандартные 5 с.
-    - bun run test --concurrency=1 -- --timeout=30000
+    # раннере тест с базой не укладывается в стандартные 5 с. Первый `--` съедает `bun run`,
+    # второй отделяет аргументы `bun test` от флагов turbo.
+    - bun run test -- -- --timeout=30000
     - bun test deploy/test
 
-# Код ещё не приведён к формату — джоба показывает расхождения и не роняет пайплайн.
+# Точный тег: форматтер меняется между версиями Bun, а `bun fmt` здесь должен совпадать с
+# локальным. Обновляя тег, прогнать `bun run fmt:check` этой версией и закоммитить её формат.
 format:
   stage: check
-  image: oven/bun:1.4
-  allow_failure: true
+  image: oven/bun:1.4.5
   rules: !reference [check, rules]
   script:
     - bun run fmt:check

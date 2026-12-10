@@ -7,14 +7,7 @@ import {
   type GameEndReason,
   type RunningSession,
 } from "@cg/rpc";
-import {
-  Context,
-  DateTime,
-  Effect,
-  Layer,
-  PubSub,
-  Schedule,
-} from "effect";
+import { Context, DateTime, Effect, Layer, PubSub, Schedule } from "effect";
 import { AgentHub, type AgentHubEvent } from "../agents/AgentHub";
 import {
   AGENT_TIMEOUT_MS,
@@ -372,9 +365,10 @@ const make = (options: SessionRunnerOptions) =>
                 });
               case "Heartbeat":
                 // Heartbeat перечисляет все живые сессии агента (включая создаваемые и
-                // останавливаемые): ended/failed строки воркера не из списка — контейнера нет,
-                // слот свободен. Иначе сессия, потерянная по таймауту с потерянным StartSession
-                // (reconcile пощадил молодую starting), держала бы слот, пока агент не переподключится.
+                // останавливаемые): ended/failed строки воркера не из списка — контейнера нет, слот
+                // свободен. Иначе сессия, потерянная по таймауту с потерянным StartSession
+                // (reconcile пощадил молодую starting), держала бы слот, пока агент не
+                // переподключится.
                 return Effect.gen(function* () {
                   yield* withDb(
                     SessionRepo.recordHeartbeat(

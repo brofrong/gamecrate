@@ -24,9 +24,12 @@ const d = (iso: string) => new Date(iso);
 const min = (n: number) => n * 60_000;
 
 const insertUser = (db: Database, id: string) =>
-  db
-    .insert(user)
-    .values({ id, name: id, email: `${id}@test.invalid`, emailVerified: false });
+  db.insert(user).values({
+    id,
+    name: id,
+    email: `${id}@test.invalid`,
+    emailVerified: false,
+  });
 
 /** Игра `appId` и сессия `sessionId` для `userId` — нужны FK `play_segments`. */
 const insertSession = (db: Database, sessionId: string, userId: string) =>
@@ -43,13 +46,21 @@ describe("currentTariff", () => {
         yield* insertUser(db, "u1");
 
         // Без выдач — тариф по умолчанию (сидированный «Базовый»).
-        const withoutGrant = yield* currentTariff("u1", d("2026-06-10T00:00:00Z"));
+        const withoutGrant = yield* currentTariff(
+          "u1",
+          d("2026-06-10T00:00:00Z"),
+        );
         expect(withoutGrant.name).toBe("Базовый");
         expect(withoutGrant.monthlyMinutes).toBeNull();
 
         const [vip] = yield* db
           .insert(tariffs)
-          .values({ id: "vip", name: "VIP", queuePriority: 5, monthlyMinutes: 1000 })
+          .values({
+            id: "vip",
+            name: "VIP",
+            queuePriority: 5,
+            monthlyMinutes: 1000,
+          })
           .returning();
         const [future] = yield* db
           .insert(tariffs)
@@ -72,7 +83,10 @@ describe("currentTariff", () => {
           startsAt: d("2026-12-01T00:00:00Z"),
           endsAt: null,
         });
-        const stillDefault = yield* currentTariff("u1", d("2026-06-10T00:00:00Z"));
+        const stillDefault = yield* currentTariff(
+          "u1",
+          d("2026-06-10T00:00:00Z"),
+        );
         expect(stillDefault.name).toBe("Базовый");
 
         // Действующая бессрочная выдача.
@@ -184,7 +198,10 @@ describe("sessionLimit", () => {
         });
 
         const limit = yield* sessionLimit("u1", "s1", now);
-        expect(limit).toEqual({ reason: "session_length", remainingMs: min(10) });
+        expect(limit).toEqual({
+          reason: "session_length",
+          remainingMs: min(10),
+        });
       }),
     ));
 
@@ -195,7 +212,11 @@ describe("sessionLimit", () => {
         yield* insertUser(db, "u1");
         yield* insertSession(db, "s1", "u1");
 
-        const limit = yield* sessionLimit("u1", "s1", d("2026-01-10T00:00:00Z"));
+        const limit = yield* sessionLimit(
+          "u1",
+          "s1",
+          d("2026-01-10T00:00:00Z"),
+        );
         expect(limit).toBeNull();
       }),
     ));
@@ -260,7 +281,11 @@ describe("sessionLimit", () => {
         yield* insertUser(db, "u1");
         const [t600] = yield* db
           .insert(tariffs)
-          .values({ id: "t600-nocap", name: "600 без лимита сессии", monthlyMinutes: 600 })
+          .values({
+            id: "t600-nocap",
+            name: "600 без лимита сессии",
+            monthlyMinutes: 600,
+          })
           .returning();
         yield* db.insert(tariffGrants).values({
           id: "g1",

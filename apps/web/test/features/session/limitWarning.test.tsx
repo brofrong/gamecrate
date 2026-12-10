@@ -21,9 +21,7 @@ describe("LimitWarning", () => {
     // 2 минуты прошло — остаток 9 минут, плашка появляется.
     now = T + 2 * 60_000;
     await waitFor(() =>
-      expect(
-        screen.getByText("Часы заканчиваются — сохранитесь"),
-      ).toBeTruthy(),
+      expect(screen.getByText("Часы заканчиваются — сохранитесь")).toBeTruthy(),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Скрыть" }));
@@ -32,9 +30,7 @@ describe("LimitWarning", () => {
     // Остаток 2 минуты — плашка возвращается, хотя её закрыли.
     now = T + 9 * 60_000;
     await waitFor(() =>
-      expect(
-        screen.getByText("Часы заканчиваются — сохранитесь"),
-      ).toBeTruthy(),
+      expect(screen.getByText("Часы заканчиваются — сохранитесь")).toBeTruthy(),
     );
   });
 

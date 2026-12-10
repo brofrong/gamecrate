@@ -56,7 +56,8 @@ const msk = (
   day: number,
   hour: number,
   minute: number,
-): Date => new Date(Date.UTC(year, monthIndex, day, hour, minute) - 3 * 60 * 60 * 1000);
+): Date =>
+  new Date(Date.UTC(year, monthIndex, day, hour, minute) - 3 * 60 * 60 * 1000);
 
 /** `adminCloudGet`/вставки в `cloud_servers` напрямую на чистой тестовой БД (без RPC/auth —
  * расход и список серверов не завязаны на текущего пользователя). */

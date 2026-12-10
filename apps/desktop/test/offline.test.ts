@@ -22,11 +22,15 @@ describe("retryTarget", () => {
 });
 
 describe("reachable", () => {
-  const ok = (() => Promise.resolve(new Response(null))) as unknown as typeof fetch;
-  const down = (() => Promise.reject(new TypeError("Load failed"))) as unknown as typeof fetch;
+  const ok = (() =>
+    Promise.resolve(new Response(null))) as unknown as typeof fetch;
+  const down = (() =>
+    Promise.reject(new TypeError("Load failed"))) as unknown as typeof fetch;
   const hang = ((_: unknown, init?: RequestInit) =>
     new Promise((_, reject) => {
-      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      init?.signal?.addEventListener("abort", () =>
+        reject(init.signal?.reason),
+      );
     })) as unknown as typeof fetch;
 
   test("любой ответ — связь есть", async () => {
@@ -35,7 +39,9 @@ describe("reachable", () => {
 
   test("сетевая ошибка или таймаут — связи нет", async () => {
     expect(await reachable("https://game.brofrong.ru/app", down)).toBe(false);
-    expect(await reachable("https://game.brofrong.ru/app", hang, 10)).toBe(false);
+    expect(await reachable("https://game.brofrong.ru/app", hang, 10)).toBe(
+      false,
+    );
   });
 });
 
@@ -63,10 +69,12 @@ describe("конфиг приложения", () => {
 
   test("зависимости Cargo запинены точно", async () => {
     let section = "";
-    const deps = (await read("src-tauri/Cargo.toml")).split("\n").filter((line) => {
-      if (line.startsWith("[")) section = line;
-      return section.endsWith("dependencies]") && /^[\w-]+ = /.test(line);
-    });
+    const deps = (await read("src-tauri/Cargo.toml"))
+      .split("\n")
+      .filter((line) => {
+        if (line.startsWith("[")) section = line;
+        return section.endsWith("dependencies]") && /^[\w-]+ = /.test(line);
+      });
     expect(deps.length).toBeGreaterThan(0);
     for (const line of deps) expect(line).toMatch(/"=\d+\.\d+\.\d+"/);
   });

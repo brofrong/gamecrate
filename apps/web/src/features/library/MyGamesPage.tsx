@@ -277,8 +277,7 @@ export function MyGamesPage() {
               key={entry.appId}
               game={entry}
               dimmed={
-                group.section === "noprofile" ||
-                group.section === "epicRelink"
+                group.section === "noprofile" || group.section === "epicRelink"
               }
               caption={
                 group.section === "epicRelink"

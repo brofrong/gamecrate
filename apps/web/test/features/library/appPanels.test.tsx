@@ -19,9 +19,7 @@ import {
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { toast } from "sonner";
-import {
-  ActiveSessionPanel,
-} from "../../../src/features/library/ActiveSessionPanel";
+import { ActiveSessionPanel } from "../../../src/features/library/ActiveSessionPanel";
 import { ComingSoonPanel } from "../../../src/features/library/ComingSoonPanel";
 import { InstallsPanel } from "../../../src/features/library/InstallsPanel";
 import { SteamPanel } from "../../../src/features/library/SteamPanel";
