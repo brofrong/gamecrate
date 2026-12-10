@@ -1,4 +1,4 @@
-// LogSink и agentLogger (Task 5): буферизация строк лога агента, маскирование
+// LogSink и agentLogger: буферизация строк лога агента, маскирование
 // секретов, предел буфера и ограничители скорости хвостов.
 import { describe, expect, it } from "bun:test";
 import { droppedMessage, type LogLine, type LogSource } from "@cg/rpc";
@@ -67,9 +67,8 @@ describe("agentLogger", () => {
     expect(emitted?.message).toContain("***");
   });
 
-  // Ревью Task 5, round 1, finding #3: `fields` раньше маскировались только
-  // общими регексами (`maskSecrets` без `extra`) — точное значение секрета
-  // (не похожее ни на JWT, ни на `cgw_…`) в поле проходило как есть.
+  // Ловит маскирование `fields` только общими регексами (`maskSecrets` без `extra`): точное
+  // значение секрета, не похожее ни на JWT, ни на `cgw_…`, в поле прошло бы как есть.
   it("masks secrets exactly (not just by regex shape) in fields, not only in the message text", () => {
     const secret = "my-exact-worker-secret-value";
     const sink = LogSink.make([secret]);
@@ -160,9 +159,8 @@ describe("LogSink buffer and rate limits", () => {
     });
   });
 
-  // Ревью Task 5, round 1, finding #2: `flushDropped` раньше чистил только
-  // счётчики отказов, но не состояние окна ограничителя скорости по ключу —
-  // оно росло неограниченно по числу уникальных ключей хвостов.
+  // Если `flushDropped` чистит только счётчик отказов, а не окно ограничителя по ключу,
+  // окна растут без предела по числу уникальных ключей хвостов.
   it("flushDropped forgets the per-key rate-limiter window, not just the drop counter", () => {
     const sink = LogSink.make([], () => 0);
     for (let i = 0; i < TAIL_RATE_PER_SOURCE; i++) {
@@ -177,7 +175,7 @@ describe("LogSink buffer and rate limits", () => {
     expect(taken.some((l) => l.message === "c1 after flush")).toBe(true);
   });
 
-  // Итоговое ревью, Important I3: пароль сессии добавляется через `addSecret`
+  // Пароль сессии добавляется через `addSecret`
   // на каждый `launch`/переусыновление и убирается через `removeSecret` на
   // каждый `cleanupOnce` — без дедупликации и без `removeSecret` список
   // секретов рос бы без предела на агенте, который живёт долго и держит

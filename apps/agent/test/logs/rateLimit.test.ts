@@ -1,6 +1,5 @@
-// RateLimiter (Task 5, раунд правок 1): забывание ключа (`forget`) и
-// подчистка простаивающих окон — без них `windows`/`dropped` росли бы
-// бесконечно по количеству уникальных ключей хвостов (ревью finding #2).
+// RateLimiter: забывание ключа (`forget`) и подчистка простаивающих окон — без них
+// `windows`/`dropped` росли бы бесконечно по количеству уникальных ключей хвостов.
 import { describe, expect, it } from "bun:test";
 import { RateLimiter } from "../../src/logs/rateLimit";
 
