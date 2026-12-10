@@ -1,7 +1,5 @@
-// «Стрим» на лендинге: зацикленная нарезка геймплея из трейлеров Steam (Elden Ring,
-// Forza Horizon 5, DOOM Eternal, GTA V, Cyberpunk 2077; 854×480, без звука, ~3,4 МБ).
-// Грузится и играет, только пока виден на экране и `active`; при reduced motion —
-// только постер. Один ролик на экране ноутбука в «Технологии» и в демо «Как это работает».
+// Нарезка из трейлеров Steam (854×480, без звука, ~3,4 МБ). Грузится и играет, только пока
+// виден на экране и `active`; при reduced motion — только постер.
 import { type RefObject, useEffect, useRef, useState } from "react";
 import poster from "@/assets/landing/landing-stream.jpg";
 import src from "@/assets/landing/landing-stream.mp4";

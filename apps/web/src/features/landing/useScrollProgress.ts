@@ -1,6 +1,5 @@
-// Прогресс сворачивания логотипа 0..1 по вертикальному скроллу: цель —
-// clamp((scrollY − start) / span), к ней значение подтягивается в rAF с коэффициентом
-// 0.14. При reduced motion — мгновенное переключение между 0 и 1 без rAF.
+// 0..1; значение подтягивается к цели в rAF с коэффициентом 0.14. При reduced motion —
+// мгновенное переключение между 0 и 1 без rAF.
 import { useEffect, useState } from "react";
 import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
 

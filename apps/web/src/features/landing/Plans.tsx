@@ -1,10 +1,10 @@
-// Тарифы: три карточки по часам игры. Цифры — заглушки, пока PLANS_ARE_PLACEHOLDERS.
+// Цифры — заглушки, пока PLANS_ARE_PLACEHOLDERS.
 import { cn } from "@/shared/lib/utils";
 import { PLANS_ARE_PLACEHOLDERS, plans } from "./data";
 import { PlayButton } from "./PlayButton";
 import { SectionHead } from "./SectionHead";
 
-/** «1 490 ₽» — разряды через тонкий неразрывный пробел (Intl в ru-RU не делит 4 цифры). */
+/** Разряды вручную: Intl в ru-RU не делит 4 цифры. */
 export const formatRub = (n: number) =>
   `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f")}\u00a0₽`;
 

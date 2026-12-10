@@ -1,7 +1,5 @@
-// Стена обложек Steam за hero: ряды едут сами, ряд под курсором тормозит до остановки и
-// подсвечивается, после ухода курсора разгоняется. Стена наклонена статически и не
-// реагирует на курсор целиком (укачивает). Цикл идёт только пока секция видна;
-// при reduced motion ряды стоят.
+// Стена наклонена статически и не реагирует на курсор целиком: укачивает. Цикл идёт, только
+// пока секция видна; при reduced motion ряды стоят.
 import { type SyntheticEvent, useEffect, useRef, useState } from "react";
 import { initialRows, stepRows } from "@/features/landing/coverWallPhysics";
 import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
