@@ -15,10 +15,10 @@ export * from "./admin";
 export * from "./agent";
 export * from "./auth";
 export * from "./cloud";
-export * from "./cloudBilling";
+export * from "./runtime/cloudBilling";
 export * from "./egs";
 export * from "./library";
-export * from "./logBuffer";
+export * from "./runtime/logBuffer";
 export * from "./loginMethods";
 export * from "./logs";
 export * from "./ownGames";
@@ -27,12 +27,12 @@ export * from "./settings";
 export * from "./share";
 export * from "./steamLogin";
 export * from "./streamAccess";
-export * from "./streamBody";
+export * from "./runtime/streamBody";
 export * from "./streamSettings";
 export * from "./tariffs";
 export * from "./time";
 export * from "./tunnel";
-export * from "./wsBridge";
+export * from "./runtime/wsBridge";
 
 /** Все RPC-группы приложения; сервер обслуживает их на `/rpc`, SPA строит по ней клиента. */
 export const AppRpcs = AuthRpcs.merge(
