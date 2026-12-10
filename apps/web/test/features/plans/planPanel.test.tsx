@@ -8,10 +8,14 @@ import { render, screen } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { RegistryProvider } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { PlanPanel } from "../src/components/app/PlanPanel";
-import { formatMinutes, formatPlanDate, tariffPriorityLabel } from "../src/lib/planFormat";
-import { mockRpc } from "./moduleStubs";
-import { testRouter } from "./router";
+import { PlanPanel } from "../../../src/features/plans/PlanPanel";
+import {
+  formatMinutes,
+  formatPlanDate,
+  tariffPriorityLabel,
+} from "../../../src/features/plans/planFormat";
+import { mockRpc } from "../../moduleStubs";
+import { testRouter } from "../../router";
 
 const tariff = (
   patch: Partial<PublicTariff> & { id: string; name: string },
@@ -142,7 +146,7 @@ describe("PlansPage", () => {
       ),
     );
     mockRpc(() => ({ accountPlanAtom }));
-    const { PlansPage } = await import("../src/components/app/PlansPage");
+    const { PlansPage } = await import("../../../src/features/plans/PlansPage");
 
     render(
       <RegistryProvider>
@@ -182,7 +186,7 @@ describe("PlansPage", () => {
       AsyncResult.initial<PlayerPlan, { readonly _tag: string }>(),
     );
     mockRpc(() => ({ accountPlanAtom }));
-    const { PlansPage } = await import("../src/components/app/PlansPage");
+    const { PlansPage } = await import("../../../src/features/plans/PlansPage");
 
     render(
       <RegistryProvider>

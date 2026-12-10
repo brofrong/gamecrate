@@ -17,7 +17,7 @@ import { Button } from "@/shared/ui/button";
 import { homePath } from "@/shared/lib/desktop";
 import { useDesktopGameStatus } from "@/lib/desktopStatus";
 import { useInputActivity } from "@/lib/inputActivity";
-import { showHigherTariffHint } from "@/lib/planFormat";
+import { showHigherTariffHint } from "@/features/plans";
 import { reportStartError } from "@/lib/usePlaySession";
 import { useStalled } from "@/shared/lib/useStalled";
 import { useStreamSettings } from "@/lib/useStreamSettings";

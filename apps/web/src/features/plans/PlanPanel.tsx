@@ -10,7 +10,7 @@ import { Ticket } from "lucide-react";
 import { useBrand } from "@/brands";
 import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { Button } from "@/shared/ui/button";
-import { formatMinutes, formatPlanDate } from "@/lib/planFormat";
+import { formatMinutes, formatPlanDate } from "@/features/plans/planFormat";
 
 export function PlanPanel({ plan }: { plan: PlayerPlan | undefined }) {
   const { monetization } = useBrand();

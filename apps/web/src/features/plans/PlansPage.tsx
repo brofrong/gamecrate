@@ -10,7 +10,10 @@ import { AsyncResult } from "effect/reactivity";
 import { Badge } from "@/shared/ui/badge";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
-import { formatMinutes, tariffPriorityLabel } from "@/lib/planFormat";
+import {
+  formatMinutes,
+  tariffPriorityLabel,
+} from "@/features/plans/planFormat";
 import { useStalled } from "@/shared/lib/useStalled";
 import { cn } from "@/shared/lib/utils";
 import { accountPlanAtom } from "@/features/plans/rpc";

@@ -7,18 +7,18 @@ import { RegistryProvider } from "@effect/atom-react";
 import { RouterProvider } from "@tanstack/react-router";
 import { render, screen, within } from "@testing-library/react";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { authStub, mockRpc } from "./moduleStubs";
-import { testRouter } from "./router";
+import { authStub, mockRpc } from "../../moduleStubs";
+import { testRouter } from "../../router";
 
-mock.module("../src/features/auth/client", authStub);
+mock.module("../../../src/features/auth/client", authStub);
 
-const { BrandProvider, WEB_BRANDS } = await import("../src/brands");
-const { LandingPage } = await import("../src/components/landing/LandingPage");
-const { LandingNav } = await import("../src/components/landing/LandingNav");
-const { PlanPanel } = await import("../src/components/app/PlanPanel");
-const { LimitWarning } = await import("../src/components/session/LimitWarning");
-const { showHigherTariffHint } = await import("../src/lib/planFormat");
-const { reportStartError } = await import("../src/lib/usePlaySession");
+const { BrandProvider, WEB_BRANDS } = await import("../../../src/brands");
+const { LandingPage } = await import("../../../src/components/landing/LandingPage");
+const { LandingNav } = await import("../../../src/components/landing/LandingNav");
+const { PlanPanel } = await import("../../../src/features/plans/PlanPanel");
+const { LimitWarning } = await import("../../../src/components/session/LimitWarning");
+const { showHigherTariffHint } = await import("../../../src/features/plans/planFormat");
+const { reportStartError } = await import("../../../src/lib/usePlaySession");
 const { toast } = await import("sonner");
 
 type Brand = (typeof WEB_BRANDS)[keyof typeof WEB_BRANDS];
@@ -204,7 +204,7 @@ describe("страница тарифов /app/plans", () => {
     );
     mockRpc(() => ({ accountPlanAtom }));
     const { PlansRouteView } =
-      await import("../src/components/app/PlansRouteView");
+      await import("../../../src/features/plans/PlansRouteView");
     return render(
       <BrandProvider brand={brand}>
         <RegistryProvider>

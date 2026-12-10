@@ -1,7 +1,15 @@
 // Правая колонка `/app`: панели Steam/Время/активная сессия/установки/«Скоро».
 // Рендерим компоненты напрямую с пропсами (без атомов) — композицию в `aside`/`sticky`
 // проверяет `myGamesPage.test.tsx`. `Link` внутри (`TimePanel`) требует `RouterProvider`.
-import { afterAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  spyOn,
+} from "bun:test";
 import {
   type CurrentUserShape,
   OWN_APP_ID_MIN,
@@ -15,7 +23,7 @@ import { ActiveSessionPanel } from "../src/components/app/ActiveSessionPanel";
 import { ComingSoonPanel } from "../src/components/app/ComingSoonPanel";
 import { InstallsPanel } from "../src/components/app/InstallsPanel";
 import { SteamPanel } from "../src/components/app/SteamPanel";
-import { TimePanel } from "../src/components/app/TimePanel";
+import { TimePanel } from "../src/features/plans/TimePanel";
 import { testRouter } from "./router";
 
 // `SteamPanel` зовёт `toast.success`/`toast.error` из "sonner" при копировании

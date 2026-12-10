@@ -8,7 +8,7 @@ import { useBrand } from "@/brands";
 import { PartnerPlanCards } from "@/shared/brand/PartnerPlanCards";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { Skeleton } from "@/shared/ui/skeleton";
-import { formatMinutes } from "@/lib/planFormat";
+import { formatMinutes } from "@/features/plans/planFormat";
 import { useStalled } from "@/shared/lib/useStalled";
 import { accountPlanAtom } from "@/features/plans/rpc";
 
