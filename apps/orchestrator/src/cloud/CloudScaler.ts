@@ -15,6 +15,7 @@ import {
   cloudServers,
   Db,
   hasSteamClient,
+  holdsSlot,
   LIVE_CLOUD_STATES,
   cloudCanCreate,
   cloudFitsGame,
@@ -41,15 +42,14 @@ import {
   not,
 } from "drizzle-orm";
 import { Cause, DateTime, Duration, Effect, Layer, Schedule } from "effect";
-import { AgentHub } from "../AgentHub";
+import { AgentHub } from "../agents/AgentHub";
 import { OrchestratorConfig } from "../config";
 import {
   placeableGame,
   SCHEDULER_INTERVAL,
   userBlocked,
   waitingInQueue,
-} from "../Scheduler";
-import { holdsSlot } from "../SessionRepo";
+} from "../sessions/queueConditions";
 import { captureBootConsole } from "./bootConsole";
 import {
   type CloudRow,

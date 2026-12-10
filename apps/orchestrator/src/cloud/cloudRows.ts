@@ -14,7 +14,7 @@ import type { CloudProviderStatus, CloudSettings } from "@cg/rpc";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { randomBytes } from "node:crypto";
-import { AgentHub } from "../AgentHub";
+import { AgentHub } from "../agents/AgentHub";
 import { captureBootConsole } from "./bootConsole";
 import { Selectel, SelectelError } from "./Selectel";
 import { userData } from "./userData";

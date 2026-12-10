@@ -30,7 +30,7 @@ import { EpicClient, type EpicError } from "./EpicClient";
 import { syncLibrary } from "./EpicLibrary";
 import * as EpicRepo from "./EpicRepo";
 import { EpicTokens } from "./EpicTokens";
-import { logFailure } from "../SessionRunner";
+import { logFailure } from "../logFailure";
 
 /** Период подхвата новых попыток привязки, очереди синхронизаций и очереди отзывов. */
 export const EPIC_RUNNER_INTERVAL = "2 seconds";
