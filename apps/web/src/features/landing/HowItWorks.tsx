@@ -10,7 +10,7 @@ import {
   nextPhase,
   PHASE_CUES,
   PHASE_DURATION_MS,
-} from "@/lib/howItWorksTimeline";
+} from "@/features/landing/howItWorksTimeline";
 import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
 import { cn } from "@/shared/lib/utils";
 import { coverUrl, demoAppIds, steps } from "./data";

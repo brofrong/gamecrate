@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { DownloadLink } from "../../../src/features/download/DownloadLink";
-import { LandingFooter } from "../../../src/components/landing/LandingFooter";
+import { LandingFooter } from "../../../src/features/landing/LandingFooter";
 import {
   DownloadContent,
   DownloadPage,

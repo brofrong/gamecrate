@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useBrand } from "@/brands";
 import { BrandLogo } from "@/shared/brand/BrandLogo";
-import { useScrollProgress } from "@/components/brand/useScrollProgress";
+import { useScrollProgress } from "@/features/landing/useScrollProgress";
 import { cn } from "@/shared/lib/utils";
 import { PlayButton } from "./PlayButton";
 

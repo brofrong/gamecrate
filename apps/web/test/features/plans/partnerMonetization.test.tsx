@@ -13,8 +13,8 @@ import { testRouter } from "../../router";
 mock.module("../../../src/features/auth/client", authStub);
 
 const { BrandProvider, WEB_BRANDS } = await import("../../../src/brands");
-const { LandingPage } = await import("../../../src/components/landing/LandingPage");
-const { LandingNav } = await import("../../../src/components/landing/LandingNav");
+const { LandingPage } = await import("../../../src/features/landing/LandingPage");
+const { LandingNav } = await import("../../../src/features/landing/LandingNav");
 const { PlanPanel } = await import("../../../src/features/plans/PlanPanel");
 const { LimitWarning } = await import("../../../src/features/session/LimitWarning");
 const { showHigherTariffHint } = await import("../../../src/features/plans/planFormat");

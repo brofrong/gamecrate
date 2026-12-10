@@ -3,7 +3,7 @@ import {
   nextPhase,
   PHASE_CUES,
   PHASE_DURATION_MS,
-} from "../src/lib/howItWorksTimeline";
+} from "../../../src/features/landing/howItWorksTimeline";
 
 describe("how it works timeline", () => {
   it("cues are ordered and inside their phase", () => {

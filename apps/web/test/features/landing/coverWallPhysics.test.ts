@@ -3,7 +3,7 @@ import {
   initialRows,
   rowBaseSpeed,
   stepRows,
-} from "../src/lib/coverWallPhysics";
+} from "../../../src/features/landing/coverWallPhysics";
 
 const at = <T>(xs: ReadonlyArray<T>, i: number): T => {
   const v = xs[i];

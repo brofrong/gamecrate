@@ -3,7 +3,7 @@
 // реагирует на курсор целиком (укачивает). Цикл идёт только пока секция видна;
 // при reduced motion ряды стоят.
 import { type SyntheticEvent, useEffect, useRef, useState } from "react";
-import { initialRows, stepRows } from "@/lib/coverWallPhysics";
+import { initialRows, stepRows } from "@/features/landing/coverWallPhysics";
 import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
 import { cn } from "@/shared/lib/utils";
 import { coverUrl, headerUrl, heroAppIds } from "./data";

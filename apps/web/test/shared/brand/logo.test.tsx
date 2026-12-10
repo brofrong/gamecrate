@@ -12,7 +12,9 @@ import {
   LEFT_BAND,
 } from "../../../src/shared/brand/logo-geometry";
 import { Logo } from "../../../src/shared/brand/Logo";
-import { useScrollProgress } from "../../../src/components/brand/useScrollProgress";
+import {
+  useScrollProgress,
+} from "../../../src/features/landing/useScrollProgress";
 
 /** Подменяет prefers-reduced-motion и текущий scrollY. */
 const stubMotion = (reduced: boolean) => {

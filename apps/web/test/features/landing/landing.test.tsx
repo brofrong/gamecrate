@@ -10,14 +10,14 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { authStub } from "./moduleStubs";
-import { testRouter } from "./router";
+import { authStub } from "../../moduleStubs";
+import { testRouter } from "../../router";
 
 // Все имена `../src/features/auth/client` (подмена — на весь прогон, см. `moduleStubs.ts`).
-mock.module("../src/features/auth/client", authStub);
+mock.module("../../../src/features/auth/client", authStub);
 
-const { LandingPage } = await import("../src/components/landing/LandingPage");
-const { IndexPage, landingSignedIn } = await import("../src/routes/index");
+const { LandingPage } = await import("../../../src/features/landing/LandingPage");
+const { IndexPage, landingSignedIn } = await import("../../../src/routes/index");
 
 const user: CurrentUserShape = {
   id: "u1",

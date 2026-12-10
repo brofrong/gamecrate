@@ -8,23 +8,23 @@ import {
 } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { createRef } from "react";
-import { authStub } from "./moduleStubs";
-import { testRouter } from "./router";
+import { authStub } from "../../moduleStubs";
+import { testRouter } from "../../router";
 
 // Все имена `../src/features/auth/client` (подмена — на весь прогон, см. `moduleStubs.ts`).
-mock.module("../src/features/auth/client", authStub);
+mock.module("../../../src/features/auth/client", authStub);
 
-const { CoverWall } = await import("../src/components/landing/CoverWall");
-const { Hero } = await import("../src/components/landing/Hero");
+const { CoverWall } = await import("../../../src/features/landing/CoverWall");
+const { Hero } = await import("../../../src/features/landing/Hero");
 const { TechFlow, nudgeAwayFromCursor, anchorsFor, drawTechFlow, gamepadPose } =
-  await import("../src/components/landing/TechFlow");
-const { Hud } = await import("../src/components/landing/Hud");
-type HudHandle = import("../src/components/landing/Hud").HudHandle;
-const { HowItWorks } = await import("../src/components/landing/HowItWorks");
-const { Plans, formatRub } = await import("../src/components/landing/Plans");
-const { FaqChat } = await import("../src/components/landing/FaqChat");
-const { Achievements } = await import("../src/components/landing/Achievements");
-const { StreamVideo } = await import("../src/components/landing/StreamVideo");
+  await import("../../../src/features/landing/TechFlow");
+const { Hud } = await import("../../../src/features/landing/Hud");
+type HudHandle = import("../../../src/features/landing/Hud").HudHandle;
+const { HowItWorks } = await import("../../../src/features/landing/HowItWorks");
+const { Plans, formatRub } = await import("../../../src/features/landing/Plans");
+const { FaqChat } = await import("../../../src/features/landing/FaqChat");
+const { Achievements } = await import("../../../src/features/landing/Achievements");
+const { StreamVideo } = await import("../../../src/features/landing/StreamVideo");
 const {
   achievements,
   faq,
@@ -34,7 +34,7 @@ const {
   platforms,
   steps,
   techNotes,
-} = await import("../src/components/landing/data");
+} = await import("../../../src/features/landing/data");
 
 // happy-dom объявляет IntersectionObserver, но не вызывает колбэк — подменяем
 // наблюдателем, который сразу сообщает «виден» (как в canvasLoop.test.tsx).
