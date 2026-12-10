@@ -1,46 +1,25 @@
-// Мост к Selkies 2.0 (спека §5, проверено по `selkies-core.js` образа 2026-10-28): страница
-// шлёт настройки в iframe `/stream/<id>/` того же origin через `postMessage` и читает глобалы
-// его окна для статистики.
-//
-// - `{type:"settings", settings:{video_bitrate:<кбит/с>}}` — единственное, что реально нужно
-//   отправлять (сервер получает `vb,<n>`); потолок битрейта зависит от режима («авто» —
-//   фиксированный потолок контроля заторов `autoBitrateMbps`, ручной — выбранный ползунком),
-//   а затем — от тарифа игрока (`capMbps`, `tariff.maxBitrateMbps`, дизайн §6/§8): итоговый
-//   потолок — меньшее из двух. Это браузерная граница; вторая, серверная, — переменная
-//   `SELKIES_VIDEO_BITRATE` (диапазон до `maxBitrateMbps` тарифа), которую агент ставит
-//   контейнеру при старте (`apps/agent/src/SessionSupervisor.ts`). Действуют обе: серверная
-//   держит потолок, даже если браузер пришлёт больше, браузерная — подрезает выбор игрока в
-//   меню до тарифа.
-// - `{type:"statsOpen", open}` включает/выключает сбор статистики самим Selkies — без него
-//   `window.stream_stats.latest` остаётся `null`.
-// - Selkies сам шлёт себе в своё же окно `{type:"serverSettings", payload}` после применения
-//   настроек (в т.ч. если сервер их подрезал) — слушаем `message` на `frame.contentWindow`
-//   (не на `window`: Selkies родителю не пишет) и переприменяем свои настройки тем же способом,
-//   что и при `attach`.
-// - `getStats`/ответ `stats` в выбранном (WebRTC) пути Selkies не работает — поэтому числа не
-//   запрашиваются сообщением, а читаются прямо из `window.stream_stats.latest` и
-//   `window.stream_client` окна iframe; читаем только перечисленные ниже поля, остальное
-//   (включая токен и имя аккаунта Steam) не трогаем и не логируем.
-// - Разрешение здесь не трогается вовсе (§4.1, слово владельца 2026-10-28): смена разрешения на
-//   лету роняет Unity-игры сменой выходов XRandR, поэтому `setManualResolution`/
-//   `resetResolutionToWindow` никогда не отправляются — разрешение следующей сессии агент
-//   выставляет сам при старте контейнера.
+// Протокол Selkies 2.0 (сверено с `selkies-core.js` образа):
+// - `settings.video_bitrate` (кбит/с) — единственная нужная настройка. Потолок — меньшее из
+//   потолка режима и тарифа; это браузерная граница, серверная — `SELKIES_VIDEO_BITRATE`, которую
+//   агент ставит контейнеру (`apps/agent/src/supervisor/specs.ts`). Действуют обе.
+// - Без `statsOpen` `window.stream_stats.latest` остаётся `null`.
+// - `serverSettings` Selkies шлёт в своё же окно (родителю не пишет), в т.ч. когда сервер подрезал
+//   настройки, — слушаем `frame.contentWindow` и переприменяем свои.
+// - `getStats` в WebRTC-пути не работает — статистику читаем из глобалов окна iframe.
+// - Разрешение не трогаем никогда (решение владельца): смена на лету роняет Unity-игры сменой
+//   выходов XRandR; разрешение задаёт агент при старте контейнера.
 import { autoBitrateMbps, type StreamSettings } from "@cg/rpc";
 
-/** Единственные сообщения, которые страница шлёт в Selkies (о разрешении — нет, см. выше). */
+/** О разрешении сообщений нет — см. выше. */
 export type SelkiesMessage =
   | { type: "settings"; settings: { video_bitrate: number } }
   | { type: "statsOpen"; open: boolean };
 
-/** Потолок битрейта (Мбит/с): «авто» — фиксированный потолок контроля заторов, иначе ручной. */
+/** Мбит/с; у «авто» — фиксированный потолок контроля заторов. */
 const ceilingMbps = (settings: StreamSettings): number =>
   settings.quality === "auto" ? autoBitrateMbps : settings.bitrateMbps;
 
-/**
- * Сообщения, применяющие текущие настройки: ровно один `settings` с потолком в кбит/с —
- * меньшее из потолка режима (`ceilingMbps`) и потолка тарифа `capMbps` (дизайн §6/§8;
- * плана ещё нет — вызывающий подставляет потолок без ограничения, см. `Player`).
- */
+/** Плана ещё нет — вызывающий подставляет `capMbps` без ограничения (`Player`). */
 export function settingsMessages(
   settings: StreamSettings,
   capMbps: number,
@@ -55,7 +34,6 @@ export function settingsMessages(
   ];
 }
 
-/** Сообщения, нужные именно при смене настроек: пусто, если потолок битрейта не изменился. */
 export function changedSettingsMessages(
   prev: StreamSettings,
   next: StreamSettings,
@@ -66,7 +44,7 @@ export function changedSettingsMessages(
   return prevCeiling === nextCeiling ? [] : settingsMessages(next, capMbps);
 }
 
-/** Числовая статистика стрима за последнюю секунду; не число/не строка в источнике — `null`. */
+/** За последнюю секунду; поле не того типа в источнике — `null`. */
 export type SelkiesSample = {
   readonly fps: number | null;
   readonly mbps: number | null;
@@ -86,10 +64,8 @@ const stringOrNull = (value: unknown): string | null =>
   typeof value === "string" ? value : null;
 
 /**
- * Читает статистику из глобалов окна iframe: `stream_stats.latest` (числа) и `stream_client`
- * (кодек/разрешение). Только перечисленные поля — остальное содержимое этих объектов (включая
- * токен и имя аккаунта Steam) не копируется и не логируется. Нет окна, нет `latest`, неизвестный
- * тип поля или любая ошибка доступа (окно закрыто/недоступно) — `null`.
+ * Только перечисленные поля: в этих объектах лежат токен и имя аккаунта Steam — их не копируем и
+ * не логируем. Любая ошибка доступа к окну — `null`.
  */
 export function readSelkiesStats(win: Window | null): SelkiesSample | null {
   try {
@@ -119,26 +95,16 @@ export function readSelkiesStats(win: Window | null): SelkiesSample | null {
   }
 }
 
-/** На каждую загрузку iframe, на каждую смену настроек и на переключение панели статистики. */
 export type SelkiesBridge = {
-  /** Переподключается к новому iframe: снимает старый слушатель, шлёт текущие настройки. */
   attach(frame: HTMLIFrameElement): void;
-  /** Шлёт только то, что изменилось между `prev` и `next`. */
   update(prev: StreamSettings, next: StreamSettings): void;
-  /** Включает/выключает сбор статистики Selkies; значение переживает следующий `attach`. */
+  /** Значение переживает следующий `attach`. */
   setStatsOpen(open: boolean): void;
-  /** Окно текущего iframe (для `readSelkiesStats`) или `null`, если не подключён. */
   frameWindow(): Window | null;
-  /** Снимает слушатель и забывает про текущий iframe. */
   detach(): void;
 };
 
-/**
- * Мост к Selkies: `getSettings`/`getCapMbps` читаются заново при каждом применении (`attach`,
- * переответ `serverSettings`), поэтому сюда достаточно передать геттеры над текущим состоянием
- * меню и потолком тарифа — отдельного хранения внутри моста не нужно. Без своего тарифа
- * (план ещё не загрузился) вызывающий передаёт геттер без ограничения (`Player`).
- */
+/** Геттеры читаются заново при каждом применении (`attach`, ответ на `serverSettings`) — своего хранения нет. */
 export function createSelkiesBridge(
   getSettings: () => StreamSettings,
   getCapMbps: () => number,
@@ -148,8 +114,7 @@ export function createSelkiesBridge(
 
   const currentWindow = (): Window | null => frame?.contentWindow ?? null;
 
-  // Iframe может быть не готов принять сообщение (ещё не прогрузился/уже выгружается) —
-  // не роняем страницу, следующее применение (reload/update) догонит.
+  // Iframe может быть ещё не готов или выгружаться — следующее применение догонит.
   const send = (message: SelkiesMessage): void => {
     const win = currentWindow();
     if (win === null) return;
@@ -166,8 +131,6 @@ export function createSelkiesBridge(
     if (statsOpen) send({ type: "statsOpen", open: true });
   };
 
-  // Selkies шлёт `serverSettings` себе в своё окно после применения настроек (в т.ч. после
-  // санитизации сервером) — переприменяем свои настройки тем же способом, что при `attach`.
   const onMessage = (event: MessageEvent): void => {
     const data = event.data as { type?: unknown } | null | undefined;
     if (data !== null && typeof data === "object" && data.type === "serverSettings")

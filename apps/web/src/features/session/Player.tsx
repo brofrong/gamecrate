@@ -1,6 +1,4 @@
-// Экран сессии: стрим Selkies во весь экран (iframe /stream/<id>/) с плашками поверх,
-// экран загрузки до появления игры (LoadingScreen, поверх ещё скрытого стрима),
-// либо статус без стрима (SessionStatus).
+// Экран загрузки лежит поверх уже загружаемого, но скрытого стрима.
 import {
   defaultStreamSettings,
   type SessionState,
@@ -33,7 +31,6 @@ import type { ShareController } from "@/features/share";
 import { SessionStatus } from "./SessionStatus";
 import { SteamQrLogin, type SteamQrLoginComponent } from "@/features/account";
 
-/** Состояния, в которых показывается стрим (если он готов). */
 const streamStates: ReadonlySet<SessionState> = new Set([
   "starting",
   "playing",
@@ -41,7 +38,7 @@ const streamStates: ReadonlySet<SessionState> = new Set([
   "disconnected",
 ]);
 
-/** Состояния с идущим игровым временем: в них часы в меню тикают между обновлениями с сервера. */
+/** В этих состояниях часы в меню тикают между обновлениями с сервера. */
 const clockStates: ReadonlySet<SessionState> = new Set([
   "playing",
   "idle_warning",
@@ -50,10 +47,8 @@ const clockStates: ReadonlySet<SessionState> = new Set([
 export const showsStream = (view: SessionView) =>
   view.streamReady && streamStates.has(view.state);
 
-/** Как часто обновлять полоску, таймеры и подсказку экрана загрузки. */
 const LOADING_TICK_MS = 1_000;
 
-/** Пока `active` — перерисовка раз в `LOADING_TICK_MS` (полоска, таймеры и подсказка). */
 function useLoadingTick(active: boolean) {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -70,16 +65,13 @@ function useChangedAt(key: string): number {
   return since.current.at;
 }
 
-/** Сколько мс клиент видит `key` неизменным: отсчёт с его последней смены. */
 function useMsSince(key: string): number {
   return Date.now() - useChangedAt(key);
 }
 
 /**
- * «Сейчас» сервера, мс: часы браузера с поправкой `serverNow − момент, когда
- * клиент получил это представление`. Таймеры экрана загрузки не врут из-за
- * расхождения часов и не обнуляются при перезагрузке страницы. Без `timing` —
- * часы браузера (таймеров тогда нет).
+ * Часы браузера с поправкой на `serverNow`: таймеры загрузки не врут из-за расхождения часов и
+ * не обнуляются при перезагрузке страницы.
  */
 function useServerNow(view: SessionView): number {
   const serverNow = view.timing?.serverNow ?? null;
@@ -92,7 +84,7 @@ function useServerNow(view: SessionView): number {
 /** Через сколько перезагрузить iframe, если прокси ответил 5xx (Selkies ещё не поднялся). */
 const STREAM_RETRY_MS = 3_000;
 
-/** HTTP-статус документа iframe (тот же origin); `undefined` — неизвестно. */
+/** Iframe того же origin; `undefined` — статус неизвестен. */
 const frameStatus = (frame: HTMLIFrameElement): number | undefined => {
   try {
     const [entry] =
@@ -105,11 +97,7 @@ const frameStatus = (frame: HTMLIFrameElement): number | undefined => {
   }
 };
 
-/**
- * Iframe стрима Selkies (владелец — `Player`, гость — страница `/w/$code`). Адрес —
- * `streamFrameSrc`: с токеном защищённой сессии и `#shared` у зрителя; повтор после 5xx
- * не теряет ни того, ни другого.
- */
+/** Общий для владельца (`Player`) и гостя (`/w/$code`); повтор после 5xx не теряет токен и якорь. */
 export function StreamFrame({
   sessionId,
   token,
@@ -122,11 +110,10 @@ export function StreamFrame({
   sessionId: string;
   /** Токен Selkies (`SessionView.streamToken` у владельца) или `null` — сессия без защиты. */
   token: string | null;
-  /** Гость-зритель: адрес с `#shared`. */
   viewer: boolean;
   /**
-   * Место геймпада гостя-зрителя (2–4): адрес с `#player<slot>` вместо `#shared`. Смена места —
-   * только смена якоря, документ она не перезагружает: страница гостя перемонтирует iframe (`key`).
+   * Место геймпада гостя (2–4): `#player<slot>` вместо `#shared`. Смена якоря документ не
+   * перезагружает — страница гостя перемонтирует iframe (`key`).
    */
   slot?: number | null;
   /** Под экраном загрузки: без фокуса и ввода — Tab не уводит клавиши в скрытый стол. */
@@ -140,9 +127,7 @@ export function StreamFrame({
   const blanked = useRef(false);
   useEffect(() => () => clearTimeout(retry.current), []);
 
-  // Клавиатура — игре: экран загрузки снят (или стрим открыт сразу) — фокус в iframe, а клик по
-  // игре возвращает его, если он остался на странице. Без этого в Zen (Firefox) игра загружалась
-  // без клавиатуры — мышь работала, клавиши нет до перезагрузки страницы (2026-12-07).
+  // Без этого в Zen (Firefox) игра остаётся без клавиатуры: мышь работает, клавиши — нет.
   useEffect(() => {
     const frame = ref.current;
     if (frame === null || hidden) return;
@@ -170,11 +155,9 @@ export function StreamFrame({
         const status = frameStatus(frame);
         if (status !== undefined && status >= 500) {
           clearTimeout(retry.current);
-          // 5xx — страница ошибки прокси, скрипты Selkies не запускались и адрес документа не
-          // трогали: перезагрузка оставляет `?token=` и `#shared`/`#player<N>`. Окно недоступно —
-          // тот же адрес заново (не голый `/stream/<id>/`: без токена защищённый стрим не
-          // пустит), но через about:blank: тот же адрес с якорем, совпавший с текущим, — переход
-          // по якорю, документ он не перезагружает.
+          // На странице ошибки прокси Selkies адрес не трогал: reload сохраняет `?token=` и якорь.
+          // Окно недоступно — тот же адрес через about:blank: совпавший адрес с якорем — лишь
+          // переход по якорю, документ не перезагружается.
           retry.current = setTimeout(() => {
             try {
               frame.contentWindow?.location.reload();
@@ -189,18 +172,14 @@ export function StreamFrame({
   );
 }
 
-/** Настройки по умолчанию, пока маршрут не подал свои (тесты, превью): без сохранения. */
+/** Для тестов и превью, где маршрут не подал свои: без сохранения. */
 const defaultStreamSettingsControl: StreamSettingsControl = {
   settings: defaultStreamSettings,
   loaded: false,
   update: () => {},
 };
 
-/**
- * Мост к Selkies на `Player`: на каждую загрузку iframe — `attach`, на каждую смену настроек —
- * `update(prev, next)`, при размонтировании — `detach`. Возвращает обработчик загрузки iframe и
- * номер загрузки (растёт с каждым `load`: новый документ стрима — новые глобалы Selkies).
- */
+/** `frameGeneration` растёт с каждым `load`: новый документ стрима — новые глобалы Selkies. */
 function useSelkiesBridge(
   bridge: SelkiesBridge,
   settings: StreamSettings,
@@ -241,29 +220,24 @@ export function Player({
   share,
 }: {
   view: SessionView;
-  /** Пользователь подтвердил «Закончить игру» (или «Отменить» на экране загрузки). */
+  /** И «Отменить» на экране загрузки. */
   onExit: () => void;
-  /** «Я здесь» на предупреждении о простое. */
   onHere: () => void;
   onLibrary: () => void;
-  /** Документ стрима загружен (на каждую загрузку iframe). */
   onFrameLoad?: (frame: HTMLIFrameElement) => void;
   /** Установщик не дождался входа в Steam: «Готово» на экране QR запускает игру заново. */
   onPlayAgain: () => void;
   QrLogin?: SteamQrLoginComponent;
-  /** Настройки стрима из аккаунта (меню сессии); по умолчанию — умолчания без сохранения. */
   streamSettings?: StreamSettingsControl;
-  /** Мост к Selkies; по умолчанию свой на каждый `Player` над текущими `streamSettings`. */
   bridge?: SelkiesBridge;
   /**
-   * Потолок качества тарифа (дизайн §6/§8): ограничивает битрейт, отправляемый в Selkies
-   * (`capMbps`), и запирает разрешения выше потолка в меню «Качество». План не загрузился —
-   * `noQualityLimits` (верх ручного диапазона, как у тарифа по умолчанию «Базовый»).
+   * Режет битрейт, отправляемый в Selkies, и запирает разрешения выше потолка. План не
+   * загрузился — `noQualityLimits` (как у тарифа по умолчанию «Базовый»).
    */
   qualityLimits?: QualityLimits;
-  /** В тарифе игрока есть открытый тариф выше — подсказка на экране загрузки (`LoadingScreen`). */
+  /** Есть открытый тариф выше — подсказка на экране загрузки. */
   higherTariffExists?: boolean;
-  /** «Поделиться» (спека «Ссылка на сессию» §7): раздел меню и плашка «Вернуть себе»; нет — без них. */
+  /** Раздел меню и плашка «Вернуть себе»; нет — без них. */
   share?: ShareController;
 }) {
   const { settings } = streamSettings;
@@ -286,21 +260,19 @@ export function Player({
   const rootRef = useRef<HTMLElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
 
-  // «Показать экран» — до конца сессии на этой странице (состояние клиента, §4.4).
-  // Хранится id сессии: «Играть снова» уводит на новую сессию в том же `Player`.
+  // «Показать экран» — до конца сессии. Хранится id: «Играть снова» уводит на новую сессию в том же `Player`.
   const [revealedId, setRevealedId] = useState<string | null>(null);
   const stream = showsStream(view);
   // Открыть можно только готовую трансляцию — без неё снова экран загрузки.
   const loading = showsLoading(view, revealedId === view.id && stream);
   useLoadingTick(loading);
-  // В текущем этапе — с последней смены `state`/`stage`/`installStage` (полоске,
-  // пока у этапа нет серверной отметки; с ней — по `nowServerMs`).
+  // Полоске, пока у этапа нет серверной отметки.
   const msInStage = useMsSince(
     `${view.id}/${view.state}/${view.stage}/${view.installStage}`,
   );
   const nowServerMs = useServerNow(view);
-  // «Показать экран» предлагается по `revealDue` и, раз предложена, остаётся до
-  // конца экрана загрузки этой сессии — даже если новый этап ещё в норме.
+  // Раз предложенная, кнопка остаётся до конца загрузки — даже если новый этап ещё в норме.
+
   const offeredId = useRef<string | null>(null);
   if (stream && loading && revealDue(view, nowServerMs)) {
     offeredId.current = view.id;
