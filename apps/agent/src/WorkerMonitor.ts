@@ -1,11 +1,6 @@
-// WorkerMonitor: железо, версии и текущая загрузка воркера для админки (спека
-// 2026-10-28). Железо и версии снимаются при каждом подключении к оркестратору
-// (`AgentConnect`), загрузка — фоновым циклом раз в STATS_INTERVAL отчётом
-// `WorkerStats`. Агент работает в контейнере, но `/proc/{stat,meminfo,cpuinfo,
-// uptime}` и `/sys/block` там показывают хост; каталоги SCRATCH_DIR,
-// STEAM_CLIENT_DIR и LIBRARY_DIR смонтированы по тем же путям, что на хосте.
-// С ролью gamestore снимок несёт и список игр общей библиотеки (`library`); с
-// заданным GAMES_DIR — список пакетов своих игр (`ownGames`).
+// Агент работает в контейнере, но `/proc/{stat,meminfo,cpuinfo,uptime}` и
+// `/sys/block` там показывают хост, а SCRATCH_DIR, STEAM_CLIENT_DIR и
+// LIBRARY_DIR смонтированы по тем же путям, что на хосте.
 import { readdir, readFile, stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -37,13 +32,13 @@ import {
   cpuPercent as percentBetween,
 } from "./hostProbe";
 
-/** Период снимка загрузки (оркестратор считает воркер онлайн по его свежести). */
+/** Оркестратор считает воркер онлайн по свежести этого снимка. */
 export const STATS_INTERVAL = Duration.seconds(5);
 
-/** Сколько ждать `nvidia-smi` (завис драйвер — снимок без GPU, а не без всего). */
+/** Завис драйвер — снимок без GPU, а не без всего. */
 export const NVIDIA_SMI_TIMEOUT = Duration.seconds(5);
 
-/** Размер и заполненность ФС каталога; `dev` — устройство (`stat().dev`) для группировки. */
+/** `dev` (`stat().dev`) — для группировки каталогов по ФС. */
 export type FsInfo = {
   readonly dev: number;
   readonly totalBytes: number;
@@ -51,24 +46,17 @@ export type FsInfo = {
   readonly freeBytes: number;
 };
 
-/**
- * Доступ к хосту для монитора. Ничего не падает: недоступный файл/каталог,
- * сбой `statfs` или `nvidia-smi` — `undefined` (список — пустой), снимок
- * просто покажет «нет данных».
- */
+/** Ничего не падает: сбой — `undefined` или пустой список, снимок покажет «нет данных». */
 export interface HostProbeShape {
   readonly readText: (path: string) => Effect.Effect<string | undefined>;
-  /** Имена в каталоге по алфавиту. */
   readonly listDir: (path: string) => Effect.Effect<ReadonlyArray<string>>;
   readonly fsInfo: (dir: string) => Effect.Effect<FsInfo | undefined>;
   readonly mtime: (path: string) => Effect.Effect<Date | undefined>;
-  /** Вывод `nvidia-smi` с {@link NVIDIA_SMI_ARGS}. */
   readonly nvidiaSmi: Effect.Effect<string | undefined>;
-  /** XML `nvidia-smi` с {@link NVIDIA_SMI_PROCESSES_ARGS} (замеры сессий). */
+  /** Для замеров сессий. */
   readonly nvidiaSmiProcesses: Effect.Effect<string | undefined>;
 }
 
-/** Промис хоста; отказ — `undefined`. */
 const attempt = <A>(
   promise: (signal: AbortSignal) => PromiseLike<A>,
 ): Effect.Effect<A | undefined> =>
@@ -76,10 +64,7 @@ const attempt = <A>(
     Effect.orElseSucceed(() => undefined),
   );
 
-/**
- * Вывод `nvidia-smi args`; нет бинаря — `Bun.spawn` бросает, ненулевой код —
- * `undefined`; по таймауту прерывание снимает `signal`, и Bun убивает процесс.
- */
+/** По таймауту прерывание снимает `signal`, и Bun убивает процесс. */
 const runNvidiaSmi = (args: ReadonlyArray<string>) =>
   attempt(async (signal) => {
     const proc = Bun.spawn(["nvidia-smi", ...args], {
@@ -97,7 +82,6 @@ const runNvidiaSmi = (args: ReadonlyArray<string>) =>
     Effect.orElseSucceed(() => undefined),
   );
 
-/** Реальный хост: `node:fs` и `nvidia-smi` из PATH. */
 export const defaultHostProbe: HostProbeShape = {
   readText: (path) => attempt(() => readFile(path, "utf8")),
   listDir: (path) =>
@@ -119,7 +103,7 @@ export const defaultHostProbe: HostProbeShape = {
   nvidiaSmiProcesses: runNvidiaSmi(NVIDIA_SMI_PROCESSES_ARGS),
 };
 
-/** Как смотреть на хост (по умолчанию — реальный; тесты подменяют). */
+/** Тесты подменяют. */
 export const HostProbe = Context.Reference<HostProbeShape>(
   "@cg/agent/HostProbe",
   { defaultValue: () => defaultHostProbe },
@@ -127,29 +111,24 @@ export const HostProbe = Context.Reference<HostProbeShape>(
 
 export interface WorkerMonitorShape {
   /**
-   * Железо и версии воркера одним снимком (один вызов `nvidia-smi` на двоих —
-   * раньше `hardware` и `versions` звали его отдельно, т.е. дважды на каждое
-   * подключение). Схемно невалидный результат (неразборчивое значение с хоста
-   * проскочило разборщики) — `undefined` с предупреждением в лог: агент
-   * подключается без этого поля, а не падает (AgentConnect их не требует).
+   * Одним снимком ради одного вызова `nvidia-smi` на подключение. Схемно
+   * невалидное поле — `undefined` с предупреждением: агент подключается без
+   * него, а не падает (AgentConnect поля не требует).
    */
   readonly snapshot: Effect.Effect<{
     readonly hardware: WorkerHardware | undefined;
     readonly versions: WorkerVersions | undefined;
   }>;
-  /** `WorkerStats` раз в STATS_INTERVAL; хранится только последний (скользящая очередь на 1). */
+  /** Хранится только последний снимок. */
   readonly reports: Queue.Dequeue<AgentReport>;
 }
 
-/** Первое число файла (`/sys/block/*\/size`, `/proc/uptime`); нет — 0. */
 const firstNumber = (text: string | undefined) =>
   Number.parseFloat(text?.trim().split(/\s+/)[0] ?? "") || 0;
 
 /**
- * Значение по схеме — как есть, иначе `undefined` с `logWarning` (не падаем:
- * разборщики хоста уже стараются не пускать NaN/отрицательные байты дальше,
- * но лишняя проверка перед кодированием в RPC дешевле отвалившегося
- * соединения агента).
+ * Разборщики уже не пускают NaN и отрицательные байты, но лишняя проверка перед
+ * кодированием в RPC дешевле отвалившегося соединения агента.
  */
 const validOrWarn = <A>(
   schema: Schema.Schema<A>,
@@ -170,7 +149,6 @@ const make = Effect.gen(function* () {
     Effect.map((csv) => parseNvidiaSmi(csv ?? "")),
   );
 
-  /** Физические диски и RAID из `/sys/block` (виртуальные отбрасывает classifyBlockDevice). */
   const disks = Effect.gen(function* () {
     const result: Array<WorkerHardware["disks"][number]> = [];
     for (const name of yield* probe.listDir("/sys/block")) {
@@ -190,8 +168,6 @@ const make = Effect.gen(function* () {
     return result;
   });
 
-  // Железо и версии вместе — один вызов nvidia-smi (`smi` читается один раз)
-  // на оба, а не по разу на каждый.
   const snapshot = Effect.gen(function* () {
     const cpu = parseCpuInfo((yield* probe.readText("/proc/cpuinfo")) ?? "");
     const memory = parseMeminfo((yield* probe.readText("/proc/meminfo")) ?? "");
@@ -234,7 +210,7 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /** Каталоги агента по ФС: одна ФС — один элемент; недоступный каталог пропускается. */
+  /** Одна ФС — один элемент; недоступный каталог пропускается. */
   const filesystems = Effect.gen(function* () {
     const byDev = new Map<number, WorkerStats["filesystems"][number]>();
     const dirs = [
@@ -274,8 +250,7 @@ const make = Effect.gen(function* () {
     const current = yield* readCpuTimes;
     const cpu = percentBetween(previous, current);
     previous = current;
-    // Отдельная переменная (не `config.gamesDir` по месту) — иначе
-    // `Option.isSome` ниже не сузит тип внутри замыкания `Effect.sync`.
+    // Иначе `Option.isSome` ниже не сузит тип внутри замыкания `Effect.sync`.
     const gamesDir = config.gamesDir;
     const stats: WorkerStats = {
       cpuPercent: cpu,
@@ -291,8 +266,8 @@ const make = Effect.gen(function* () {
       uptimeSeconds: Math.floor(
         firstNumber(yield* probe.readText("/proc/uptime")),
       ),
-      // Библиотека — только у gamestore (её манифесты читаются с диска, а не
-      // через HostProbe: тот же разборщик, что у удаления игр).
+      // Манифесты читаются с диска, а не через HostProbe: тот же разборщик,
+      // что у удаления игр.
       ...(config.roles.includes("gamestore")
         ? {
             library: yield* Effect.sync(() =>
@@ -300,9 +275,8 @@ const make = Effect.gen(function* () {
             ),
           }
         : {}),
-      // Пакеты своих игр — только у worker с заданным GAMES_DIR (планировщик
-      // сравнивает их со `StartSession.ownGame`; без GAMES_DIR агент своих
-      // игр не умеет, поля нет вовсе, не пустой список).
+      // Без GAMES_DIR поля нет вовсе, а не пустой список: агент своих игр не
+      // умеет. Планировщик сравнивает список со `StartSession.ownGame`.
       ...(config.roles.includes("worker") && Option.isSome(gamesDir)
         ? {
             ownGames: yield* Effect.sync(() => scanOwnGames(gamesDir.value)),
@@ -312,15 +286,12 @@ const make = Effect.gen(function* () {
     return stats;
   });
 
-  // Старый снимок бесполезен: у монитора лежит только последний, пока его не
-  // забрал OrchestratorLink.
+  // Старый снимок бесполезен, пока OrchestratorLink его не забрал.
   const reports = yield* Queue.sliding<AgentReport>(1);
   yield* Effect.sleep(STATS_INTERVAL).pipe(
     Effect.andThen(sample),
     Effect.flatMap((stats) =>
-      // Схемно невалидный снимок (NaN/отрицательные байты просочились мимо
-      // разборщиков) не кладём в очередь — иначе AgentConnect/agent.report
-      // закодировал бы его и оборвал бы соединение; просто ждём следующий.
+      // Невалидный снимок при кодировании оборвал бы соединение; ждём следующий.
       Schema.is(WorkerStats)(stats)
         ? Queue.offer(reports, { _tag: "WorkerStats", stats })
         : Effect.logWarning("Invalid worker stats snapshot, dropping", {
@@ -342,7 +313,6 @@ export class WorkerMonitor extends Context.Service<
   WorkerMonitor,
   WorkerMonitorShape
 >()("@cg/agent/WorkerMonitor") {
-  /** Первый замер CPU при старте, дальше — снимок раз в STATS_INTERVAL. */
   static readonly layer: Layer.Layer<WorkerMonitor, never, AgentConfig> =
     Layer.effect(WorkerMonitor, make);
 }

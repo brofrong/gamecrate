@@ -3,7 +3,6 @@
 import { statfs } from "node:fs/promises";
 import { Context, Effect, Schema } from "effect";
 
-/** `statfs` каталога не удался. */
 export class DiskSpaceError extends Schema.TaggedError<DiskSpaceError>()(
   "DiskSpaceError",
   {
@@ -16,7 +15,7 @@ export type FreeSpaceShape = (
   dir: string,
 ) => Effect.Effect<number, DiskSpaceError>;
 
-/** Байты, доступные непривилегированному пользователю на ФС `dir` (`statfs`). */
+/** Байты, доступные непривилегированному пользователю (`bavail`, а не `bfree`). */
 export const statfsFreeBytes: FreeSpaceShape = (dir) =>
   Effect.tryPromise({
     try: async () => {
@@ -30,7 +29,7 @@ export const statfsFreeBytes: FreeSpaceShape = (dir) =>
       }),
   });
 
-/** Как мерить свободное место (по умолчанию — `statfs`; тесты подменяют). */
+/** Тесты подменяют. */
 export const FreeSpace = Context.Reference<FreeSpaceShape>(
   "@cg/agent/FreeSpace",
   { defaultValue: () => statfsFreeBytes },
@@ -38,11 +37,7 @@ export const FreeSpace = Context.Reference<FreeSpaceShape>(
 
 const GiB = 1024 * 1024 * 1024;
 
-/**
- * Хватает ли места на ФС `dir`: свободно не меньше `minFreeGb` ГиБ. Мало —
- * `false` и ошибка в логе; измерить не удалось — предупреждение и `true` (сбой
- * `statfs` не должен останавливать все запуски).
- */
+/** Измерить не удалось — `true`: сбой `statfs` не должен останавливать все запуски. */
 export const hasFreeSpace = (
   freeSpace: FreeSpaceShape,
   dir: string,

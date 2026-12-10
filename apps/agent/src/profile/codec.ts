@@ -2,34 +2,24 @@
 // AES-256-GCM(gzip(tar)) с тегом аутентификации в конце шифротекста.
 import { Effect, Redacted, Schema } from "effect";
 
-/** Сигнатура формата (первые 4 байта объекта). */
 export const PROFILE_MAGIC = "CGP1";
 const MAGIC_BYTES = new TextEncoder().encode(PROFILE_MAGIC);
-/** Длина IV для AES-GCM (96 бит — рекомендация NIST). */
+/** 96 бит — рекомендация NIST для AES-GCM. */
 const IV_LENGTH = 12;
-/** Длина ключа AES-256. */
 export const PROFILE_KEY_LENGTH = 32;
 
-/**
- * Объект повреждён или зашифрован другим ключом: не прошёл магическую
- * сигнатуру, AES-GCM тег аутентификации или распаковку gzip.
- */
+/** Чужой ключ проявляется так же, как повреждение: не сходится тег AES-GCM. */
 export class ProfileCorrupt extends Schema.TaggedError<ProfileCorrupt>()(
   "ProfileCorrupt",
   { reason: Schema.String },
 ) {}
 
-/** `PROFILE_KEY` не является валидным base64 ровно 32 байт. */
 export class ProfileKeyInvalid extends Schema.TaggedError<ProfileKeyInvalid>()(
   "ProfileKeyInvalid",
   { reason: Schema.String },
 ) {}
 
-/**
- * Разбирает `PROFILE_KEY` (base64) в `CryptoKey` AES-256-GCM. Ровно
- * {@link PROFILE_KEY_LENGTH} байт после декодирования — иначе `ProfileKeyInvalid`.
- * Значение ключа никогда не попадает в ошибку.
- */
+/** Значение ключа никогда не попадает в ошибку. */
 export const importProfileKey = (
   base64: Redacted.Redacted<string>,
 ): Effect.Effect<CryptoKey, ProfileKeyInvalid> =>
@@ -52,18 +42,13 @@ export const importProfileKey = (
     });
   });
 
-/** Шифрует и сжимает tar профиля: `CGP1` + IV + AES-256-GCM(gzip(tar)). */
 export const sealProfile = (
   tar: Uint8Array,
   key: CryptoKey,
 ): Effect.Effect<Uint8Array> =>
   Effect.promise(async () => {
-    // Вид без копии: `tar` — уже `Uint8Array`, оборачивание в `new Uint8Array(tar)`
-    // скопировало бы весь архив (до 1 ГиБ) перед сжатием. Приведение типа — только
-    // для TS: ambient `Uint8Array` обобщён до `ArrayBufferLike` (включает
-    // `SharedArrayBuffer`), а `tar` в реальности всегда `Uint8Array<ArrayBuffer>`
-    // (от `ProfileStore`/`DockerClient.getArchive`, см. `apps/api/.../DesktopReleases.ts`
-    // для того же паттерна).
+    // Не `new Uint8Array(tar)`: это копия архива до 1 ГиБ. Приведение только для TS —
+    // `tar` на деле всегда `Uint8Array<ArrayBuffer>`, без `SharedArrayBuffer`.
     const gzipped = Bun.gzipSync(tar as Uint8Array<ArrayBuffer>);
     const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
     const ciphertext = new Uint8Array(
@@ -78,7 +63,6 @@ export const sealProfile = (
     return blob;
   });
 
-/** Проверяет сигнатуру, расшифровывает и распаковывает `blob` в исходный tar. */
 export const openProfile = (
   blob: Uint8Array,
   key: CryptoKey,
@@ -96,11 +80,8 @@ export const openProfile = (
         new ProfileCorrupt({ reason: "неверная сигнатура" }),
       );
     const iv = blob.subarray(MAGIC_BYTES.length, headerLength);
-    // `ciphertext` — уже вид (subarray) на `blob`; `new Uint8Array(ciphertext)`
-    // скопировало бы весь шифротекст (до 1 ГиБ) перед расшифровкой — передаём
-    // вид напрямую, `crypto.subtle.decrypt` уважает его byteOffset/byteLength.
-    // Приведение типа ниже — только для TS, по той же причине, что и в
-    // `sealProfile` выше.
+    // Вид без копии (шифротекст до 1 ГиБ): `crypto.subtle.decrypt` уважает
+    // byteOffset/byteLength. Приведение только для TS, как в `sealProfile`.
     const ciphertext = blob.subarray(headerLength);
     const gzipped = yield* Effect.tryPromise({
       try: () =>
@@ -118,12 +99,7 @@ export const openProfile = (
     });
   });
 
-/**
- * Содержимое единственного файла из ustar tar (заголовок 512 байт, размер —
- * октальное поле со смещением 124, длиной 12 байт). Запись должна быть обычным
- * файлом (typeflag `'0'` или NUL) с именем `name` (или `…/name`), а данные —
- * целиком в архиве; иначе `ProfileCorrupt` (Docker отдал не то, что ждали).
- */
+/** Docker отдаёт файл одной записью ustar; иное — `ProfileCorrupt`. */
 export const extractSingleFile = (
   tar: Uint8Array,
   name: string,
@@ -164,7 +140,6 @@ export const extractSingleFile = (
     return Effect.succeed(tar.subarray(HEADER_SIZE, HEADER_SIZE + size));
   });
 
-/** Общие для `filesTar`/`singleFileTar` параметры владельца и времени. */
 interface TarOwner {
   readonly uid: number;
   readonly gid: number;
@@ -172,7 +147,6 @@ interface TarOwner {
   readonly mtime: number;
 }
 
-/** Один заголовок ustar (512 байт) с правильной контрольной суммой. */
 const tarHeader = (
   name: string,
   typeflag: "0" | "5",
@@ -204,12 +178,8 @@ const tarHeader = (
 };
 
 /**
- * Ustar tar с несколькими записями (для `PUT /containers/{id}/archive`):
- * запись без `data` — каталог (typeflag `'5'`, имя дописывается `/`, если его
- * не было), с `data` — обычный файл (typeflag `'0'`). Заголовок 512 байт,
- * данные с выравниванием по 512, в конце два нулевых блока. Владелец и время
- * — общие (`options`), права — у каждой записи свои (`mode`). Пути — до 100
- * байт ASCII (ограничение ustar).
+ * Для `PUT /containers/{id}/archive`: Docker распаковывает с этими владельцем и
+ * правами. Запись без `data` — каталог. Пути — до 100 байт ASCII (предел ustar).
  */
 export const filesTar = (
   entries: ReadonlyArray<{
@@ -246,11 +216,6 @@ export const filesTar = (
   return tar;
 };
 
-/**
- * Ustar tar с одним файлом `name` (для `PUT /containers/{id}/archive`):
- * заголовок 512 байт, данные с выравниванием, два нулевых блока. Владелец и права
- * — из `options` (Docker распаковывает с ними). `name` — до 100 байт ASCII.
- */
 export const singleFileTar = (
   name: string,
   data: Uint8Array,

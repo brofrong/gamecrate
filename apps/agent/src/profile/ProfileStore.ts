@@ -1,5 +1,4 @@
-// Хранилище зашифрованных профилей в S3-совместимом бакете (RustFS), поверх
-// `Bun.S3Client` (path-style). Расшифровка/шифровка — `./codec`.
+// Зашифрованные профили в S3-совместимом бакете (RustFS); нужен path-style.
 import { Context, Duration, Effect, Layer, Redacted, Schema } from "effect";
 import { AgentConfig } from "../config";
 import {
@@ -9,11 +8,7 @@ import {
   sealProfile,
 } from "./codec";
 
-/**
- * Ошибка хранилища: сбой сети/S3 (`operation` — `get`/`put`/`remove`) либо
- * повреждённый объект, обёрнутый из `ProfileCorrupt`. Тело объекта и ключ
- * шифрования в `message` никогда не попадают.
- */
+/** Тело объекта и ключ шифрования в `message` никогда не попадают. */
 export class ProfileStoreError extends Schema.TaggedError<ProfileStoreError>()(
   "ProfileStoreError",
   {
@@ -23,15 +18,10 @@ export class ProfileStoreError extends Schema.TaggedError<ProfileStoreError>()(
 ) {}
 
 export interface ProfileStoreShape {
-  /** Расшифрованный tar профиля по ключу объекта. */
   readonly get: (
     objectKey: string,
   ) => Effect.Effect<Uint8Array, ProfileStoreError>;
-  /**
-   * Шифрует и загружает `tar`; ключ объекта —
-   * `profiles/<userId>/<crypto.randomUUID()>.cgp`. `sizeBytes` — размер
-   * зашифрованного (не исходного) объекта.
-   */
+  /** `sizeBytes` — размер зашифрованного, а не исходного объекта. */
   readonly put: (
     userId: string,
     tar: Uint8Array,
@@ -53,25 +43,16 @@ export interface ProfileStoreOptions {
 }
 
 /**
- * Предельное время операций: RustFS, который принял соединение и молчит, не
- * должен вешать остановку/запуск сессии и установщик — по таймауту операция
- * падает `ProfileStoreError`, и срабатывают обычные пути отказа
- * (profile-unsaved / Failed).
+ * RustFS, который принял соединение и молчит, не должен вешать сессию и
+ * установщик: по таймауту срабатывают обычные пути отказа (profile-unsaved / Failed).
  */
 export const REMOVE_TIMEOUT = Duration.seconds(30);
-/** Таймаут `client.file(key).stat()` в `get` — узнать размер перед загрузкой. */
 export const STAT_TIMEOUT = Duration.seconds(30);
 
-/**
- * Таймаут передачи (загрузки/выгрузки, вместе с (де)шифровкой) для архива
- * размером `bytes`: 2 минуты база + 1 с на каждые 2 МиБ (на 1 ГиБ — это ещё
- * 512 с), чтобы медленная RustFS не обрывала загрузку большого профиля раньше
- * времени, но и не вешала агента на маленьком дольше, чем нужно.
- */
+/** 2 минуты + 1 с на 2 МиБ: медленная RustFS не обрывает большой профиль и не вешает агента на маленьком. */
 export const transferTimeout = (bytes: number): Duration.Duration =>
   Duration.seconds(120 + Math.floor(bytes / (2 * 1024 * 1024)));
 
-/** Ограничивает операцию `duration`; по истечении — `ProfileStoreError` «timeout». */
 const withTimeout =
   (operation: string, duration: Duration.Duration) =>
   <A>(
@@ -90,7 +71,6 @@ const withTimeout =
       }),
     );
 
-/** Оборачивает причину отказа промиса S3 в `ProfileStoreError`. */
 const toStoreError =
   (operation: string) =>
   (cause: unknown): ProfileStoreError =>
@@ -99,7 +79,6 @@ const toStoreError =
       message: cause instanceof Error ? cause.message : String(cause),
     });
 
-/** Клиент хранилища профилей на `Bun.S3Client` с заданными параметрами доступа. */
 export const make = (options: ProfileStoreOptions): ProfileStoreShape => {
   const client = new Bun.S3Client({
     endpoint: options.endpoint,
@@ -158,7 +137,7 @@ export class ProfileStore extends Context.Service<
   ProfileStoreShape
 >()("@cg/agent/ProfileStore") {
   static readonly make = make;
-  /** Слой из `AgentConfig`: endpoint/bucket/ключи S3 и `PROFILE_KEY` (base64, 32 байта). */
+  /** `PROFILE_KEY` — base64 ровно 32 байт. */
   static readonly layer: Layer.Layer<
     ProfileStore,
     ProfileKeyInvalid,

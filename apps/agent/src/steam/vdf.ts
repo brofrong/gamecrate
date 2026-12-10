@@ -1,14 +1,11 @@
-// Разбор и запись VDF (KeyValues Steam): лексер общий для манифестов
-// (`parseAppManifest`) и файлов входа (`loginSeed.ts`, спека §4).
-// Steam пишет ключи в разном регистре (`valve`/`Valve`) — поиск по пути
-// регистронезависимый, но при записи существующее написание ключа сохраняется.
+// Steam пишет ключи в разном регистре (`valve`/`Valve`): поиск по пути
+// регистронезависимый, а при записи существующее написание ключа сохраняется.
 
 export type Token =
   | { readonly kind: "string"; readonly value: string }
   | { readonly kind: "open" }
   | { readonly kind: "close" };
 
-/** Лексемы KeyValues (VDF) Steam: строки в кавычках, `{`, `}`, `//`-комментарии. */
 export const tokenize = (text: string): Array<Token> | undefined => {
   const tokens: Array<Token> = [];
   let i = 0;
@@ -41,19 +38,12 @@ export const tokenize = (text: string): Array<Token> | undefined => {
   return tokens;
 };
 
-/** Узел дерева KeyValues: лист — строка, блок — дочерние узлы по порядку. */
 export type VdfNode = {
   readonly key: string;
   readonly value: string | ReadonlyArray<VdfNode>;
 };
 
-/**
- * Разбирает подряд идущие пары ключ/значение начиная с `index`, пока не
- * встретится `}` (не потреблённая) или конец токенов. Возвращает узлы и индекс
- * сразу после последнего разобранного токена; `undefined` — на любое
- * нарушение формы (ключ не строка, нет значения после ключа, несогласованные
- * скобки).
- */
+/** Закрывающая `}` не потребляется: её проверяет вызывающий. */
 const parseNodes = (
   tokens: ReadonlyArray<Token>,
   index: number,
@@ -83,7 +73,6 @@ const parseNodes = (
   }
 };
 
-/** Разбирает текст VDF в список корневых узлов; не VDF — `undefined`. */
 export const parseVdf = (text: string): ReadonlyArray<VdfNode> | undefined => {
   const tokens = tokenize(text);
   if (tokens === undefined) return undefined;
@@ -94,7 +83,7 @@ export const parseVdf = (text: string): ReadonlyArray<VdfNode> | undefined => {
   return nodes;
 };
 
-/** Экранирование значения так же, как его понимает {@link tokenize}. */
+/** Обратное к разбору экранов в {@link tokenize}. */
 const escapeValue = (value: string): string =>
   value
     .replace(/\\/g, "\\\\")
@@ -114,7 +103,7 @@ const formatNode = (node: VdfNode, depth: number): string => {
   ].join("\n");
 };
 
-/** Пишет дерево обратно в VDF: табы, `"key"\t\t"value"`, как пишет Steam. */
+/** Табы и `"key"\t\t"value"` — как пишет сам Steam. */
 export const formatVdf = (nodes: ReadonlyArray<VdfNode>): string =>
   nodes.length === 0
     ? ""
@@ -123,7 +112,6 @@ export const formatVdf = (nodes: ReadonlyArray<VdfNode>): string =>
 const findChild = (nodes: ReadonlyArray<VdfNode>, key: string) =>
   nodes.find((node) => node.key.toLowerCase() === key.toLowerCase());
 
-/** Значение по пути (регистронезависимый поиск ключей); нет — `undefined`. */
 export const getPath = (
   nodes: ReadonlyArray<VdfNode> | undefined,
   path: ReadonlyArray<string>,
@@ -140,13 +128,7 @@ export const getPath = (
   return value;
 };
 
-/**
- * Записывает значение (строку или — для очистки блока целиком, спека §4
- * «стирание входа» — пустой список узлов) по пути: существующие ключи на пути
- * ищутся регистронезависимо и сохраняют своё написание; недостающие —
- * создаются с написанием из `path`. Возвращает новое дерево (входное не
- * меняется).
- */
+/** Пустой список узлов очищает блок целиком (стирание входа). */
 export const setPath = (
   nodes: ReadonlyArray<VdfNode>,
   path: ReadonlyArray<string>,
@@ -177,11 +159,7 @@ export const setPath = (
   return copy;
 };
 
-/**
- * Поля верхнего уровня блока `"AppState" { … }` манифеста Steam (вложенные
- * блоки — `InstalledDepots`, `UserConfig` — пропускаются). Не манифест —
- * `undefined`.
- */
+/** Только поля верхнего уровня `AppState`: вложенные блоки (`InstalledDepots`, `UserConfig`) пропускаются. */
 export const parseAppManifest = (
   text: string,
 ): Record<string, string> | undefined => {

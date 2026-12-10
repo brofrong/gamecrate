@@ -1,8 +1,6 @@
-// Фиксация новой версии профиля у оркестратора (`agent.profileCommit`). RPC идёт
-// по текущему соединению OrchestratorLink: оно подключает себя (`attach`) на время
-// своей жизни, а `commit` ждёт соединения до COMMIT_TIMEOUT. Соединение
-// подключается раньше, чем оркестратор зарегистрирует агента (`agent.connect`),
-// поэтому `AgentNotConnected` — «не обработан», коммит повторяется.
+// RPC идёт по текущему соединению OrchestratorLink (`attach` на время его жизни).
+// Соединение подключается раньше, чем оркестратор регистрирует агента, поэтому
+// `AgentNotConnected` значит «не обработан», и коммит повторяется.
 import type { ProfileCommit } from "@cg/rpc";
 import {
   Cause,
@@ -16,15 +14,12 @@ import {
   type Scope,
 } from "effect";
 
-/** Сколько ждать соединения и ответа оркестратора. */
 export const COMMIT_TIMEOUT = Duration.seconds(60);
-/** Пауза перед повтором коммита, отклонённого с AgentNotConnected. */
 export const COMMIT_RETRY = Duration.seconds(1);
 
 /**
- * Оркестратор коммит не обрабатывал (агент ещё/уже не зарегистрирован) —
- * повтор безопасен. Прочие ошибки (обрыв посреди вызова) не повторяются: коммит
- * мог быть принят, и повтор с той же базой отклонили бы как устаревший.
+ * Повторяется только этот случай: при обрыве посреди вызова коммит мог быть
+ * принят, и повтор с той же базой отклонили бы как устаревший.
  */
 const notConnected = (cause: unknown) =>
   typeof cause === "object" &&
@@ -38,7 +33,6 @@ export class ProfileCommitError extends Schema.TaggedError<ProfileCommitError>()
   { message: Schema.String },
 ) {}
 
-/** Вызов `agent.profileCommit` на конкретном соединении. */
 export type CommitCall = (
   payload: ProfileCommit,
 ) => Effect.Effect<{ readonly accepted: boolean }, unknown>;
@@ -54,7 +48,6 @@ export interface ProfileCommitterShape {
   ) => Effect.Effect<void, never, Scope.Scope>;
 }
 
-/** Текст ошибки RPC для лога: тег (`AgentNotConnected`, `RpcClientError`) и сообщение. */
 const describe = (cause: unknown) => {
   if (!(cause instanceof Error)) return String(cause);
   const tag = "_tag" in cause ? String(cause._tag) : cause.name;
@@ -62,7 +55,7 @@ const describe = (cause: unknown) => {
 };
 
 const make = Effect.gen(function* () {
-  /** Текущее соединение; не завершён — соединения нет, `commit` ждёт. */
+  /** Не завершён — соединения нет, `commit` ждёт. */
   let current = yield* Deferred.make<CommitCall>();
 
   const attach: ProfileCommitterShape["attach"] = (call) =>
@@ -82,9 +75,8 @@ const make = Effect.gen(function* () {
     Effect.suspend(() => Deferred.await(current)).pipe(
       Effect.flatMap((call) =>
         call(payload).pipe(
-          // Соединение закрылось посреди вызова: RPC-клиент завершает запрос
-          // прерыванием. Это не прерывание вызывающего (сессия должна дойти до
-          // `Stopped`), а сбой коммита с неизвестным исходом — без повтора.
+          // При закрытии соединения RPC-клиент прерывает запрос. Это не прерывание
+          // вызывающего (сессия должна дойти до `Stopped`), а сбой с неизвестным исходом.
           Effect.catchCause((cause) =>
             Effect.fail(
               Cause.hasInterruptsOnly(cause)
