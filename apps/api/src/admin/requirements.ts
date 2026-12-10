@@ -37,6 +37,7 @@ const gpuUtilP95Sql = sql<
  */
 const crashShareSql = sql<number>`(count(*) filter (where ${sessionMetrics.gameEnd} = 'crash'))::float / count(*)`;
 const otherShareSql = sql<number>`(count(*) filter (where ${sessionMetrics.gameEnd} in ('error', 'unknown')))::float / count(*)`;
+/** Самый частый класс воркеров этой модели GPU среди сессий группы; нет класса у всех — `null`. */
 const classNameSql = sql<
   string | null
 >`mode() within group (order by ${workerClasses.name})`;

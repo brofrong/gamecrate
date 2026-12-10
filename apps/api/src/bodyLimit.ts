@@ -5,6 +5,8 @@
 // Поэтому для всего, кроме выкладки: больше 1 МиБ → 413 без чтения тела; chunked → 411
 // (длину заранее не проверить, а честным клиентам она известна всегда); кривой
 // `Content-Length` → 400. Сообщения RPC идут по WebSocket и этим стражем не меряются.
+// У `/stream/<id>/*` свой предел `MAX_STREAM_BODY_BYTES` (1 МиБ); у `GET /rpc`, `/healthz`
+// и статики тела нет.
 import { Effect } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { maxUploadBytes } from "./download/routes";

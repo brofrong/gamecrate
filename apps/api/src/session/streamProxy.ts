@@ -8,7 +8,9 @@
 // Защищённая сессия: прокси ставит свой `Authorization: Bearer <токен опознанного человека>`,
 // браузерные `Authorization`/`Selkies-Authorization` не проходят. На WebSocket Selkies заголовок
 // не проверяет, роль берёт из `client_token` первого кадра `HELLO`, поэтому прокси переписывает
-// этот кадр (`rewriteHello`); остальные WebSocket-пути — 403. Служебные пути Selkies принимают
+// этот кадр (`rewriteHello`): гость с токеном владельца в `?token=` не станет контроллером.
+// Первый кадр не HELLO — браузеру 1008, Selkies 1000 и самого кадра не видит. Остальные
+// WebSocket-пути — 403. Служебные пути Selkies принимают
 // главный ключ — 403 всем, включая владельца. `?token=` уходит апстриму, но не в логи.
 //
 // К апстриму: `Origin` убирается после нашей проверки — Selkies с публичным Origin и чужим `Host`
@@ -63,6 +65,7 @@ const droppedRequestHeaders = new Set([
   "origin",
   "referer",
   "cookie",
+  // Свой `Authorization` ставит прокси (токен опознанного человека);
   // `Selkies-Authorization` — запасной заголовок Selkies для того же токена.
   "authorization",
   "selkies-authorization",

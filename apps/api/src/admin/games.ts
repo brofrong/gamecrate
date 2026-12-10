@@ -58,6 +58,7 @@ const activeSessionsSqlFor = (appId: AnyColumn, workerId?: AnyColumn) =>
 
 const installingSql = sql<boolean>`exists (select 1 from ${installJobs} where ${installJobs.appId} = ${gamestoreApps.appId} and ${installJobs.workerId} = ${gamestoreApps.workerId} and ${installJobs.state} in ('queued', 'running'))`;
 
+/** Та же проверка, что в библиотеке игрока и `EpicLoginRepo`. */
 const isEgsAppId = (appId: number): boolean =>
   appId >= EGS_APP_ID_MIN && appId <= EGS_APP_ID_MAX;
 

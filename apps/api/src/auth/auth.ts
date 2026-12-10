@@ -38,6 +38,7 @@ const groupsClaim = (groups: unknown): ReadonlyArray<string> | undefined =>
     : undefined;
 
 /**
+ * Роль из профиля Pocket ID в текущем запросе Better Auth.
  * Пишется в `mapProfileToUser`, читается хуком создания сессии того же запроса
  * (вход) и `after`-хуком `/callback/:id` в `./hooks` (привязка).
  */
@@ -46,6 +47,10 @@ export const pocketIdRoleState = defineRequestState<Role | null>(() => null);
 export interface MakeAuthOptions {
   /** `session.create.before` выполняется после встроенного обновления роли Pocket ID. */
   readonly databaseHooks?: BetterAuthOptions["databaseHooks"];
+  /**
+   * По умолчанию падает ошибкой: настоящую отправку передаёт `BetterAuth.layer`
+   * через `Mailer`.
+   */
   readonly sendMail?: (mail: Mail) => Promise<void>;
   /** Синхронизация библиотеки после привязки Steam (`after` на `/steam/callback`). */
   readonly onSteamLinked?: ((userId: string) => void) | undefined;

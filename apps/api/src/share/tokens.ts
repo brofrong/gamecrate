@@ -17,8 +17,8 @@ export const newGuestSecret = (): string =>
   randomBytes(32).toString("base64url");
 
 /**
- * `sessions.share_code`; отбор без модульного смещения. Подбор кода сдерживает
- * `ShareMissLimiter`.
+ * `sessions.share_code`; отбор без модульного смещения, как `newEnrollCode()`
+ * (`packages/db/src/workerTokens.ts`). Подбор кода сдерживает `ShareMissLimiter`.
  */
 export const newShareCode = (): string => {
   const limit =

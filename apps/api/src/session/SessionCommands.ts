@@ -119,6 +119,7 @@ export const startSession = (
     );
   }).pipe(Effect.orDie);
 
+/** `max` — миллисекунды; у вызывающих это сутки: больше суток считается сутками. */
 export const clampInputAge = (inputAgeMs: number, max: number) =>
   Math.min(Math.max(0, Math.floor(inputAgeMs)), max);
 

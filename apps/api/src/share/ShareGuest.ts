@@ -274,7 +274,7 @@ export const guestView = (
 /**
  * Таймер простоя сессии (`last_input_at`) двигает только гость с геймпадом, клавиатурой
  * или мышью; зритель — лишь свой `last_seen_at`. `client_seen_at` — поле только владельца.
- * `inputAgeMs` уже ограничен вызывающим.
+ * `inputAgeMs` уже ограничен вызывающим. Выгнанного гостя не трогает вовсе.
  */
 export const guestHeartbeat = (
   guestId: string,

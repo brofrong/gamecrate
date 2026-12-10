@@ -147,6 +147,7 @@ export const appConfig = Config.all({
   /**
    * Тот же, что у оркестратора: прокси стрима ставит его в `x-cg-relay-secret`
    * каждого запроса и открытия WebSocket к relay, без него relay отвечает 403.
+   * Нет или короче 32 символов — ConfigError без значения.
    */
   relaySecret: Config.schema(
     Schema.Redacted(Schema.String.check(Schema.isMinLength(32))),

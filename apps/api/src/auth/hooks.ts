@@ -73,7 +73,7 @@ const isSuccessRedirect = (returned: unknown, baseURL: string): boolean => {
 /**
  * `deps.db` — тот же drizzle-инстанс, что у `drizzleAdapter` в `makeAuth`.
  * `deps.adminGroup` не используется: роль Pocket ID к `after`-хуку уже в
- * `pocketIdRoleState`.
+ * `pocketIdRoleState`; оставлен в сигнатуре для будущих хуков провайдера.
  */
 export const authHooks = (deps: {
   readonly db: AuthDb;
