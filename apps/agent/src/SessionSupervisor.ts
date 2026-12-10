@@ -8,28 +8,21 @@
 // сразу (`cleanupPending`). Отчёты складывает в очередь `reports` (их по порядку
 // отправляет OrchestratorLink). Пока игра идёт, снимает замеры её ресурсов
 // (`SessionMetrics`, спека 2026-10-29 §4.1).
-import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type AgentCommand,
   type AgentReport,
-  allowedDisplaySize,
-  containerGoneReason,
-  defaultSessionSettings,
   type EgsLaunch,
   type GameEnd,
   type GameEndReason,
-  OwnGamePackage,
   type ProfileRef,
   type RunningSession,
   SessionStage,
   type SteamLoginSeed,
-  type StreamAccessEntry,
 } from "@cg/rpc";
 import {
   Clock,
   Context,
-  Data,
   Deferred,
   Duration,
   Effect,
@@ -40,12 +33,10 @@ import {
   Redacted,
   Ref,
   Result,
-  Schema,
   Scope,
   Semaphore,
 } from "effect";
-import { randomBytes } from "node:crypto";
-import { AgentConfig, type AgentConfigValues } from "./config";
+import { AgentConfig } from "./config";
 import {
   type ContainerInfo,
   type ContainerSpec,
@@ -54,32 +45,21 @@ import {
   type DockerError,
   isGone,
 } from "./DockerClient";
-import {
-  EGS_LEGENDARY_TMPFS,
-  egsGameDir,
-  putExchangeCode,
-} from "./egs/EgsGames";
+import { egsGameDir, putExchangeCode } from "./egs/EgsGames";
 import { parseGpuProcesses, parseNvidiaSmi } from "./hostProbe";
 import { HELPER_LABEL } from "./Helper";
 import { isValidId } from "./ids";
 import { LogSink } from "./logs/LogSink";
-import { startTails, STEAM_LOG_FILES, type TailHandle } from "./logs/tails";
+import { startTails, STEAM_LOG_FILES } from "./logs/tails";
 import {
-  type DialogState,
   initialDialogState,
   nextDialog,
   parseStageOutput,
 } from "./stageOutput";
-import {
-  OWN_GAME_LABEL,
-  OWN_GAME_MOUNT,
-  OWN_GAME_RUN,
-  ownGameDir,
-} from "./OwnGames";
+import { OWN_GAME_LABEL } from "./OwnGames";
 import {
   cleanup,
   holdVolumes,
-  mountsFor,
   type Overlays,
   prepare,
   sessionLayers,
@@ -118,639 +98,117 @@ import {
 } from "./StreamAccess";
 import { TunnelUpstream } from "./TunnelClient";
 import { HostProbe } from "./WorkerMonitor";
+import { commands, gameCommands, isEgs, isOwn } from "./supervisor/commands";
+import {
+  ACCESS_REPOST_INTERVAL,
+  BASE_VERSION_LABEL,
+  CLEANUP_GIVE_UP,
+  CLEANUP_RETRY,
+  CLEANUP_STUCK_RETRY,
+  CLOUD_POLL,
+  CLOUD_TIMEOUT,
+  EGS_GAME_LABEL,
+  failReasons,
+  GAME_EXIT_POLL,
+  GAME_EXIT_TIMEOUT,
+  GAME_POLL,
+  GPU_FAILURE_LINE,
+  HEARTBEAT_INTERVAL,
+  LOGIN_LOG_POLL,
+  LOGIN_LOG_TIMEOUT,
+  READY_POLL,
+  READY_TIMEOUT,
+  SEEDED_LOGIN_TIMEOUT,
+  STAGE_CHECK_TIMEOUT,
+  STAGE_POLL,
+  STAGE_SLOW_AFTER,
+  STAGE_SLOW_POLL,
+  STOP_TIMEOUT_SEC,
+  streamAccessApplyFailedReason,
+  streamAccessUnknownReason,
+  USER_LABEL,
+} from "./supervisor/constants";
+import {
+  envValue,
+  formatOwnGame,
+  parseBaseVersion,
+  parseOwnGame,
+} from "./supervisor/labels";
+import {
+  isScriptStage,
+  parseEgsExitReason,
+  parseGameExit,
+  stageRank,
+} from "./supervisor/parsers";
+import {
+  Abort,
+  CheckFailed,
+  type CleanupMode,
+  type CloudCount,
+  type GameMetrics,
+  type Outcome,
+  type Session,
+  type SessionCommand,
+  type StartSession,
+  type Target,
+} from "./supervisor/session";
+import {
+  containerName,
+  isDirectory,
+  ownGameSource,
+  profileSavedMarker,
+  sessionPassword,
+  sessionSpec,
+  streamUrlFor,
+} from "./supervisor/specs";
 
-/**
- * Файл, куда обёртка образа `cg-game-exit` пишет, чем кончился процесс игры
- * (спека 2026-10-29 §4.2).
- */
-export const GAME_EXIT_FILE = "/tmp/cg-game-exit";
-
-/** Журнал облака Steam в доме пользователя (контракт образа). */
-export const CLOUD_LOG = "/home/ubuntu/.local/share/Steam/logs/cloud_log.txt";
-/** Строка журнала облака: выгрузка сохранений завершилась. */
-export const CLOUD_MARKER = "Upload complete, result OK";
-/**
- * Строка entrypoint'а базового образа: композитор Wayland не видит GPU
- * (нет `nvidia-drm modeset=1`) — захват пойдёт программно, сессия бесполезна.
- */
-export const GPU_FAILURE_LINE = "GPU: the compositor cannot reach it";
-/** Порт веб-интерфейса Selkies в контейнере (наружу не публикуется). */
-export const SELKIES_PORT = 8080;
-
-export const READY_TIMEOUT = Duration.minutes(2);
-export const READY_POLL = Duration.seconds(2);
-export const GAME_POLL = Duration.seconds(5);
-export const CLOUD_TIMEOUT = Duration.seconds(60);
-export const CLOUD_POLL = Duration.seconds(2);
-export const STAGE_POLL = Duration.seconds(2);
-/**
- * Остановка своей игры или EGS-игры: ждём, пока уйдёт обёртка `cg-game-exit`
- * (своя игра — после SIGTERM, она дописывает конфиг и сохранения сама, SoH
- * пишет их по SIGTERM; EGS-игра — после `cg-egs-close`, то есть `wineserver
- * -k`, без гарантии сохранения), опрос раз в `GAME_EXIT_POLL`; дольше
- * `GAME_EXIT_TIMEOUT` — предупреждение, и профиль снимается как есть.
- */
-export const GAME_EXIT_TIMEOUT = Duration.seconds(15);
-export const GAME_EXIT_POLL = Duration.millis(500);
-/**
- * Этап не меняется дольше этого — опрос реже (`STAGE_SLOW_POLL`): окно игры не
- * находится (лаунчер, нераспознанная игра), а скрипт на каждый вызов обходит процессы
- * и окна. Сайт к этому времени уже подсказывает «Показать экран».
- */
-export const STAGE_SLOW_AFTER = Duration.minutes(3);
-export const STAGE_SLOW_POLL = Duration.seconds(10);
-/** Сколько ждать `cg-session-stage`: зависший X11 не должен останавливать опрос. */
-export const STAGE_CHECK_TIMEOUT = Duration.seconds(10);
-/** Опрос журнала подключения Steam в сессии с посевом (`watchSeededLogin`). */
-export const LOGIN_LOG_POLL = Duration.seconds(2);
-/**
- * Журнал подключения так и не пошёл (клиент не дошёл до подключения — это не
- * отказ во входе) — наблюдение за посевом молча кончается.
- */
-export const LOGIN_LOG_TIMEOUT = Duration.minutes(10);
-/**
- * Ожидание ответа Steam на попытку входа с посевом: в `StartSession` своего
- * поля нет — дефолт `steamLoginTimeoutSeconds` установщика.
- */
-export const SEEDED_LOGIN_TIMEOUT = Duration.seconds(
-  defaultSessionSettings.steamLoginTimeoutSeconds,
-);
-export const HEARTBEAT_INTERVAL = Duration.seconds(30);
-/**
- * Повтор последней известной таблицы токенов Selkies защищённой сессии
- * (задача 5): лечит её перезапуск/временный сбой без отдельной команды
- * оркестратора — стенд задачи 1 подтвердил, что повтор той же таблицы
- * несколько раз никого не тревожит.
- */
-export const ACCESS_REPOST_INTERVAL = Duration.seconds(30);
-export const STOP_TIMEOUT_SEC = 15;
-/** Пауза между попытками убрать контейнер, чья остановка не удалась. */
-export const CLEANUP_RETRY = Duration.seconds(30);
-/**
- * Сколько повторять уборку каждые `CLEANUP_RETRY` (процессы в D-состоянии внутри
- * `sync()` висели 15–35 мин); дальше — `session-container-stuck` в лог (решает
- * человек), попытки реже — каждые `CLEANUP_STUCK_RETRY`, слот всё так же занят.
- */
-export const CLEANUP_GIVE_UP = Duration.minutes(60);
-/** Пауза между попытками уборки после `CLEANUP_GIVE_UP`. */
-export const CLEANUP_STUCK_RETRY = Duration.minutes(5);
-/**
- * Метка в `<SCRATCH_DIR>/<id>`: профиль сессии уже сохранён — контейнер можно
- * удалить со слоями (в том числе после перезапуска агента). Уходит вместе со scratch.
- */
-export const PROFILE_SAVED_MARKER = "profile-saved";
-export const SHM_SIZE_BYTES = 2 * 1024 * 1024 * 1024;
-
-/** Причины `Failed` (их видит пользователь). */
-export const failReasons = {
-  dockerStart: "Не удалось запустить игровой сервер",
-  streamTimeout: "Стрим не запустился за 2 минуты",
-  gpuCapture: "На сервере не работает захват экрана GPU",
-  containerGone: containerGoneReason,
-  invalidCommand: "Некорректная команда запуска сессии",
-  profileRestore: "Не удалось загрузить профиль пользователя",
-  profileTooLarge: "Профиль пользователя слишком большой (больше 1 ГиБ)",
-  noSpace: "На сервере закончилось место",
-  ownGameMissing: "Игры нет на этом сервере",
-  egsUnsupported: "Образ сервера не поддерживает EGS-игры",
-  streamAccess: "Не удалось включить защищённый стрим",
-} as const;
-
-/**
- * Причины `StreamAccessFailed` (задача 5): фиксированные строки без каких-либо
- * данных из команды/сети — секреты (токены, главный ключ) попасть в них не
- * могут по построению, а не потому, что где-то вырезаны.
- */
-const streamAccessUnknownReason = "Сессия не найдена или её стрим не защищён";
-const streamAccessApplyFailedReason =
-  "Не удалось обновить таблицу токенов Selkies";
+export { commands, gameCommands } from "./supervisor/commands";
+export {
+  ACCESS_REPOST_INTERVAL,
+  BASE_VERSION_LABEL,
+  CLEANUP_GIVE_UP,
+  CLEANUP_RETRY,
+  CLEANUP_STUCK_RETRY,
+  CLOUD_LOG,
+  CLOUD_MARKER,
+  CLOUD_POLL,
+  CLOUD_TIMEOUT,
+  EGS_GAME_LABEL,
+  failReasons,
+  GAME_EXIT_FILE,
+  GAME_EXIT_POLL,
+  GAME_EXIT_TIMEOUT,
+  GAME_POLL,
+  GPU_FAILURE_LINE,
+  HEARTBEAT_INTERVAL,
+  LOGIN_LOG_POLL,
+  LOGIN_LOG_TIMEOUT,
+  PROFILE_SAVED_MARKER,
+  READY_POLL,
+  READY_TIMEOUT,
+  SEEDED_LOGIN_TIMEOUT,
+  SELKIES_PORT,
+  SHM_SIZE_BYTES,
+  STAGE_CHECK_TIMEOUT,
+  STAGE_POLL,
+  STAGE_SLOW_AFTER,
+  STAGE_SLOW_POLL,
+  STOP_TIMEOUT_SEC,
+  USER_LABEL,
+} from "./supervisor/constants";
+export { parseEgsExitReason, parseGameExit } from "./supervisor/parsers";
+export type { SessionCommand } from "./supervisor/session";
+export {
+  containerName,
+  desktopSpec,
+  profileSavedMarker,
+  sessionPassword,
+  sessionSpec,
+  streamUrlFor,
+} from "./supervisor/specs";
 
 /** Допустимый `sessionId`/`userId` (см. `ids.ts`). */
 export { isValidId };
-
-export const containerName = (sessionId: string) => `cg-session-${sessionId}`;
-/** `<SCRATCH_DIR>/<id>/profile-saved` (см. `PROFILE_SAVED_MARKER`). */
-export const profileSavedMarker = (
-  config: AgentConfigValues,
-  sessionId: string,
-) => join(config.scratchDir, sessionId, PROFILE_SAVED_MARKER);
-export const streamUrlFor = (sessionId: string) =>
-  `http://${containerName(sessionId)}:${SELKIES_PORT}`;
-
-type StartSession = Extract<AgentCommand, { _tag: "StartSession" }>;
-/** Команды сессий; команды установки идут в Installer (см. OrchestratorLink). */
-export type SessionCommand = Extract<
-  AgentCommand,
-  { _tag: "StartSession" | "StopSession" | "SetStreamAccess" }
->;
-
-/**
- * Метки контейнера сессии с пользователем и базовой версией профиля (пусто —
- * профиля не было): по ним подхваченная после перезапуска агента сессия
- * сохраняет профиль так же, как начатая этим агентом.
- */
-export const USER_LABEL = "cg.user";
-export const BASE_VERSION_LABEL = "cg.base-version";
-/**
- * Метка контейнера EGS-игры (план «Epic Games Store»): код приложения EGS
- * (`egs.appName`), по ней подхваченная после перезапуска агента сессия знает,
- * что это EGS-игра, а не Steam.
- */
-export const EGS_GAME_LABEL = "cg.egs";
-
-const formatBaseVersion = (version: number | null) =>
-  version === null ? "" : String(version);
-
-/** Значение метки базовой версии; `undefined` — метки нет или она испорчена. */
-const parseBaseVersion = (
-  label: string | undefined,
-): number | null | undefined => {
-  if (label === undefined) return undefined;
-  if (label === "") return null;
-  return /^-?\d{1,15}$/.test(label) ? Number(label) : undefined;
-};
-
-/** Значение метки `OWN_GAME_LABEL`: `<slug>/<version>`. */
-const formatOwnGame = (pkg: OwnGamePackage) => `${pkg.slug}/${pkg.version}`;
-
-/**
- * Метка `OWN_GAME_LABEL` → пакет: `{ ok: true, pkg: undefined }` — метки нет
- * (Steam-игра), `{ ok: false }` — метка испорчена.
- */
-const parseOwnGame = (
-  label: string | undefined,
-):
-  | { readonly ok: true; readonly pkg: OwnGamePackage | undefined }
-  | { readonly ok: false } => {
-  if (label === undefined) return { ok: true, pkg: undefined };
-  const [slug, version, ...rest] = label.split("/");
-  const pkg = { slug, version };
-  return rest.length === 0 && Schema.is(OwnGamePackage)(pkg)
-    ? { ok: true, pkg }
-    : { ok: false };
-};
-
-/** Куда Debian-хосту пробрасывать `libnvidia-allocator` (GBM-бэкенд NVIDIA). */
-const GBM_TARGETS = [
-  "/usr/lib/x86_64-linux-gnu/libnvidia-allocator.so.1",
-  "/usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so",
-];
-
-/**
- * Пароль пользователя `ubuntu` в контейнере (`PASSWD` базового образа, по умолчанию
- * общеизвестный `mypasswd`): случайный на каждый контейнер, нигде не логируется и
- * не сообщается. Entrypoint применяет его через `sudo-root chpasswd` — при
- * `no-new-privileges` это не удаётся (и не нужно: поднять права нечем).
- */
-export const sessionPassword = () => randomBytes(24).toString("base64url");
-
-/** Значение `KEY=` в строках окружения контейнера (`ContainerInfo.env`); нет — `undefined`. */
-const envValue = (
-  env: ReadonlyArray<string> | undefined,
-  key: string,
-): string | undefined => {
-  const prefix = `${key}=`;
-  const entry = env?.find((line) => line.startsWith(prefix));
-  return entry?.slice(prefix.length);
-};
-
-/**
- * Графический контейнер со Steam (сессия, установщик; образ-киоск — композитор
- * labwc без рабочего стола): образ сессии, сеть сессий, GPU NVIDIA и GBM-бэкенд,
- * права и `/dev/input` — одинаково у всех. `binds` — дополнительные
- * bind-монтирования, после GBM (сессия своей игры — пакет игры).
- */
-export const desktopSpec = (
-  config: AgentConfigValues,
-  {
-    binds = [],
-    tmpfs = {},
-    ...fields
-  }: Pick<ContainerSpec, "name" | "env" | "labels" | "udpPorts" | "mounts"> & {
-    readonly binds?: ReadonlyArray<string>;
-    /** Доп. tmpfs поверх `/dev/input` (EGS-игра — каталог состояния Legendary). */
-    readonly tmpfs?: ContainerSpec["tmpfs"];
-  },
-): ContainerSpec => ({
-  ...fields,
-  image: config.sessionImage,
-  network: config.sessionNetwork,
-  binds: [
-    ...Option.match(config.gbmAllocatorPath, {
-      onNone: () => [],
-      onSome: (path) => GBM_TARGETS.map((target) => `${path}:${target}:ro`),
-    }),
-    ...binds,
-  ],
-  runtime: "nvidia",
-  gpus: true,
-  shmSizeBytes: SHM_SIZE_BYTES,
-  // В базовом образе у `ubuntu` `NOPASSWD: ALL` в sudoers, а /etc/shadow ему
-  // принадлежит (su root): без этого флага любой процесс контейнера получает root.
-  securityOpt: ["no-new-privileges:true"],
-  // Интерпозеру геймпадов Selkies нужен каталог /dev/input (файлов в нём нет);
-  // entrypoint создаёт его через sudo-root, что при no-new-privileges невозможно.
-  tmpfs: { "/dev/input": "mode=1777,size=64k,nosuid,nodev,noexec", ...tmpfs },
-});
-
-/**
- * Каталог пакета своей игры на хосте (`<GAMES_DIR>/<slug>/<version>`); нет
- * `GAMES_DIR` — `None`. Есть ли каталог, проверяет `start`.
- */
-const ownGameSource = (config: AgentConfigValues, pkg: OwnGamePackage) =>
-  Option.map(config.gamesDir, (gamesDir) => ownGameDir(gamesDir, pkg));
-
-/** `path` — существующий каталог. */
-const isDirectory = (path: string) => {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-};
-
-/**
- * Контейнер сессии для `StartSession`: дом — слой контейнера, клиент Steam и
- * библиотека — overlay-тома сессии (`sessionLayers`), профиль кладётся до старта.
- * Размер экрана — `command.display` против белого списка (`allowedDisplaySize`,
- * проверяется и здесь, и в оркестраторе); нет поля или размер не из списка —
- * 1920×1080. Разрешение идущей сессии не меняется — эти переменные читаются
- * entrypoint'ом только при старте контейнера. Потолок битрейта
- * (`SELKIES_VIDEO_BITRATE`) — `command.maxBitrateMbps` из тарифа пользователя
- * (спека 2026-11-10 §2, Task 8), нет поля (старый оркестратор) — 40 Мбит/с:
- * Selkies ждёт кбит/с и стартует не выше 10 Мбит/с, даже если потолок выше.
- * Своя игра (`command.ownGame`): пакет только для чтения в `OWN_GAME_MOUNT`,
- * `CG_GAME` — запускать его вместо Steam, метка `OWN_GAME_LABEL`; слои Steam
- * те же.
- * EGS-игра (`command.egs`, план «Epic Games Store»): `CG_GAME` — запускать
- * `cg-egs-launch` вместо Steam, `CG_EGS_APP`/`CG_EGS_ACCOUNT_ID` — какую игру
- * и каким аккаунтом; tmpfs Legendary (`EGS_LEGENDARY_TMPFS`, как у
- * установщика), метка `EGS_GAME_LABEL`. Доп. `binds` не нужны — игра и её
- * префикс видны через те же overlay-слои `steamapps`, что у Steam-игры (код
- * обмена кладёт `launch`, не сюда).
- */
-export const sessionSpec = (
-  config: AgentConfigValues,
-  command: StartSession,
-  password: string,
-  masterToken?: string,
-): ContainerSpec => {
-  const { width, height } = allowedDisplaySize(command.display);
-  const bitrateCapMbps = command.maxBitrateMbps ?? 40;
-  const own = command.ownGame;
-  const egs = command.egs;
-  return desktopSpec(config, {
-    name: containerName(command.sessionId),
-    env: {
-      CG_APP_ID: String(command.appId),
-      SELKIES_WEBRTC_UDP_MUX_PORT: String(command.udpPort),
-      SELKIES_WEBRTC_PUBLIC_IP: config.publicIp,
-      PASSWD: password,
-      SELKIES_MANUAL_WIDTH: String(width),
-      SELKIES_MANUAL_HEIGHT: String(height),
-      DISPLAY_SIZEW: String(width),
-      DISPLAY_SIZEH: String(height),
-      SELKIES_VIDEO_BITRATE: `${Math.min(10_000, bitrateCapMbps * 1000)},2000-${bitrateCapMbps * 1000}`,
-      ...(own !== undefined ? { CG_GAME: OWN_GAME_RUN } : {}),
-      ...(egs !== undefined
-        ? {
-            CG_GAME: EGS_GAME_RUN,
-            CG_EGS_APP: egs.appName,
-            CG_EGS_ACCOUNT_ID: egs.accountId,
-          }
-        : {}),
-      // Главный ключ защищённого режима Selkies (задача 4): оркестратор
-      // прислал токен владельца в StartSession — агент сам завёл ключ и
-      // положит его в контейнер; нет ключа — стрим без токенов, как раньше.
-      ...(masterToken !== undefined
-        ? { SELKIES_MASTER_TOKEN: masterToken }
-        : {}),
-    },
-    labels: {
-      "cg.session": command.sessionId,
-      "cg.slot": String(command.slot),
-      "cg.app": String(command.appId),
-      [USER_LABEL]: command.userId,
-      [BASE_VERSION_LABEL]: formatBaseVersion(command.profile?.version ?? null),
-      ...(own !== undefined ? { [OWN_GAME_LABEL]: formatOwnGame(own) } : {}),
-      ...(egs !== undefined ? { [EGS_GAME_LABEL]: egs.appName } : {}),
-    },
-    udpPorts: [command.udpPort],
-    mounts: mountsFor(sessionLayers(config, command.sessionId)),
-    ...(own !== undefined
-      ? {
-          binds: Option.match(ownGameSource(config, own), {
-            onNone: () => [],
-            onSome: (dir) => [`${dir}:${OWN_GAME_MOUNT}:ro`],
-          }),
-        }
-      : {}),
-    ...(egs !== undefined ? { tmpfs: EGS_LEGENDARY_TMPFS } : {}),
-  });
-};
-
-/**
- * Шаблон процесса игры для `pgrep -f`/`pkill -f` (procps: расширенные регулярные
- * выражения по командной строке через пробел). Якорь `( |$)`: `AppId=10` не
- * совпадает с `AppId=105`.
- */
-const gamePattern = (appId: number) => `AppId=${appId}( |$)`;
-
-/**
- * Шаблон процесса своей игры для `pgrep -f` — обёртка `cg-game-exit` с
- * `OWN_GAME_RUN`: она живёт, пока не запишет `GAME_EXIT_FILE` (сама игра после
- * `exec` в `run` — `/opt/cg-game/<бинарник>`, её конец ещё не записан).
- */
-const OWN_GAME_PATTERN = `cg-game-exit ${OWN_GAME_RUN}( |$)`;
-
-/** `CG_GAME` EGS-игры (план «Epic Games Store»): запускает Legendary через `cg-game-exit`. */
-const EGS_GAME_RUN = "/usr/local/bin/cg-egs-launch";
-
-/**
- * Шаблон процесса EGS-игры для `pgrep -f` — обёртка `cg-game-exit` с
- * `EGS_GAME_RUN` (как `OWN_GAME_PATTERN` у своей игры).
- */
-const EGS_GAME_PATTERN = `cg-game-exit ${EGS_GAME_RUN}( |$)`;
-
-/** Команды внутри контейнера (`docker exec`, без shell). */
-export const commands = {
-  /**
-   * Selkies отвечает: curl внутри контейнера (в образе он есть), на
-   * `localhost` сессии — проверка не зависит от сети `cg-sessions` и правил
-   * изоляции (стрим агент сам тоннелирует в `cg-session-<id>:8080`, TunnelClient).
-   */
-  probe: [
-    "curl",
-    "-fsS",
-    "-o",
-    "/dev/null",
-    "--max-time",
-    "5",
-    `http://localhost:${SELKIES_PORT}/api/status`,
-  ],
-  /**
-   * Та же проба для защищённой сессии: ключ читает сама команда из
-   * `$SELKIES_MASTER_TOKEN` окружения контейнера (`sh -c`, а не литерал
-   * аргумента `docker exec`) — наружу, в аргументы вызова, он не попадает.
-   */
-  probeWithKey: [
-    "sh",
-    "-c",
-    `curl -fsS -o /dev/null --max-time 5 -H "Authorization: Bearer $SELKIES_MASTER_TOKEN" http://localhost:${SELKIES_PORT}/api/status`,
-  ],
-  /** Напрямую, не через `sh -c`: иначе pgrep найдёт сам shell. */
-  game: (appId: number) => ["pgrep", "-f", gamePattern(appId)],
-  closeGame: (appId: number) => ["pkill", "-TERM", "-f", gamePattern(appId)],
-  cloud: ["grep", "-cF", CLOUD_MARKER, CLOUD_LOG],
-  /** Чем кончился процесс игры (`cg-game-exit`, файла нет — код ≠ 0). */
-  gameExit: ["cat", GAME_EXIT_FILE],
-  /** Текущий этап запуска игры (`steam`…`visible`, контракт образа). */
-  stage: (appId: number) => ["/usr/local/bin/cg-session-stage", String(appId)],
-  /** Своя игра: жива обёртка `cg-game-exit` пакета. */
-  ownGame: ["pgrep", "-f", OWN_GAME_PATTERN],
-  /**
-   * Своя игра: SIGTERM всему из пакета (`run`/бинарник игры). Обёртка
-   * (`/usr/local/bin/cg-game-exit …`) под шаблон не попадает — и сигнал
-   * переживает (trap), чтобы записать конец игры.
-   */
-  closeOwnGame: ["pkill", "-TERM", "-f", `^${OWN_GAME_MOUNT}/`],
-  /** Своя игра: этап `computer`|`loading`|`visible` (контракт образа). */
-  ownStage: ["/usr/local/bin/cg-session-stage", "--own"],
-  /** EGS-игра: жива обёртка `cg-game-exit` лаунчера Legendary. */
-  egsGame: ["pgrep", "-f", EGS_GAME_PATTERN],
-  /** EGS-игра: отзывает сессию Epic и завершает игру (contract Task 3). */
-  closeEgsGame: ["/usr/local/bin/cg-egs-close"],
-  /** EGS-игра: этап `computer`|`prepare`|`loading`|`visible` (контракт образа). */
-  egsStage: ["/usr/local/bin/cg-session-stage", "--egs"],
-} as const;
-
-/**
- * Строка `cg-game-exit` → чем закончилась игра: `code 0` — `quit`, `code n`
- * — `error`, но `code 128+n` при сигнале n в 1..64 (так bash отдаёт смерть
- * от сигнала; `code 255` и прочие выше 192 — обычный код ошибки) и
- * `signal n` — `crash`; иначе `unknown`.
- */
-export const parseGameExit = (
-  text: string,
-): Extract<GameEnd, "quit" | "crash" | "error" | "unknown"> => {
-  const match = /^(code|signal) (\d+)$/.exec(text.trim());
-  if (match === null) return "unknown";
-  const n = Number(match[2]);
-  if (match[1] === "signal") return "crash";
-  if (n === 0) return "quit";
-  return n >= 129 && n <= 192 ? "crash" : "error";
-};
-
-/**
- * Код выхода `cg-egs-launch`, когда Legendary не вошёл в Epic Games кодом обмена
- * (код пуст или вход не удался, контракт образа).
- */
-const EGS_LOGIN_EXIT_CODE = 3;
-
-/**
- * Строка `cg-game-exit` EGS-игры → особая причина выхода: `code 3` —
- * `epicLogin` (вход в Epic внутри сессии не удался); иначе причины нет.
- */
-export const parseEgsExitReason = (text: string): GameEndReason | undefined =>
-  text.trim() === `code ${EGS_LOGIN_EXIT_CODE}` ? "epicLogin" : undefined;
-
-/** Порядок этапов: отчёт только о более позднем, чем уже отправленный. */
-const stageRank = (stage: SessionStage | undefined) =>
-  stage === undefined ? -1 : SessionStage.literals.indexOf(stage);
-
-/** Этапы, которые печатает `cg-session-stage` (`computer` — до старта контейнера). */
-const isScriptStage = (stage: string): stage is SessionStage =>
-  stage !== "computer" &&
-  (SessionStage.literals as ReadonlyArray<string>).includes(stage);
-
-type Phase = "starting" | "ready" | "stopping";
-
-/**
- * Как убрать контейнер в конце сессии: `remove` — удалить (`rm -f`) вместе со
- * слоями (профиль сохранён или контейнер не нужен), `stop` — только остановить,
- * контейнер и слои остаются (`profile-unsaved`).
- */
-type CleanupMode = "remove" | "stop";
-
-/** Итог сессии для оркестратора. */
-type Outcome = Extract<AgentReport, { _tag: "Stopped" | "Failed" }>;
-
-/**
- * Замеры игры сессии (`SessionMetrics`): накопленное и момент, до которого
- * время игры уже учтено.
- */
-interface GameMetrics {
-  readonly acc: MetricsAccumulator;
-  lastAt: number;
-}
-
-/** Число маркеров облака; `unknown` — подсчёт не удался (exec упал, grep вернул ошибку). */
-type CloudCount = number | "unknown";
-
-interface Session {
-  readonly sessionId: string;
-  readonly userId: string;
-  /** Версия профиля, из которой собран дом (`null` — профиля не было). */
-  readonly baseVersion: number | null;
-  readonly appId: number;
-  /** Пакет своей игры (`StartSession.ownGame`, метка `cg.own-game`); нет — Steam-игра. */
-  readonly ownGame: OwnGamePackage | undefined;
-  /**
-   * Игра Epic Games Store (`StartSession.egs`, метка `EGS_GAME_LABEL`; план
-   * «Epic Games Store»); нет — не EGS-игра. Код обмена сюда не попадает —
-   * он только в `launch` (секрет).
-   */
-  readonly egs: { readonly appName: string } | undefined;
-  readonly slot: number;
-  readonly name: string;
-  readonly overlays: Overlays;
-  readonly streamUrl: string;
-  /**
-   * Контейнер создан этой сессией (или подхвачен). Нет — `create` не удался,
-   * возможно из-за чужого или остановленного контейнера с тем же именем: его не трогаем.
-   */
-  created: boolean;
-  phase: Phase;
-  /** Вход §4 вписан этим агентом перед стартом (для `ProfileCommit.steamLoginSeeded`). */
-  seeded: boolean;
-  /** Метка вписанного входа (`SteamLoginSeed.putAt`, для `ProfileCommit.steamLoginPutAt`). */
-  seedPutAt: string | undefined;
-  /**
-   * Размер журнала подключения Steam перед стартом контейнера с посевом —
-   * отсюда `watchSeededLogin` читает ответ на посеянный вход; `undefined` —
-   * посева не было или размер узнать не удалось (наблюдения нет).
-   */
-  loginLogOffset: number | undefined;
-  /**
-   * Момент сброса входа Steam, эхом которого агент стёр вход перед стартом
-   * (для `ProfileCommit.steamLoginResetAt`); `undefined` — стирания в этом
-   * запуске не было.
-   */
-  loginResetAt: string | undefined;
-  gameRunning: boolean;
-  /** Последний отправленный этап запуска (`undefined` — ещё ни одного). */
-  stage: SessionStage | undefined;
-  /**
-   * Сглаженное состояние окна Steam-клиента из второй строки
-   * `cg-session-stage` (задача 4, план «Окна Steam при запуске»):
-   * `current` — то, что уже сообщено отчётом `SessionStage.dialog`.
-   */
-  dialog: DialogState;
-  /**
-   * Число маркеров облака при последнем опросе, где игра ещё шла, или перед
-   * SIGTERM при остановке (игра не запускалась — нет). Выгрузки во время игры
-   * (в т.ч. при её запуске) так не принимаются за итоговую.
-   */
-  cloudBaseline: CloudCount | undefined;
-  /**
-   * Замеры ресурсов с начала игры (`watchGame`); `undefined` — игра не
-   * запускалась при этом агенте (подхваченная с уже идущей игрой сессия не
-   * замеряется: её прежние замеры уже у оркестратора) или итог уже отправлен.
-   */
-  metrics: GameMetrics | undefined;
-  /** Пришёл `StopSession`. */
-  readonly stopRequested: Deferred.Deferred<void>;
-  /** Хвосты журналов Steam и вывода контейнера (Task 6); `undefined` — ещё не начаты. */
-  tails: TailHandle | undefined;
-  /**
-   * Пароль контейнера (`PASSWD`), добавленный в `LogSink.addSecret` — на
-   * `launch` или на переусыновление (`adoptRunning`) после перезапуска агента
-   * (итоговое ревью, Important I3); `undefined` — секрета нет (сервис логов
-   * выключен) или контейнер не нёс известного пароля. `cleanupOnce` убирает
-   * его через `removeSecret` по этому значению.
-   */
-  password: string | undefined;
-  /**
-   * Главный ключ защищённого режима Selkies (`SELKIES_MASTER_TOKEN`),
-   * добавленный в `LogSink.addSecret` на тех же условиях, что и `password`
-   * (задача 4): заводится на `launch`, если оркестратор прислал
-   * `StartSession.streamToken`, или читается из окружения на переусыновление
-   * (`adoptRunning`); `undefined` — сессия без защищённого стрима.
-   */
-  masterToken: string | undefined;
-  /**
-   * Таблица токенов, которую агент знает и держит у себя: ставится на
-   * `launch` для свежего защищённого запуска (таблица «только владелец» из
-   * `streamToken`) — отсюда `lifecycle` шлёт её Selkies до `StreamReady`.
-   * У подхваченной сессии (`adoptRunning`) остаётся `undefined`, даже если
-   * ключ известен: агент не знает, какую таблицу Selkies уже выдал, и не
-   * шлёт POST заново (задача 5, `SetStreamAccess`, обновит явно).
-   */
-  access:
-    | {
-        readonly version: number;
-        readonly tokens: ReadonlyArray<StreamAccessEntry>;
-      }
-    | undefined;
-  /**
-   * Контейнер сессии несёт образную метку {@link SHARED_KEYBOARD_LABEL}
-   * (задача 1 «общая клавиатура»): Selkies этого образа читает `kb_control`
-   * из таблицы `/api/tokens` и пускает к клавиатуре нескольких гостей
-   * одновременно. Читается один раз через `docker.inspect` — на `launch`
-   * сразу после создания контейнера, на переусыновление (`adoptRunning`) —
-   * из уже сделанного там inspect; `false`, если метки нет или inspect не
-   * удался (не валит сессию).
-   */
-  sharedKeyboard: boolean;
-  /**
-   * Собственный скоуп сессии: форкнутые в него хвосты журналов закрываются
-   * вместе с ним на любом исходе (успех/ошибка/отмена), а не живут до
-   * закрытия общего скоупа сервиса (ревью Task 6, Issue #2).
-   */
-  readonly scope: Scope.Closeable;
-  /**
-   * По одному POST `/api/tokens` этой сессии за раз (ревью задачи 5, Important
-   * #1): без замка `postOwnerTable`, `setStreamAccess` и `repostAccess` могут
-   * слать Selkies свои таблицы параллельно, и какая осядет последней —
-   * решает не версия, а порядок сетевых ответов. Каждый держатель замка
-   * читает `session.access` заново прямо перед своим POST — только внутри
-   * замка это значение достоверно.
-   */
-  readonly accessLock: Semaphore.Semaphore;
-}
-
-/** Контейнер, в котором выполняются проверки. */
-type Target = Pick<Session, "name" | "appId" | "ownGame" | "egs">;
-
-/** Сессия своей игры (пакет в `/opt/cg-game`), а не Steam. */
-const isOwn = (target: Target) => target.ownGame !== undefined;
-
-/** Сессия игры Epic Games Store (план «Epic Games Store»), а не Steam и не своя игра. */
-const isEgs = (target: Target) => target.egs !== undefined;
-
-/** Команды игры сессии: Steam-игра по `appId`, своя игра из пакета или EGS-игра через Legendary. */
-export const gameCommands = (target: Target) =>
-  isOwn(target)
-    ? {
-        game: commands.ownGame,
-        closeGame: commands.closeOwnGame,
-        stage: commands.ownStage,
-      }
-    : isEgs(target)
-      ? {
-          game: commands.egsGame,
-          closeGame: commands.closeEgsGame,
-          stage: commands.egsStage,
-        }
-      : {
-          game: commands.game(target.appId),
-          closeGame: commands.closeGame(target.appId),
-          stage: commands.stage(target.appId),
-        };
-
-/**
- * Сессию нельзя продолжать: убрать контейнер со слоями и сообщить `Failed`
- * (после готовности стрима — только остановить, см. `fail`).
- */
-class Abort extends Data.TaggedError("Abort")<{
-  readonly reason: string;
-  readonly cause?: unknown;
-}> {}
-
-/** Проверка в контейнере не дала ответа (неожиданный код выхода). */
-class CheckFailed extends Data.TaggedError("CheckFailed")<{
-  readonly message: string;
-}> {}
 
 export interface SessionSupervisorShape {
   /** Команда оркестратора; возвращается сразу, работа идёт в фоне. */
@@ -2025,16 +1483,14 @@ const make = Effect.gen(function* () {
       // контейнера, которую строит сам агент — читаем её один раз здесь,
       // сразу после создания контейнера. Сбой inspect не валит сессию:
       // просто считаем клавиатуру не общей, как у старого образа.
-      const inspected = yield* docker
-        .inspect(session.name)
-        .pipe(
-          Effect.catchTag("DockerError", (error) =>
-            Effect.logWarning("Reading shared-keyboard label failed", {
-              sessionId: session.sessionId,
-              error: error.message,
-            }).pipe(Effect.as(undefined)),
-          ),
-        );
+      const inspected = yield* docker.inspect(session.name).pipe(
+        Effect.catchTag("DockerError", (error) =>
+          Effect.logWarning("Reading shared-keyboard label failed", {
+            sessionId: session.sessionId,
+            error: error.message,
+          }).pipe(Effect.as(undefined)),
+        ),
+      );
       session.sharedKeyboard = inspected?.labels[SHARED_KEYBOARD_LABEL] === "1";
       // Код обмена EGS, профиль, посев входа и старт — по одному монтированию
       // volatile-слоёв: любой putArchive в незапущенный контейнер вне holdVolumes
