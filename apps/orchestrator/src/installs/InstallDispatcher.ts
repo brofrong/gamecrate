@@ -12,14 +12,14 @@ import {
 } from "@cg/rpc";
 import { and, eq } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer, PubSub, Result, Schedule } from "effect";
-import { AgentHub, type AgentHubEvent } from "./agents/AgentHub";
-import { EpicTokens, exchangeCodeWithin } from "./epic/EpicTokens";
+import { AgentHub, type AgentHubEvent } from "../agents/AgentHub";
+import { EpicTokens, exchangeCodeWithin } from "../epic/EpicTokens";
 import * as InstallRepo from "./InstallRepo";
-import { AGENT_TIMEOUT_MS } from "./lifecycle";
-import { logFailure } from "./logFailure";
-import * as SessionRepo from "./sessions/SessionRepo";
-import { RECONCILE_GRACE_MS } from "./sessions/SessionRunner";
-import { SteamLoginSeeds } from "./steamLogin/SteamLoginSeeds";
+import { AGENT_TIMEOUT_MS } from "../lifecycle";
+import { logFailure } from "../logFailure";
+import * as SessionRepo from "../sessions/SessionRepo";
+import { RECONCILE_GRACE_MS } from "../sessions/SessionRunner";
+import { SteamLoginSeeds } from "../steamLogin/SteamLoginSeeds";
 
 /** Период диспетчера установок. */
 export const DISPATCH_INTERVAL = "2 seconds";

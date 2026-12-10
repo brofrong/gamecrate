@@ -47,7 +47,7 @@ import { AgentHub, type WorkerInfo } from "./agents/AgentHub";
 import { Selectel } from "./cloud/Selectel";
 import * as EpicRepo from "./epic/EpicRepo";
 import { EpicTokens, exchangeCodeWithin } from "./epic/EpicTokens";
-import * as InstallRepo from "./InstallRepo";
+import * as InstallRepo from "./installs/InstallRepo";
 import * as SessionRepo from "./sessions/SessionRepo";
 import { holdsSlot } from "./sessions/SessionRepo";
 import {

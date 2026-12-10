@@ -4,10 +4,10 @@
 // (`GameDeleted` — строки нет, `GameDeleteFailed` — пометки нет).
 import { Db } from "@cg/db";
 import { Context, Effect, Layer, PubSub, Schedule } from "effect";
-import { AgentHub, type AgentHubEvent } from "./agents/AgentHub";
+import { AgentHub, type AgentHubEvent } from "../agents/AgentHub";
 import * as GameRepo from "./GameRepo";
 import { DISPATCH_INTERVAL } from "./InstallDispatcher";
-import { logFailure } from "./logFailure";
+import { logFailure } from "../logFailure";
 
 export interface GameDeleterShape {
   /** Обработать событие хаба. Сбои логируются. */

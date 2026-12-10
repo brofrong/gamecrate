@@ -48,8 +48,8 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
-import type { LifecycleEvent } from "./lifecycle";
-import * as SessionRepo from "./sessions/SessionRepo";
+import type { LifecycleEvent } from "../lifecycle";
+import * as SessionRepo from "../sessions/SessionRepo";
 
 /**
  * Серверы, на которых игра `appId` стоит и не удаляется (`deleting_at is

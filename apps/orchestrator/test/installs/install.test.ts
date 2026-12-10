@@ -26,21 +26,21 @@ import {
 } from "@cg/rpc";
 import { asc, eq } from "drizzle-orm";
 import { Effect, Layer, Redacted, References, type Scope } from "effect";
-import { AgentHub, type AgentHubEvent } from "../src/agents/AgentHub";
-import { Selectel } from "../src/cloud/Selectel";
-import { EpicTokens } from "../src/epic/EpicTokens";
+import { AgentHub, type AgentHubEvent } from "../../src/agents/AgentHub";
+import { Selectel } from "../../src/cloud/Selectel";
+import { EpicTokens } from "../../src/epic/EpicTokens";
 import {
   DISPATCH_CONFIRM_MS,
   InstallDispatcher,
   type InstallDispatcherOptions,
   installErrors,
-} from "../src/InstallDispatcher";
-import * as InstallRepo from "../src/InstallRepo";
-import { AGENT_TIMEOUT_MS, failReasons } from "../src/lifecycle";
-import * as Scheduler from "../src/Scheduler";
-import { RECONCILE_GRACE_MS, SessionRunner } from "../src/sessions/SessionRunner";
-import { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
-import { SteamLoginSeedsTest, sentToken } from "./seedKey";
+} from "../../src/installs/InstallDispatcher";
+import * as InstallRepo from "../../src/installs/InstallRepo";
+import { AGENT_TIMEOUT_MS, failReasons } from "../../src/lifecycle";
+import * as Scheduler from "../../src/Scheduler";
+import { RECONCILE_GRACE_MS, SessionRunner } from "../../src/sessions/SessionRunner";
+import { SteamLoginSeeds } from "../../src/steamLogin/SteamLoginSeeds";
+import { SteamLoginSeedsTest, sentToken } from "../seedKey";
 import {
   at,
   type FakeHub,
@@ -48,7 +48,7 @@ import {
   like,
   makeFakeHub,
   versionsWithSteamClient,
-} from "./support";
+} from "../support";
 
 type Env =
   | Db
