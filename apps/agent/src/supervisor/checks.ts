@@ -128,3 +128,5 @@ export const makeChecks = ({ docker }: Pick<SupervisorBase, "docker">) => {
 
   return { exec, execAlive, cloudCount, gameAlive, awaitGameExit, waitReady };
 };
+
+export type Checks = ReturnType<typeof makeChecks>;

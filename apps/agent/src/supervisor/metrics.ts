@@ -161,3 +161,5 @@ export const makeMetrics = ({
 
   return { gpuNow, statsOf, takeSample, emitMetrics, finalMetrics, sampleGame };
 };
+
+export type Metrics = ReturnType<typeof makeMetrics>;

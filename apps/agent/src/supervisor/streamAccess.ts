@@ -212,3 +212,5 @@ export const makeStreamAccess = ({
 
   return { postOwnerTable, applyStreamAccess, setStreamAccess, repostAccess };
 };
+
+export type StreamAccess = ReturnType<typeof makeStreamAccess>;
