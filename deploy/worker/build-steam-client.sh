@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Сборка шаблона клиента Steam — lower overlay `~/.local/share/Steam` всех сессий и установщиков.
 #   build-steam-client.sh [--env-file <путь>] [--default <КЛЮЧ>=<значение>]...
+# На игровом сервере: sudo /opt/cloud-gaming/build-steam-client.sh (.env — /opt/cloud-gaming/.env).
 # Отказ при живых сессиях, установках или другой сборке: менять lower под живым overlay нельзя.
 # Контейнер — тот же, что у сессий (GPU, shm, /dev/input, GBM), Steam сам качает и распаковывает
 # клиент. Нужны два цикла входа: после первого steamrt64/appcache распакованы не до конца, и
@@ -219,6 +220,7 @@ mkdir "${new}"
 docker cp "${name}:${steam}/." "${new}"
 rm -rf "${new}/logs" "${new}/steamapps"
 mkdir "${new}/steamapps"
+# docker cp от root создаёт файлы root, а сессии и агент работают от uid 1000.
 if [ "$(id -u)" = 0 ]; then
   chown -R 1000:1000 "${new}"
 fi

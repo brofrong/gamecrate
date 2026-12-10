@@ -36,6 +36,7 @@ services:
     environment:
       ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-}
       WORKER_ID: ${WORKER_ID:-}
+      # Секрет: постоянный токен сервера (cgw_…) из обмена кода подключения.
       WORKER_TOKEN: ${WORKER_TOKEN:-}
       WORKER_PUBLIC_IP: ${WORKER_PUBLIC_IP:-}
       SLOTS: ${SLOTS:-1}
@@ -52,6 +53,7 @@ services:
       GAMES_DIR: ${CG_DATA_DIR:-/srv/cloud-gaming}/games
       STEAM_CLIENT_DIR: ${STEAM_CLIENT_DIR:-/srv/cloud-gaming-steam/client}
       SCRATCH_DIR: ${SCRATCH_DIR:-/srv/cloud-gaming-scratch}
+      # Меньше стольких ГиБ на ФС scratch — старт сессии или установки отклоняется.
       MIN_FREE_GB: ${MIN_FREE_GB:-20}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

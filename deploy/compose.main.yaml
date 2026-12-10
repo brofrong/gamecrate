@@ -85,6 +85,7 @@ services:
       RELAY_PORT: ${RELAY_PORT:-3002}
       RELAY_SECRET: ${RELAY_SECRET:?RELAY_SECRET is required}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      # https://<домен> без /agent: из него строятся wss://<домен>/agent и адрес в скрипте установки.
       ORCHESTRATOR_PUBLIC_URL: ${ORCHESTRATOR_PUBLIC_URL:?ORCHESTRATOR_PUBLIC_URL is required}
       # Эту версию ставят новые игровые серверы.
       CG_VERSION: ${CG_VERSION}

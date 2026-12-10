@@ -7,6 +7,12 @@
 #                                    чтобы агент ни секунды не брал сессии без изоляции.
 #   detect [ssh-хост=brofrong]     — только читает факты по ssh и печатает аргументы для print.
 #   print --subnet <cidr> --bridge <if> --agent-ip <ip> [--resolver <ipv4>]… [--subnet6 <cidr>]
+# Применить вручную (на игровом сервере это уже сделал install.sh), аргументы — из detect:
+#   print … | sed "/^# ip6tables/,\$d" | ssh <хост> sudo iptables-restore -n
+#   print … | sed -n "/^# ip6tables/,\$p" | tail -n +2 | ssh <хост> sudo ip6tables-restore -n  # если есть --subnet6
+#   ssh <хост> 'sudo iptables -C INPUT -i <мост> -j CG-SESSIONS-IN 2>/dev/null \
+#     || sudo iptables -I INPUT 1 -i <мост> -j CG-SESSIONS-IN'   # и так же ip6tables при --subnet6
+#   ssh <хост> 'sudo apt install iptables-persistent && sudo netfilter-persistent save'
 # `*tables-restore -n` очищает объявленные цепочки целиком: повтор не копит дублей, но СТИРАЕТ
 # чужие правила в DOCKER-USER (она общая для всех сетей docker хоста).
 # Переход из INPUT — первым правилом, иначе разрешения хоста (ufw, `--dport 22 -j ACCEPT`)
