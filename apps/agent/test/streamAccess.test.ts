@@ -1,6 +1,5 @@
-// StreamAccess: таблица токенов Selkies и POST /api/tokens главным ключом
-// (задача 4). Фейковый Selkies — Bun.serve, как tunnelClient.test.ts/
-// remoteConfig.test.ts.
+// StreamAccess: таблица токенов Selkies и POST /api/tokens главным ключом.
+// Фейковый Selkies — Bun.serve.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { StreamAccessEntry } from "@cg/rpc";
 import { Effect, Redacted } from "effect";

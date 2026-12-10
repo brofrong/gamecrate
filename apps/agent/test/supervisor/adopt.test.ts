@@ -194,7 +194,7 @@ describe("SessionSupervisor", () => {
       },
     ));
 
-  // Итоговое ревью, Important I3: контейнер пережил перезапуск агента —
+  // Контейнер пережил перезапуск агента —
   // `addSecret` для его пароля вызывается не в `launch` (этот процесс его не
   // создавал), а в `adoptRunning`, читающим `PASSWD` из `Config.Env` через
   // `inspect` (список `cg.session` его не отдаёт).
@@ -220,7 +220,7 @@ describe("SessionSupervisor", () => {
           // процессом) сессии.
           // Форма строки без `key=value` — иначе общая регекс-маскировка
           // (`password|passwd|…` в `plainKeyValueRe`) замаскировала бы её и
-          // без `addSecret`, и тест ничего не проверял бы про I3.
+          // без `addSecret`, и тест ничего не проверял бы.
           h.fake.state.containerLogLines = [
             {
               stream: "stdout",
@@ -267,11 +267,9 @@ describe("SessionSupervisor", () => {
     );
   });
 
-  // То же ревью: без дедупликации/до `startTails` в `launch` первые строки
-  // хвоста могли уйти немаскированными, пока `addSecret` ещё не отработал —
-  // проверяем, что к моменту, когда тело теста получает управление (хвосты
-  // подхваченной сессии уже запущены), секрет уже в списке `LogSink`, то есть
-  // гонки между подхватом и стартом хвостов нет.
+  // Если `addSecret` идёт после `startTails`, первые строки хвоста уходят немаскированными.
+  // Когда тело теста получает управление, хвосты подхваченной сессии уже запущены —
+  // секрет к этому моменту должен быть в `LogSink`: гонки подхвата и хвостов нет.
   it("adopted session's password is registered in LogSink before tails start", () => {
     const password = "adopted-session-secret-two";
     const sink = LogSink.make();

@@ -175,8 +175,8 @@ describe("Installer", () => {
           "[2026-10-26 12:34:16] CCMInterface::SetSteamID [U:1:1]\n";
         yield* h.tick("2 seconds");
         expect(yield* h.drain).toEqual([]);
-        // t0+80s: только теперь клиент зовёт LogOn(). Таймаут прежнего кода
-        // отсчитывался от t0 и истёк бы на t0+90 — до ответа сервера.
+        // t0+80s: только теперь клиент зовёт LogOn(). Таймаут, отсчитанный от t0,
+        // истёк бы на t0+90 — до ответа сервера; это тест и ловит.
         yield* h.tick("78 seconds");
         h.fake.state.connectionLog +=
           "[2026-10-26 12:35:36] [Logged Off, 4, 0] [U:1:1] LogOn() called; " +

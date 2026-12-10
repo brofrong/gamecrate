@@ -491,8 +491,8 @@ describe("SessionSupervisor stages", () => {
   it("visible always reports dialog: null, even with no dialog ever seen (agent restart loses dialog state)", () =>
     // После перезапуска агента `session.dialog.current` снова `null` — так же,
     // как здесь, когда окно никогда не появлялось. Если оркестратор ещё
-    // помнит старый заголовок, явный `dialog: null` на `visible` обязателен
-    // (Review F3): поле не должно быть просто пропущено.
+    // помнит старый заголовок, явный `dialog: null` на `visible` обязателен:
+    // поле не должно быть просто пропущено.
     run(
       (h) =>
         Effect.gen(function* () {
