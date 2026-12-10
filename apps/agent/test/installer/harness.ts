@@ -515,10 +515,9 @@ export const run = (
             : Effect.succeed(fake.disk.freeBytes);
         }),
       ),
-      // Настоящая `downloadingBytes` — промис внутри цикла опроса, driven
-      // TestClock: гонка с реальным event loop (см. её тест ниже отдельно,
-      // без TestClock). Здесь, в опросе `watch`, подменяем синхронным
-      // обходом тех же каталогов — детерминированно и без лишней моли в тесте.
+      // Настоящая `downloadingBytes` — промис внутри цикла опроса на TestClock: гонка с реальным
+      // event loop. Её проверяет installer/disk.test.ts без TestClock, а здесь опрос `watch`
+      // получает синхронный обход тех же каталогов — детерминированно.
       Effect.provideService(DownloadingBytes, (dir) =>
         Effect.sync(() => {
           let total = 0;

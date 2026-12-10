@@ -1,8 +1,7 @@
-// Установка и удаление EGS-игры через Legendary (Task 4, план «Epic Games
-// Store»): разбор вывода `cg-egs-install`, спека контейнера-установщика,
-// жизненный цикл `install` для `job.egs` и удаление EGS-игры из библиотеки.
-// Общие заготовки Steam-веток (`installer.test.ts`) здесь не нужны — эти
-// тесты не трогают их код, только новую ветку `job.egs`/`findEgsGame`.
+// Установка и удаление EGS-игры через Legendary: разбор вывода `cg-egs-install`, спека
+// контейнера-установщика, жизненный цикл `install` для `job.egs` и удаление EGS-игры.
+// Свой фейк вместо общего installer/harness.ts: Steam-ветки здесь не задействованы,
+// только `job.egs`/`findEgsGame`.
 import { describe, expect, it } from "bun:test";
 import {
   existsSync,
@@ -43,7 +42,7 @@ import { testConfig, unusedDocker } from "../fakes";
 /**
  * Поля заголовка ustar (смещения как в `src/profile/codec.ts`): имя,
  * права и владелец — для проверки, что код обмена кладётся файлом с
- * ожидаемыми именем/правами/владельцем (Task 4 fix round 1, Finding 5).
+ * ожидаемыми именем/правами/владельцем.
  */
 const decodeTarEntry = (tar: Uint8Array) => {
   const decoder = new TextDecoder();
@@ -76,7 +75,7 @@ const makeFake = () => {
     /** `logs`/`exec` отвечают 404/409 — контейнер исчез. */
     gone: false,
     running: true,
-    /** Код выхода контейнера, который отдаёт `docker.wait` (решает итог — Ruling K fix round 1). */
+    /** Код выхода контейнера, который отдаёт `docker.wait`: итог решает он, а не текст лога. */
     exitCode: 0,
     /**
      * Строка, которую `inspect` дописывает в `log` сам, в момент вызова —
@@ -246,7 +245,7 @@ const failed = (reason: string, jobId = "j1"): AgentReport => ({
 });
 
 /**
- * Ждёт `count` отчётов по реальному времени (как в `installer.test.ts`):
+ * Ждёт `count` отчётов по реальному времени (как в removal.test.ts):
  * уборка scratch-каталога после отказа/завершения EGS-установки и уборка
  * библиотеки при `DeleteGame` — настоящий `fs`-промис, `TestClock` его не
  * продвигает.
