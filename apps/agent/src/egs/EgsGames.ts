@@ -6,7 +6,7 @@ import { Clock, Duration, Effect, Option, Redacted } from "effect";
 import type { AgentConfigValues } from "../config";
 import type { ContainerSpec, DockerClientShape } from "../DockerClient";
 import { helperSpec } from "../Helper";
-import { INSTALL_LABEL } from "../Installer";
+import { INSTALL_LABEL } from "../installer/common";
 import { singleFileTar } from "../profile/codec";
 
 export const egsGamesDir = (config: AgentConfigValues) =>

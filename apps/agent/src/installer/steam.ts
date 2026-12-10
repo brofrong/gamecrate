@@ -34,7 +34,7 @@ import {
 } from "../Overlay";
 import { singleFileTar } from "../profile/codec";
 import { restoreProfile, saveProfile } from "../profile/HomeProfile";
-import { sessionPassword } from "../SessionSupervisor";
+import { sessionPassword } from "../supervisor/specs";
 import {
   awaitSteamLogon,
   CONNECTION_LOG,

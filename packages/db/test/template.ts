@@ -22,8 +22,11 @@ const TEMPLATE_PREFIX = "cg_template_";
  */
 const BUILD_LOCK_KEY = 7_316_401_529;
 
-/** Сколько ждать чужую сборку: миграции идут секунды, дольше — сборщик завис. */
-const BUILD_LOCK_WAIT_MS = 120_000;
+/**
+ * Сколько ждать чужую сборку: миграции идут секунды, дольше — сборщик завис.
+ * Меньше таймаута теста (30 с), иначе вместо ошибки про лок тест падает по таймауту.
+ */
+const BUILD_LOCK_WAIT_MS = 20_000;
 const BUILD_LOCK_POLL_MS = 250;
 
 /**
@@ -109,7 +112,8 @@ const acquireBuildLock = (
         ),
       );
     }
-    yield* Effect.sleep(BUILD_LOCK_POLL_MS);
+    // Настоящее время, а не `Effect.sleep`: под `TestClock` слой `DbTest` ждал бы вечно.
+    yield* Effect.promise(() => Bun.sleep(BUILD_LOCK_POLL_MS));
     return yield* acquireBuildLock(admin, leftMs - BUILD_LOCK_POLL_MS);
   });
 

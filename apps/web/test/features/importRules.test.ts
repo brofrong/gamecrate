@@ -42,23 +42,27 @@ const resolveSpec = (from: string, spec: string): string | null => {
   return relative(SRC, found);
 };
 
-// Импорты только типов разборщик Bun отбрасывает, их добирает регулярка.
-const TYPE_SPEC =
-  /^\s*(?:import|export)\s+type\b[^;]*?\bfrom\s*(["'])([^"'\n]+)\1/gm;
+// Импорты только типов разборщик Bun отбрасывает, их добирают регулярки:
+// `import type`, `import { type X }` и `import("…")` в позиции типа.
+const FROM_SPEC = /\b(?:import|export)\b[^;'"`]*?\bfrom\s*(["'])([^"'\n]+)\1/g;
+const DYNAMIC_SPEC = /\bimport\(\s*(["'])([^"'\n]+)\1\s*\)/g;
 
 // Разборщик, а не вырезание комментариев регуляркой: `/*` внутри строчного
 // комментария или строки (`/app/*`, `image/*`) спрятало бы от теста код до ближайшего `*/`.
-const specsOf = (file: string): string[] => {
-  const text = readFileSync(file, "utf8");
-  const loader = file.endsWith(".tsx") ? "tsx" : "ts";
+const specsIn = (text: string, loader: "ts" | "tsx"): string[] => {
   const scanned = new Bun.Transpiler({ loader }).scan(text).imports;
   return [
     ...new Set([
       ...scanned.map((i) => i.path),
-      ...[...text.matchAll(TYPE_SPEC)].map(([, , spec]) => spec ?? ""),
+      ...[FROM_SPEC, DYNAMIC_SPEC].flatMap((re) =>
+        [...text.matchAll(re)].map(([, , spec]) => spec ?? ""),
+      ),
     ]),
   ];
 };
+
+const specsOf = (file: string): string[] =>
+  specsIn(readFileSync(file, "utf8"), file.endsWith(".tsx") ? "tsx" : "ts");
 
 /** Импорты внутри `src/`: файл → файлы, оба пути относительно `src/`. */
 const edges = walk(SRC)
@@ -90,6 +94,22 @@ describe("правило импортов веба", () => {
     expect(edges.filter((e) => e.from === from).map((e) => e.to)).toContain(
       "shared/shell/Rail.tsx",
     );
+  });
+
+  it("видит импорты только типов во всех формах", () => {
+    const text = [
+      'import { type A } from "./a";',
+      'import type { B } from "./b"; import type { C } from "./c";',
+      'type D = typeof import("./d");',
+      'let e: import("./e").E;',
+    ].join("\n");
+    expect(specsIn(text, "ts").sort()).toEqual([
+      "./a",
+      "./b",
+      "./c",
+      "./d",
+      "./e",
+    ]);
   });
 
   it("shared/ и brands/ не импортируют фичи и маршруты", () => {

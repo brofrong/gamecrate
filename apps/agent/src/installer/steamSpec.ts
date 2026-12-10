@@ -1,7 +1,8 @@
 import type { AgentConfigValues } from "../config";
 import type { ContainerSpec } from "../DockerClient";
 import { installLayers, mountsFor, STEAMAPPS_DIR } from "../Overlay";
-import { desktopSpec, USER_LABEL } from "../SessionSupervisor";
+import { USER_LABEL } from "../supervisor/constants";
+import { desktopSpec } from "../supervisor/specs";
 import { count, INSTALL_LABEL, type InstallGame } from "./common";
 
 export const installContainerName = (jobId: string) => `cg-install-${jobId}`;

@@ -9,7 +9,7 @@ import {
 } from "../PrefixTemplate";
 import type { ProfileCommitter } from "../profile/ProfileCommitter";
 import type { ProfileStore } from "../profile/ProfileStore";
-import { STOP_TIMEOUT_SEC } from "../SessionSupervisor";
+import { STOP_TIMEOUT_SEC } from "../supervisor/constants";
 import {
   Abort,
   type InstallJob,
