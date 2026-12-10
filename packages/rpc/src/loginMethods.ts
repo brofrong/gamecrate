@@ -1,5 +1,3 @@
-// Общие правила способов входа: синтетические email, какие провайдеры дают вход, когда можно отвязать.
-
 /** Синтетический email Steam/Telegram (`steam_<id>@...`, `tg_<id>@...`) — не настоящая почта пользователя. */
 export const SYNTHETIC_EMAIL = /^(steam|tg)_[^@]+@/i;
 
@@ -10,7 +8,7 @@ export const isSyntheticEmail = (email: string): boolean =>
 export type LoginProviderId =
   "google" | "yandex" | "pocket-id" | "telegram" | "steam";
 
-/** Провайдеры, дающие вход сами по себе; `steam` сюда не входит (см. спеку). */
+/** Провайдеры, дающие вход сами по себе; `steam` только привязывается. */
 export const LOGIN_CAPABLE: ReadonlySet<string> = new Set<LoginProviderId>([
   "google",
   "yandex",
@@ -18,11 +16,7 @@ export const LOGIN_CAPABLE: ReadonlySet<string> = new Set<LoginProviderId>([
   "telegram",
 ]);
 
-/**
- * Можно ли отвязать `providerId`: после удаления всех его рядов у пользователя должен
- * остаться хоть один способ входа — другой `LOGIN_CAPABLE`-провайдер или подтверждённый
- * настоящий email.
- */
+/** После отвязки должен остаться способ входа: другой `LOGIN_CAPABLE` или подтверждённый настоящий email. */
 export const canUnlink = (
   accounts: ReadonlyArray<{ readonly providerId: string }>,
   providerId: string,

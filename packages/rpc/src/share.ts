@@ -1,6 +1,3 @@
-// Ссылка на сессию (спека «Ссылка на сессию»): сторона владельца — RPC-группа
-// `share.*`, представление владельца (`ShareOwnerView`) и общие константы/
-// ошибки, которыми пользуются и гостевые эндпоинты (задача 8), и сайт.
 import { Context, Schema } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { AuthMiddleware, Unauthorized } from "./auth";
@@ -9,39 +6,29 @@ import { SessionNotFound, SessionState } from "./session";
 /** «Онлайн» — `last_seen_at` моложе этого (мс). */
 export const GUEST_ONLINE_MS = 15_000;
 
-/** Имя cookie гостя (его секрет, задача 8) в браузере гостя. */
+/** Cookie с секретом гостя. */
 export const GUEST_COOKIE = "cg_guest";
 
-/** Максимум символов имени гостя после обрезки пробелов. */
+/** Символов имени гостя после обрезки пробелов. */
 export const GUEST_NAME_MAX = 24;
 
-/**
- * Алфавит кода ссылки: строчные буквы и цифры без похожих (0/o, 1/l/i) —
- * ссылку можно продиктовать. 31 символ.
- */
+/** Без похожих символов (0/o, 1/l/i), чтобы ссылку можно было продиктовать. */
 export const SHARE_CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 
-/** Длина кода ссылки (`share_code`): 6 символов, 31⁶ ≈ 887 млн вариантов. */
+/** 31⁶ ≈ 887 млн вариантов. */
 export const SHARE_CODE_LENGTH = 6;
 
 const shareCodePattern = /^[2-9a-hjkmnp-z]{6}$/;
 
-/** Формат кода ссылки — как заводит `newShareCode()`. Регистр не важен: см. {@link normalizeShareCode}. */
+/** Только нижний регистр: код, набранный руками, сперва через {@link normalizeShareCode}. */
 export const isShareCode = (s: string): boolean => shareCodePattern.test(s);
 
-/** Код из адреса, набранного руками: без пробелов по краям, в нижнем регистре. */
 export const normalizeShareCode = (s: string): string => s.trim().toLowerCase();
 
 /**
- * Гость в представлении владельца: `slot` — место управления (2–4) или
- * `null` без геймпада; `keyboard` — у этого гостя клавиатура (`kb_control`
- * как есть в базе — может быть у нескольких гостей одновременно, задача
- * «общая клавиатура»); `mouse` — у него мышь (`mk_control` как есть — не
- * больше одного гостя на сессию); `online` — был на связи младше
- * {@link GUEST_ONLINE_MS}. Поля не содержат «ИЛИ»: держатель мыши без своего
- * `kb_control` придёт сюда с `mouse: true, keyboard: false` — то, что мышь
- * подразумевает клавиатуру на стороне Selkies, это дело оркестратора
- * (`accessTable`), сайт сам решает, как показать ⌨️ (см. контракт задачи 5).
+ * `slot` — место геймпада 2–4. `keyboard`/`mouse` — `kb_control`/`mk_control` как есть
+ * (клавиатура у многих, мышь у одного), без «ИЛИ»: что мышь даёт клавиатуру в Selkies,
+ * решает оркестратор (`accessTable`), а как показать ⌨️ — сайт.
  */
 export const ShareGuestRow = Schema.Struct({
   id: Schema.String,
@@ -54,24 +41,13 @@ export const ShareGuestRow = Schema.Struct({
 export type ShareGuestRow = typeof ShareGuestRow.Type;
 
 /**
- * Представление владельца сессии («Поделиться»):
- * - `canShare` — ссылку можно создать/показать (сессия активна, у неё есть
- *   `stream_token`, и либо стрим ещё не поднят, либо он защищён).
- * - `unavailable` — почему нельзя, когда `canShare` ложно: `old_session` —
- *   сессия без `stream_token` (старая, до этой задачи); `old_server` —
- *   стрим уже поднят без защищённого режима (старый образ воркера).
- * - `keyboardShare` — доступен ли гостям режим общей клавиатуры (независимо
- *   от `unavailable` — «Поделиться» вообще может быть доступна или нет):
- *   `"not_ready"` — стрим ещё не поднят (`stream_url` пуст); `"ok"` — поднят
- *   и образ сессии несёт метку общей клавиатуры (`stream_shared_keyboard`);
- *   `"old_server"` — поднят, но без метки (старый образ воркера). Решает,
- *   можно ли `share.setGuest` с `keyboard: true` (иначе
- *   `KeyboardShareUnavailable`) и что сайт показывает у ⌨️.
- * - `code` — текущий код ссылки (`sessions.share_code`) или `null`, если
- *   «Поделиться» ещё не нажимали (или её отозвали).
- * - `guests` — гости, которые когда-либо заходили и не выгнаны.
- * - `pending` — правка доступа ещё не применена оркестратором (сравнение
- *   `access_applied_version`/`access_version`) — сайт может показать спиннер.
+ * - `canShare` — сессия активна, есть `stream_token`, стрим не поднят или защищён.
+ * - `unavailable`: `old_session` — нет `stream_token`; `old_server` — стрим поднят без
+ *   защищённого режима.
+ * - `keyboardShare` (независимо от `unavailable`): `not_ready` — стрим не поднят; `ok` —
+ *   у образа метка общей клавиатуры; `old_server` — метки нет.
+ * - `code: null` — ссылку не создавали или отозвали; `guests` — заходившие и не выгнанные.
+ * - `pending` — `access_applied_version` отстаёт от `access_version`.
  */
 export const ShareOwnerView = Schema.Struct({
   canShare: Schema.Boolean,
@@ -83,29 +59,23 @@ export const ShareOwnerView = Schema.Struct({
 });
 export type ShareOwnerView = typeof ShareOwnerView.Type;
 
-/** «Поделиться» недоступна этой сессии — причина в `unavailable` ShareOwnerView. */
+/** Причина — как `ShareOwnerView.unavailable`. */
 export class ShareUnavailable extends Schema.TaggedError<ShareUnavailable>()(
   "ShareUnavailable",
   { reason: Schema.Literals(["old_session", "old_server"]) },
 ) {}
 
-/** Свободных мест управления (2–4) не осталось. */
 export class NoFreeGamepad extends Schema.TaggedError<NoFreeGamepad>()(
   "NoFreeGamepad",
   {},
 ) {}
 
-/** Гостя с таким id нет (у этого владельца) — не заходил или уже выгнан. */
 export class GuestNotFound extends Schema.TaggedError<GuestNotFound>()(
   "GuestNotFound",
   {},
 ) {}
 
-/**
- * `share.setGuest` с `keyboard: true` на сессии, где `keyboardShare !==
- * "ok"` (стрим не поднят или образ сервера без метки общей клавиатуры) —
- * клавиатуру гостю отдать нельзя.
- */
+/** `share.setGuest` с `keyboard: true`, когда `keyboardShare !== "ok"`. */
 export class KeyboardShareUnavailable extends Schema.TaggedError<KeyboardShareUnavailable>()(
   "KeyboardShareUnavailable",
   {},
@@ -114,21 +84,10 @@ export class KeyboardShareUnavailable extends Schema.TaggedError<KeyboardShareUn
 const SessionId = Schema.Struct({ sessionId: Schema.String });
 
 /**
- * RPC-группа `share.*` (сторона владельца сессии, спека «Ссылка на сессию»):
- * - `share.watch` — поток представления владельца; сразу текущее, затем при
- *   каждом изменении (и не реже чем раз в 5 с, как `session.watchActive`).
- *   Чужая/несуществующая/завершённая сессия — `SessionNotFound`.
- * - `share.create` — завести (или вернуть уже заведённый) код ссылки;
- *   недоступно — `ShareUnavailable`.
- * - `share.revoke` — отозвать ссылку: код сбрасывается, все гости выгнаны.
- * - `share.setGuest` — назначить/снять геймпад (`gamepad`) и/или
- *   клавиатуру (`keyboard`, несколько гостей сразу — требует
- *   `keyboardShare === "ok"`, иначе `KeyboardShareUnavailable`) и/или мышь
- *   (`mouse`, не больше одного гостя — заберёт её у прежнего держателя).
- *   Нет мест для геймпада — `NoFreeGamepad`.
- * - `share.kick` — выгнать гостя.
- * - `share.takeBackInput` — забрать мышь у всех гостей себе; клавиатуру
- *   (`keyboard`) гостей не трогает.
+ * Сторона владельца. `share.watch` — сразу текущее, затем при изменении и не реже раза
+ * в 5 с; завершённая сессия — тоже `SessionNotFound`. `share.create` идемпотентен. `share.revoke` сбрасывает код и выгоняет всех.
+ * `share.setGuest` с `mouse` забирает мышь у прежнего держателя. `share.takeBackInput`
+ * забирает только мышь, клавиатуру гостей не трогает.
  */
 export const ShareRpcs = RpcGroup.make(
   Rpc.make("share.watch", {
@@ -170,36 +129,30 @@ export const ShareRpcs = RpcGroup.make(
   }),
 ).middleware(AuthMiddleware);
 
-/** Гость текущего запроса (его кладёт `GuestMiddleware`): id строки `session_guests` и её сессия. */
+/** `guestId` — id строки `session_guests`. */
 export const CurrentGuestShape = Schema.Struct({
   guestId: Schema.String,
   sessionId: Schema.String,
 });
 export type CurrentGuestShape = typeof CurrentGuestShape.Type;
 
-/** Гость текущего запроса в хендлерах RPC (его кладёт `GuestMiddleware`). */
 export class CurrentGuest extends Context.Service<
   CurrentGuest,
   CurrentGuestShape
 >()("@cg/rpc/CurrentGuest") {}
 
-/** Требует cookie гостя (`cg_guest`, задача 8), даёт `CurrentGuest`. */
+/** Требует cookie `GUEST_COOKIE`. */
 export class GuestMiddleware extends RpcMiddleware.Service<
   GuestMiddleware,
   { provides: CurrentGuest }
 >()("@cg/rpc/GuestMiddleware", { error: Unauthorized }) {}
 
 /**
- * Представление гостя своей сессии (спека «Ссылка на сессию» §4):
- * - `sessionState`/`streamReady` — состояние сессии и поднят ли стрим.
- * - `linkActive` — ссылка ещё действует (`share_code` не отозван, и либо
- *   стрим ещё не поднят, либо он в защищённом режиме) — иначе гостя можно
- *   отключать (ссылку отозвали на лету).
- * - `name`/`slot`/`keyboard`/`mouse` — его собственные данные (как в
- *   `ShareGuestRow` у владельца — те же «как есть», без «ИЛИ»).
- * - `kicked` — его выгнали; `streamToken` — его токен Selkies (роль
- *   `viewer`), только пока `streamReady && stream_protected && linkActive &&
- *   !kicked` — иначе стрим не открыть или уже нечего.
+ * - `linkActive` — `share_code` не отозван, стрим не поднят или защищён; иначе гостя
+ *   отключают.
+ * - `slot`/`keyboard`/`mouse` — как в `ShareGuestRow`, без «ИЛИ».
+ * - `streamToken` — токен Selkies (роль `viewer`), только при `streamReady &&
+ *   stream_protected && linkActive && !kicked`.
  */
 export const ShareGuestView = Schema.Struct({
   sessionId: Schema.String,
@@ -218,12 +171,9 @@ export type ShareGuestView = typeof ShareGuestView.Type;
 const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 /**
- * RPC-группа `share.*` (сторона гостя, вошедшего по ссылке, задача 8):
- * - `share.watchGuest` — поток его представления; сразу текущее, затем при
- *   каждом изменении (и не реже чем раз в 5 с).
- * - `share.guestHeartbeat` — на связи; `inputAgeMs` — мс с последнего ввода
- *   (учитывается только у гостя с местом, клавиатурой или мышью —
- *   `slot`/`keyboard`/`mouse`).
+ * Сторона гостя. `share.watchGuest` — сразу текущее, затем при изменении и не реже раза
+ * в 5 с. `inputAgeMs` — мс с последнего ввода, учитывается только у гостя с местом,
+ * клавиатурой или мышью.
  */
 export const ShareGuestRpcs = RpcGroup.make(
   Rpc.make("share.watchGuest", {

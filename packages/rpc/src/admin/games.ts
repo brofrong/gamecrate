@@ -1,15 +1,11 @@
-// Игры на серверах, свои сборки и требования к железу (`admin.games.*`).
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
 
 /**
- * Игра в библиотеке одного сервера: строка — пара сервер–игра (библиотека у
- * каждого сервера своя), все поля — по этому серверу. `activeSessions` не
- * считает ещё не размещённые сессии (`queued`/`installing`): они ни к одному
- * серверу не относятся. `installing` — есть активная задача установки этой
- * игры на этот сервер; `deleting` — админ попросил удалить (кнопка
- * «Удалить» уже неактивна). `deleteError` — причина последнего неудачного
- * удаления (текст агента, без секретов).
+ * Пара сервер–игра: библиотека у каждого сервера своя. `activeSessions` не считает
+ * `queued`/`installing` — они ещё ни к одному серверу не относятся. `installing` — есть
+ * активная задача установки на этот сервер; `deleting` — админ уже попросил удалить.
+ * `deleteError` — текст агента о последнем неудачном удалении.
  */
 export const AdminGame = Schema.Struct({
   workerId: Schema.String,
@@ -27,13 +23,11 @@ export const AdminGame = Schema.Struct({
 export type AdminGame = typeof AdminGame.Type;
 
 /**
- * Игра Epic Games Store на сервере: поля `AdminGame` плюс версии.
- * `installedVersion` — сборка Legendary на этом сервере, `latestVersion` —
- * последняя известная версия ветки `Live` (`null` — каталог её ещё не узнал);
- * разные версии — игру стоит переустановить. `appName` — `null`, если каталог
- * уже не знает этот `appId` (в `egs` строка попадает по диапазону `appId`).
- * `blockedReason` — игра закрыта игрокам, текст показывается вместо кнопки
- * запуска. `thirdParty` — DRM/лончер поверх EGS (EAC, Denuvo online и т. п.).
+ * `installedVersion` — сборка Legendary на этом сервере.
+ * `latestVersion` — ветка `Live`, `null` — каталог её ещё не узнал; отличается от
+ * `installedVersion` — пора переустановить. `appName: null` — каталог не знает `appId`
+ * (строка попала по диапазону). `blockedReason` — игра закрыта игрокам, текст вместо кнопки
+ * запуска. `thirdParty` — DRM/лончер поверх EGS (EAC, Denuvo online).
  */
 export const AdminEgsGame = Schema.Struct({
   workerId: Schema.String,
@@ -56,10 +50,8 @@ export const AdminEgsGame = Schema.Struct({
 export type AdminEgsGame = typeof AdminEgsGame.Type;
 
 /**
- * Своя сборка вне Steam: текущий пакет `slug`/`version`. `workers` — воркеры с
- * ролью `worker`, у которых раскатан именно этот пакет (устаревшая версия не
- * считается). Раскатка — отдельный процесс на воркере, поэтому полей
- * установки и удаления здесь нет.
+ * `workers` — где раскатана именно эта версия. Полей установки и удаления нет: раскатка —
+ * отдельный процесс на воркере.
  */
 export const AdminOwnGame = Schema.Struct({
   appId: Schema.Int,
@@ -75,11 +67,8 @@ export const AdminOwnGame = Schema.Struct({
 export type AdminOwnGame = typeof AdminOwnGame.Type;
 
 /**
- * Вкладка «Игры». `service` — служебные пакеты первого воркера `gamestore`
- * (Proton, Steam Linux Runtime и т. п.), их никогда не удаляют; `null` — у
- * него ещё нет снимка библиотеки или такого воркера нет. `egs` — пары
- * сервер–игра из диапазона `appId` EGS; удаляются тем же `admin.games.delete`,
- * что и Steam. У `own` удаления и установки с вкладки нет.
+ * `service` — служебные пакеты (Proton, Steam Linux Runtime) первого `gamestore`, их не
+ * удаляют; `null` — нет снимка библиотеки. `egs` удаляются тем же `admin.games.delete`.
  */
 export const AdminGames = Schema.Struct({
   games: Schema.Array(AdminGame),
@@ -147,8 +136,7 @@ export type AdminGameRequirements = typeof AdminGameRequirements.Type;
 
 export const gamesRpcs = {
   list: Rpc.make("admin.games.list", { success: AdminGames }),
-  // Пометить игру на одном сервере к удалению (удалит оркестратор). Занята
-  // активной сессией или установкой — `"inUse"`.
+  // Только помечает: удаляет оркестратор. `inUse` — занята сессией или установкой.
   delete: Rpc.make("admin.games.delete", {
     payload: Schema.Struct({ workerId: Schema.String, appId: Schema.Int }),
     success: Schema.Literals(["started", "inUse", "notFound"]),
@@ -166,13 +154,11 @@ export const gamesRpcs = {
     }),
     success: Schema.Boolean,
   }),
-  // Открыть или закрыть свою сборку игрокам.
   setPublished: Rpc.make("admin.games.setPublished", {
     payload: Schema.Struct({ appId: Schema.Int, published: Schema.Boolean }),
     success: Schema.Literals(["ok", "notFound"]),
   }),
-  // Закрыть игру EGS игрокам (`reason` показывается вместо кнопки запуска) или
-  // открыть (`null`). Нет строки каталога — не ошибка.
+  // `reason: null` открывает игру. Нет строки каталога — не ошибка.
   setEgsBlocked: Rpc.make("admin.games.setEgsBlocked", {
     payload: Schema.Struct({
       appId: Schema.Int,

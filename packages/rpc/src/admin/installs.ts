@@ -1,4 +1,3 @@
-// Задачи установки игр (`admin.installs.*`).
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
 import { installJobStates } from "../literals";
@@ -7,9 +6,8 @@ import { InstallStage } from "../session";
 const InstallJobState = Schema.Literals(installJobStates);
 
 /**
- * Задача установки игры. `workerId` — агент `gamestore`, который её выполняет,
- * `null` — ещё не выдана. `waitingSessions` — сколько сессий в `installing`
- * ждут эту задачу.
+ * `workerId` — агент `gamestore`, `null` — задача ещё не выдана. `waitingSessions` — сколько
+ * сессий в `installing` ждут эту задачу.
  */
 export const AdminInstall = Schema.Struct({
   id: Schema.String,
@@ -38,8 +36,7 @@ export type AdminInstalls = typeof AdminInstalls.Type;
 
 export const installsRpcs = {
   list: Rpc.make("admin.installs.list", { success: AdminInstalls }),
-  // Отменить активную задачу (причину ждущим сессиям ставит оркестратор);
-  // не активная — `false`.
+  // Причину ждущим сессиям ставит оркестратор; не активная задача — `false`.
   cancel: Rpc.make("admin.installs.cancel", {
     payload: Schema.Struct({ jobId: Schema.String }),
     success: Schema.Boolean,

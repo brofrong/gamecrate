@@ -1,16 +1,13 @@
-// Вход в Steam по QR на сайте: представление попытки и группа `steamLogin.*`
-// (спека §4). API заводит попытку, оркестратор проводит QR-вход steam-session
-// и привязывает Steam к аккаунту, сайт опрашивает статус; полученный вход
+// Вход в Steam по QR на сайте: API заводит попытку, оркестратор проводит QR-вход
+// steam-session и привязывает Steam, сайт опрашивает статус. Полученный вход
 // вписывается в следующий контейнер пользователя (сессия или установщик).
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AuthMiddleware } from "./auth";
 
 /**
- * Попытка входа для экрана «Вход в Steam по QR». Внутренние состояния `pending`
- * (строка только создана, кода ещё нет) и `cancelled` не публикуются — `status`
- * видит только `qrUrl` для сканирования, промежуточное `scanned` (телефон
- * подтвердил, оркестратор завершает вход) и итог (`done`/`expired`/`failed`).
+ * Внутренние `pending` (кода ещё нет) и `cancelled` наружу не отдаются. `scanned` —
+ * телефон подтвердил, оркестратор завершает вход.
  */
 export const SteamLoginView = Schema.Struct({
   attemptId: Schema.String,
@@ -27,12 +24,8 @@ export class SteamLoginNotFound extends Schema.TaggedError<SteamLoginNotFound>()
 ) {}
 
 /**
- * Причины `reason` в `SteamLoginView` при `status: "failed"` (спека §4):
- * у пользователя уже привязан другой Steam, этот Steam привязан к другому
- * аккаунту, попытка прервалась (переподключение агента), QR не был отсканирован
- * вовсе, или код отсканирован, но вход не подтверждён (не принят/неверные
- * ответы в приложении Steam) — `notConfirmed` вместо `steamError` после
- * события `Scanned` в той же попытке (решение исполнителя спеки §4).
+ * `reason` при `status: "failed"`. `interrupted` — переподключение агента. После `Scanned`
+ * в той же попытке сбой — `notConfirmed`, а не `steamError` (не принят или неверные ответы).
  */
 export const steamLoginReasons = {
   otherSteamLinked: "Сначала отвяжите текущий Steam",

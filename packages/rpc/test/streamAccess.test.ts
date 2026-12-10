@@ -7,7 +7,7 @@ import {
 
 describe("isSelkiesAdminPath", () => {
   const trueCases = [
-    // /api/tokens — выдача токенов (стенд, задача 1 п.6: 401 без ключа).
+    // Без ключа Selkies отвечает на /api/tokens 401.
     "/api/tokens",
     "/api/tokens/",
     "/API/Tokens",
@@ -16,9 +16,7 @@ describe("isSelkiesAdminPath", () => {
     "/api/tokens/x",
     // Не декодируется — считаем служебным (безопасный отказ).
     "/%zz",
-    // Решение задачи 1, шаг 8: /api/switch, /api/recording (любой метод),
-    // /api/sessions/<id> — тоже принимают главный ключ (is_control_path,
-    // stream_server.py:1855–1862).
+    // Принимают главный ключ при любом методе (`is_control_path` в stream_server.py).
     "/api/switch",
     "/API/Switch/",
     "/api/recording",
@@ -43,8 +41,7 @@ describe("isSelkiesAdminPath", () => {
     "/api/status",
     "/api/tokensx",
     "/websocket",
-    // Bare /api/sessions (и с одним хвостовым слэшем) — обычный список без
-    // ключа (webrtc_engine.py:874–893), не админский путь.
+    // Голый /api/sessions — публичный список без ключа (webrtc_engine.py).
     "/api/sessions",
     "/api/tokens/..",
     "/api/tokens/../status",

@@ -1,6 +1,5 @@
-// Ограниченный буфер строк в памяти: общий для буфера логов агента и очереди
-// логгера оркестратора. Без Effect — простой класс, чтобы не тянуть рантайм в
-// горячий путь логирования.
+// Общий для логов агента и логгера оркестратора. Без Effect, чтобы не тянуть рантайм
+// в горячий путь логирования.
 export class LogBuffer<T> {
   private items: Array<T> = [];
   private bytesTotal = 0;
@@ -15,27 +14,21 @@ export class LogBuffer<T> {
     },
   ) {}
 
-  /** Добавить строку в конец; при переполнении — выбросить самые старые. */
+  /** При переполнении выбрасывает самые старые. */
   push(item: T): void {
     this.items.push(item);
     this.bytesTotal += this.opts.sizeOf(item);
     this.enforceLimits();
   }
 
-  /**
-   * Вернуть пачку в голову буфера (неудачная отправка) — она снова старейшая,
-   * уйдёт первой при следующей отправке. Тот же предел, что у `push`.
-   */
+  /** Возврат пачки после неудачной отправки: она снова старейшая и уйдёт первой. */
   putBack(items: ReadonlyArray<T>): void {
     this.items.unshift(...items);
     for (const item of items) this.bytesTotal += this.opts.sizeOf(item);
     this.enforceLimits();
   }
 
-  /**
-   * Забрать до `max` самых старых строк. Если за время между вызовами что-то
-   * выбросили — первым элементом идёт `dropped(n)` (счётчик сбрасывается).
-   */
+  /** Если с прошлого вызова что-то выбросили, первым элементом идёт `dropped(n)`. */
   take(max: number): Array<T> {
     const n = Math.min(max, this.items.length);
     const taken = this.items.splice(0, n);

@@ -1,4 +1,3 @@
-// Схемы главной /app: статус облака, «Недавние», «В тренде», сводка времени.
 import { describe, expect, it } from "bun:test";
 import { Schema } from "effect";
 import { AppRpcs, CloudStatus, LibraryEntry, LibraryView } from "../src";

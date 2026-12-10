@@ -1,5 +1,3 @@
-// `billedHours` — число часовых интервалов, которых касается отрезок
-// (оценка расхода облака Selectel в админке, тариф по часам).
 import { describe, expect, it } from "bun:test";
 import { billedHours } from "../../src/runtime/cloudBilling";
 

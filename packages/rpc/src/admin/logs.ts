@@ -1,19 +1,16 @@
-// Вкладка «Логи» (`admin.logs.list`).
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
 import { LogLevelName, LogSource } from "../logs";
 import { IntBetween } from "./common";
 
-/** Опознавательные поля фильтра логов — короче 64 (все id в системе короче). */
+/** Все id в системе короче 64. */
 const LogId = Schema.String.check(Schema.isMaxLength(64));
 
 /**
- * Фильтр и страница логов. `minLevel` — нижняя граница уровня (`Info` — все,
- * `Warn` — Warn/Error/Fatal, `Error` — Error/Fatal). `from`/`to`
- * не парсятся или `from > to` — пустая страница, а не ошибка; период длиннее
- * 31 дня обрезается до 31 дня до `to`. `before` — более старая страница,
- * `afterId` — дозагрузка новых строк (зеркало `LogQuery` из `@cg/db`).
- * `limit` по умолчанию 300.
+ * Зеркало `LogQuery` из `@cg/db`. `minLevel` — нижняя граница (`Warn` — Warn/Error/Fatal).
+ * `from`/`to` не парсятся или `from > to` — пустая страница, а не ошибка; период длиннее
+ * 31 дня обрезается до 31 дня до `to`. `before` — более старая страница, `afterId` —
+ * дозагрузка новых строк. `limit` по умолчанию 300.
  */
 export const AdminLogsQuery = Schema.Struct({
   workerId: Schema.optional(LogId),
@@ -47,7 +44,6 @@ export const AdminLogLine = Schema.Struct({
 });
 export type AdminLogLine = typeof AdminLogLine.Type;
 
-/** Страница строк логов. `hasOlder` — есть более старые строки (см. `queryLogs`). */
 export const AdminLogsPage = Schema.Struct({
   lines: Schema.Array(AdminLogLine),
   hasOlder: Schema.Boolean,

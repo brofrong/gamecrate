@@ -1,11 +1,7 @@
-// Классы воркеров (`admin.classes.*`).
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
 
-/**
- * Класс воркера: `rank` — сила (больше — сильнее), список сортируется по нему;
- * `workers` — сколько воркеров у класса сейчас (класс с воркерами не удалить).
- */
+/** `rank` — сила, больше — сильнее; список отсортирован по нему. Класс с воркерами не удалить. */
 export const AdminWorkerClass = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -28,8 +24,7 @@ export const classesRpcs = {
     payload: Schema.Struct({ id: Schema.String, name: Schema.String }),
     success: Schema.Literals(["ok", "duplicate", "notFound"]),
   }),
-  // Обменять `rank` с соседом в эту сторону (`"up"` — сильнее) одной
-  // транзакцией; нет соседа — `"edge"`.
+  // Обмен `rank` с соседом одной транзакцией (`"up"` — сильнее); нет соседа — `"edge"`.
   move: Rpc.make("admin.classes.move", {
     payload: Schema.Struct({
       id: Schema.String,

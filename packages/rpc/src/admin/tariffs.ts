@@ -1,4 +1,3 @@
-// Тарифы и пакеты часов (`admin.tariffs.*`, `admin.hourPacks.*`).
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
 import { HourPack, HourPackInput, Tariff, TariffInput } from "../tariffs";

@@ -1,7 +1,4 @@
-/**
- * Данные партнёрских витрин (брендов) и выбор бренда по хосту запроса.
- * Используется и в apps/api, и в apps/web — без зависимостей.
- */
+/** Партнёрские витрины. Общий для apps/api и apps/web, поэтому без зависимостей. */
 
 export type BrandId = "gamecrate" | "beeline";
 
@@ -83,7 +80,7 @@ export const parseBrandHosts = (value: string): ReadonlyMap<string, BrandId> => 
 /** Хост без порта, в нижнем регистре (`"Play.X.ru:443"` → `"play.x.ru"`). */
 export const normalizeHost = (host: string): string => host.trim().toLowerCase().split(":")[0] ?? "";
 
-/** Хост без порта; `<id>.localhost` → id; иначе по карте; иначе DEFAULT_BRAND. */
+/** `<id>.localhost` → id, иначе по карте, иначе DEFAULT_BRAND. */
 export const brandForHost = (
   host: string | undefined,
   hosts: ReadonlyMap<string, BrandId>,

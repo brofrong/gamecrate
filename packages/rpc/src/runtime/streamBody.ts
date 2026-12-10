@@ -1,25 +1,17 @@
-// Тело HTTP-запроса к стриму (`/stream/<id>/…` api и relay оркестратора):
-// оба буферизуют его целиком (fetch к relay; одно бинарное сообщение канала
-// тоннеля), так что без предела любой вошедший игрок одним большим или
-// бесконечным chunked-запросом съел бы память процесса (у оркестратора
-// mem_limit 256m). Selkies по HTTP принимает только мелкие запросы —
-// мегабайта с запасом.
+// api и relay буферизуют тело запроса к стриму целиком, так что без предела любой игрок
+// одним бесконечным chunked-запросом съел бы память (у оркестратора mem_limit 256m).
+// Selkies по HTTP принимает только мелкие запросы — мегабайта с запасом.
 import { Data, Effect, Stream } from "effect";
 import type { HttpServerRequest } from "effect/http";
 
-/** Предел тела HTTP-запроса к стриму: больше — 413 без запроса дальше. */
+/** Больше — 413, дальше запрос не идёт. */
 export const MAX_STREAM_BODY_BYTES = 1024 * 1024;
 
-/** Тело запроса больше `MAX_STREAM_BODY_BYTES` (по Content-Length или по факту). */
 export class StreamBodyTooLarge extends Data.TaggedError("StreamBodyTooLarge")<{
   readonly limit: number;
 }> {}
 
-/**
- * Тело запроса целиком, не больше `limit` байт. Content-Length больше
- * предела — отказ сразу, тело не читается; без него (chunked) или с ложным —
- * чтение обрывается на первом куске сверх предела.
- */
+/** Content-Length не доверяем: без него или с ложным чтение обрывается на первом куске сверх предела. */
 export const readStreamBody = (
   request: HttpServerRequest.HttpServerRequest,
   limit: number = MAX_STREAM_BODY_BYTES,

@@ -1,18 +1,11 @@
-// Манифест автообновления `latest.json` (формат updater Tauri v2) и CLI для джоба публикации
-// (`.github/workflows/desktop.yml`). Манифест лежит в бакете `cg-desktop` и раздаётся API по
-// `GET /download/desktop/latest.json`; файлы версии — `GET /download/desktop/<версия>/<файл>`.
+// `latest.json` для updater Tauri v2 и CLI джоба публикации (`.github/workflows/desktop.yml`).
+// Манифест лежит в бакете `cg-desktop`, API раздаёт его по `GET /download/desktop/latest.json`,
+// файлы версии — по `GET /download/desktop/<версия>/<файл>`.
 //
-// CLI (bun, без зависимостей):
-//   bun apps/desktop/scripts/manifest.ts --tag desktop-v0.1.0 --dir artifacts --out latest.json \
-//     --base-url https://gamecrate.srv5.wbrofrong.ru/download/desktop [--notes "Что нового"] \
-//     [--notes-file notes.md] [--pub-date 2026-11-16T12:00:00Z] [--platforms darwin-universal,windows-x86_64]
-// `--dir` — каталог со скачанными артефактами (ищется рекурсивно, как кладёт download-artifact);
-// в stdout — пути файлов к загрузке (файл обновления с его `.sig`, установщик macOS `.dmg`), по
-// одному в строке, относительно `--dir`. В манифест, кроме полей updater, кладётся `downloads` —
-// ссылки и размеры установщиков для страницы «Скачать». Подписи читаются из `.sig` рядом с
-// файлом. Любая неполнота (нет файла платформы, нет
-// `.sig`, файлов несколько) — ненулевой код: лучше не опубликовать, чем выпустить манифест,
-// на который updater упадёт у всех.
+// `--dir` ищется рекурсивно, как кладёт download-artifact. В stdout — пути к загрузке
+// относительно `--dir`, по одному в строке (файл обновления, его `.sig`, `.dmg` macOS).
+// Любая неполнота (нет файла платформы или `.sig`, файлов несколько) — ненулевой код:
+// лучше не опубликовать, чем выпустить манифест, на котором updater упадёт у всех.
 import { readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";

@@ -1,5 +1,3 @@
-// Манифест автообновления (`latest.json`, формат updater Tauri v2): сборка из списка файлов,
-// поиск файлов обновления среди артефактов CI и CLI, которым пользуется джоб публикации.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

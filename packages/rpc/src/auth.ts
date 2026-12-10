@@ -1,4 +1,3 @@
-// Авторизация RPC: ошибки, текущий пользователь, мидлвары и группа `auth.*`.
 import { Context, Schema } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { roles } from "./literals";
