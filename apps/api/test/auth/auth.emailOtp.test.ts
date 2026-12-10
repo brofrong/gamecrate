@@ -181,8 +181,9 @@ describe("email otp sign-in", () => {
   });
 
   // better-auth 1.7.10 зовёт sendVerificationOTP через runInBackgroundOrAwait, который намеренно
-  // глушит исключение (защита от timing-атак): отказ sendMail не долетает до ответа. Поэтому
-  // проверяем 200 и то, что кода нет, а не ошибку запроса.
+  // глушит исключение (защита от timing-атак, см.
+  // `better-auth/dist/plugins/email-otp/types.d.mts`): отказ sendMail не долетает до ответа.
+  // Поэтому проверяем 200 и то, что кода нет, а не ошибку запроса.
   it("mailer failure does not fail the request but no code is delivered", async () => {
     const email = "fails@example.com";
     const attempts: Array<Mail> = [];

@@ -1,6 +1,6 @@
 // Выключение EGS только прячет каталог и запрещает новую привязку: у уже вошедших
-// игроков `epic.*` продолжают работать. Риск — неофициальный вход Epic (device code
-// через Heroic/Legendary), как в `features/account/EpicLogin.tsx`.
+// игроков `AdminGames.egs` и `epic.*` продолжают работать. Риск — неофициальный вход Epic
+// (device code через Heroic/Legendary), как в `features/account/EpicLogin.tsx`.
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";

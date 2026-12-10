@@ -54,7 +54,7 @@ function Chip({ text, tone = "muted" }: { text: string; tone?: Tone }) {
   );
 }
 
-/** Кнопка шапки — тот же `CardAction`, что у плиток; экспортируется для `StickySlot`. */
+/** Экспортируется для `StickySlot`. */
 export function HeroButton({
   game,
   action,

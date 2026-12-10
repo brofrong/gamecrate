@@ -1,6 +1,7 @@
 // Замена правой колонки на телефоне. Рисуется сразу после `me`, ещё до библиотеки: ссылка
 // на подключение Steam должна быть видна сразу. Поэтому `view` опционален, и счётчики
-// показываются только при `_tag === "Ready"`; считаются только игры Steam.
+// показываются только при `_tag === "Ready"`; считаются только игры Steam. Подключение по QR
+// живёт на `/profile`, поэтому плитка — ссылка туда.
 import type { CurrentUserShape, LibraryView, SessionView } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import type * as React from "react";

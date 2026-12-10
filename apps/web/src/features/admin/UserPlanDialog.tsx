@@ -65,6 +65,7 @@ function CurrentPlan({ plan }: { plan: AdminUserPlan }) {
 /**
  * `"YYYY-MM-DD"` → ISO конец этого дня по местному времени: дата окончания включительна.
  * Голую дату api парсит как UTC-полночь, и «сегодня» всегда падало бы в `"badEnd"`.
+ * `formatShortDate` в `CurrentPlan` время суток не показывает — виден выбранный день.
  */
 function endOfLocalDay(dateStr: string): string {
   const [year, month, day] = dateStr.split("-").map(Number);

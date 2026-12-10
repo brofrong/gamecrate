@@ -374,7 +374,7 @@ describe("session rpc", () => {
     // уведомлении alice перечитывает тот же null, и `changesWith` его отбрасывает. Поэтому считаем
     // сами чтения: `selectSessions` (src/session/SessionViews.ts, реэкспорт через SessionRepo;
     // экспортирована ради этого теста — см. её комментарий) вызывается при каждом перезапуске
-    // `activeView(userId)`. `where` сравнивается по значению (`Bun.deepEquals`): у bob свои чтения.
+    // Effect `activeView(userId)`. `where` сравнивается по значению (`Bun.deepEquals`): у bob свои чтения.
     const selectSessionsSpy = spyOn(SessionRepo, "selectSessions");
     const aliceWhere = and(eq(sessions.userId, alice.id), SessionRepo.isActive);
     const countAliceReads = () =>

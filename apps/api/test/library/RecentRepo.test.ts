@@ -133,6 +133,7 @@ describe("library.recent", () => {
             open: false,
           },
         ]);
+        // C.
         yield* db.insert(sessions).values({
           id: "s-c",
           userId: recentUser.id,

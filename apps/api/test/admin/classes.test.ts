@@ -279,10 +279,10 @@ describe("admin.workers.setClass", () => {
   });
 });
 
-// Гонки: предварительный `select` конкурентный запрос проходит тоже и падает дефектом (500) на
-// уникальном индексе или FK `on delete restrict`. Ответ строится по самому нарушению Postgres
-// (`violatedConstraint` из `src/dbErrors.ts`): два одновременных запроса дают ровно одно `"ok"`
-// и одно `"duplicate"`/`"inUse"`, без дефекта.
+// Гонки: предварительный `select` не спасает — конкурентный запрос проходит его тоже и упал бы
+// дефектом (500) на уникальном индексе или FK `on delete restrict`. Поэтому ответ строится по
+// самому нарушению Postgres (`violatedConstraint` из `src/dbErrors.ts`): два одновременных
+// запроса дают ровно одно `"ok"` и одно `"duplicate"`/`"inUse"`, без дефекта.
 describe("admin.classes races (round 1 review)", () => {
   it("concurrent create with the same name: no defect, exactly one ok and one duplicate", async () => {
     const result = await run(

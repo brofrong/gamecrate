@@ -454,8 +454,9 @@ describe("account linking", () => {
 
 /**
  * `authHooks(...).after` вызывается напрямую с фейковым `ctx`: `getSessionFromCtx` берёт готовый
- * `ctx.context.session` (better-auth/dist/api/routes/session.mjs), БД и куки не нужны. Состояние запроса (`pocketIdRoleState` из auth.ts)
- * поднимается через `runWithRequestState`, как это делает роутер Better Auth.
+ * `ctx.context.session` (better-auth/dist/api/routes/session.mjs), БД и куки не нужны. Состояние
+ * запроса (`pocketIdRoleState` из auth.ts) поднимается через `runWithRequestState`, как это делает
+ * роутер Better Auth.
  */
 describe("authHooks after-hook resilience (finding 2)", () => {
   const fakeSession = { user: { id: "u-stub" }, session: {} };
