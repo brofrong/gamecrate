@@ -10,13 +10,16 @@ import {
 } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { AppShell } from "@/shared/shell/AppShell";
-import { CratePage } from "@/components/app/CratePage";
-import { GamePage } from "@/components/app/game/GamePage";
-import { MyGamesPage } from "@/components/app/MyGamesPage";
+import {
+  CratePage,
+  GamePage,
+  MyGamesPage,
+  TrendingPage,
+  parseSearch,
+  toSearch,
+} from "@/features/library";
 import { PlansRouteView, TimePage } from "@/features/plans";
-import { TrendingPage } from "@/components/app/TrendingPage";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
-import { parseSearch, toSearch } from "@/lib/libraryFilters";
 import { useStalled } from "@/shared/lib/useStalled";
 import { authGuard } from "@/features/auth";
 import { meAtom } from "@/features/auth/rpc";
