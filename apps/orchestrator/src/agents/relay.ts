@@ -1,4 +1,4 @@
-// Relay стрима (спека 2026-11-09 §4): для api оркестратор выглядит как
+// Relay стрима: для api оркестратор выглядит как
 // Selkies сессии — `ANY /relay/<sessionId>/…` на внутреннем `RELAY_PORT`
 // (наружу не публикуется, в общий роутер не входит). Каждое соединение
 // (один HTTP-запрос или один WebSocket) — свой канал тоннеля
@@ -399,9 +399,8 @@ const relayFailed = (sessionId: string, workerId: string) => (error: unknown) =>
     Effect.logWarning("Relay to session stream failed", {
       sessionId,
       workerId,
-      // `message`/`String(error)` может нести URL с `token=` (личный токен
-      // Selkies гостя/владельца, спека «Ссылка на сессию») — маскируем перед
-      // логом, как прокси/агент маскируют его в своих логах.
+      // `message`/`String(error)` может нести URL с `token=` (личный токен Selkies гостя или
+      // владельца) — маскируем перед логом, как прокси и агент.
       cause:
         error instanceof RelayFailure
           ? maskStreamToken(error.message)
@@ -414,10 +413,7 @@ const relayFailed = (sessionId: string, workerId: string) => (error: unknown) =>
       : badGateway(),
   );
 
-/**
- * Обработчик relay. Зависит от конфига (`RELAY_SECRET`), Db, AgentHub и
- * Tunnels; мосты WebSocket — в `runBridge` (живут в scope слоя).
- */
+/** Мосты WebSocket — в `runBridge`: живут в scope слоя, а не запроса. */
 const handler = Effect.gen(function* () {
   const { relaySecret } = yield* OrchestratorConfig;
   const db = yield* Db;

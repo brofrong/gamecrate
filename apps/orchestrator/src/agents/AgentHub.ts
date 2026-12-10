@@ -120,22 +120,13 @@ export interface AgentHubShape {
     report: AgentReport,
   ) => Effect.Effect<void, AgentNotConnected>;
   /**
-   * Просит воркера дослать буфер логов перед удалением облачного сервера
-   * (спека 2026-12-07 §«Загрузка облачного сервера»). `now` — момент этого
-   * вызова (передаёт скейлер, тиком которого вызван `requestLogFlush`); все
-   * проверки — по нему, не по часам внутри. Правила:
-   * - нет соединения воркера, или у него нет `LOGS_CAPABILITY` в
-   *   `info.capabilities` (старый агент) — `"go"` сразу, ждать нечего;
-   * - первый вызов для этого воркера — отправляет `FlushLogs` со свежим
-   *   `flushId`, запоминает его с `now` как `requestedAt`, отвечает `"wait"`;
-   *   `send` не доставил (соединение пропало как раз между проверкой и
-   *   отправкой) — `"go"` сразу, записи не остаётся;
-   * - агент уже подтвердил этот `flushId` (`logsFlushed` пометил запись
-   *   `confirmed`) — запись снимается прямо здесь, ответ `"go"`;
-   * - прошло `≥ LOG_FLUSH_TIMEOUT` с `requestedAt` — запись снимается,
-   *   `Effect.logWarning("Log flush timed out", { workerId })`, `"go"`;
-   * - иначе (ждём, не прошло 30 с) — `"wait"`.
-   * Запись по воркеру также снимается при отключении (`Disconnected`).
+   * Просит воркера дослать буфер логов перед удалением облачного сервера; скейлер зовёт на каждом
+   * тике, все проверки — по переданному `now`, не по часам внутри.
+   * - нет соединения или нет `LOGS_CAPABILITY` (старый агент) — `"go"`, ждать нечего;
+   * - первый вызов шлёт `FlushLogs` со свежим `flushId` и отвечает `"wait"`; `send` не
+   *   доставил — `"go"` без записи;
+   * - агент подтвердил `flushId` или прошёл `LOG_FLUSH_TIMEOUT` (с предупреждением) — `"go"`;
+   * - иначе `"wait"`. Запись снимается и при отключении.
    */
   readonly requestLogFlush: (
     workerId: string,
@@ -231,13 +222,9 @@ const make = Effect.gen(function* () {
       byClient.set(connection.clientId, workerId);
       if (previous !== undefined) {
         yield* Queue.end(previous.commands);
-        // Вытесненное соединение не получит отправленную по нему FlushLogs
-        // (поток команд завершается, агент его не дочитает) — запись по
-        // старому ожиданию снимается, чтобы следующий `requestLogFlush`
-        // отправил её заново по новому (текущему) соединению, а не ждал до
-        // LOG_FLUSH_TIMEOUT отправленную в никуда команду. `unregister`
-        // старого соединения сюда не доберётся: `isCurrent` уже `false`
-        // (его место в `byWorker` занято новым).
+        // Вытесненное соединение не дочитает отправленную FlushLogs: снимаем ожидание, чтобы
+        // следующий `requestLogFlush` переотправил её по новому соединению, а не ждал таймаута.
+        // `unregister` старого соединения этого не сделает: `isCurrent` для него уже `false`.
         pendingFlushes.delete(workerId);
       }
     });
@@ -250,9 +237,7 @@ const make = Effect.gen(function* () {
       byWorker.delete(workerId);
       if (byClient.get(connection.clientId) === workerId)
         byClient.delete(connection.clientId);
-      // Досылка логов этого соединения больше не актуальна: отключился — сам
-      // уже не дошлёт, а следующий `requestLogFlush` увидит пустой `byWorker`
-      // и ответит `"go"` без неё.
+      // Отключившийся воркер уже не дошлёт логи; следующий `requestLogFlush` ответит `"go"`.
       pendingFlushes.delete(workerId);
       // Подписчики не видели `Connected` этого воркера — нечего отключать.
       if (!announced.delete(workerId)) return;
@@ -317,7 +302,7 @@ const make = Effect.gen(function* () {
         // Токен уже пустили на апгрейде, но апгрейд пускает любой действующий
         // токен, а `workerId` приходит только здесь (заголовки RPC-сообщений
         // контролирует клиент): токен должен принадлежать именно этому
-        // серверу (спека §3). Сам токен в лог не попадает.
+        // серверу. Сам токен в лог не попадает.
         const tokenHash = sha256Hex(Redacted.value(token));
         const owner = yield* workerOfTokenHash(tokenHash).pipe(
           Effect.provideService(Db, db),

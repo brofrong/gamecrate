@@ -1,9 +1,6 @@
-// Tunnels: каналы тоннеля стрима (спека 2026-11-09 §4). Relay (`relay.ts`)
-// просит канал до Selkies сессии — `open` шлёт агенту её сервера команду
-// `OpenTunnel` с новым id тоннеля и ждёт, пока агент откроет WebSocket
-// `GET /agent/tunnel/<id>` (маршрут `TunnelRoute`) со своим токеном. Один
-// канал — одно соединение api с Selkies (один HTTP-запрос или один
-// WebSocket); протокол канала — `@cg/rpc` `tunnel.ts`.
+// Каналы тоннеля стрима: relay просит канал до Selkies сессии, агент открывает его встречным
+// WebSocket `GET /agent/tunnel/<id>`. Один канал — одно соединение api с Selkies (HTTP-запрос
+// или WebSocket); протокол канала — `tunnel.ts` в `@cg/rpc`.
 import {
   Context,
   Deferred,
@@ -47,12 +44,8 @@ export class TunnelError extends Schema.TaggedError<TunnelError>()(
 
 export interface TunnelsShape {
   /**
-   * Канал до Selkies сессии `sessionId` на сервере `workerId`: новый id
-   * тоннеля (uuid), `OpenTunnel` агенту, ожидание его WebSocket не дольше
-   * `TUNNEL_OPEN_TIMEOUT`. Канал живёт в scope вызывающего: закрытие scope
-   * закрывает WebSocket агента (код 1000 — scope закрыт успешно, 1001 —
-   * прерыванием, 1011 — сбоем). `reader` канала уже взят — его можно
-   * запрашивать сколько угодно раз.
+   * Канал живёт в scope вызывающего: закрытие scope закрывает WebSocket агента (1000 — успех,
+   * 1001 — прерывание, 1011 — сбой). `reader` канала уже взят — запрашивать можно сколько угодно.
    */
   readonly open: (
     workerId: string,
