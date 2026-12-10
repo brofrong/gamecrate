@@ -8,7 +8,7 @@ import { lazy } from "react";
 import { authStub } from "../../moduleStubs";
 import { testRouter } from "../../router";
 
-// Все имена `../src/features/auth/client` (подмена — на весь прогон, см. `moduleStubs.ts`).
+// Все имена `src/features/auth/client` (подмена — на весь прогон, см. `moduleStubs.ts`).
 mock.module("../../../src/features/auth/client", authStub);
 
 const { BrandProvider, WEB_BRANDS, currentBrand, providersForPage, useBrand } =

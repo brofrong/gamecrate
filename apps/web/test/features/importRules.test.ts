@@ -42,21 +42,33 @@ const resolveSpec = (from: string, spec: string): string | null => {
   return relative(SRC, found);
 };
 
-const SPEC =
-  /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)(["'])([^"'\n]+)\1/gm;
+// Импорты только типов разборщик Bun отбрасывает, их добирает регулярка.
+const TYPE_SPEC =
+  /^\s*(?:import|export)\s+type\b[^;]*?\bfrom\s*(["'])([^"'\n]+)\1/gm;
+
+// Разборщик, а не вырезание комментариев регуляркой: `/*` внутри строчного
+// комментария или строки (`/app/*`, `image/*`) прятало от теста код до ближайшего `*/`.
+const specsOf = (file: string): string[] => {
+  const text = readFileSync(file, "utf8");
+  const loader = file.endsWith(".tsx") ? "tsx" : "ts";
+  const scanned = new Bun.Transpiler({ loader }).scan(text).imports;
+  return [
+    ...new Set([
+      ...scanned.map((i) => i.path),
+      ...[...text.matchAll(TYPE_SPEC)].map(([, , spec]) => spec ?? ""),
+    ]),
+  ];
+};
 
 /** Импорты внутри `src/`: файл → файлы, оба пути относительно `src/`. */
 const edges = walk(SRC)
   .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".d.ts"))
-  .flatMap((file) => {
-    const text = readFileSync(file, "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/(^|\s)\/\/.*$/gm, "");
-    return [...text.matchAll(SPEC)].flatMap(([, , spec]) => {
-      const to = resolveSpec(file, spec ?? "");
+  .flatMap((file) =>
+    specsOf(file).flatMap((spec) => {
+      const to = resolveSpec(file, spec);
       return to === null ? [] : [{ from: relative(SRC, file), to }];
-    });
-  });
+    }),
+  );
 
 const featureOf = (path: string) =>
   path.startsWith("features/") ? (path.split("/")[1] ?? null) : null;
@@ -67,6 +79,14 @@ describe("правило импортов веба", () => {
   it("находит исходники и импорты", () => {
     expect(edges.length).toBeGreaterThan(500);
     expect(new Set(edges.map((e) => featureOf(e.from))).size).toBeGreaterThan(8);
+  });
+
+  it("видит импорты после `/*` в строчном комментарии", () => {
+    const from = "shared/shell/AppShell.tsx";
+    expect(readFileSync(join(SRC, from), "utf8")).toMatch(/^\/\/.*\/\*/m);
+    expect(edges.filter((e) => e.from === from).map((e) => e.to)).toContain(
+      "shared/shell/Rail.tsx",
+    );
   });
 
   it("shared/ и brands/ не импортируют фичи и маршруты", () => {
@@ -91,7 +111,17 @@ describe("правило импортов веба", () => {
   it("rpc.ts фичи импортирует только shared/", () => {
     const bad = edges.filter(
       (e) =>
-        /^features\/[^/]+\/rpc\.ts$/.test(e.from) && !e.to.startsWith("shared/"),
+        /^features\/[^/]+\/rpc\.tsx?$/.test(e.from) &&
+        !e.to.startsWith("shared/"),
+    );
+    expect(bad.map(show)).toEqual([]);
+  });
+
+  it("index.ts фичи не реэкспортирует её rpc.ts", () => {
+    const bad = edges.filter(
+      (e) =>
+        /^features\/[^/]+\/index\.tsx?$/.test(e.from) &&
+        /^features\/[^/]+\/rpc\.tsx?$/.test(e.to),
     );
     expect(bad.map(show)).toEqual([]);
   });
