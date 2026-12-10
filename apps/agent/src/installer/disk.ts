@@ -1,5 +1,3 @@
-// Работа установщика с диском хоста: размер каталога загрузки и перенос
-// установленных приложений из upper-слоя в библиотеку.
 import {
   lstatSync,
   mkdirSync,
@@ -14,14 +12,10 @@ import { MANIFEST_FILE } from "../GameRemoval";
 import { isInstallDir, parseAppManifest } from "../steam/vdf";
 
 /**
- * Сколько места занимают обычные файлы под `dir` рекурсивно — выделенные
- * блоки (`blocks * 512`), а не `size`: Steam может заранее растянуть или
- * создать разреженными файлы на весь размер, и процент прыгнул бы к 100 %.
- * Агент читает upper хоста напрямую, overlay тут ни при чём; асинхронно — та
- * же ФС, что у библиотеки, и тот же процесс может держать живые сессии (роли
- * worker+gamestore), опрос не должен блокировать его event loop. Ссылки не
- * разыменовываются (`lstat`). Каталога нет или запись не читается (гонка с
- * Steam, права) — пропускается, сбоя наружу нет.
+ * Байты считаются по выделенным блокам (`blocks * 512`), а не по `size`: Steam
+ * заранее растягивает файлы или создаёт разреженные, и процент прыгнул бы к 100 %.
+ * Асинхронно: тот же процесс может держать живые сессии (роли worker+gamestore).
+ * Ссылки не разыменовываются; нечитаемые записи пропускаются.
  */
 export const downloadingBytes = (dir: string): Effect.Effect<number> =>
   Effect.promise(async () => {
@@ -52,11 +46,9 @@ export const downloadingBytes = (dir: string): Effect.Effect<number> =>
 export type DownloadingBytesShape = (dir: string) => Effect.Effect<number>;
 
 /**
- * Как измерять каталог загрузки — по умолчанию настоящий асинхронный обход
- * (`downloadingBytes`). Как и `FreeSpace` в `DiskSpace.ts`: тесты подменяют
- * синхронным фейком — настоящий промис внутри цикла опроса, driven
- * `TestClock`, рвёт цепочку, которой `TestClock.adjust` сам продвигает подряд
- * идущие `Effect.sleep`, и гоняется с реальным event loop не детерминированно.
+ * Сервис ради тестов, как `FreeSpace`: настоящий промис в цикле опроса рвёт цепочку
+ * `Effect.sleep`, которую продвигает `TestClock.adjust`, и тест становится
+ * недетерминированным.
  */
 export const DownloadingBytes = Context.Reference<DownloadingBytesShape>(
   "@cg/agent/DownloadingBytes",
@@ -85,12 +77,10 @@ export interface PromotionPlan {
 }
 
 /**
- * Что перенести из upper apps-слоя (`upper`, overlay уже размонтирован) в
- * библиотеку (`lower`): каждый обычный файл `appmanifest_<id>.acf` со
- * `StateFlags 4` и тем же `appid`, которого нет в библиотеке, вместе с обычным
- * каталогом `common/<installdir>`, которого в библиотеке тоже нет. Всё прочее
- * (`compatdata`, `workshop`, `shadercache`, `Steam Controller Configs`,
- * обновления игр библиотеки, ссылки, whiteout-устройства) не переносится.
+ * Overlay уже размонтирован. Переносится только обычный `appmanifest_<id>.acf` со
+ * `StateFlags 4` и тем же `appid` вместе с обычным каталогом `common/<installdir>`,
+ * если в библиотеке нет ни того, ни другого. Всё прочее (`compatdata`, `workshop`,
+ * `shadercache`, обновления игр библиотеки, ссылки, whiteout-устройства) остаётся.
  */
 export const planPromotion = (upper: string, lower: string): PromotionPlan => {
   const moves: Array<Promotion> = [];

@@ -1,12 +1,10 @@
-// Метки и окружение контейнера сессии: по ним подхваченная после перезапуска
-// агента сессия восстанавливает то, что знала начавшая её.
 import { OwnGamePackage } from "@cg/rpc";
 import { Schema } from "effect";
 
 export const formatBaseVersion = (version: number | null) =>
   version === null ? "" : String(version);
 
-/** Значение метки базовой версии; `undefined` — метки нет или она испорчена. */
+/** `null` — профиля не было; `undefined` — метки нет или она испорчена. */
 export const parseBaseVersion = (
   label: string | undefined,
 ): number | null | undefined => {
@@ -15,14 +13,10 @@ export const parseBaseVersion = (
   return /^-?\d{1,15}$/.test(label) ? Number(label) : undefined;
 };
 
-/** Значение метки `OWN_GAME_LABEL`: `<slug>/<version>`. */
 export const formatOwnGame = (pkg: OwnGamePackage) =>
   `${pkg.slug}/${pkg.version}`;
 
-/**
- * Метка `OWN_GAME_LABEL` → пакет: `{ ok: true, pkg: undefined }` — метки нет
- * (Steam-игра), `{ ok: false }` — метка испорчена.
- */
+/** `{ ok: true, pkg: undefined }` — метки нет (не своя игра), `{ ok: false }` — испорчена. */
 export const parseOwnGame = (
   label: string | undefined,
 ):
@@ -36,7 +30,6 @@ export const parseOwnGame = (
     : { ok: false };
 };
 
-/** Значение `KEY=` в строках окружения контейнера (`ContainerInfo.env`); нет — `undefined`. */
 export const envValue = (
   env: ReadonlyArray<string> | undefined,
   key: string,

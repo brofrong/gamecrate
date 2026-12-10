@@ -1,5 +1,3 @@
-// Контейнеры вне текущей жизни агента: подхват переживших перезапуск, остановка
-// неизвестной сессии, уборка забытых помощников и осиротевших слоёв.
 import { existsSync, readdirSync } from "node:fs";
 import { Deferred, Effect, Option, Scope } from "effect";
 import { type ContainerInfo, DockerClient } from "../DockerClient";
@@ -58,12 +56,9 @@ export const makeAdopt = ({
         yield* Deferred.succeed(session.stopRequested, undefined);
         return;
       }
-      // Неизвестная сессия: контейнер с её именем удаляется только штатной
-      // остановкой — дом пользователя в его слоях. Запущенный наш (например,
-      // `docker stop` не удался при прошлой остановке) подхватывается и
-      // останавливается как обычно, с сохранением профиля (`Stopped` отправит
-      // finish). Без меток профиля — только остановить. Остановленный не трогаем,
-      // кроме контейнера с меткой `profile-saved` (его профиль уже сохранён).
+      // Неизвестная сессия: дом пользователя в слоях её контейнера, поэтому удаляем
+      // его только штатной остановкой с сохранением профиля. Остановленный не трогаем,
+      // кроме контейнера с меткой `profile-saved`.
       const name = containerName(sessionId);
       const stopped = emit({
         _tag: "Stopped",
@@ -82,8 +77,7 @@ export const makeAdopt = ({
             );
             return yield* stopped;
           }
-          // Профиль уже сохранён (прошлый запуск агента не успел убрать): только
-          // убрать, второй раз профиль не снимается.
+          // Второй раз профиль не снимается.
           if (existsSync(profileSavedMarker(config, sessionId)))
             return yield* adoptSaved(container, sessionId);
           if (!container.running) {
@@ -115,13 +109,7 @@ export const makeAdopt = ({
       );
     });
 
-  /**
-   * Запущенный контейнер `cg.session` под надзор: проверка меток (пользователь и
-   * база профиля нужны для сохранения; `cg.own-game` — сессия своей игры),
-   * состояние игры и облака, жизненный цикл. `stop` — сразу остановить
-   * (штатно, с сохранением профиля). `undefined` — метки испорчены (испорченная
-   * `cg.own-game` — с предупреждением) или сессия уже ведётся.
-   */
+  /** `undefined` — метки испорчены или сессия уже ведётся. */
   const adoptRunning = (
     container: ContainerInfo,
     options: { readonly stop: boolean },
@@ -192,14 +180,9 @@ export const makeAdopt = ({
         gameRunning,
         stopping: options.stop,
       });
-      // Пароль контейнера (`PASSWD`) — секрет для маскирования, зарегистрированный
-      // в LogSink в этом же процессе агента на прошлом `launch` уже потерян
-      // (новый процесс после перезапуска): достаём его снова из окружения
-      // контейнера. `listByLabel` (вызывающий здесь — `adopt`) не отдаёт
-      // `Config.Env`, поэтому читаем его через отдельный `inspect`, не полагаясь
-      // на то, чем был вызван `adoptRunning`. До `startTails` (итоговое ревью,
-      // Important I3) — по той же причине, что и в `launch`: иначе первые
-      // строки хвоста могут уйти немаскированными.
+      // Новый процесс агента не знает секретов для маскирования в LogSink: достаём
+      // `PASSWD` из окружения контейнера отдельным `inspect` (`listByLabel` не отдаёт
+      // `Config.Env`). До `startTails`, иначе первые строки хвоста уйдут немаскированными.
       const inspected = yield* docker
         .inspect(container.name)
         .pipe(
@@ -215,21 +198,15 @@ export const makeAdopt = ({
       if (password !== undefined && Option.isSome(sink))
         sink.value.addSecret(password);
       session.password = password;
-      // Главный ключ Selkies (задача 4): тем же путём, что и пароль выше —
-      // контейнер уже нёс его в окружении, если прошлый агент включил
-      // защищённый режим. Таблицу токенов (`session.access`) агент не знает
-      // (новый процесс потерял её, как и всё остальное состояние в памяти) —
-      // оставляем `undefined`: POST владельца не шлём повторно, Selkies уже
-      // держит свою таблицу с прошлого запуска (задача 5 обновит явно).
+      // Таблица токенов потеряна вместе с прошлым процессом: `session.access` остаётся
+      // `undefined`, POST владельца не повторяем — Selkies держит таблицу с прошлого
+      // запуска, а заново её задаст следующий `SetStreamAccess`.
       const masterToken = envValue(inspected?.env, "SELKIES_MASTER_TOKEN");
       if (masterToken !== undefined && Option.isSome(sink))
         sink.value.addSecret(masterToken);
       session.masterToken = masterToken;
-      // Та же `inspect` — новый запрос к Docker не нужен: метка общей
-      // клавиатуры лежит в тех же `Config.Labels`, что и метки `cg.*`.
       session.sharedKeyboard = inspected?.labels[SHARED_KEYBOARD_LABEL] === "1";
-      // Контейнер уже шёл до этого запуска агента: хвосты — только с текущего
-      // места в файлах/выводе, без старых строк.
+      // Старые строки уже отправил прошлый процесс агента.
       session.tails = yield* startTails({
         container: session.name,
         overlays: session.overlays,
@@ -245,11 +222,8 @@ export const makeAdopt = ({
     });
 
   /**
-   * Контейнер с меткой `profile-saved` (профиль уже сохранён, а убрать его
-   * прошлый запуск агента не успел): под надзор в фазе `stopping` и сразу
-   * `settle` в режиме `remove` (запущенный — тоже, профиль второй раз не
-   * снимается), затем `Stopped`. Метки, кроме `cg.session`, здесь не нужны —
-   * испорченные заменяются нулями (их видит только `snapshot`).
+   * Профиль уже сохранён — убрать, даже запущенный, без второго снятия профиля.
+   * Испорченные метки заменяются нулями: их видит только `snapshot`.
    */
   const adoptSaved = (container: ContainerInfo, sessionId: string) =>
     Effect.gen(function* () {
@@ -290,10 +264,8 @@ export const makeAdopt = ({
     });
 
   /**
-   * Контейнеры, пережившие перезапуск агента: с меткой `profile-saved` — удалить
-   * со слоями (`adoptSaved`), живые подхватить, живые с испорченными метками
-   * (MVP-2, без cg.user) убрать. Остановленные без метки не удаляются никогда: в
-   * их слоях — несохранённый профиль (`profile-unsaved`).
+   * Живые с испорченными метками (старые, без cg.user) убираются. Остановленные без
+   * `profile-saved` не удаляются никогда: в их слоях несохранённый профиль.
    */
   const adopt = Effect.gen(function* () {
     const containers = yield* docker.listByLabel("cg.session");
@@ -334,7 +306,6 @@ export const makeAdopt = ({
     }
   });
 
-  /** Помощники (`cg.helper`) прошлого запуска агента: одноразовые, убрать. */
   const removeHelpers = Effect.gen(function* () {
     for (const helper of yield* docker.listByLabel(HELPER_LABEL))
       yield* docker.remove(helper.name).pipe(
@@ -347,11 +318,7 @@ export const makeAdopt = ({
       );
   });
 
-  /**
-   * Слои сессий (тома `cg-s-<id>-*` и `<SCRATCH_DIR>/<id>`), у которых контейнера
-   * `cg-session-<id>` нет вовсе и которые не под надзором. Слои остановленного
-   * контейнера — его, не трогаются.
-   */
+  /** Слои остановленного контейнера не трогаются: в них несохранённый профиль. */
   const removeOrphanLayers = Effect.gen(function* () {
     const ids = new Set<string>();
     for (const volume of yield* docker.listVolumes("cg.session")) {

@@ -1,4 +1,3 @@
-// Удаление игр из библиотеки (`DeleteGame`): перенос в корзину и её очистка.
 import { join } from "node:path";
 import type { AgentReport } from "@cg/rpc";
 import { Clock, Effect, Option, type Scope, Semaphore } from "effect";
@@ -33,31 +32,21 @@ export const makeRemoval = (deps: RemovalDeps) =>
     /** Удаления игр и очистка корзины — по одному (общие корзина и помощник). */
     const removals = yield* Semaphore.make(1);
     /**
-     * `appId`, для которых уже идёт `removeGame` (ждут семафор `removals` или
-     * выполняются): повторная `DeleteGame` для того же приложения (оркестратор
-     * повторяет недоставленную команду после переподключения) не запускает
-     * второе удаление — результат первого отвечает и на неё.
+     * Оркестратор повторяет недоставленную `DeleteGame` после переподключения: второе
+     * удаление не запускаем, итог первого отвечает и на повтор.
      */
     const pendingDeletes = new Set<number>();
     const deleteFailed = (appId: number, reason: string) =>
       emit({ _tag: "GameDeleteFailed", appId, reason });
 
     /**
-     * Манифест и каталоги игры (включая шаблон префикса `compatdata/<appId>`,
-     * см. `GameRemoval.planRemoval`) — `rename` в корзину (игра сразу пропадает
-     * из библиотеки), затем корзина очищается. Установка той же игры — отказ:
-     * её перенос в библиотеку столкнулся бы с удалением; живой контейнер с
-     * `cg.app=<appId>` (сессия или установщик) — тоже отказ (защита от гонки
-     * с устаревшей проверкой api/оркестратора); сборка шаблона префикса для
-     * этой игры (`PrefixTemplates.building`) — тоже отказ, до переноса в
-     * корзину.
+     * `rename` в корзину убирает игру из библиотеки сразу, очистка корзины идёт потом.
+     * Отказ при установке той же игры (её перенос в библиотеку столкнулся бы с
+     * удалением), живом контейнере с `cg.app` и сборке шаблона префикса.
      *
-     * Оркестратор по `GameDeleted` убирает игру, по `GameDeleteFailed` считает
-     * её установленной — поэтому итог отражает, видит ли Steam игру: перенос
-     * удался — `GameDeleted`, даже если корзину очистить не вышло (только
-     * предупреждение: её дочистит следующее удаление или старт агента); перенос
-     * сорвался и откатился — `GameDeleteFailed`; откат тоже не удался (манифеста
-     * в `steamapps` уже нет) — `GameDeleted` с ошибкой в логе.
+     * По `GameDeleteFailed` оркестратор считает игру установленной, поэтому итог
+     * отражает, видит ли Steam игру: сбой очистки корзины и неудавшийся откат
+     * переноса (манифеста в `steamapps` уже нет) — всё равно `GameDeleted`.
      */
     const removeGame = (appId: number) =>
       Effect.gen(function* () {
@@ -91,10 +80,8 @@ export const makeRemoval = (deps: RemovalDeps) =>
           });
           return yield* emit({ _tag: "GameDeleted", appId });
         }
-        // Защита от гонки с оркестратором (его сессия/задача может быть
-        // устаревшими данными в БД): живой контейнер с меткой `cg.app` — игра
-        // ещё запущена (сессия или сам установщик), как и проверяет
-        // `PrefixTemplate.ts` перед переносом шаблона префикса.
+        // Сессии и задачи в БД оркестратора могут быть устаревшими: живой контейнер
+        // с `cg.app` (сессия или установщик) значит, что игра ещё запущена.
         const running = yield* docker
           .listByLabel("cg.app")
           .pipe(Effect.mapError(removalError));
@@ -109,9 +96,8 @@ export const makeRemoval = (deps: RemovalDeps) =>
           );
           return yield* deleteFailed(appId, deleteReasons.running);
         }
-        // Сборка шаблона префикса (`PrefixTemplate.ts`) пишет в
-        // `compatdata/<appId>` до самого переноса — убирать его в это время
-        // нельзя (собьёт сборку или унесёт в корзину то, что Proton ещё пишет).
+        // Сборка шаблона пишет в `compatdata/<appId>` до самого переноса: удаление
+        // сбило бы её или унесло в корзину то, что Proton ещё пишет.
         if (templates.building(appId)) {
           yield* Effect.logWarning(
             "DeleteGame while the prefix template is building",
@@ -126,10 +112,8 @@ export const makeRemoval = (deps: RemovalDeps) =>
             error instanceof TrashMoveError ? error : removalError(error),
         });
         yield* Effect.logInfo("Game moved to trash", { appId, moved });
-        // Манифест уже в корзине — по контракту (`GameDeleted`/`GameDeleteFailed`
-        // отражают, видит ли Steam игру) это GameDeleted при любом исходе
-        // очистки корзины, включая дефект (не только ожидаемую
-        // `GameRemovalError`): дочистит следующее удаление или старт агента.
+        // Манифест уже в корзине: `GameDeleted` при любом исходе очистки, включая
+        // дефект. Корзину дочистит следующее удаление или старт агента.
         yield* clearTrash.pipe(
           Effect.catchTag("GameRemovalError", (error) =>
             Effect.logWarning("Emptying the library trash failed", {

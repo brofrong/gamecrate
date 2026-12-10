@@ -1,4 +1,3 @@
-// Имена и спецификации контейнеров сессии.
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -27,7 +26,6 @@ import { formatBaseVersion, formatOwnGame } from "./labels";
 import type { StartSession } from "./session";
 
 export const containerName = (sessionId: string) => `cg-session-${sessionId}`;
-/** `<SCRATCH_DIR>/<id>/profile-saved` (см. `PROFILE_SAVED_MARKER`). */
 export const profileSavedMarker = (
   config: AgentConfigValues,
   sessionId: string,
@@ -42,19 +40,13 @@ export const GBM_TARGETS = [
 ];
 
 /**
- * Пароль пользователя `ubuntu` в контейнере (`PASSWD` базового образа, по умолчанию
- * общеизвестный `mypasswd`): случайный на каждый контейнер, нигде не логируется и
- * не сообщается. Entrypoint применяет его через `sudo-root chpasswd` — при
- * `no-new-privileges` это не удаётся (и не нужно: поднять права нечем).
+ * `PASSWD` базового образа по умолчанию общеизвестный (`mypasswd`), поэтому случайный
+ * на каждый контейнер; не логируется. `sudo-root chpasswd` в entrypoint при
+ * `no-new-privileges` не срабатывает — и не нужно: поднять права нечем.
  */
 export const sessionPassword = () => randomBytes(24).toString("base64url");
 
-/**
- * Графический контейнер со Steam (сессия, установщик; образ-киоск — композитор
- * labwc без рабочего стола): образ сессии, сеть сессий, GPU NVIDIA и GBM-бэкенд,
- * права и `/dev/input` — одинаково у всех. `binds` — дополнительные
- * bind-монтирования, после GBM (сессия своей игры — пакет игры).
- */
+/** Общее для сессии и установщика; `binds` идут после GBM. */
 export const desktopSpec = (
   config: AgentConfigValues,
   {
@@ -88,14 +80,10 @@ export const desktopSpec = (
   tmpfs: { "/dev/input": "mode=1777,size=64k,nosuid,nodev,noexec", ...tmpfs },
 });
 
-/**
- * Каталог пакета своей игры на хосте (`<GAMES_DIR>/<slug>/<version>`); нет
- * `GAMES_DIR` — `None`. Есть ли каталог, проверяет `start`.
- */
+/** Нет `GAMES_DIR` — `None`. Есть ли каталог, проверяет `start`. */
 export const ownGameSource = (config: AgentConfigValues, pkg: OwnGamePackage) =>
   Option.map(config.gamesDir, (gamesDir) => ownGameDir(gamesDir, pkg));
 
-/** `path` — существующий каталог. */
 export const isDirectory = (path: string) => {
   try {
     return statSync(path).isDirectory();
@@ -105,24 +93,10 @@ export const isDirectory = (path: string) => {
 };
 
 /**
- * Контейнер сессии для `StartSession`: дом — слой контейнера, клиент Steam и
- * библиотека — overlay-тома сессии (`sessionLayers`), профиль кладётся до старта.
- * Размер экрана — `command.display` против белого списка (`allowedDisplaySize`,
- * проверяется и здесь, и в оркестраторе); нет поля или размер не из списка —
- * 1920×1080. Разрешение идущей сессии не меняется — эти переменные читаются
- * entrypoint'ом только при старте контейнера. Потолок битрейта
- * (`SELKIES_VIDEO_BITRATE`) — `command.maxBitrateMbps` из тарифа пользователя
- * (спека 2026-11-10 §2, Task 8), нет поля (старый оркестратор) — 40 Мбит/с:
- * Selkies ждёт кбит/с и стартует не выше 10 Мбит/с, даже если потолок выше.
- * Своя игра (`command.ownGame`): пакет только для чтения в `OWN_GAME_MOUNT`,
- * `CG_GAME` — запускать его вместо Steam, метка `OWN_GAME_LABEL`; слои Steam
- * те же.
- * EGS-игра (`command.egs`, план «Epic Games Store»): `CG_GAME` — запускать
- * `cg-egs-launch` вместо Steam, `CG_EGS_APP`/`CG_EGS_ACCOUNT_ID` — какую игру
- * и каким аккаунтом; tmpfs Legendary (`EGS_LEGENDARY_TMPFS`, как у
- * установщика), метка `EGS_GAME_LABEL`. Доп. `binds` не нужны — игра и её
- * префикс видны через те же overlay-слои `steamapps`, что у Steam-игры (код
- * обмена кладёт `launch`, не сюда).
+ * Размер экрана читается entrypoint'ом только при старте: у идущей сессии он не
+ * меняется. Нет `maxBitrateMbps` (старый оркестратор) — 40 Мбит/с; Selkies ждёт
+ * кбит/с и стартует не выше 10 Мбит/с, даже если потолок выше. EGS-игре доп. `binds`
+ * не нужны: игра и её префикс видны через те же overlay-слои `steamapps`.
  */
 export const sessionSpec = (
   config: AgentConfigValues,
@@ -154,9 +128,6 @@ export const sessionSpec = (
             CG_EGS_ACCOUNT_ID: egs.accountId,
           }
         : {}),
-      // Главный ключ защищённого режима Selkies (задача 4): оркестратор
-      // прислал токен владельца в StartSession — агент сам завёл ключ и
-      // положит его в контейнер; нет ключа — стрим без токенов, как раньше.
       ...(masterToken !== undefined
         ? { SELKIES_MASTER_TOKEN: masterToken }
         : {}),

@@ -1,5 +1,3 @@
-// Запуск сессии: проверка команды, регистрация, создание контейнера и жизнь
-// сессии от готовности стрима до остановки.
 import type { EgsLaunch, ProfileRef, SteamLoginSeed } from "@cg/rpc";
 import {
   Deferred,
@@ -80,7 +78,6 @@ export const makeLaunch = ({
     "watchGame" | "watchStage" | "watchSeededLogin" | "reportStage"
   > &
   Pick<Cleanup, "finish" | "fail">) => {
-  /** Бежит до конца `effect` или до `StopSession`, что раньше. */
   const untilStop = <A, E, R>(
     session: Session,
     effect: Effect.Effect<A, E, R>,
@@ -92,11 +89,6 @@ export const makeLaunch = ({
       ),
     );
 
-  /**
-   * Шаги Steam в созданном контейнере (до старта): стирание входа → посев →
-   * обёртка в параметрах запуска → смещение журнала подключения. У своей игры
-   * их нет.
-   */
   const prepareSteam = (
     session: Session,
     steamLogin: SteamLoginSeed | null,
@@ -125,10 +117,7 @@ export const makeLaunch = ({
         session.seeded = true;
         session.seedPutAt = steamLogin.putAt;
       }
-      // Выключает предкомпиляцию шейдеров Vulkan Steam (блокирующее окно
-      // «Processing Vulkan shaders … Skip» при старте игры) — в каждой
-      // Steam-сессии, независимо от посева входа; не вышло — только
-      // предупреждение, окно может появиться.
+      // Иначе при старте игры блокирует окно «Processing Vulkan shaders … Skip».
       yield* disableShaderPreCaching({ container: session.name }).pipe(
         withServices,
         Effect.catchTag("SeedError", (error) =>
@@ -138,8 +127,7 @@ export const makeLaunch = ({
           }),
         ),
       );
-      // Обёртка `cg-game-exit` в параметрах запуска игры (§4.2); не вышло —
-      // игра идёт без неё, её конец будет `unknown`.
+      // Не вышло — игра идёт без обёртки `cg-game-exit`, её конец будет `unknown`.
       yield* setLaunchOptions({
         container: session.name,
         appId: session.appId,
@@ -152,9 +140,8 @@ export const makeLaunch = ({
           }),
         ),
       );
-      // Журнал дописывается и в шаблоне клиента уже есть строки: ответ на
-      // посев — только после этого смещения. Не узнали — сессия идёт без
-      // наблюдения за посевом.
+      // В шаблоне клиента журнал уже не пуст: ответ на посев ищем только после этого
+      // смещения. Не узнали — сессия идёт без наблюдения за посевом.
       if (session.seeded)
         session.loginLogOffset = yield* docker
           .archiveSize(session.name, CONNECTION_LOG)
@@ -173,11 +160,7 @@ export const makeLaunch = ({
           );
     });
 
-  /**
-   * Новый контейнер: слои → create → код обмена EGS (только у EGS-игры,
-   * секрет кладётся файлом, не в env/метки) → профиль → шаги Steam
-   * (`prepareSteam`, только у Steam-игры) → start.
-   */
+  /** Код обмена EGS — секрет: кладётся файлом, не в env и не в метки. */
   const launch = (
     session: Session,
     spec: ContainerSpec,
@@ -199,10 +182,8 @@ export const makeLaunch = ({
       );
       yield* docker.create(spec).pipe(Effect.mapError(dockerStart));
       session.created = true;
-      // Метка общей клавиатуры (задача 1) лежит на образе, не на спеке
-      // контейнера, которую строит сам агент — читаем её один раз здесь,
-      // сразу после создания контейнера. Сбой inspect не валит сессию:
-      // просто считаем клавиатуру не общей, как у старого образа.
+      // Метка общей клавиатуры приходит из образа, а не из спеки агента. Сбой
+      // inspect не валит сессию: клавиатура считается не общей, как у старого образа.
       const inspected = yield* docker.inspect(session.name).pipe(
         Effect.catchTag("DockerError", (error) =>
           Effect.logWarning("Reading shared-keyboard label failed", {
@@ -261,16 +242,11 @@ export const makeLaunch = ({
         steamLoginSeeded: session.seeded,
         steamLoginCleared: session.loginResetAt !== undefined,
       });
-      // Пароль контейнера — секрет: маскируется в отданных строках, пока
-      // сервис есть. До `startTails` (итоговое ревью, Important I3) — иначе
-      // первые строки хвоста (контейнер уже стартовал со своим `PASSWD` в
-      // env, что-то могло успеть попасть в stdout до того, как секрет
-      // зарегистрирован) уходят немаскированными.
+      // Секреты регистрируются до `startTails`: контейнер уже стартовал, и первые
+      // строки хвоста иначе уйдут немаскированными.
       const sink = yield* Effect.serviceOption(LogSink);
       if (Option.isSome(sink)) sink.value.addSecret(password);
       session.password = password;
-      // Главный ключ Selkies и токен владельца (если оркестратор прислал
-      // `streamToken`) — секреты той же жизни, что и пароль выше (задача 4).
       if (masterToken !== undefined) {
         if (Option.isSome(sink)) sink.value.addSecret(masterToken);
         session.masterToken = masterToken;
@@ -293,7 +269,6 @@ export const makeLaunch = ({
       );
     });
 
-  /** Жизнь сессии: [создание] → готовность Selkies → игра → остановка. */
   const lifecycle = (
     session: Session,
     launchWith:
@@ -322,14 +297,12 @@ export const makeLaunch = ({
           launchWith.masterToken,
           launchWith.access,
         );
-      // Опрос этапов и наблюдение за посеянным входом идут параллельно
-      // готовности и игре; scope закрывается (fiber прерван) до finish/fail —
-      // после Stopped/Failed этапов нет. Опрос этапов — в гонке с готовностью и
-      // игрой: его `Abort` (образ без своих игр) обрывает сессию, а обычный
-      // конец опроса (`visible`, скрипта нет) — нет.
+      // Scope закрывается до finish/fail: после Stopped/Failed этапов нет. `Abort`
+      // опроса этапов (образ без своих игр) обрывает сессию, а обычный конец опроса
+      // (`visible`, скрипта нет) — нет.
       yield* Effect.scoped(
         Effect.gen(function* () {
-          // Остановка уже запрошена (подхвачен по StopSession) — без StreamReady.
+          // Подхвачен по StopSession — без StreamReady.
           if (yield* Deferred.isDone(session.stopRequested)) return;
           if (session.loginLogOffset !== undefined)
             yield* Effect.forkScoped(
@@ -349,8 +322,6 @@ export const makeLaunch = ({
                 protected: session.masterToken !== undefined,
                 sharedKeyboard: session.sharedKeyboard,
               });
-              // Повтор таблицы токенов — только у защищённой сессии, и в
-              // scope самой сессии: fiber остановится вместе с ней (задача 5).
               if (session.masterToken !== undefined)
                 yield* Effect.forkIn(repostAccess(session), session.scope);
               yield* untilStop(session, watchGame(session));
@@ -362,10 +333,7 @@ export const makeLaunch = ({
       yield* finish(session);
     }).pipe(
       Effect.catchTag("Abort", (abort) => fail(session, abort)),
-      // Подстраховка на случай прерывания самого fiber lifecycle снаружи,
-      // минуя finish/fail/settle: скоуп сессии (и форкнутые в него хвосты)
-      // всё равно закроется (ревью Task 6, Issue #2). `Scope.close` на уже
-      // закрытом скоупе безопасен (повторный вызов — no-op).
+      // На случай прерывания fiber снаружи, минуя settle; повторный `Scope.close` — no-op.
       Effect.ensuring(Scope.close(session.scope, Exit.void)),
     );
 
@@ -409,8 +377,7 @@ export const makeLaunch = ({
         password: undefined,
         masterToken: undefined,
         access: undefined,
-        // Перезаписывается на `launch`/`adoptRunning` после реального inspect
-        // контейнера — до этого метки не знаем, считаем клавиатуру не общей.
+        // Узнаётся из inspect в `launch`/`adoptRunning`.
         sharedKeyboard: false,
         scope: yield* Scope.make(),
         accessLock: yield* Semaphore.make(1),
@@ -419,7 +386,7 @@ export const makeLaunch = ({
       return session;
     });
 
-  /** Почему команду запуска нельзя исполнять (`undefined` — можно). */
+  /** `undefined` — команду можно исполнять. */
   const invalidStart = (command: StartSession) => {
     if (!isValidId(command.sessionId)) return "sessionId";
     if (!isValidId(command.userId)) return "userId";
@@ -450,8 +417,7 @@ export const makeLaunch = ({
       }
       const known = sessions.get(command.sessionId);
       if (known !== undefined) {
-        // Повтор StartSession (переотправка оркестратором): второй контейнер не
-        // создаём, повторяем текущее состояние.
+        // Переотправка оркестратором: второй контейнер не создаём.
         yield* Effect.logInfo("StartSession for a known session", {
           sessionId: command.sessionId,
           phase: known.phase,
@@ -472,7 +438,6 @@ export const makeLaunch = ({
         }
         return;
       }
-      // Своя игра — только с пакетом на этом воркере (Docker не трогаем).
       if (
         command.ownGame !== undefined &&
         !Option.match(ownGameSource(config, command.ownGame), {
@@ -492,8 +457,6 @@ export const makeLaunch = ({
         });
         return;
       }
-      // EGS-игра — только с уже установленной игрой на этом воркере (Docker не
-      // трогаем), как своя игра выше.
       if (
         command.egs !== undefined &&
         !isDirectory(egsGameDir(config, command.egs.appName))
@@ -509,7 +472,6 @@ export const makeLaunch = ({
         });
         return;
       }
-      // Scratch сессий — на общем диске хоста: без запаса места не стартуем.
       if (
         !(yield* hasFreeSpace(freeSpace, config.scratchDir, config.minFreeGb))
       ) {
@@ -544,9 +506,7 @@ export const makeLaunch = ({
         profileVersion: command.profile?.version ?? null,
       });
       const password = sessionPassword();
-      // Оркестратор прислал токен владельца (задача 4) — агент сам заводит
-      // главный ключ Selkies и готовит таблицу «только владелец»; без
-      // streamToken сессия идёт без защищённого режима, как раньше.
+      // Главный ключ Selkies заводит агент; без streamToken стрим не защищён.
       const masterToken =
         command.streamToken !== undefined ? streamMasterToken() : undefined;
       const access: Session["access"] =

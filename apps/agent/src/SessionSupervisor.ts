@@ -1,13 +1,6 @@
-// SessionSupervisor: контейнеры сессий на воркере. По команде оркестратора
-// готовит overlay-слои, создаёт контейнер, кладёт в него профиль пользователя и
-// запускает, ждёт Selkies, следит за процессом игры; при остановке ждёт выгрузку
-// облака Steam, сохраняет профиль и убирает контейнер со слоями (профиль не
-// сохранён — контейнер со слоями остаётся). Зависшую остановку (процесс в
-// D-состоянии) повторяет в фоне, пока контейнер не уберётся (после
-// `CLEANUP_GIVE_UP` — реже и с `session-container-stuck`), итог сессии сообщает
-// сразу (`cleanupPending`). Отчёты складывает в очередь `reports` (их по порядку
-// отправляет OrchestratorLink). Пока игра идёт, снимает замеры её ресурсов
-// (`SessionMetrics`, спека 2026-10-29 §4.1).
+// Контейнеры сессий на воркере. Профиль не сохранён — контейнер со слоями остаётся.
+// Зависшую остановку (процесс в D-состоянии) повторяем в фоне, а итог сессии сообщаем
+// сразу (`cleanupPending`). Очередь `reports` по порядку отправляет OrchestratorLink.
 import { type AgentReport, type RunningSession } from "@cg/rpc";
 import { Context, Effect, Layer, Queue } from "effect";
 import { AgentConfig } from "./config";
@@ -84,9 +77,8 @@ export interface SessionSupervisorShape {
   /** Отчёты оркестратору в порядке возникновения. */
   readonly reports: Queue.Queue<AgentReport>;
   /**
-   * Сессия идёт на этом агенте и её стрим готов (после `StreamReady`, до
-   * начала остановки): только к такой открывается тоннель стрима
-   * (`TunnelClient`, спека 2026-11-09 §4).
+   * Стрим готов (после `StreamReady`, до начала остановки): только к такой сессии
+   * `TunnelClient` открывает тоннель стрима.
    */
   readonly hasStream: (sessionId: string) => boolean;
 }
@@ -98,10 +90,9 @@ const make = Effect.gen(function* () {
   const freeSpace = yield* FreeSpace;
   const templates = yield* PrefixTemplates;
   const scope = yield* Effect.scope;
-  /** Адрес Selkies сессии для `postTokens` (задача 4); тесты подставляют фейк. */
+  /** Адрес Selkies сессии для `postTokens`; тесты подставляют фейк. */
   const upstreamFor = yield* TunnelUpstream;
   const services = yield* Effect.context<AgentServices>();
-  /** Профиль и слои — функции на сервисах агента (их же использует установщик). */
   const withServices = <A, E>(effect: Effect.Effect<A, E, AgentServices>) =>
     Effect.provideContext(effect, services);
   const sessions = new Map<string, Session>();
@@ -187,7 +178,7 @@ const make = Effect.gen(function* () {
   yield* adopt;
   yield* removeOrphanLayers;
 
-  // Heartbeat: все живые сессии, включая создаваемые и останавливаемые.
+  // В heartbeat входят и создаваемые, и останавливаемые сессии.
   yield* Effect.sleep(HEARTBEAT_INTERVAL).pipe(
     Effect.andThen(
       Effect.suspend(() =>
@@ -226,11 +217,7 @@ export class SessionSupervisor extends Context.Service<
   SessionSupervisor,
   SessionSupervisorShape
 >()("@cg/agent/SessionSupervisor") {
-  /**
-   * Подхватывает контейнеры с меткой `cg.session` при старте, убирает забытых
-   * помощников и осиротевшие слои (Docker недоступен — ошибка слоя), запускает
-   * heartbeat.
-   */
+  /** Docker недоступен при старте — ошибка слоя. */
   static readonly layer: Layer.Layer<
     SessionSupervisor,
     DockerError,

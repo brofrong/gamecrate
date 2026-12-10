@@ -1,6 +1,5 @@
-// Конвейер установки EGS-игры (Legendary): без слоёв Steam, без профиля и
-// посева входа (Legendary хранит свои настройки в `.cg-egs` игры), без
-// overlay — простой bind-монт каталога под `/install`.
+// Legendary хранит настройки в `.cg-egs` игры: без профиля, посева входа и overlay,
+// каталог просто биндится под `/install`.
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { rm as rmAsync } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -82,13 +81,9 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
   } = deps.pipeline;
 
   /**
-   * Контейнер → код обмена (`putArchive`, секрет распаковывается только
-   * здесь) → старт → этапы `login` (сразу после старта — Legendary входит
-   * первым делом) → `downloading` (первый `Size`) → опрос вывода
-   * (`watchEgs`). `install` — каталог scratch заводится заранее (bind
-   * несуществующего каталога Docker создаёт от root, агенту потом не
-   * удалить); `update` биндит игру в библиотеке прямо, каталога заводить не
-   * нужно.
+   * Порядок: контейнер → код обмена → старт; этап `login` сразу после старта —
+   * Legendary входит первым делом. Каталог scratch `install` заводится заранее:
+   * несуществующий каталог бинда Docker создаёт от root, агенту потом не удалить.
    */
   const downloadEgs = (job: EgsJob) =>
     Effect.gen(function* () {
@@ -107,8 +102,8 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
       yield* docker
         .create(egsInstallSpec(config, job))
         .pipe(Effect.mapError(startFailed));
-      // Секрет распаковывается ровно здесь, прямо в тело запроса Docker —
-      // ни в env контейнера, ни в лог/ошибку он не попадает.
+      // Секрет распаковывается только здесь, прямо в тело запроса Docker: ни в env
+      // контейнера, ни в лог или ошибку он не попадает.
       yield* putExchangeCode(docker, job.name, job.exchangeCode).pipe(
         Effect.mapError(startFailed),
       );
@@ -118,23 +113,13 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
     });
 
   /**
-   * Опрос вывода `cg-egs-install` (`docker logs` — целиком при каждом
-   * вызове, поэтому ведём смещение сами; `logs` отдаёт stdout и stderr
-   * вперемешку — настоящий Legendary 0.21.1 пишет прогресс в stderr):
-   * `Size` — этап `downloading`, `Progress` — `InstallProgress` при
-   * изменении, `Done` — запоминаем итог, но не возвращаем его сразу. Нет
-   * роста `downloadedBytes` дольше `EGS_STALL_AFTER` (окно начинается с
-   * первой `Size`, не с начала наблюдения) — одна попытка прервать зависшую
-   * закачку на окно (окно начинается заново после попытки).
-   *
-   * Контейнер вышел — читаем лог ещё раз (маркер `CG-EGS-DONE`/
-   * `CG-EGS-LOGIN-FAILED` печатает сам скрипт перед выходом — между
-   * последним `logs` в цикле и этим `inspect` есть гонка, маркер мог
-   * появиться только теперь), затем код выхода через `docker.wait` — он и
-   * решает итог (EXIT-ловушка скрипта к этому моменту уже разлогинилась):
-   * `3` — отказ входа, `0` и был `Done` — готово, иначе — общий отказ
-   * установщика (три попытки `cg-egs-install` исчерпаны без маркера или
-   * само Legendary упало).
+   * `docker logs` отдаёт весь лог при каждом вызове, поэтому смещение ведём сами;
+   * stdout и stderr идут вперемешку (Legendary 0.21.1 пишет прогресс в stderr).
+   * `Done` не завершает опрос: итог решает код выхода, когда EXIT-ловушка скрипта
+   * уже разлогинилась. `3` — отказ входа, `0` с `Done` — готово, иначе общий отказ
+   * (три попытки `cg-egs-install` без маркера или упал сам Legendary).
+   * Без роста `downloadedBytes` дольше `EGS_STALL_AFTER` — одна попытка прервать
+   * закачку на окно.
    */
   const watchEgs = (job: EgsJob) =>
     Effect.gen(function* () {
@@ -176,9 +161,8 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
               bytesTotal = event.downloadBytes;
               if (!downloadStarted) {
                 downloadStarted = true;
-                // Окно простоя считаем от первой `Size`, не от начала
-                // наблюдения — иначе время ожидания входа/метаданных само
-                // съедает окно, и первый же `pkill` убивает здоровую закачку.
+                // Окно простоя — от первой `Size`: иначе ожидание входа и метаданных
+                // съест окно, и первый же `pkill` убьёт здоровую закачку.
                 lastGrowAt = yield* Clock.currentTimeMillis;
                 yield* emit({
                   _tag: "InstallStage",
@@ -238,8 +222,8 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
         if (info === undefined)
           return yield* new Abort({ reason: installReasons.containerGone });
         if (!info.running) {
-          // Гонка с `logs`: маркер мог появиться между последним чтением
-          // выше и этим `inspect` — дочитываем лог до решения по коду выхода.
+          // Маркер `CG-EGS-DONE`/`CG-EGS-LOGIN-FAILED` скрипт печатает перед выходом:
+          // он мог появиться между последним чтением и `inspect`, дочитываем лог.
           yield* readChunk();
           const exitCode = yield* docker
             .wait(job.name)
@@ -260,11 +244,7 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
       }
     });
 
-  /**
-   * Убрать каталог scratch загрузки EGS (`egsScratchDir`), не падая на
-   * ошибке — используется и при успехе (`finishEgs`), и при сбое
-   * (`failEgs`), только для `install` (у `update` отдельного каталога нет).
-   */
+  /** Только для `install`: у `update` отдельного каталога нет. Сбой — только лог. */
   const removeEgsScratch = (jobId: string) =>
     Effect.tryPromise({
       try: () =>
@@ -283,17 +263,11 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
     );
 
   /**
-   * Игра скачана: контейнер остановлен и удалён → (`install`) запись
-   * `app.json` в сам каталог scratch *до* переноса (единый `rename` уносит
-   * и игру, и метаданные — крах между записью и переносом не может оставить
-   * ни игру без `app.json`, ни наполовину написанный файл), затем `rename`
-   * каталога scratch в библиотеку (прежний каталог той же игры, если он там
-   * чудом есть, — в корзину той же библиотеки, как при удалении игры, и
-   * корзина сразу же очищается — как у Steam) → `InstallFinished` →
-   * `templates.ensure`, как у Steam → scratch убран (агенту, не root — EGS
-   * не использует overlay, каталог и так уже uid 1000). При `update`
-   * переноса нет: установщик писал прямо в `egsGameDir`, `app.json`
-   * переписывается через временный файл + `rename` (атомарно на месте).
+   * `install`: `app.json` пишется в каталог scratch до переноса, чтобы один `rename`
+   * унёс игру вместе с метаданными — крах не оставит игру без `app.json`. Прежний
+   * каталог той же игры уходит в корзину. Scratch убирает агент, не root: overlay
+   * нет, каталог и так uid 1000. `update`: установщик писал прямо в `egsGameDir`,
+   * `app.json` переписывается через временный файл и `rename`.
    */
   const finishEgs = (
     job: EgsJob,
@@ -311,9 +285,8 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
         version: result.version,
       });
       if (!job.update) {
-        // Legendary пишет игру в `/install/<appName>` (бинд `egsScratchDir`
-        // в `/install`), сам `egsScratchDir` переносить целиком нельзя: это
-        // каталог-бинд, а не каталог игры.
+        // Legendary пишет игру в `/install/<appName>`: сам `egsScratchDir` — каталог
+        // бинда, а не каталог игры.
         const from = join(egsScratchDir(config, job.jobId), job.appName);
         yield* Effect.try({
           try: () => {
@@ -390,15 +363,13 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
         job,
         "Removing the EGS installer container failed",
       );
-      // Контейнер не удалён — его bind смонтирован: каталог не трогаем
-      // (уберёт reconcile следующего старта). Update — бинд самой игры,
-      // убирать нечего в любом случае.
+      // Контейнер не удалён — бинд ещё смонтирован: каталог уберёт reconcile при
+      // следующем старте. У `update` бинд — сама игра.
       if (removed && !job.update) yield* removeEgsScratch(job.jobId);
       release(job);
       yield* failed(job.jobId, abort.reason);
     });
 
-  /** Принять `InstallGame` с `egs`: проверки, задача, фоновая установка. */
   const start = (command: InstallGame, egs: EgsInstall) =>
     Effect.gen(function* () {
       if (!isValidId(egs.appName)) {
@@ -408,9 +379,8 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
         });
         return yield* failed(command.jobId, installReasons.invalidCommand);
       }
-      // `update` без установленной игры: бинд `egsGameDir` в контейнер
-      // создал бы сам Docker (от root, пустым) — и установщик бы просто
-      // ничего не обновил. Отказ до старта контейнера, не после.
+      // Без установленной игры бинд `egsGameDir` создал бы Docker (от root, пустым),
+      // и установщик ничего бы не обновил.
       if (egs.update && !existsSync(egsGameDir(config, egs.appName))) {
         yield* Effect.logError("Rejected EGS update for a missing game", {
           jobId: command.jobId,

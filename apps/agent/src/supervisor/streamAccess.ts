@@ -1,4 +1,3 @@
-// Доступ к защищённому стриму: таблицы токенов Selkies сессии.
 import { Effect, Option, Redacted } from "effect";
 import { LogSink } from "../logs/LogSink";
 import { postTokens, selkiesTokenTable } from "../StreamAccess";
@@ -19,17 +18,10 @@ export const makeStreamAccess = ({
   upstreamFor,
 }: Pick<SupervisorBase, "sessions" | "emit" | "upstreamFor">) => {
   /**
-   * Защищённая сессия (`session.access` — свежий запуск с токеном владельца,
-   * задача 4): отдать Selkies таблицу «только владелец» главным ключом,
-   * повторяя каждые `READY_POLL`, пока она не ответит 2xx. Без `access` —
-   * нечего слать (ни свежего не защищённого запуска, ни усыновлённой сессии:
-   * там таблица Selkies уже есть и не наша — POST не шлём).
-   *
-   * Каждая попытка — под замком сессии (`accessLock`, ревью задачи 5,
-   * Important #1) и читает `session.access` заново внутри него, а не одну
-   * таблицу, захваченную перед циклом: иначе успевшая внутри повторов
-   * `SetStreamAccess` отдаёт Selkies гостей, а следующая попытка этой
-   * функции затирает их назад устаревшей таблицей «только владелец».
+   * Без `access` POST не шлём: у подхваченной сессии таблица в Selkies уже есть и не наша.
+   * Каждая попытка читает `session.access` заново под `accessLock`: иначе
+   * `SetStreamAccess`, успевшая между повторами, отдаст Selkies гостей, а следующая
+   * попытка затрёт их устаревшей таблицей «только владелец».
    */
   const postOwnerTable = (session: Session) =>
     Effect.gen(function* () {
@@ -61,16 +53,9 @@ export const makeStreamAccess = ({
     );
 
   /**
-   * Применить `SetStreamAccess` под замком сессии (`accessLock`, ревью
-   * задачи 5, Important #1/#2): версия устарела — ещё раз проверяем прямо
-   * внутри замка (а не только до него, в {@link setStreamAccess}) —
-   * пока эта команда ждала захвата замка, его мог опередить и уже применить
-   * более новый `SetStreamAccess` или подоспевший повтор; тогда тихо
-   * пропускаем (`false`), не трогая уже применённое состояние и не слав
-   * Selkies устаревшую таблицу. Иначе — маскируем токены гостей (`addSecret`
-   * на все из свежей таблицы — дедуплицирует сам `LogSink`, `removeSecret` на
-   * выбывшие из прежней), фиксируем `session.access` и отдаём таблицу Selkies
-   * главным ключом; возвращаем `true` — вызывающий отчитается `Applied`.
+   * Версию проверяем ещё раз внутри `accessLock`: пока команда ждала замка, более новая
+   * `SetStreamAccess` могла уже примениться — тогда `false`, без POST устаревшей таблицы.
+   * `addSecret` повторно безопасен: дубли отсекает `LogSink`.
    */
   const applyStreamAccess = (
     session: Session,
@@ -103,22 +88,11 @@ export const makeStreamAccess = ({
     }).pipe(session.accessLock.withPermit);
 
   /**
-   * `SetStreamAccess` (задача 5): обновить таблицу токенов защищённой сессии
-   * у Selkies. Неизвестная агенту сессия или сессия без защищённого стрима
-   * (`masterToken` не заведён) — POST нечем и кому слать, сразу
-   * `StreamAccessFailed`. Версия старше уже применённой — старая команда из
-   * гонки двух команд оркестратора в полёте: молча игнорируем (без отчёта,
-   * без POST) — это только недорогая отсечка до захвата замка, авторитетная
-   * проверка той же версии — внутри {@link applyStreamAccess}.
+   * Устаревшая версия — старая команда из гонки двух команд в полёте: молча игнорируем.
+   * Здесь только дешёвая отсечка, авторитетная проверка — в {@link applyStreamAccess}.
    *
-   * Применение (маскировка токенов, POST) форкается в `session.scope`
-   * (ревью задачи 5, Important #2) — иначе `postTokens` (до
-   * `POST_TOKENS_TIMEOUT` = 5 с) держит на себе весь поток команд агента
-   * (`OrchestratorLink` разбирает команды по очереди один за другим), и
-   * зависшая или ещё не поднявшаяся Selkies одной сессии откладывает
-   * `OpenTunnel`/`StopSession` всех остальных. `handle` возвращается сразу
-   * после форка, не ждя ответа Selkies; `Applied`/`Failed` отчитывается уже
-   * из форкнутого fiber.
+   * Применение форкается в `session.scope`: `OrchestratorLink` разбирает команды по
+   * одной, и `postTokens` (до 5 с) зависшей Selkies задержал бы команды всех сессий.
    */
   const setStreamAccess = (
     command: Extract<SessionCommand, { _tag: "SetStreamAccess" }>,
@@ -176,17 +150,9 @@ export const makeStreamAccess = ({
     });
 
   /**
-   * Фоновый повтор последней известной таблицы токенов (задача 5): fiber
-   * форкается в `session.scope` после `StreamReady` защищённой сессии
-   * (`lifecycle`) — умирает вместе с сессией. Нет известной таблицы (сессия
-   * подхвачена после перезапуска агента, `adoptRunning`, и `SetStreamAccess`
-   * ещё не пришла) — просто ждём следующего тика, POST не шлём: агент не
-   * знает, какую таблицу Selkies уже выдал.
-   *
-   * Проверка `session.access` и сам POST — под замком сессии (`accessLock`,
-   * ревью задачи 5, Important #1), чтобы не разъехаться по времени с
-   * `setStreamAccess`/`postOwnerTable`: таблица для POST читается заново
-   * прямо внутри замка, а не захватывается раньше него.
+   * Нет известной таблицы (подхваченная сессия до первой `SetStreamAccess`) — POST не
+   * шлём: агент не знает, какую таблицу Selkies уже выдал. Таблица читается внутри
+   * `accessLock`, чтобы не разъехаться с `setStreamAccess`/`postOwnerTable`.
    */
   const repostAccess = (session: Session) =>
     Effect.gen(function* () {
