@@ -1,8 +1,6 @@
 // Перцентили — ближайшего ранга, окно — скользящие 60 с поверх кадров и выборок Selkies.
 import { describe, expect, it } from "bun:test";
-import type {
-  SelkiesSample,
-} from "../../../src/features/session/selkiesBridge";
+import type { SelkiesSample } from "../../../src/features/session/selkiesBridge";
 import {
   createStatsWindow,
   onePercentLowFps,
@@ -146,7 +144,10 @@ describe("createStatsWindow: выборки кормят ping, bitrate и decode
   it("не-конечное (NaN) значение поля трактуется как null: не попадает ни в точки, ни в таблицу", () => {
     const win = createStatsWindow();
     win.addSample(0, sample({ rttMs: 10, mbps: 18, decodeMs: 2 }));
-    win.addSample(1000, sample({ rttMs: Number.NaN, mbps: Number.NaN, decodeMs: Number.NaN }));
+    win.addSample(
+      1000,
+      sample({ rttMs: Number.NaN, mbps: Number.NaN, decodeMs: Number.NaN }),
+    );
 
     const snap = win.snapshot(1000);
     expect(snap.ping).toEqual([{ at: 0, value: 10 }]);

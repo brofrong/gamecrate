@@ -132,7 +132,9 @@ export const coversOf = (
       .from(egsGames)
       .where(inArray(egsGames.appId, [...appIds]));
     return new Map(
-      rows.flatMap((row) => (row.coverUrl === null ? [] : [[row.appId, row.coverUrl] as const])),
+      rows.flatMap((row) =>
+        row.coverUrl === null ? [] : [[row.appId, row.coverUrl] as const],
+      ),
     );
   }).pipe(Effect.orDie);
 

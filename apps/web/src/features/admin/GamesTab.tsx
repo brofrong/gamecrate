@@ -177,9 +177,7 @@ function GamesTable({
             <React.Fragment key={`${game.workerId}:${game.appId}`}>
               <tr
                 className="cursor-pointer border-t hover:bg-muted/40"
-                aria-expanded={
-                  expandedKey === `${game.workerId}:${game.appId}`
-                }
+                aria-expanded={expandedKey === `${game.workerId}:${game.appId}`}
                 onClick={() => onToggle(game)}
               >
                 <td className={td}>

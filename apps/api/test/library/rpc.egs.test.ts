@@ -30,7 +30,10 @@ import { Effect, Layer, Option, type Scope } from "effect";
 import { RpcTest } from "effect/rpc";
 import { BetterAuth } from "../../src/auth/auth";
 import { RpcMiddlewares } from "../../src/auth/currentUser";
-import { refreshUserTiers, syncLibrary } from "../../src/library/LibraryService";
+import {
+  refreshUserTiers,
+  syncLibrary,
+} from "../../src/library/LibraryService";
 import { OwnGameCatalog } from "../../src/library/OwnGameCatalog";
 import { LibraryRpcHandlers } from "../../src/library/rpc";
 import { SessionEvents } from "../../src/session/SessionEvents";
@@ -49,20 +52,28 @@ const steamUser: CurrentUserShape = {
   email: null,
   emailVerified: false,
 };
-const noSteamUser: CurrentUserShape = { ...steamUser, id: "u-no-steam", steamId: null };
+const noSteamUser: CurrentUserShape = {
+  ...steamUser,
+  id: "u-no-steam",
+  steamId: null,
+};
 
 const egsAppId = (n: number) => EGS_APP_ID_MIN + n;
 
 /** Управляемый из теста Steam: что вернёт следующий `getOwnedGames`. */
 const makeSteam = () => {
   const state = {
-    next: Effect.succeed<OwnedGames>({ _tag: "Games", games: [] }) as Effect.Effect<
-      OwnedGames,
-      SteamUnavailable
-    >,
+    next: Effect.succeed<OwnedGames>({
+      _tag: "Games",
+      games: [],
+    }) as Effect.Effect<OwnedGames, SteamUnavailable>,
   };
   const games = (
-    list: ReadonlyArray<{ appId: number; name: string; playtimeMinutes: number }>,
+    list: ReadonlyArray<{
+      appId: number;
+      name: string;
+      playtimeMinutes: number;
+    }>,
   ) => {
     state.next = Effect.succeed({ _tag: "Games", games: list });
   };
@@ -83,7 +94,8 @@ const makeProton = () => {
   const layer = Layer.succeed(
     ProtonDb,
     ProtonDb.of({
-      fetchTier: (appId) => Effect.sync(() => calls.push(appId)).pipe(Effect.as("gold" as const)),
+      fetchTier: (appId) =>
+        Effect.sync(() => calls.push(appId)).pipe(Effect.as("gold" as const)),
     }),
   );
   return { calls, layer };
@@ -113,7 +125,9 @@ const emptySteam = Layer.succeed(
 
 const dyingStore = Layer.succeed(
   SteamStoreApi,
-  SteamStoreApi.of({ fetchDetails: () => Effect.die("not used in egs library tests") }),
+  SteamStoreApi.of({
+    fetchDetails: () => Effect.die("not used in egs library tests"),
+  }),
 );
 const dyingSteam = Layer.succeed(
   SteamApi,
@@ -157,10 +171,17 @@ const libraryEnv = (
   );
 
 const runLibrary = <A, E>(
-  effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof libraryEnv>> | Scope.Scope>,
+  effect: Effect.Effect<
+    A,
+    E,
+    Layer.Success<ReturnType<typeof libraryEnv>> | Scope.Scope
+  >,
   current: CurrentUserShape,
   extra?: Parameters<typeof libraryEnv>[1],
-) => Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(libraryEnv(current, extra))));
+) =>
+  Effect.runPromise(
+    effect.pipe(Effect.scoped, Effect.provide(libraryEnv(current, extra))),
+  );
 
 const libraryClient = RpcTest.makeClient(LibraryRpcs);
 
@@ -169,7 +190,12 @@ const insertUser = (u: CurrentUserShape) =>
     const db = yield* Db;
     yield* db
       .insert(user)
-      .values({ id: u.id, name: u.name, email: `${u.id}@example.test`, steamId: u.steamId })
+      .values({
+        id: u.id,
+        name: u.name,
+        email: `${u.id}@example.test`,
+        steamId: u.steamId,
+      })
       .onConflictDoNothing();
   });
 
@@ -180,7 +206,9 @@ const seedEgsGame = (
 ) =>
   Effect.gen(function* () {
     const db = yield* Db;
-    yield* db.insert(games).values({ appId, name: overrides.title ?? `egs-${appId}` });
+    yield* db
+      .insert(games)
+      .values({ appId, name: overrides.title ?? `egs-${appId}` });
     yield* db.insert(egsGames).values({
       appId,
       appName: `app-${appId}`,
@@ -198,7 +226,10 @@ const ownsAppId = (userId: string, appId: number) =>
     yield* db.insert(userGames).values({ userId, appId });
   });
 
-const seedEpicAccount = (userId: string, overrides: Partial<typeof epicAccounts.$inferInsert> = {}) =>
+const seedEpicAccount = (
+  userId: string,
+  overrides: Partial<typeof epicAccounts.$inferInsert> = {},
+) =>
   Effect.gen(function* () {
     const db = yield* Db;
     yield* db.insert(epicAccounts).values({
@@ -215,7 +246,10 @@ const seedEpicAccount = (userId: string, overrides: Partial<typeof epicAccounts.
 const epicAccountRow = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
-    const [row] = yield* db.select().from(epicAccounts).where(eq(epicAccounts.userId, userId));
+    const [row] = yield* db
+      .select()
+      .from(epicAccounts)
+      .where(eq(epicAccounts.userId, userId));
     return row;
   });
 
@@ -315,7 +349,9 @@ describe("EGS: видимость в библиотеке", () => {
     expect(view._tag).toBe("Ready");
     if (view._tag !== "Ready") return;
     expect(view.entries.length).toBeGreaterThan(0);
-    expect(view.entries.some((e) => e.appId === egs && e.name === "Control")).toBe(true);
+    expect(
+      view.entries.some((e) => e.appId === egs && e.name === "Control"),
+    ).toBe(true);
   });
 });
 
@@ -438,7 +474,9 @@ describe("EGS: тиры ProtonDB", () => {
           yield* insertUser(steamUser);
           const db = yield* Db;
           yield* db.insert(games).values({ appId: 10, name: "Hades" });
-          yield* db.insert(userGames).values({ userId: steamUser.id, appId: 10 });
+          yield* db
+            .insert(userGames)
+            .values({ userId: steamUser.id, appId: 10 });
           yield* seedEgsGame(egs);
           yield* ownsAppId(steamUser.id, egs);
           yield* refreshUserTiers(steamUser.id);
@@ -511,7 +549,9 @@ describe("EGS: обложки в «Недавних» и «В тренде»", (
         const db = yield* Db;
         yield* insertUser(steamUser);
         yield* saveEgsSettings({ enabled: true });
-        yield* seedEgsGame(egs, { coverUrl: "https://epic.example/recent.jpg" });
+        yield* seedEgsGame(egs, {
+          coverUrl: "https://epic.example/recent.jpg",
+        });
         yield* db.insert(sessions).values({
           id: "s-egs-recent",
           userId: steamUser.id,
@@ -562,7 +602,9 @@ describe("EGS: обложки в «Недавних» и «В тренде»", (
         const db = yield* Db;
         yield* insertUser(steamUser);
         yield* saveEgsSettings({ enabled: true });
-        yield* seedEgsGame(egs, { coverUrl: "https://epic.example/trending.jpg" });
+        yield* seedEgsGame(egs, {
+          coverUrl: "https://epic.example/trending.jpg",
+        });
         yield* db.insert(sessions).values({
           id: "s-egs-trending",
           userId: steamUser.id,
@@ -608,7 +650,9 @@ const runSession = <A, E>(
 ) => {
   sessionAuth.current = alice;
   StageNorms.clearCache();
-  return Effect.runPromise(effect.pipe(Effect.scoped, Effect.provide(sessionEnv)));
+  return Effect.runPromise(
+    effect.pipe(Effect.scoped, Effect.provide(sessionEnv)),
+  );
 };
 const sessionClient = RpcTest.makeClient(SessionRpcs);
 
@@ -673,11 +717,15 @@ describe("EGS: запуск сессии", () => {
         yield* seedEgsGame(egs);
         yield* ownsAppId(alice.id, egs);
         yield* seedEpicAccount(alice.id, { state: "relink" });
-        return yield* Effect.flip((yield* sessionClient)["session.start"]({ appId: egs }));
+        return yield* Effect.flip(
+          (yield* sessionClient)["session.start"]({ appId: egs }),
+        );
       }),
     );
     expect(failure._tag).toBe("EpicUnavailable");
-    expect(failure._tag === "EpicUnavailable" && failure.reason).toBe(epicRelinkReason);
+    expect(failure._tag === "EpicUnavailable" && failure.reason).toBe(
+      epicRelinkReason,
+    );
   });
 
   it("disabled store fails with EpicUnavailable(epicDisabledReason)", async () => {
@@ -689,11 +737,15 @@ describe("EGS: запуск сессии", () => {
         // Магазин не включали — выключен по умолчанию.
         yield* seedEgsGame(egs);
         yield* ownsAppId(alice.id, egs);
-        return yield* Effect.flip((yield* sessionClient)["session.start"]({ appId: egs }));
+        return yield* Effect.flip(
+          (yield* sessionClient)["session.start"]({ appId: egs }),
+        );
       }),
     );
     expect(failure._tag).toBe("EpicUnavailable");
-    expect(failure._tag === "EpicUnavailable" && failure.reason).toBe(epicDisabledReason);
+    expect(failure._tag === "EpicUnavailable" && failure.reason).toBe(
+      epicDisabledReason,
+    );
   });
 
   it("blocked game fails with EpicUnavailable carrying its own reason", async () => {
@@ -707,11 +759,15 @@ describe("EGS: запуск сессии", () => {
         yield* seedEgsGame(egs, { blockedReason: adminReason });
         yield* ownsAppId(alice.id, egs);
         yield* seedEpicAccount(alice.id);
-        return yield* Effect.flip((yield* sessionClient)["session.start"]({ appId: egs }));
+        return yield* Effect.flip(
+          (yield* sessionClient)["session.start"]({ appId: egs }),
+        );
       }),
     );
     expect(failure._tag).toBe("EpicUnavailable");
-    expect(failure._tag === "EpicUnavailable" && failure.reason).toBe(adminReason);
+    expect(failure._tag === "EpicUnavailable" && failure.reason).toBe(
+      adminReason,
+    );
   });
 
   it("an active session survives the switch being turned off mid-session", async () => {
@@ -724,7 +780,9 @@ describe("EGS: запуск сессии", () => {
         yield* seedEgsGame(egs);
         yield* ownsAppId(alice.id, egs);
         yield* seedEpicAccount(alice.id);
-        const started = yield* (yield* sessionClient)["session.start"]({ appId: egs });
+        const started = yield* (yield* sessionClient)["session.start"]({
+          appId: egs,
+        });
         // Переключатель выключили, пока сессия уже идёт — play не должен прерывать её,
         // вернув EpicUnavailable.
         yield* saveEgsSettings({ enabled: false });
@@ -748,7 +806,9 @@ describe("EGS: запуск сессии", () => {
         yield* seedEgsGame(egs);
         yield* seedEpicAccount(alice.id);
         // Строки user_games для egs нет — игра не куплена/не выдана.
-        return yield* Effect.flip((yield* sessionClient)["session.start"]({ appId: egs }));
+        return yield* Effect.flip(
+          (yield* sessionClient)["session.start"]({ appId: egs }),
+        );
       }),
     );
     expect(failure._tag).toBe("GameNotOwned");

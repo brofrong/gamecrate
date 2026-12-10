@@ -38,10 +38,8 @@ const deleteCalls: Array<unknown> = [];
 
 /** Меняются перед каждым тестом, что ожидает нестандартный ответ сервера. */
 let updateResult:
-  | CloudSettings
-  | "classNotFound"
-  | "regionNotFound"
-  | "maxAboveQuota" = "classNotFound";
+  CloudSettings | "classNotFound" | "regionNotFound" | "maxAboveQuota" =
+  "classNotFound";
 let addResult: "ok" | "atMax" = "ok";
 let deleteResult: "ok" | "notFound" = "ok";
 
@@ -129,7 +127,12 @@ const view = (patch: Partial<AdminCloudView> = {}): AdminCloudView => ({
     errorKind: "capacity",
   },
   servers: [
-    server({ id: "s1", name: "sel-aaa111", state: "ready", publicIp: "1.2.3.4" }),
+    server({
+      id: "s1",
+      name: "sel-aaa111",
+      state: "ready",
+      publicIp: "1.2.3.4",
+    }),
     server({ id: "s2", name: "sel-bbb222", state: "creating", readyAt: null }),
   ],
   spend: { todayRub: 150, monthRub: 3200 },
@@ -240,7 +243,9 @@ describe("CloudPanel", () => {
 
     const row = (await screen.findByText("sel-aaa111")).closest("tr");
     if (row === null) throw new Error("row not found");
-    fireEvent.click(within(row).getByRole("button", { name: "Удалить сейчас" }));
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Удалить сейчас" }),
+    );
 
     expect(await screen.findByText("Удалить сервер сейчас?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
@@ -269,7 +274,9 @@ describe("CloudPanel", () => {
     const row = (await screen.findByText("sel-aaa111")).closest("tr");
     if (row === null) throw new Error("row not found");
     expect(within(row).getByText("занят")).toBeTruthy();
-    fireEvent.click(within(row).getByRole("button", { name: "Удалить сейчас" }));
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Удалить сейчас" }),
+    );
 
     expect(
       await screen.findByText(
@@ -290,6 +297,8 @@ describe("CloudPanel", () => {
     const row = (await screen.findByText("sel-aaa111")).closest("tr");
     if (row === null) throw new Error("row not found");
     expect(within(row).getByText("удаление запрошено")).toBeTruthy();
-    expect(within(row).queryByRole("button", { name: "Удалить сейчас" })).toBeNull();
+    expect(
+      within(row).queryByRole("button", { name: "Удалить сейчас" }),
+    ).toBeNull();
   });
 });

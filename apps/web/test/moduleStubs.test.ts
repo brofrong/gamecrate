@@ -16,7 +16,9 @@ const exportedNames = async (path: string) =>
 
 describe("module stubs", () => {
   it("rpcStubs have every export of src/features/*/rpc.ts", async () => {
-    const features = fileURLToPath(new URL("../src/features/", import.meta.url));
+    const features = fileURLToPath(
+      new URL("../src/features/", import.meta.url),
+    );
     const files = [...new Bun.Glob("*/rpc.ts").scanSync(features)].map(
       (file) => `../src/features/${file}`,
     );

@@ -16,7 +16,8 @@ export function LandingFooter() {
         <span className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <DownloadLink className="font-medium text-brand-text hover:underline" />
           <span>
-            © 2026 {brand.name}. Steam является торговой маркой Valve Corporation.
+            © 2026 {brand.name}. Steam является торговой маркой Valve
+            Corporation.
           </span>
         </span>
       </div>

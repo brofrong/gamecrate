@@ -3,7 +3,17 @@
 // (`egs_games`/`user_games`) — в `packages/db/src/egs.ts`.
 import { Db, epicAccounts, epicLogins, epicRevocations } from "@cg/db";
 import type { EpicAccountState, EpicLoginStatus } from "@cg/rpc";
-import { and, asc, eq, inArray, isNull, lte, ne, notInArray, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  notInArray,
+  or,
+} from "drizzle-orm";
 import { Effect } from "effect";
 
 /** Привязанный аккаунт Epic — ровно то, что нужно `EpicTokens`/`EpicLibrary`. */
@@ -71,7 +81,10 @@ export const linkAccount = (
           );
         if (owner !== undefined) return "taken" as const;
         const [previous] = yield* db
-          .select({ accountId: epicAccounts.accountId, sealed: epicAccounts.sealed })
+          .select({
+            accountId: epicAccounts.accountId,
+            sealed: epicAccounts.sealed,
+          })
           .from(epicAccounts)
           .where(eq(epicAccounts.userId, userId))
           .for("update");
@@ -126,7 +139,12 @@ export const saveSealed = (
     yield* db
       .update(epicAccounts)
       .set({ sealed, refreshExpiresAt })
-      .where(and(eq(epicAccounts.userId, userId), eq(epicAccounts.accountId, accountId)));
+      .where(
+        and(
+          eq(epicAccounts.userId, userId),
+          eq(epicAccounts.accountId, accountId),
+        ),
+      );
   }).pipe(Effect.orDie);
 
 /** Refresh-токен протух/отозван Epic (`invalid_grant`) — нужна новая привязка. */
@@ -170,7 +188,12 @@ export const syncQueue = (
     const rows = yield* db
       .select({ userId: epicAccounts.userId })
       .from(epicAccounts)
-      .where(and(eq(epicAccounts.state, "ok"), lte(epicAccounts.syncRequestedAt, now)))
+      .where(
+        and(
+          eq(epicAccounts.state, "ok"),
+          lte(epicAccounts.syncRequestedAt, now),
+        ),
+      )
       .orderBy(asc(epicAccounts.syncRequestedAt))
       .limit(limit);
     return rows.map((row) => row.userId);
@@ -203,7 +226,9 @@ export const revocations = (
         sealed: epicRevocations.sealed,
       })
       .from(epicRevocations)
-      .where(or(isNull(epicRevocations.retryAt), lte(epicRevocations.retryAt, now)))
+      .where(
+        or(isNull(epicRevocations.retryAt), lte(epicRevocations.retryAt, now)),
+      )
       .orderBy(asc(epicRevocations.createdAt))
       .limit(limit);
   }).pipe(Effect.orDie);
@@ -219,16 +244,25 @@ export const deleteRevocation = (id: string): Effect.Effect<void, never, Db> =>
  * Отзыв не удался не из-за мёртвого токена (сеть/5xx/429) — следующая попытка не раньше
  * `retryAt`, чтобы не долбить Epic каждый тик и не блокировать более новые отзывы.
  */
-export const markRevocationRetry = (id: string, retryAt: Date): Effect.Effect<void, never, Db> =>
+export const markRevocationRetry = (
+  id: string,
+  retryAt: Date,
+): Effect.Effect<void, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
-    yield* db.update(epicRevocations).set({ retryAt }).where(eq(epicRevocations.id, id));
+    yield* db
+      .update(epicRevocations)
+      .set({ retryAt })
+      .where(eq(epicRevocations.id, id));
   }).pipe(Effect.orDie);
 
 // --- Попытки привязки аккаунта Epic (device code flow) ---------
 
 /** Активные состояния попытки — те, что ведёт фоновый цикл `EpicRunner`. */
-const activeLoginStates: ReadonlyArray<EpicLoginStatus> = ["pending", "waiting"];
+const activeLoginStates: ReadonlyArray<EpicLoginStatus> = [
+  "pending",
+  "waiting",
+];
 
 /** Попытка, которую раннеру предстоит начать (код устройства ещё не запрошен). */
 export interface PendingEpicLogin {
@@ -254,7 +288,9 @@ export const pendingLogins = (
       .where(
         and(
           eq(epicLogins.state, "pending"),
-          exclude.length > 0 ? notInArray(epicLogins.id, [...exclude]) : undefined,
+          exclude.length > 0
+            ? notInArray(epicLogins.id, [...exclude])
+            : undefined,
         ),
       )
       .orderBy(asc(epicLogins.createdAt))
@@ -280,7 +316,11 @@ const updateLogin = (
 /** Epic выдал код устройства: `pending → waiting`. `false` — попытку уже отменили/удалили. */
 export const setWaitingLogin = (
   id: string,
-  code: { readonly userCode: string; readonly verifyUrl: string; readonly expiresAt: Date },
+  code: {
+    readonly userCode: string;
+    readonly verifyUrl: string;
+    readonly expiresAt: Date;
+  },
 ): Effect.Effect<boolean, never, Db> =>
   updateLogin(id, ["pending"], {
     state: "waiting",
@@ -294,7 +334,8 @@ export const finishLogin = (
   id: string,
   state: "done" | "expired" | "failed",
   reason: string | null,
-): Effect.Effect<boolean, never, Db> => updateLogin(id, activeLoginStates, { state, reason });
+): Effect.Effect<boolean, never, Db> =>
+  updateLogin(id, activeLoginStates, { state, reason });
 
 /** Состояние попытки, которое читает опрос перед каждым запросом к Epic. */
 export interface EpicLoginCheck {
@@ -303,7 +344,9 @@ export interface EpicLoginCheck {
 }
 
 /** Строки нет (например, её успела удалить чистка) — `undefined`. */
-export const loginState = (id: string): Effect.Effect<EpicLoginCheck | undefined, never, Db> =>
+export const loginState = (
+  id: string,
+): Effect.Effect<EpicLoginCheck | undefined, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
     const [row] = yield* db
@@ -319,7 +362,9 @@ export const loginState = (id: string): Effect.Effect<EpicLoginCheck | undefined
  * `pending` не трогаем: их ещё можно начать заново без потери (код устройства
  * для них ни разу не запрашивался). Возвращает id проваленных.
  */
-export const failWaitingOnStart = (reason: string): Effect.Effect<ReadonlyArray<string>, never, Db> =>
+export const failWaitingOnStart = (
+  reason: string,
+): Effect.Effect<ReadonlyArray<string>, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
     const rows = yield* db
@@ -334,7 +379,9 @@ export const failWaitingOnStart = (reason: string): Effect.Effect<ReadonlyArray<
  * Магазин выключен: и `pending`, и `waiting` попытки → `failed` с `reason`, без запросов к Epic.
  * Fiber'ы опроса `waiting`-попыток `EpicRunner` прерывает до вызова — здесь только запись строк.
  */
-export const failAllPending = (reason: string): Effect.Effect<ReadonlyArray<string>, never, Db> =>
+export const failAllPending = (
+  reason: string,
+): Effect.Effect<ReadonlyArray<string>, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
     const rows = yield* db

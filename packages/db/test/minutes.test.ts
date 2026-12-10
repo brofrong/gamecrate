@@ -340,4 +340,3 @@ describe("defaultPeriodAt (запасной вариант computeBalance, M7)",
         }
   });
 });
-

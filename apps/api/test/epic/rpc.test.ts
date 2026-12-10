@@ -208,7 +208,7 @@ describe("epic.linkStatus", () => {
     });
   });
 
-  it("pending older than 60 s is updated to failed in the row itself, not only in the returned view (M1, \"fix round 1\")", async () => {
+  it('pending older than 60 s is updated to failed in the row itself, not only in the returned view (M1, "fix round 1")', async () => {
     const u = player("u-epic-stale-db");
     const row = await run(
       Effect.gen(function* () {
@@ -306,7 +306,7 @@ describe("epic.unlink", () => {
     expect(account).toBeUndefined();
   });
 
-  it("works even when the store is disabled (switch off, M7, \"fix round 1\")", async () => {
+  it('works even when the store is disabled (switch off, M7, "fix round 1")', async () => {
     const u = player("u-epic-unlink-disabled");
     const account = await run(
       Effect.gen(function* () {
@@ -322,7 +322,7 @@ describe("epic.unlink", () => {
     expect(account).toBeUndefined();
   });
 
-  it("cancels an active login attempt of the same user (M2/M3, \"fix round 1\")", async () => {
+  it('cancels an active login attempt of the same user (M2/M3, "fix round 1")', async () => {
     const u = player("u-epic-unlink-cancels-login");
     const rows = await run(
       Effect.gen(function* () {
@@ -384,7 +384,7 @@ describe("epic.refresh", () => {
     expect(row?.syncRequestedAt).toBeNull();
   });
 
-  it("refresh after the cooldown requests a sync, and calling it again does not move syncRequestedAt (M7, \"fix round 1\")", async () => {
+  it('refresh after the cooldown requests a sync, and calling it again does not move syncRequestedAt (M7, "fix round 1")', async () => {
     const u = player("u-epic-refresh-stale");
     const result = await run(
       Effect.gen(function* () {
@@ -405,10 +405,12 @@ describe("epic.refresh", () => {
       u,
     );
     expect(result.first?.syncRequestedAt).not.toBeNull();
-    expect(result.second?.syncRequestedAt).toEqual(result.first?.syncRequestedAt);
+    expect(result.second?.syncRequestedAt).toEqual(
+      result.first?.syncRequestedAt,
+    );
   });
 
-  it("relink account returns EpicNotLinked and does not request a sync (M5, \"fix round 1\")", async () => {
+  it('relink account returns EpicNotLinked and does not request a sync (M5, "fix round 1")', async () => {
     const u = player("u-epic-refresh-relink");
     const result = await run(
       Effect.gen(function* () {

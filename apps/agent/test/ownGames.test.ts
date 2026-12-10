@@ -76,9 +76,12 @@ describe("scanOwnGames", () => {
 
 describe("ownGameDir", () => {
   it("joins gamesDir, slug and version", () => {
-    expect(ownGameDir("/raid/cloud-gaming/games", { slug: "soh", version: "9.3.1-1" })).toBe(
-      "/raid/cloud-gaming/games/soh/9.3.1-1",
-    );
+    expect(
+      ownGameDir("/raid/cloud-gaming/games", {
+        slug: "soh",
+        version: "9.3.1-1",
+      }),
+    ).toBe("/raid/cloud-gaming/games/soh/9.3.1-1");
   });
 });
 

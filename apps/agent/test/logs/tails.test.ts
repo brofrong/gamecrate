@@ -248,10 +248,7 @@ describe("startTails", () => {
               ),
             );
           // `since` — целые секунды: Docker отдаёт и уже показанную строку.
-          return Stream.concat(
-            Stream.make(boot, after),
-            Stream.never,
-          );
+          return Stream.concat(Stream.make(boot, after), Stream.never);
         },
       };
 

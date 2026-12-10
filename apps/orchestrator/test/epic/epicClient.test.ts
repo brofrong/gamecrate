@@ -3,7 +3,12 @@
 // проверен вживую, остальное — `legendary/api/egs.py` 0.21.1).
 import { describe, expect, it } from "bun:test";
 import { Effect, Layer, Redacted } from "effect";
-import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
+import {
+  HttpClient,
+  HttpClientError,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http";
 import { EpicClient, EpicError } from "../../src/epic/EpicClient";
 
 const SWITCH_ID = "98f7e42c2e3a4f86a74eb43fbb41ed39";
@@ -12,7 +17,9 @@ const LAUNCHER_ID = "34a02cf8f4414e29b15921876da36f9a";
 const LAUNCHER_SECRET = "daafbccc737745039dffe53d94fc76cf";
 
 /** Тело формы (`application/x-www-form-urlencoded`), если оно есть. */
-const formOf = (request: HttpClientRequest.HttpClientRequest): URLSearchParams => {
+const formOf = (
+  request: HttpClientRequest.HttpClientRequest,
+): URLSearchParams => {
   const body = request.body;
   return body._tag === "Uint8Array" && body.text !== undefined
     ? new URLSearchParams(body.text)
@@ -69,7 +76,8 @@ describe("EpicClient", () => {
           device_code: "dc-1",
           user_code: "ABCD-EFGH",
           verification_uri: "https://www.epicgames.com/activate",
-          verification_uri_complete: "https://www.epicgames.com/activate?userCode=ABCD-EFGH",
+          verification_uri_complete:
+            "https://www.epicgames.com/activate?userCode=ABCD-EFGH",
           expires_in: 600,
           interval: 10,
         });
@@ -95,14 +103,18 @@ describe("EpicClient", () => {
     });
     expect(Redacted.value(device.deviceCode)).toBe("dc-1");
 
-    const tokenCall = requests.find((r) => r.url === "/account/api/oauth/token");
+    const tokenCall = requests.find(
+      (r) => r.url === "/account/api/oauth/token",
+    );
     expect(tokenCall?.method).toBe("POST");
     expect(tokenCall?.authorization).toBe(
       `Basic ${Buffer.from(`${SWITCH_ID}:${SWITCH_SECRET}`).toString("base64")}`,
     );
     expect(tokenCall?.form.get("grant_type")).toBe("client_credentials");
 
-    const deviceCall = requests.find((r) => r.url === "/account/api/oauth/deviceAuthorization");
+    const deviceCall = requests.find(
+      (r) => r.url === "/account/api/oauth/deviceAuthorization",
+    );
     expect(deviceCall?.method).toBe("POST");
     expect(deviceCall?.authorization).toBe("Bearer switch-client-token");
     expect(deviceCall?.form.get("prompt")).toBe("login");
@@ -130,24 +142,39 @@ describe("EpicClient", () => {
   });
 
   it("poll maps authorization_pending, slow_down and not_found", async () => {
-    const codes = ["errors.com.epicgames.account.oauth.authorization_pending", "errors.com.epicgames.account.oauth.slow_down", "errors.com.epicgames.not_found"];
+    const codes = [
+      "errors.com.epicgames.account.oauth.authorization_pending",
+      "errors.com.epicgames.account.oauth.slow_down",
+      "errors.com.epicgames.not_found",
+    ];
     let call = 0;
-    const requests: Array<{ authorization: string | undefined; form: URLSearchParams }> = [];
+    const requests: Array<{
+      authorization: string | undefined;
+      form: URLSearchParams;
+    }> = [];
     const client = HttpClient.make((request) => {
       const url = new URL(request.url);
       if (url.pathname !== "/account/api/oauth/token")
         throw new Error(`unexpected request ${request.method} ${request.url}`);
-      requests.push({ authorization: request.headers.authorization, form: formOf(request) });
+      requests.push({
+        authorization: request.headers.authorization,
+        form: formOf(request),
+      });
       const errorCode = codes[call]!;
       call += 1;
-      return respondJson(request, 400, { errorCode, errorMessage: "irrelevant" });
+      return respondJson(request, 400, {
+        errorCode,
+        errorMessage: "irrelevant",
+      });
     });
 
     const poll = (deviceCode: string) =>
       run(
         Effect.gen(function* () {
           const epic = yield* EpicClient;
-          return yield* Effect.flip(epic.pollDeviceCode(Redacted.make(deviceCode)));
+          return yield* Effect.flip(
+            epic.pollDeviceCode(Redacted.make(deviceCode)),
+          );
         }),
         client,
       );
@@ -165,7 +192,11 @@ describe("EpicClient", () => {
     // Каждый опрос — Basic-авторизация клиентом Switch, grant_type=device_code и сам код
     // устройства в теле (а не, например, случайно отправленный токену лаунчера или без кода).
     expect(requests).toHaveLength(3);
-    for (const [index, deviceCode] of ["dc-pending", "dc-slow", "dc-expired"].entries()) {
+    for (const [index, deviceCode] of [
+      "dc-pending",
+      "dc-slow",
+      "dc-expired",
+    ].entries()) {
       expect(requests[index]?.authorization).toBe(
         `Basic ${Buffer.from(`${SWITCH_ID}:${SWITCH_SECRET}`).toString("base64")}`,
       );
@@ -175,12 +206,18 @@ describe("EpicClient", () => {
   });
 
   it("launcherTokens uses launcher basic auth with exchange_code and eg1", async () => {
-    const requests: Array<{ authorization: string | undefined; form: URLSearchParams }> = [];
+    const requests: Array<{
+      authorization: string | undefined;
+      form: URLSearchParams;
+    }> = [];
     const client = HttpClient.make((request) => {
       const url = new URL(request.url);
       if (url.pathname !== "/account/api/oauth/token")
         throw new Error(`unexpected request ${request.method} ${request.url}`);
-      requests.push({ authorization: request.headers.authorization, form: formOf(request) });
+      requests.push({
+        authorization: request.headers.authorization,
+        form: formOf(request),
+      });
       return respondJson(request, 200, {
         access_token: "launcher-access",
         expires_at: "2026-12-08T12:00:00.000Z",
@@ -206,9 +243,13 @@ describe("EpicClient", () => {
     expect(requests[0]?.form.get("token_type")).toBe("eg1");
 
     expect(Redacted.value(tokenSet.accessToken)).toBe("launcher-access");
-    expect(tokenSet.accessExpiresAt).toEqual(new Date("2026-12-08T12:00:00.000Z"));
+    expect(tokenSet.accessExpiresAt).toEqual(
+      new Date("2026-12-08T12:00:00.000Z"),
+    );
     expect(Redacted.value(tokenSet.refreshToken)).toBe("launcher-refresh");
-    expect(tokenSet.refreshExpiresAt).toEqual(new Date("2026-12-10T12:00:00.000Z"));
+    expect(tokenSet.refreshExpiresAt).toEqual(
+      new Date("2026-12-10T12:00:00.000Z"),
+    );
     expect(tokenSet.accountId).toBe("acc-1");
     expect(tokenSet.displayName).toBe("Player1");
   });
@@ -250,7 +291,9 @@ describe("EpicClient", () => {
 
     const program = Effect.gen(function* () {
       const epic = yield* EpicClient;
-      return yield* Effect.flip(epic.launcherTokens(Redacted.make("exchange-code-1")));
+      return yield* Effect.flip(
+        epic.launcherTokens(Redacted.make("exchange-code-1")),
+      );
     });
 
     const error = await run(program, client);
@@ -271,7 +314,9 @@ describe("EpicClient", () => {
 
     const program = Effect.gen(function* () {
       const epic = yield* EpicClient;
-      return yield* Effect.flip(epic.refresh(Redacted.make("stale-refresh-token")));
+      return yield* Effect.flip(
+        epic.refresh(Redacted.make("stale-refresh-token")),
+      );
     });
 
     const error = await run(program, client);
@@ -281,20 +326,31 @@ describe("EpicClient", () => {
   it("refresh invalid_grant → kind invalidGrant; 429 → rateLimited", async () => {
     let status = 400;
     let errorCode = "errors.com.epicgames.account.auth.invalid_grant";
-    const requests: Array<{ authorization: string | undefined; form: URLSearchParams }> = [];
+    const requests: Array<{
+      authorization: string | undefined;
+      form: URLSearchParams;
+    }> = [];
     const client = HttpClient.make((request) => {
       const url = new URL(request.url);
       if (url.pathname !== "/account/api/oauth/token")
         throw new Error(`unexpected request ${request.method} ${request.url}`);
-      requests.push({ authorization: request.headers.authorization, form: formOf(request) });
-      return respondJson(request, status, { errorCode, errorMessage: "irrelevant" });
+      requests.push({
+        authorization: request.headers.authorization,
+        form: formOf(request),
+      });
+      return respondJson(request, status, {
+        errorCode,
+        errorMessage: "irrelevant",
+      });
     });
 
     const callRefresh = () =>
       run(
         Effect.gen(function* () {
           const epic = yield* EpicClient;
-          return yield* Effect.flip(epic.refresh(Redacted.make("stale-refresh-token")));
+          return yield* Effect.flip(
+            epic.refresh(Redacted.make("stale-refresh-token")),
+          );
         }),
         client,
       );
@@ -353,15 +409,27 @@ describe("EpicClient", () => {
 
     expect(seenSearch).toBe("?label=Live");
     expect(list).toEqual([
-      { appName: "GameOne", namespace: "ns1", catalogItemId: "cat1", buildVersion: "1.0.0" },
-      { appName: "GameTwo", namespace: "ns2", catalogItemId: "cat2", buildVersion: "2.0.0" },
+      {
+        appName: "GameOne",
+        namespace: "ns1",
+        catalogItemId: "cat1",
+        buildVersion: "1.0.0",
+      },
+      {
+        appName: "GameTwo",
+        namespace: "ns2",
+        catalogItemId: "cat2",
+        buildVersion: "2.0.0",
+      },
     ]);
   });
 
   it("catalog item maps mainGameItem, categories and ThirdPartyManagedApp", async () => {
     let seenSearch = "";
     const client = HttpClient.make((request, resolvedUrl) => {
-      if (resolvedUrl.pathname !== "/catalog/api/shared/namespace/ns1/bulk/items")
+      if (
+        resolvedUrl.pathname !== "/catalog/api/shared/namespace/ns1/bulk/items"
+      )
         throw new Error(`unexpected request ${request.method} ${request.url}`);
       seenSearch = resolvedUrl.search;
       return respondJson(request, 200, {
@@ -370,7 +438,12 @@ describe("EpicClient", () => {
           title: "Game One",
           description: "A game",
           developer: "Studio",
-          keyImages: [{ type: "DieselStoreFrontWide", url: "https://example.invalid/a.png" }],
+          keyImages: [
+            {
+              type: "DieselStoreFrontWide",
+              url: "https://example.invalid/a.png",
+            },
+          ],
           categories: [{ path: "games" }, { path: "games/edition" }],
           mainGameItem: { id: "main-1" },
           customAttributes: {
@@ -391,7 +464,10 @@ describe("EpicClient", () => {
 
     const program = Effect.gen(function* () {
       const epic = yield* EpicClient;
-      return yield* epic.catalogItems(Redacted.make("access-tok"), "ns1", ["cat1", "cat2"]);
+      return yield* epic.catalogItems(Redacted.make("access-tok"), "ns1", [
+        "cat1",
+        "cat2",
+      ]);
     });
 
     const items = await run(program, client);
@@ -409,7 +485,9 @@ describe("EpicClient", () => {
       title: "Game One",
       description: "A game",
       developer: "Studio",
-      keyImages: [{ type: "DieselStoreFrontWide", url: "https://example.invalid/a.png" }],
+      keyImages: [
+        { type: "DieselStoreFrontWide", url: "https://example.invalid/a.png" },
+      ],
       categories: ["games", "games/edition"],
       mainGameItemId: "main-1",
       thirdParty: "Origin",
@@ -462,13 +540,17 @@ describe("EpicClient", () => {
       run(
         Effect.gen(function* () {
           const epic = yield* EpicClient;
-          return yield* Effect.flip(epic.launcherTokens(Redacted.make(secretCode)));
+          return yield* Effect.flip(
+            epic.launcherTokens(Redacted.make(secretCode)),
+          );
         }),
         client,
       );
 
     const error = (await callLauncher()) as EpicError;
-    expect(error.errorCode).toBe("errors.com.epicgames.account.oauth.exchange_code_not_found");
+    expect(error.errorCode).toBe(
+      "errors.com.epicgames.account.oauth.exchange_code_not_found",
+    );
     expect(error.errorMessage).toBe(
       "Sorry the exchange code *** was not found. It is possible that it was no longer valid",
     );
@@ -482,7 +564,12 @@ describe("EpicClient", () => {
 
   it("errorMessage is null when the error body has none", async () => {
     const client = HttpClient.make((request) =>
-      Effect.succeed(HttpClientResponse.fromWeb(request, new Response("Bad Gateway", { status: 502 }))),
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response("Bad Gateway", { status: 502 }),
+        ),
+      ),
     );
     const error = await run(
       Effect.gen(function* () {

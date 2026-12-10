@@ -221,9 +221,7 @@ const make = (options: SteamLoginRunnerOptions) =>
      * случится чей-то `get`/`put`.
      */
     const prune = Effect.gen(function* () {
-      const before = new Date(
-        Date.now() - Duration.toMillis(PRUNE_RETENTION),
-      );
+      const before = new Date(Date.now() - Duration.toMillis(PRUNE_RETENTION));
       const removed = yield* SteamLoginRepo.pruneFinished(before);
       if (removed > 0)
         yield* Effect.logInfo("Pruned old Steam logins", { removed });

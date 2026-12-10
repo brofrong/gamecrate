@@ -248,9 +248,7 @@ const egsGameView = (
         db
           .select({ appId: userGames.appId })
           .from(userGames)
-          .where(
-            and(eq(userGames.userId, userId), eq(userGames.appId, appId)),
-          )
+          .where(and(eq(userGames.userId, userId), eq(userGames.appId, appId)))
           .pipe(Effect.orDie),
         OwnGamesRepo.ownPlaytimeMinutes(userId, [appId]),
         userSessions(userId, appId, now),

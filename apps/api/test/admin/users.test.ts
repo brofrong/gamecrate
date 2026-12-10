@@ -291,7 +291,13 @@ describe("admin.users.setRole", () => {
           role: "admin",
         });
 
-        return { ok, self, notFound, roleAfterOk: rowAfterOk?.role, roleAfterSelf: rowAfterSelf?.role };
+        return {
+          ok,
+          self,
+          notFound,
+          roleAfterOk: rowAfterOk?.role,
+          roleAfterSelf: rowAfterSelf?.role,
+        };
       }),
     );
     expect(result.ok).toBe("ok");

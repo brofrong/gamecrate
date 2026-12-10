@@ -358,8 +358,9 @@ describe("own games", () => {
 });
 
 describe("EGS games", () => {
-  const egs = (overrides: Partial<LibraryEntry> & { appId: number; name: string }) =>
-    entry({ coverUrl: "", ...overrides });
+  const egs = (
+    overrides: Partial<LibraryEntry> & { appId: number; name: string },
+  ) => entry({ coverUrl: "", ...overrides });
 
   it("EGS game of a user without Steam profile is not in noprofile", () => {
     const game = egs({ appId: 1800000001, name: "Alan Wake 2" });
@@ -399,7 +400,11 @@ describe("EGS games", () => {
   });
 
   it("steamCounts не считает игры EGS", () => {
-    const portal = entry({ appId: 620, name: "Portal 2", cloud: { _tag: "Ready" } });
+    const portal = entry({
+      appId: 620,
+      name: "Portal 2",
+      cloud: { _tag: "Ready" },
+    });
     const game = egs({
       appId: 1800000004,
       name: "Hades",
@@ -409,20 +414,39 @@ describe("EGS games", () => {
   });
 
   it("epicCounts считает только игры EGS, готовые — по cloud Ready", () => {
-    const portal = entry({ appId: 620, name: "Portal 2", cloud: { _tag: "Ready" } });
-    const hades = egs({ appId: 1800000005, name: "Hades", cloud: { _tag: "Ready" } });
+    const portal = entry({
+      appId: 620,
+      name: "Portal 2",
+      cloud: { _tag: "Ready" },
+    });
+    const hades = egs({
+      appId: 1800000005,
+      name: "Hades",
+      cloud: { _tag: "Ready" },
+    });
     const control = egs({
       appId: 1800000006,
       name: "Control",
       cloud: { _tag: "Missing" },
     });
-    expect(epicCounts([portal, hades, control])).toEqual({ total: 2, ready: 1 });
+    expect(epicCounts([portal, hades, control])).toEqual({
+      total: 2,
+      ready: 1,
+    });
   });
 });
 
 describe("store filter", () => {
-  const portal = entry({ appId: 620, name: "Portal 2", cloud: { _tag: "Ready" } });
-  const doom = entry({ appId: 379720, name: "DOOM", cloud: { _tag: "Missing" } });
+  const portal = entry({
+    appId: 620,
+    name: "Portal 2",
+    cloud: { _tag: "Ready" },
+  });
+  const doom = entry({
+    appId: 379720,
+    name: "DOOM",
+    cloud: { _tag: "Missing" },
+  });
   const hades = entry({
     appId: 1800000007,
     name: "Hades",
@@ -450,10 +474,22 @@ describe("store filter", () => {
   it("store: epic оставляет только игры EGS, store: steam — только Steam", () => {
     const ctx = { steamProfile: true };
     expect(
-      ids(applyFilters([portal, doom, hades], { ...DEFAULT_FILTERS, store: "epic" }, ctx)),
+      ids(
+        applyFilters(
+          [portal, doom, hades],
+          { ...DEFAULT_FILTERS, store: "epic" },
+          ctx,
+        ),
+      ),
     ).toEqual([1800000007]);
     expect(
-      ids(applyFilters([portal, doom, hades], { ...DEFAULT_FILTERS, store: "steam" }, ctx)),
+      ids(
+        applyFilters(
+          [portal, doom, hades],
+          { ...DEFAULT_FILTERS, store: "steam" },
+          ctx,
+        ),
+      ),
     ).toEqual([620, 379720]);
   });
 

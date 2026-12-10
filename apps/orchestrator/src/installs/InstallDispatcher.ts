@@ -10,7 +10,15 @@ import {
   isEgsAppId,
 } from "@cg/rpc";
 import { and, eq } from "drizzle-orm";
-import { Context, DateTime, Effect, Layer, PubSub, Result, Schedule } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  PubSub,
+  Result,
+  Schedule,
+} from "effect";
 import { AgentHub, type AgentHubEvent } from "../agents/AgentHub";
 import { EpicTokens, exchangeCodeWithin } from "../epic/EpicTokens";
 import * as InstallRepo from "./InstallRepo";
@@ -352,7 +360,11 @@ const make = (options: InstallDispatcherOptions) =>
      * есть строка `gamestore_apps` игры (что докачивать, решает Legendary).
      */
     const dispatchEgsInstall = (
-      job: { readonly id: string; readonly appId: number; readonly userId: string },
+      job: {
+        readonly id: string;
+        readonly appId: number;
+        readonly userId: string;
+      },
       workerId: string,
       now: Date,
     ) =>

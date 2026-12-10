@@ -975,7 +975,10 @@ describe("loading screen: category durations", () => {
       stage: "steam",
       createdAt: at(-20_000),
       timing: timing({
-        launch: [mark("computer", -12_000, -4_000), mark("steam", -4_000, null)],
+        launch: [
+          mark("computer", -12_000, -4_000),
+          mark("steam", -4_000, null),
+        ],
       }),
     });
     const server = loadingGroups(starting, T)[0]!;

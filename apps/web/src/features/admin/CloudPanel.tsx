@@ -133,7 +133,8 @@ const validate = (
   if (parsed.deleteWindowStartMinute > parsed.deleteWindowEndMinute) {
     return {
       errors: {
-        deleteWindowStartMinute: "Начало окна удаления должно быть не позже конца",
+        deleteWindowStartMinute:
+          "Начало окна удаления должно быть не позже конца",
       },
     };
   }
@@ -372,7 +373,9 @@ function StatusLine({ status }: { status: CloudProviderStatus | null }) {
       {parts.map((part) => (
         <span
           key={part.text}
-          className={part.destructive ? "text-destructive" : "text-muted-foreground"}
+          className={
+            part.destructive ? "text-destructive" : "text-muted-foreground"
+          }
         >
           {part.text}
         </span>
@@ -401,7 +404,11 @@ function AddServerButton() {
   return (
     <div className="flex flex-col gap-2">
       <div>
-        <Button variant="outline" disabled={adding} onClick={() => void onAdd()}>
+        <Button
+          variant="outline"
+          disabled={adding}
+          onClick={() => void onAdd()}
+        >
           {adding && <LoaderCircle className="animate-spin" />}
           Добавить сервер сейчас
         </Button>
@@ -434,7 +441,11 @@ function CloudPanelBody({
   const now = Date.now();
   return (
     <div className="flex flex-col gap-6">
-      <CloudSettingsForm initial={settings} classes={classes} regions={regions} />
+      <CloudSettingsForm
+        initial={settings}
+        classes={classes}
+        regions={regions}
+      />
       <StatusLine status={status} />
       <CloudServersList servers={servers} now={now} />
       <AddServerButton />

@@ -26,18 +26,9 @@ import {
 } from "@/shared/ui/alert-dialog";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Skeleton } from "@/shared/ui/skeleton";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/shared/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { formatBytes, formatShortDate } from "@/features/admin/adminFormat";
 import { formatMinutes } from "@/shared/lib/formatTime";
 import { pluralize } from "@/shared/lib/plural";
@@ -80,7 +71,9 @@ function loginLabel(providers: ReadonlyArray<string>): string {
  */
 function steamLabel(u: AdminUser): string {
   if (u.steamId === null)
-    return u.steamLoginResetPending ? "не привязан · вход сброшен" : "не привязан";
+    return u.steamLoginResetPending
+      ? "не привязан · вход сброшен"
+      : "не привязан";
   return u.steamLoginResetPending ? `${u.steamId} · вход сброшен` : u.steamId;
 }
 
@@ -90,8 +83,7 @@ function steamLabel(u: AdminUser): string {
  */
 function epicLabel(u: AdminUser): string {
   if (u.epic === null) return "не привязан";
-  const state =
-    u.epic.state === "relink" ? " · нужна повторная привязка" : "";
+  const state = u.epic.state === "relink" ? " · нужна повторная привязка" : "";
   const synced =
     u.epic.syncedAt === null
       ? "ещё не синхронизирован"
@@ -294,12 +286,8 @@ function UsersTable({
                 <UserCell u={u} />
               </td>
               <td className={td}>{loginLabel(u.providers)}</td>
-              <td className={cn(td, "whitespace-nowrap")}>
-                {steamLabel(u)}
-              </td>
-              <td className={cn(td, "whitespace-nowrap")}>
-                {epicLabel(u)}
-              </td>
+              <td className={cn(td, "whitespace-nowrap")}>{steamLabel(u)}</td>
+              <td className={cn(td, "whitespace-nowrap")}>{epicLabel(u)}</td>
               <td className={cn(td, "whitespace-nowrap text-muted-foreground")}>
                 {formatShortDate(u.createdAt)}
               </td>
@@ -311,9 +299,7 @@ function UsersTable({
               <td className={cn(td, "whitespace-nowrap")}>
                 {formatMinutes(Math.floor(u.playedSeconds / 60))}
               </td>
-              <td className={cn(td, "whitespace-nowrap")}>
-                {profileLabel(u)}
-              </td>
+              <td className={cn(td, "whitespace-nowrap")}>{profileLabel(u)}</td>
               <td className={cn(td, "whitespace-nowrap")}>
                 <div className="flex items-center gap-1.5">
                   <span>{u.tariffName}</span>
@@ -346,10 +332,7 @@ function UsersTable({
 }
 
 /** Текст тоста по ответу `"ok" | "self" | "notFound"` (смена роли, блокировка). */
-function mutationToast(
-  result: "ok" | "self" | "notFound",
-  okMessage: string,
-) {
+function mutationToast(result: "ok" | "self" | "notFound", okMessage: string) {
   if (result === "self") toast.error("Нельзя изменить себя");
   else if (result === "notFound") toast.error("Пользователь не найден");
   else toast.success(okMessage);
@@ -410,7 +393,8 @@ export function UsersTab() {
   };
 
   const loaded = Option.getOrUndefined(AsyncResult.value(users));
-  const filtered = loaded !== undefined ? filterUsers(loaded, query) : undefined;
+  const filtered =
+    loaded !== undefined ? filterUsers(loaded, query) : undefined;
 
   return (
     <>
@@ -477,8 +461,8 @@ export function UsersTab() {
           <AlertDialogHeader>
             <AlertDialogTitle>{`Заблокировать ${toBlock?.name ?? ""}?`}</AlertDialogTitle>
             <AlertDialogDescription>
-              Текущая игра остановится, профиль сохранится. Новые игры
-              запустить не получится, пока вы не разблокируете.
+              Текущая игра остановится, профиль сохранится. Новые игры запустить
+              не получится, пока вы не разблокируете.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -13,11 +13,7 @@ export const DEFAULT_RETRY_DELAY_MS = 3_000;
  * попытку (~2 КБ; при сбое API за 6 ч — около 15 МБ). Прерывание потребителя закрывает scope
  * `Stream.unwrap` — он останавливает фибер и освобождает `Queue` на любом шаге цикла.
  */
-export function retryStreamUnless<
-  A,
-  E extends { readonly _tag: string },
-  R,
->(
+export function retryStreamUnless<A, E extends { readonly _tag: string }, R>(
   make: () => Stream.Stream<A, E, R>,
   isFatal: (error: E) => boolean,
   delayMs: number = DEFAULT_RETRY_DELAY_MS,

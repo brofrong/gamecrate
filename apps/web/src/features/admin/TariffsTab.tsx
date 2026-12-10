@@ -69,9 +69,13 @@ function TariffRow({
           {tariff.archived && <Badge variant="outline">Скрыт</Badge>}
         </div>
       </td>
-      <td className="px-2 py-2 whitespace-nowrap">{priceLabel(tariff.priceRub)}</td>
+      <td className="px-2 py-2 whitespace-nowrap">
+        {priceLabel(tariff.priceRub)}
+      </td>
       <td className="px-2 py-2">{tariff.queuePriority}</td>
-      <td className="px-2 py-2 whitespace-nowrap">{hoursLabel(tariff.monthlyMinutes)}</td>
+      <td className="px-2 py-2 whitespace-nowrap">
+        {hoursLabel(tariff.monthlyMinutes)}
+      </td>
       <td className="px-2 py-2">{tariff.rollover ? "Да" : "Нет"}</td>
       <td className="px-2 py-2 whitespace-nowrap">
         {`${tariff.maxResolution} · ${tariff.maxBitrateMbps} Мбит/с`}
@@ -169,7 +173,11 @@ function HourPackForm({
         event.preventDefault();
         const trimmedName = name.trim();
         const hoursValue = Number(hours);
-        if (trimmedName === "" || !Number.isInteger(hoursValue) || hoursValue <= 0) {
+        if (
+          trimmedName === "" ||
+          !Number.isInteger(hoursValue) ||
+          hoursValue <= 0
+        ) {
           return;
         }
         onSubmit({
@@ -240,7 +248,8 @@ function HourPackRow({
           initial={{
             name: hourPack.name,
             hours: String(Math.round(hourPack.minutes / 60)),
-            priceRub: hourPack.priceRub === null ? "" : String(hourPack.priceRub),
+            priceRub:
+              hourPack.priceRub === null ? "" : String(hourPack.priceRub),
           }}
           submitLabel="Сохранить"
           onSubmit={onEdit}
@@ -256,7 +265,9 @@ function HourPackRow({
         <span className="text-sm text-muted-foreground">
           {formatMinutes(hourPack.minutes)}
         </span>
-        <span className="text-sm text-muted-foreground">{packPriceLabel(hourPack.priceRub)}</span>
+        <span className="text-sm text-muted-foreground">
+          {packPriceLabel(hourPack.priceRub)}
+        </span>
         {hourPack.archived && <Badge variant="outline">Скрыт</Badge>}
       </div>
       <div className="flex gap-1.5">
@@ -280,31 +291,45 @@ export function TariffsTab() {
   const [editingPackId, setEditingPackId] = React.useState<string | null>(null);
   const [addPackKey, setAddPackKey] = React.useState(0);
 
-  const setDefault = useAtomSet(adminSetTariffDefaultAtom, { mode: "promiseExit" });
+  const setDefault = useAtomSet(adminSetTariffDefaultAtom, {
+    mode: "promiseExit",
+  });
   const setTariffArchived = useAtomSet(adminSetTariffArchivedAtom, {
     mode: "promiseExit",
   });
-  const createPack = useAtomSet(adminCreateHourPackAtom, { mode: "promiseExit" });
-  const updatePack = useAtomSet(adminUpdateHourPackAtom, { mode: "promiseExit" });
+  const createPack = useAtomSet(adminCreateHourPackAtom, {
+    mode: "promiseExit",
+  });
+  const updatePack = useAtomSet(adminUpdateHourPackAtom, {
+    mode: "promiseExit",
+  });
   const setPackArchived = useAtomSet(adminSetHourPackArchivedAtom, {
     mode: "promiseExit",
   });
 
   const onSetDefault = async (tariff: Tariff) => {
     const exit = await setDefault(adminSetTariffDefaultArgs(tariff.id));
-    if (Exit.isFailure(exit)) toast.error("Не удалось сделать тариф тарифом по умолчанию");
-    else if (exit.value === "archived") toast.error("Скрытый тариф нельзя сделать тарифом по умолчанию");
+    if (Exit.isFailure(exit))
+      toast.error("Не удалось сделать тариф тарифом по умолчанию");
+    else if (exit.value === "archived")
+      toast.error("Скрытый тариф нельзя сделать тарифом по умолчанию");
     else if (exit.value === "notFound") toast.error("Тариф не найден");
     else toast.success(`«${tariff.name}» — тариф по умолчанию`);
   };
 
   const onSetTariffArchived = async (tariff: Tariff) => {
     const archived = !tariff.archived;
-    const exit = await setTariffArchived(adminSetTariffArchivedArgs(tariff.id, archived));
+    const exit = await setTariffArchived(
+      adminSetTariffArchivedArgs(tariff.id, archived),
+    );
     if (Exit.isFailure(exit)) toast.error("Не удалось изменить тариф");
-    else if (exit.value === "isDefault") toast.error("Тариф по умолчанию нельзя скрыть");
+    else if (exit.value === "isDefault")
+      toast.error("Тариф по умолчанию нельзя скрыть");
     else if (exit.value === "notFound") toast.error("Тариф не найден");
-    else toast.success(archived ? `«${tariff.name}» скрыт` : `«${tariff.name}» снова виден`);
+    else
+      toast.success(
+        archived ? `«${tariff.name}» скрыт` : `«${tariff.name}» снова виден`,
+      );
   };
 
   const onCreatePack = async (input: HourPackInput) => {
@@ -328,10 +353,17 @@ export function TariffsTab() {
 
   const onSetPackArchived = async (hourPack: HourPack) => {
     const archived = !hourPack.archived;
-    const exit = await setPackArchived(adminSetHourPackArchivedArgs(hourPack.id, archived));
+    const exit = await setPackArchived(
+      adminSetHourPackArchivedArgs(hourPack.id, archived),
+    );
     if (Exit.isFailure(exit)) toast.error("Не удалось изменить пакет часов");
     else if (exit.value === "notFound") toast.error("Пакет часов не найден");
-    else toast.success(archived ? `«${hourPack.name}» скрыт` : `«${hourPack.name}» снова виден`);
+    else
+      toast.success(
+        archived
+          ? `«${hourPack.name}» скрыт`
+          : `«${hourPack.name}» снова виден`,
+      );
   };
 
   return (
@@ -375,7 +407,9 @@ export function TariffsTab() {
           >
             {(value) =>
               value.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Пакетов часов нет</p>
+                <p className="text-sm text-muted-foreground">
+                  Пакетов часов нет
+                </p>
               ) : (
                 <div className="flex flex-col">
                   {value.map((hourPack) => (

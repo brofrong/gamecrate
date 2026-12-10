@@ -37,7 +37,11 @@ import { AgentHub } from "../../src/agents/AgentHub";
 import { HttpApp } from "../../src/http";
 import { RelayHttp } from "../../src/agents/relay";
 import { SteamLoginSeeds } from "../../src/steamLogin/SteamLoginSeeds";
-import { MAX_TUNNELS_PER_WORKER, TunnelError, Tunnels } from "../../src/agents/Tunnels";
+import {
+  MAX_TUNNELS_PER_WORKER,
+  TunnelError,
+  Tunnels,
+} from "../../src/agents/Tunnels";
 import { WorkerAuth } from "../../src/agents/WorkerAuth";
 import {
   insertSession,

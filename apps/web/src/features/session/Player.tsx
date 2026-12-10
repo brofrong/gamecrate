@@ -12,17 +12,12 @@ import {
   type SelkiesBridge,
 } from "@/features/session/selkiesBridge";
 import { useStreamStats } from "@/features/session/useStreamStats";
-import type {
-  StreamSettingsControl,
-} from "@/features/session/useStreamSettings";
+import type { StreamSettingsControl } from "@/features/session/useStreamSettings";
 import { revealDue, showsLoading } from "@/features/session/loadingSteps";
 import { streamFrameSrc } from "@/features/session/streamSrc";
 import { IdlePrompt } from "./IdlePrompt";
 import { LoadingScreen } from "./LoadingScreen";
-import {
-  afterBreak,
-  SessionControls,
-} from "./SessionControls";
+import { afterBreak, SessionControls } from "./SessionControls";
 import { InputTakenBar } from "./InputTakenBar";
 import { LimitWarning } from "./LimitWarning";
 import { noQualityLimits, type QualityLimits } from "./SessionMenu";

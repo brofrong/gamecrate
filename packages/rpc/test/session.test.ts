@@ -27,14 +27,14 @@ const base: SessionView = {
 
 describe("isFinishing", () => {
   it("is true for stopRequested or stopping", () => {
-    expect(isFinishing({ ...base, state: "playing", stopRequested: false })).toBe(
-      false,
-    );
-    expect(isFinishing({ ...base, state: "playing", stopRequested: true })).toBe(
-      true,
-    );
-    expect(isFinishing({ ...base, state: "stopping", stopRequested: false })).toBe(
-      true,
-    );
+    expect(
+      isFinishing({ ...base, state: "playing", stopRequested: false }),
+    ).toBe(false);
+    expect(
+      isFinishing({ ...base, state: "playing", stopRequested: true }),
+    ).toBe(true);
+    expect(
+      isFinishing({ ...base, state: "stopping", stopRequested: false }),
+    ).toBe(true);
   });
 });

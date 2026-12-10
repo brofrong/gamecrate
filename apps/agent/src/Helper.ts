@@ -12,7 +12,9 @@ const OUTPUT_TAIL_CHARS = 4000;
 
 export const outputTail = (text: string): string => {
   const tail = text.trimEnd().split("\n").slice(-OUTPUT_TAIL_LINES).join("\n");
-  return tail.length > OUTPUT_TAIL_CHARS ? tail.slice(-OUTPUT_TAIL_CHARS) : tail;
+  return tail.length > OUTPUT_TAIL_CHARS
+    ? tail.slice(-OUTPUT_TAIL_CHARS)
+    : tail;
 };
 
 export const helperSpec = (

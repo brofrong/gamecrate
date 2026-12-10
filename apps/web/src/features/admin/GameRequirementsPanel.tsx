@@ -10,11 +10,7 @@ import { toast } from "sonner";
 import { Polled } from "@/features/admin/Polled";
 import { Button } from "@/shared/ui/button";
 import { Skeleton } from "@/shared/ui/skeleton";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/shared/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { formatBytes } from "@/features/admin/adminFormat";
 import {
   crashHints,

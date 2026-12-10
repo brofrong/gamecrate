@@ -113,7 +113,10 @@ function GrantTariffForm({
       }}
     >
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="plan-grant-tariff" className="text-xs font-medium text-muted-foreground">
+        <label
+          htmlFor="plan-grant-tariff"
+          className="text-xs font-medium text-muted-foreground"
+        >
           Тариф для выдачи
         </label>
         <select
@@ -130,7 +133,10 @@ function GrantTariffForm({
         </select>
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="plan-grant-ends-at" className="text-xs font-medium text-muted-foreground">
+        <label
+          htmlFor="plan-grant-ends-at"
+          className="text-xs font-medium text-muted-foreground"
+        >
           Дата окончания (пусто — бессрочно)
         </label>
         <input
@@ -173,7 +179,10 @@ function AddMinutesForm({
       }}
     >
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="plan-add-hours" className="text-xs font-medium text-muted-foreground">
+        <label
+          htmlFor="plan-add-hours"
+          className="text-xs font-medium text-muted-foreground"
+        >
           Часы
         </label>
         <input
@@ -189,7 +198,10 @@ function AddMinutesForm({
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="plan-add-comment" className="text-xs font-medium text-muted-foreground">
+        <label
+          htmlFor="plan-add-comment"
+          className="text-xs font-medium text-muted-foreground"
+        >
           Комментарий
         </label>
         <input
@@ -219,7 +231,8 @@ function HistoryLists({ plan }: { plan: AdminUserPlan }) {
             {plan.grants.map((grant) => (
               <li key={grant.id}>
                 {`${grant.tariffName}: с ${formatShortDate(grant.startsAt)}`}
-                {grant.endsAt !== null && ` до ${formatShortDate(grant.endsAt)}`}
+                {grant.endsAt !== null &&
+                  ` до ${formatShortDate(grant.endsAt)}`}
                 {grant.grantedBy !== null && ` · выдал ${grant.grantedBy}`}
               </li>
             ))}
@@ -258,14 +271,18 @@ function PlanContent({
     : [];
 
   const grantTariff = useAtomSet(adminGrantTariffAtom, { mode: "promiseExit" });
-  const revokeTariff = useAtomSet(adminRevokeTariffAtom, { mode: "promiseExit" });
+  const revokeTariff = useAtomSet(adminRevokeTariffAtom, {
+    mode: "promiseExit",
+  });
   const addMinutes = useAtomSet(adminAddMinutesAtom, { mode: "promiseExit" });
 
   const [error, setError] = React.useState<string | null>(null);
 
   const onGrant = async (tariffId: string, endsAt: string | null) => {
     setError(null);
-    const exit = await grantTariff(adminGrantTariffArgs(userId, tariffId, endsAt));
+    const exit = await grantTariff(
+      adminGrantTariffArgs(userId, tariffId, endsAt),
+    );
     if (Exit.isFailure(exit)) {
       setError("Не удалось выдать тариф");
     } else if (exit.value === "archived") {
@@ -284,12 +301,15 @@ function PlanContent({
   const onRevoke = async () => {
     const exit = await revokeTariff(adminRevokeTariffArgs(userId));
     if (Exit.isFailure(exit)) toast.error("Не удалось снять тариф");
-    else if (exit.value === "none") toast.error("У пользователя нет текущей выдачи");
+    else if (exit.value === "none")
+      toast.error("У пользователя нет текущей выдачи");
     else toast.success("Тариф снят — действует тариф по умолчанию");
   };
 
   const onAddMinutes = async (minutes: number, comment: string) => {
-    const exit = await addMinutes(adminAddMinutesArgs(userId, minutes, comment));
+    const exit = await addMinutes(
+      adminAddMinutesArgs(userId, minutes, comment),
+    );
     if (Exit.isFailure(exit)) toast.error("Не удалось начислить часы");
     else if (exit.value === "notFound") toast.error("Пользователь не найден");
     else {

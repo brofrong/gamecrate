@@ -33,14 +33,16 @@ import {
   accessDeniedReason,
   STREAM_ACCESS_CAPABILITY,
 } from "@cg/rpc";
+import { and, eq, inArray, isNotNull, type SQL } from "drizzle-orm";
 import {
-  and,
-  eq,
-  inArray,
-  isNotNull,
-  type SQL,
-} from "drizzle-orm";
-import { Cause, DateTime, Effect, Layer, Redacted, Result, Schedule } from "effect";
+  Cause,
+  DateTime,
+  Effect,
+  Layer,
+  Redacted,
+  Result,
+  Schedule,
+} from "effect";
 import { AgentHub, type WorkerInfo } from "../agents/AgentHub";
 import { Selectel } from "../cloud/Selectel";
 import * as EpicRepo from "../epic/EpicRepo";
@@ -139,12 +141,7 @@ const installCancellingApps = () =>
     const rows = yield* db
       .selectDistinct({ appId: installJobs.appId })
       .from(installJobs)
-      .where(
-        and(
-          isActiveInstallJob,
-          isNotNull(installJobs.cancelRequestedAt),
-        ),
-      );
+      .where(and(isActiveInstallJob, isNotNull(installJobs.cancelRequestedAt)));
     return new Set(rows.map((r) => r.appId));
   });
 
@@ -316,7 +313,11 @@ export const startInstall = (
  */
 const startEgsUpdate = (
   now: Date,
-  session: { readonly id: string; readonly userId: string; readonly appId: number },
+  session: {
+    readonly id: string;
+    readonly userId: string;
+    readonly appId: number;
+  },
   workerId: string,
   egsCatalogBuild: string | null,
 ) =>
@@ -580,7 +581,8 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
                 session.appId,
                 stale,
               );
-              if (busy.size > 0) eligible = eligible.filter((id) => !busy.has(id));
+              if (busy.size > 0)
+                eligible = eligible.filter((id) => !busy.has(id));
             }
           }
 
@@ -827,7 +829,9 @@ export const tick = (now: Date) =>
       // привязка, иначе (и при превышении `LAUNCH_EXCHANGE_TIMEOUT`) — недоступность Epic.
       let exchangeCode: Redacted.Redacted<string> | undefined;
       if (egs !== undefined) {
-        const code = yield* exchangeCodeWithin(epic, session.userId).pipe(Effect.result);
+        const code = yield* exchangeCodeWithin(epic, session.userId).pipe(
+          Effect.result,
+        );
         if (Result.isFailure(code)) {
           const reason =
             code.failure.kind === "relink" || code.failure.kind === "notLinked"

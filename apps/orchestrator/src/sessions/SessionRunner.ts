@@ -7,14 +7,7 @@ import {
   type GameEndReason,
   type RunningSession,
 } from "@cg/rpc";
-import {
-  Context,
-  DateTime,
-  Effect,
-  Layer,
-  PubSub,
-  Schedule,
-} from "effect";
+import { Context, DateTime, Effect, Layer, PubSub, Schedule } from "effect";
 import { AgentHub, type AgentHubEvent } from "../agents/AgentHub";
 import {
   AGENT_TIMEOUT_MS,

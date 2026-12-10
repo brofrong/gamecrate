@@ -161,9 +161,7 @@ describe("PlansPage", () => {
 
     // Текущий — ровно один, у «Про».
     const current = screen.getByText("Текущий");
-    expect(
-      current.closest("div")?.textContent?.includes("Про"),
-    ).toBe(true);
+    expect(current.closest("div")?.textContent?.includes("Про")).toBe(true);
 
     expect(screen.getByText("Общая очередь")).toBeTruthy();
     expect(screen.getByText("Приоритет в очереди")).toBeTruthy();

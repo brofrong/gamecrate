@@ -15,7 +15,10 @@ import {
   type Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { SEED_TTL, SteamLoginSeeds } from "../../src/steamLogin/SteamLoginSeeds";
+import {
+  SEED_TTL,
+  SteamLoginSeeds,
+} from "../../src/steamLogin/SteamLoginSeeds";
 import { SteamLoginSeedsTest } from "../seedKey";
 
 const ACCOUNT = "s3cr3t-steam-account";

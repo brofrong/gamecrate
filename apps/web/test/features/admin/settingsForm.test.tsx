@@ -1,9 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 import { defaultSessionSettings, type SessionSettings } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import {
-  SessionSettingsForm,
-} from "../../../src/features/admin/SessionSettingsForm";
+import { SessionSettingsForm } from "../../../src/features/admin/SessionSettingsForm";
 
 const field = (label: string) =>
   screen.getByLabelText(label) as HTMLInputElement;

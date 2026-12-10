@@ -7,11 +7,7 @@ import type { CurrentUserShape } from "@cg/rpc";
 import { UserAvatar } from "@/shared/shell/UserAvatar";
 import { useBrand } from "@/brands";
 import { BrandLogo } from "@/shared/brand/BrandLogo";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/shared/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
 type SectionLink = {
   readonly to: "/app" | "/app/trending" | "/app/crate" | "/app/time";

@@ -23,7 +23,13 @@ const updateCalls: Array<unknown> = [];
 const deleteCalls: Array<unknown> = [];
 
 type CreateResult =
-  | { id: string; code: string; name: string; position: number; workers: number }
+  | {
+      id: string;
+      code: string;
+      name: string;
+      position: number;
+      workers: number;
+    }
   | "codeTaken"
   | "invalid";
 

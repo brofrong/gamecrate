@@ -35,9 +35,8 @@ mockRpc(() => ({
   }),
 }));
 
-const { EgsSettingsCard } = await import(
-  "../../../src/features/admin/EgsSettingsCard"
-);
+const { EgsSettingsCard } =
+  await import("../../../src/features/admin/EgsSettingsCard");
 
 function renderCard(settings: EgsSettings = { enabled: false }) {
   const initialValues: Array<InitialValue> = [
@@ -58,9 +57,7 @@ describe("EgsSettingsCard", () => {
     expect((toggle as HTMLButtonElement).getAttribute("aria-checked")).toBe(
       "false",
     );
-    expect(
-      screen.getByText(/неофициальным путём/),
-    ).toBeTruthy();
+    expect(screen.getByText(/неофициальным путём/)).toBeTruthy();
   });
 
   it("switch calls admin.egs.update", async () => {

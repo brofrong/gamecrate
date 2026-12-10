@@ -246,18 +246,20 @@ export const replaceUserEgsGames = (
             )
             .onConflictDoNothing();
         }
-        yield* tx.delete(userGames).where(
-          appIds.length === 0
-            ? and(
-                eq(userGames.userId, userId),
-                between(userGames.appId, EGS_APP_ID_MIN, EGS_APP_ID_MAX),
-              )
-            : and(
-                eq(userGames.userId, userId),
-                between(userGames.appId, EGS_APP_ID_MIN, EGS_APP_ID_MAX),
-                notInArray(userGames.appId, [...appIds]),
-              ),
-        );
+        yield* tx
+          .delete(userGames)
+          .where(
+            appIds.length === 0
+              ? and(
+                  eq(userGames.userId, userId),
+                  between(userGames.appId, EGS_APP_ID_MIN, EGS_APP_ID_MAX),
+                )
+              : and(
+                  eq(userGames.userId, userId),
+                  between(userGames.appId, EGS_APP_ID_MIN, EGS_APP_ID_MAX),
+                  notInArray(userGames.appId, [...appIds]),
+                ),
+          );
         yield* tx
           .update(epicAccounts)
           .set({ syncedAt: now, syncRequestedAt: null, syncError: null })
@@ -270,4 +272,5 @@ export const replaceUserEgsGames = (
 /** Причина, по которой игру EGS не запустить; `null` — запускается. */
 export const egsNotRunnable = (
   row: Pick<typeof egsGames.$inferSelect, "blockedReason" | "thirdParty">,
-): string | null => row.blockedReason ?? (row.thirdParty ? egsNotRunnableReason : null);
+): string | null =>
+  row.blockedReason ?? (row.thirdParty ? egsNotRunnableReason : null);

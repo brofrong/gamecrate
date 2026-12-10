@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,7 +18,10 @@ import { join } from "node:path";
  * только лежит на PATH, как в образе (/usr/local/bin), проверен в cgSessionExec.test.ts.
  * Фейковые `pgrep`/`steam` — как в cgSessionExec.test.ts.
  */
-const script = join(import.meta.dir, "../../../../images/session/cg-steam-shutdown");
+const script = join(
+  import.meta.dir,
+  "../../../../images/session/cg-steam-shutdown",
+);
 const sessionDir = join(import.meta.dir, "../../../../images/session");
 
 const CLIENT_PID = "500";
@@ -50,7 +61,9 @@ const setEnviron = (pid: string, vars: Record<string, string>) => {
   writeFileSync(join(procDir, pid, "environ"), body);
 };
 
-const addClient = (cmdline = "/home/ubuntu/.local/share/Steam/ubuntu12_32/steam -silent") => {
+const addClient = (
+  cmdline = "/home/ubuntu/.local/share/Steam/ubuntu12_32/steam -silent",
+) => {
   addProcess(CLIENT_PID, "steam", cmdline);
   setEnviron(CLIENT_PID, CLIENT_ENV);
 };
@@ -147,7 +160,9 @@ describe("cg-steam-shutdown", () => {
   });
 
   it("finds the 64-bit client (steamrt64/steam) and shuts it down", () => {
-    addClient("/home/ubuntu/.local/share/Steam/steamrt64/steam -srt-logger-opened -silent");
+    addClient(
+      "/home/ubuntu/.local/share/Steam/steamrt64/steam -srt-logger-opened -silent",
+    );
     addShutdownSteam();
 
     const result = run();

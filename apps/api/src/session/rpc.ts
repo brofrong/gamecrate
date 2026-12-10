@@ -113,9 +113,7 @@ export const SessionRpcHandlers = SessionRpcs.toLayer(
         CurrentUser.use((current) => SessionRepo.activeView(current.id)),
       "session.watchActive": () =>
         Stream.unwrap(
-          CurrentUser.use((current) =>
-            Effect.succeed(watchActive(current.id)),
-          ),
+          CurrentUser.use((current) => Effect.succeed(watchActive(current.id))),
         ).pipe(Stream.provideService(SessionEvents, events)),
       "session.watch": ({ sessionId }) =>
         Stream.unwrap(

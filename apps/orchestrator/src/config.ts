@@ -88,7 +88,9 @@ const registryOrNone: Config.Config<Option.Option<RegistryCredentials>> =
   );
 
 /** `ConfigError` без значения с именами недостающих переменных Selectel (через запятую). */
-const selectelConfigError = (missing: ReadonlyArray<string>): Config.ConfigError =>
+const selectelConfigError = (
+  missing: ReadonlyArray<string>,
+): Config.ConfigError =>
   new Config.ConfigError(
     new ConfigProvider.SourceError({
       message: `Облако Selectel: не заданы ${missing.join(", ")}`,

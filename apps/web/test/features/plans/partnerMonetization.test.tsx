@@ -13,12 +13,16 @@ import { testRouter } from "../../router";
 mock.module("../../../src/features/auth/client", authStub);
 
 const { BrandProvider, WEB_BRANDS } = await import("../../../src/brands");
-const { LandingPage } = await import("../../../src/features/landing/LandingPage");
+const { LandingPage } =
+  await import("../../../src/features/landing/LandingPage");
 const { LandingNav } = await import("../../../src/features/landing/LandingNav");
 const { PlanPanel } = await import("../../../src/features/plans/PlanPanel");
-const { LimitWarning } = await import("../../../src/features/session/LimitWarning");
-const { showHigherTariffHint } = await import("../../../src/features/plans/planFormat");
-const { reportStartError } = await import("../../../src/features/session/usePlaySession");
+const { LimitWarning } =
+  await import("../../../src/features/session/LimitWarning");
+const { showHigherTariffHint } =
+  await import("../../../src/features/plans/planFormat");
+const { reportStartError } =
+  await import("../../../src/features/session/usePlaySession");
 const { toast } = await import("sonner");
 
 type Brand = (typeof WEB_BRANDS)[keyof typeof WEB_BRANDS];
@@ -58,9 +62,7 @@ const partner = (brand: Brand) => {
 };
 
 /** Билайн с подменёнными полями подписки (url, plans). */
-const withPartner = (
-  patch: Partial<ReturnType<typeof partner>>,
-): Brand => ({
+const withPartner = (patch: Partial<ReturnType<typeof partner>>): Brand => ({
   ...WEB_BRANDS.beeline,
   monetization: { ...partner(WEB_BRANDS.beeline), ...patch },
 });

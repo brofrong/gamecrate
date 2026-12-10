@@ -29,7 +29,10 @@ import { RpcMiddlewares } from "../../src/auth/currentUser";
 import { AppConfig } from "../../src/config";
 import { SessionEvents } from "../../src/session/SessionEvents";
 import { ShareGuestRpcHandlers } from "../../src/share/rpc";
-import { SHARE_JOIN_LIMIT, SHARE_MISS_LIMIT } from "../../src/share/missLimiter";
+import {
+  SHARE_JOIN_LIMIT,
+  SHARE_MISS_LIMIT,
+} from "../../src/share/missLimiter";
 import { ShareRoute } from "../../src/share/routes";
 
 const player = (id: string): CurrentUserShape => ({

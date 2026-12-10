@@ -28,9 +28,7 @@ import {
 import { RegistryProvider } from "@effect/atom-react";
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import {
-  LOGS_FOLLOW_INTERVAL_MS,
-} from "../../../src/features/admin/logsSearch";
+import { LOGS_FOLLOW_INTERVAL_MS } from "../../../src/features/admin/logsSearch";
 import { mockRpc } from "../../moduleStubs";
 
 type InitialValue =

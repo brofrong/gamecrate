@@ -67,7 +67,12 @@ type Row = {
  * а пропущенный агентом этап присоединяется к предыдущему. `greatest(0, …)` — на случай
  * обратного шага часов или ручной правки БД. `own_*` — эта игра, `all_*` — её пул.
  */
-const launchQuery = (sql: Sql, appId: number, poolMin: number, poolMax: number) => sql<Row>`
+const launchQuery = (
+  sql: Sql,
+  appId: number,
+  poolMin: number,
+  poolMax: number,
+) => sql<Row>`
   with marks as (
     select m.stage, m.at, s.app_id,
       lead(m.at) over (partition by m.session_id order by m.at) as next_at

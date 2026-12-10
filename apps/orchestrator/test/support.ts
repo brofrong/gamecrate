@@ -48,7 +48,10 @@ import {
 } from "../src/cloud/Selectel";
 import { OrchestratorConfig } from "../src/config";
 import { EpicTokens } from "../src/epic/EpicTokens";
-import { SessionRunner, type SessionRunnerOptions } from "../src/sessions/SessionRunner";
+import {
+  SessionRunner,
+  type SessionRunnerOptions,
+} from "../src/sessions/SessionRunner";
 import type { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
 import { SteamLoginSeedsTest, testSeedKey } from "./seedKey";
 
@@ -121,7 +124,13 @@ export const makeFakeHub = () => {
     flushed: Array<string>;
     /** Воркеры, для которых реально вызван `requestLogFlush`: повтор после "go" недопустим. */
     flushCalls: Array<string>;
-  } = { dropSends: false, refuse: () => false, flush: "go", flushed: [], flushCalls: [] };
+  } = {
+    dropSends: false,
+    refuse: () => false,
+    flush: "go",
+    flushed: [],
+    flushCalls: [],
+  };
   const events = Effect.runSync(PubSub.unbounded<AgentHubEvent>());
   const hub: AgentHubShape = {
     send: (workerId, command) =>
@@ -333,7 +342,8 @@ export const connectWorker = (
         hardware: opts.hardware ?? null,
         versions: (() => {
           const { egs: _egs, ...withoutEgs } = versionsWithSteamClient;
-          const base = opts.egs === false ? withoutEgs : versionsWithSteamClient;
+          const base =
+            opts.egs === false ? withoutEgs : versionsWithSteamClient;
           return opts.steamClient === false
             ? { ...base, steamClientBuiltAt: null }
             : base;
@@ -349,7 +359,9 @@ export const connectWorker = (
       slots,
       udpPortBase: 59000,
       roles,
-      ...(opts.capabilities !== undefined && { capabilities: opts.capabilities }),
+      ...(opts.capabilities !== undefined && {
+        capabilities: opts.capabilities,
+      }),
     });
   });
 
@@ -468,9 +480,14 @@ export const makeFakeSelectel = () => {
     string,
     { id: string; address: string; portId: string | null; tag: string }
   >();
-  const calls: Array<{ method: FakeSelectelMethod; args: ReadonlyArray<unknown> }> =
-    [];
-  const failures = new Map<FakeSelectelMethod, { error: SelectelError; left: number }>();
+  const calls: Array<{
+    method: FakeSelectelMethod;
+    args: ReadonlyArray<unknown>;
+  }> = [];
+  const failures = new Map<
+    FakeSelectelMethod,
+    { error: SelectelError; left: number }
+  >();
   const state = {
     servers,
     volumes,
@@ -503,7 +520,11 @@ export const makeFakeSelectel = () => {
         catch: (e) =>
           e instanceof SelectelError
             ? e
-            : new SelectelError({ kind: "api", message: String(e), status: null }),
+            : new SelectelError({
+                kind: "api",
+                message: String(e),
+                status: null,
+              }),
       });
     });
 
@@ -522,7 +543,11 @@ export const makeFakeSelectel = () => {
       call("associateFloatingIp", [fipId, serverId], () => {
         const fip = fips.get(fipId);
         if (fip === undefined || !servers.has(serverId))
-          throw new SelectelError({ kind: "api", message: "нет IP или сервера", status: 404 });
+          throw new SelectelError({
+            kind: "api",
+            message: "нет IP или сервера",
+            status: 404,
+          });
         fip.portId = `port-${serverId}`;
       }),
     createServer: (request) =>
@@ -584,7 +609,11 @@ export const makeFakeSelectel = () => {
       call("tagVolume", [id, metadata], () => {
         const volume = volumes.get(id);
         if (volume === undefined)
-          throw new SelectelError({ kind: "api", message: "нет диска", status: 404 });
+          throw new SelectelError({
+            kind: "api",
+            message: "нет диска",
+            status: 404,
+          });
         volume.metadata = metadata;
       }),
     listVolumes: () => call("listVolumes", [], () => [...volumes.values()]),
@@ -612,7 +641,8 @@ export const makeFakeSelectel = () => {
       }),
     floatingIpQuota: () => call("floatingIpQuota", [], () => state.quota),
     ensureInfra: (tag) => call("ensureInfra", [tag], () => fakeInfra),
-    tokenExpiresAt: () => call("tokenExpiresAt", [], () => state.tokenExpiresAt),
+    tokenExpiresAt: () =>
+      call("tokenExpiresAt", [], () => state.tokenExpiresAt),
     consoleOutput: (id) =>
       call("consoleOutput", [id], () => servers.get(id)?.console ?? ""),
   };
@@ -621,7 +651,11 @@ export const makeFakeSelectel = () => {
     layer: Layer.succeed(Selectel, shape),
     state,
     /** Следующие `times` вызовов `method` падают ошибкой `error`. */
-    fail: (method: FakeSelectelMethod, error: SelectelError, times = Number.POSITIVE_INFINITY) => {
+    fail: (
+      method: FakeSelectelMethod,
+      error: SelectelError,
+      times = Number.POSITIVE_INFINITY,
+    ) => {
       failures.set(method, { error, left: times });
     },
     /** Снять все подменённые ошибки. */
@@ -629,14 +663,16 @@ export const makeFakeSelectel = () => {
     /** Статус сервера у Selectel (`ACTIVE`, `ERROR` с `fault` и т. п.). */
     setStatus: (id: string, status: string, fault: string | null = null) => {
       const server = servers.get(id);
-      if (server === undefined) throw new Error(`fake selectel: нет сервера ${id}`);
+      if (server === undefined)
+        throw new Error(`fake selectel: нет сервера ${id}`);
       server.status = status;
       server.fault = fault;
     },
     /** Текст консоли, который вернёт `consoleOutput`. */
     setConsole: (id: string, text: string) => {
       const server = servers.get(id);
-      if (server === undefined) throw new Error(`fake selectel: нет сервера ${id}`);
+      if (server === undefined)
+        throw new Error(`fake selectel: нет сервера ${id}`);
       server.console = text;
     },
     /** Вызовы метода `method` в порядке поступления (аргументы). */

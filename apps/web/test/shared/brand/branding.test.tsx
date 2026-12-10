@@ -55,14 +55,19 @@ describe("branding", () => {
     }
     expect(
       await Bun.file(
-        new URL("../../../src/assets/brand/apple-touch-icon.png", import.meta.url),
+        new URL(
+          "../../../src/assets/brand/apple-touch-icon.png",
+          import.meta.url,
+        ),
       ).exists(),
     ).toBe(true);
   });
 
   it("favicon is the GC cube, the same as the mark", async () => {
     const read = (f: string) =>
-      Bun.file(new URL(`../../../src/assets/brand/${f}`, import.meta.url)).text();
+      Bun.file(
+        new URL(`../../../src/assets/brand/${f}`, import.meta.url),
+      ).text();
     const favicon = await read("favicon.svg");
     const mark = await read("logo-mark.svg");
     expect(favicon).toBe(mark);

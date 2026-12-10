@@ -273,10 +273,15 @@ describe("FilterBar: магазин", () => {
     const { onChange } = renderBar({ hasEpicGames: true });
     const group = await screen.findByRole("group", { name: "Магазин" });
     expect(
-      within(group).getByRole("button", { name: "Все" }).getAttribute("aria-pressed"),
+      within(group)
+        .getByRole("button", { name: "Все" })
+        .getAttribute("aria-pressed"),
     ).toBe("true");
     fireEvent.click(within(group).getByRole("button", { name: "Epic Games" }));
-    expect(onChange).toHaveBeenCalledWith({ ...DEFAULT_FILTERS, store: "epic" });
+    expect(onChange).toHaveBeenCalledWith({
+      ...DEFAULT_FILTERS,
+      store: "epic",
+    });
   });
 
   it("ссылка ?store=epic без игр Epic: переключатель виден, «Все» сбрасывает", async () => {
@@ -285,7 +290,9 @@ describe("FilterBar: магазин", () => {
     });
     const group = await screen.findByRole("group", { name: "Магазин" });
     expect(
-      within(group).getByRole("button", { name: "Epic Games" }).getAttribute("aria-pressed"),
+      within(group)
+        .getByRole("button", { name: "Epic Games" })
+        .getAttribute("aria-pressed"),
     ).toBe("true");
     fireEvent.click(within(group).getByRole("button", { name: "Все" }));
     expect(onChange).toHaveBeenCalledWith(DEFAULT_FILTERS);

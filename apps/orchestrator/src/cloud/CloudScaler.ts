@@ -324,7 +324,12 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             }
             yield* db
               .update(cloudServers)
-              .set({ state: "ready", readyAt: now, consoleReadAt, consoleDoneAt })
+              .set({
+                state: "ready",
+                readyAt: now,
+                consoleReadAt,
+                consoleDoneAt,
+              })
               .where(eq(cloudServers.id, row.id));
             // Сервер поднялся — пауза и счёт ошибок подряд сбрасываются.
             ctx.status.createFailures = 0;
@@ -332,7 +337,8 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             ctx.status.error = null;
             ctx.status.errorKind = null;
             const bootSeconds = Math.round(
-              (now.getTime() - (row.activeAt ?? row.createdAt).getTime()) / 1000,
+              (now.getTime() - (row.activeAt ?? row.createdAt).getTime()) /
+                1000,
             );
             yield* Effect.logInfo("Cloud server ready", {
               name: row.name,
@@ -483,7 +489,8 @@ export const tick = (
     const body = Effect.gen(function* () {
       // 1. Доступ к Selectel и срок токена.
       const expiresAt = yield* selectel.tokenExpiresAt();
-      status.tokenExpiresAt = expiresAt === null ? null : expiresAt.toISOString();
+      status.tokenExpiresAt =
+        expiresAt === null ? null : expiresAt.toISOString();
 
       // 2. Однократная инфраструктура; без неё сервер не создать, но
       // удалять и доводить строки можно.

@@ -299,7 +299,8 @@ export const startTails = (
         })
         .pipe(
           Stream.filter(
-            (line) => after === undefined || compareDockerTs(line.at, after) > 0,
+            (line) =>
+              after === undefined || compareDockerTs(line.at, after) > 0,
           ),
           Stream.runForEach(pushContainerLine),
         );

@@ -31,7 +31,11 @@ url = "=2.5.8"
 # Те же версии, что у tao; `exception` — поймать NSInvalidArgumentException, а не упасть.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "=0.6.5", features = ["exception"] }
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "NSApplication",
+  "NSResponder",
+] }
 
 [dev-dependencies]
 # мок-рантайм Tauri: проверка ACL команд (какие страницы их зовут) без окна

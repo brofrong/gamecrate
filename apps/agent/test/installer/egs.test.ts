@@ -14,8 +14,22 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type AgentCommand, type AgentReport, epicInstallLoginReason } from "@cg/rpc";
-import { Context, Duration, Effect, Layer, Logger, Option, Queue, Redacted, References } from "effect";
+import {
+  type AgentCommand,
+  type AgentReport,
+  epicInstallLoginReason,
+} from "@cg/rpc";
+import {
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Logger,
+  Option,
+  Queue,
+  Redacted,
+  References,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { AgentConfig, type AgentConfigValues } from "../../src/config";
 import {
@@ -33,8 +47,15 @@ import {
 } from "../../src/egs/EgsGames";
 import { DiskSpaceError, FreeSpace } from "../../src/DiskSpace";
 import { TRASH_DIR } from "../../src/GameRemoval";
-import { Installer, type InstallerShape, installReasons } from "../../src/Installer";
-import { PrefixTemplates, type TemplateOutcome } from "../../src/PrefixTemplate";
+import {
+  Installer,
+  type InstallerShape,
+  installReasons,
+} from "../../src/Installer";
+import {
+  PrefixTemplates,
+  type TemplateOutcome,
+} from "../../src/PrefixTemplate";
 import { ProfileCommitter } from "../../src/profile/ProfileCommitter";
 import { ProfileStore } from "../../src/profile/ProfileStore";
 import { testConfig, unusedDocker } from "../fakes";
@@ -99,7 +120,8 @@ const makeFake = () => {
     start: (name) => Effect.sync(() => void state.calls.push(`start ${name}`)),
     stop: (name, timeoutSec) =>
       Effect.sync(() => void state.calls.push(`stop ${name} ${timeoutSec}`)),
-    remove: (name) => Effect.sync(() => void state.calls.push(`remove ${name}`)),
+    remove: (name) =>
+      Effect.sync(() => void state.calls.push(`remove ${name}`)),
     putArchive: (container, path, tar) =>
       Effect.sync(() => {
         state.calls.push(`putArchive ${container} ${path}`);
@@ -110,7 +132,11 @@ const makeFake = () => {
         state.calls.push(`logs ${name}`);
         if (state.gone)
           return Effect.fail(
-            new DockerError({ operation: "logs", status: 404, message: "no such container" }),
+            new DockerError({
+              operation: "logs",
+              status: 404,
+              message: "no such container",
+            }),
           );
         return Effect.succeed(state.log);
       }),
@@ -119,7 +145,11 @@ const makeFake = () => {
         state.calls.push(`exec ${name} ${cmd.join(" ")}`);
         if (state.gone)
           return Effect.fail(
-            new DockerError({ operation: "exec", status: 409, message: "container is not running" }),
+            new DockerError({
+              operation: "exec",
+              status: 409,
+              message: "container is not running",
+            }),
           );
         return Effect.succeed({ exitCode: 0, stdout: "" });
       }),
@@ -130,7 +160,9 @@ const makeFake = () => {
           state.log += state.revealOnInspect;
           state.revealOnInspect = undefined;
         }
-        return state.gone ? undefined : { name, labels: {}, running: state.running };
+        return state.gone
+          ? undefined
+          : { name, labels: {}, running: state.running };
       }),
     wait: (name) =>
       Effect.sync(() => {
@@ -190,7 +222,9 @@ const run = (
     );
     const installer = Context.get(context, Installer);
     const drain = Queue.clear(installer.reports).pipe(
-      Effect.map((reports) => reports.filter((report) => report._tag !== "InstallStage")),
+      Effect.map((reports) =>
+        reports.filter((report) => report._tag !== "InstallStage"),
+      ),
     );
     const tick = (duration: Duration.Input) =>
       Effect.gen(function* () {
@@ -214,7 +248,11 @@ const run = (
       (effect) => {
         const logs = options.logs;
         if (logs === undefined)
-          return Effect.provideService(effect, References.MinimumLogLevel, "None");
+          return Effect.provideService(
+            effect,
+            References.MinimumLogLevel,
+            "None",
+          );
         const capture = Logger.make(({ logLevel, message }) => {
           logs.push({ level: logLevel, text: Bun.inspect(message) });
         });
@@ -223,7 +261,11 @@ const run = (
           Effect.provideService(References.MinimumLogLevel, "All"),
         );
       },
-      Effect.ensuring(Effect.sync(() => rmSync(fake.state.root, { recursive: true, force: true }))),
+      Effect.ensuring(
+        Effect.sync(() =>
+          rmSync(fake.state.root, { recursive: true, force: true }),
+        ),
+      ),
     ),
   );
 };
@@ -238,7 +280,11 @@ const install: InstallGame = {
   profile: null,
   steamLogin: null,
   steamLoginTimeoutSeconds: 90,
-  egs: { appName: "Hazelnut", exchangeCode: Redacted.make("EXCH-SECRET"), update: false },
+  egs: {
+    appName: "Hazelnut",
+    exchangeCode: Redacted.make("EXCH-SECRET"),
+    update: false,
+  },
 };
 
 const failed = (reason: string, jobId = "j1"): AgentReport => ({
@@ -270,7 +316,10 @@ describe("parseLegendaryLine", () => {
       parseLegendaryLine(
         "[cli] INFO: Download size: 812.33 MiB (Compression savings: 45.1%)",
       ),
-    ).toEqual({ _tag: "Size", downloadBytes: Math.round(812.33 * 1024 * 1024) });
+    ).toEqual({
+      _tag: "Size",
+      downloadBytes: Math.round(812.33 * 1024 * 1024),
+    });
     expect(parseLegendaryLine("Download size: 1.00 GiB")).toEqual({
       _tag: "Size",
       downloadBytes: 1024 * 1024 * 1024,
@@ -281,45 +330,84 @@ describe("parseLegendaryLine", () => {
     });
     // Прогресс — дефис, не `=` (тот у строки `Progress:`, которая агенту не нужна).
     expect(
-      parseLegendaryLine("[DLManager] INFO:  - Downloaded: 22.73 MiB, Written: 40.01 MiB"),
-    ).toEqual({ _tag: "Progress", downloadedBytes: Math.round(22.73 * 1024 * 1024) });
+      parseLegendaryLine(
+        "[DLManager] INFO:  - Downloaded: 22.73 MiB, Written: 40.01 MiB",
+      ),
+    ).toEqual({
+      _tag: "Progress",
+      downloadedBytes: Math.round(22.73 * 1024 * 1024),
+    });
     expect(
       parseLegendaryLine(
         "[DLManager] INFO: = Progress: 12.34% (100/810), Running for 00:01:02, ETA: 00:07:10",
       ),
     ).toBeUndefined();
     // Свои маркеры скрипта — в stdout, без префикса логгера.
-    expect(parseLegendaryLine("CG-EGS-DONE version=1.0.3 size=104857600")).toEqual({
+    expect(
+      parseLegendaryLine("CG-EGS-DONE version=1.0.3 size=104857600"),
+    ).toEqual({
       _tag: "Done",
       version: "1.0.3",
       sizeBytes: 104857600,
     });
-    expect(parseLegendaryLine("CG-EGS-LOGIN-FAILED")).toEqual({ _tag: "LoginFailed" });
-    expect(parseLegendaryLine("[cli] some unrelated Legendary log line")).toBeUndefined();
+    expect(parseLegendaryLine("CG-EGS-LOGIN-FAILED")).toEqual({
+      _tag: "LoginFailed",
+    });
+    expect(
+      parseLegendaryLine("[cli] some unrelated Legendary log line"),
+    ).toBeUndefined();
     expect(parseLegendaryLine("")).toBeUndefined();
   });
 });
 
 describe("egsInstallSpec", () => {
   it("has no GPU, 2 GiB shm, legendary tmpfs and no exchange code in env", () => {
-    const config = testConfig({ installScratchDir: Option.some("/raid/install") });
-    const spec = egsInstallSpec(config, { jobId: "j1", appId: 42, appName: "Hazelnut", update: false });
+    const config = testConfig({
+      installScratchDir: Option.some("/raid/install"),
+    });
+    const spec = egsInstallSpec(config, {
+      jobId: "j1",
+      appId: 42,
+      appName: "Hazelnut",
+      update: false,
+    });
     expect(spec.gpus).toBe(false);
     expect(spec.shmSizeBytes).toBe(2 * 1024 * 1024 * 1024);
     expect(spec.tmpfs["/run/cg-legendary"]).toBe("mode=0700,uid=1000,size=64m");
-    expect(spec.env).toEqual({ CG_EGS_APP: "Hazelnut", CG_EGS_MODE: "install" });
+    expect(spec.env).toEqual({
+      CG_EGS_APP: "Hazelnut",
+      CG_EGS_MODE: "install",
+    });
     expect(JSON.stringify(spec)).not.toContain("EXCH");
     expect(spec.labels).toEqual({ "cg.install": "j1", "cg.app": "42" });
     expect(spec.name).toBe("cg-i-j1");
   });
 
   it("binds the install scratch dir for a fresh install and the game dir for an update", () => {
-    const config = testConfig({ installScratchDir: Option.some("/raid/install"), libraryDir: "/raid/lib" });
-    const fresh = egsInstallSpec(config, { jobId: "j1", appId: 42, appName: "Hazelnut", update: false });
+    const config = testConfig({
+      installScratchDir: Option.some("/raid/install"),
+      libraryDir: "/raid/lib",
+    });
+    const fresh = egsInstallSpec(config, {
+      jobId: "j1",
+      appId: 42,
+      appName: "Hazelnut",
+      update: false,
+    });
     expect(fresh.binds).toEqual(["/raid/install/egs-j1:/install"]);
-    const update = egsInstallSpec(config, { jobId: "j2", appId: 42, appName: "Hazelnut", update: true });
-    expect(update.binds).toEqual(["/raid/lib/steamapps/egs/Hazelnut:/install/Hazelnut"]);
-    expect(update.env).toEqual({ CG_EGS_APP: "Hazelnut", CG_EGS_MODE: "update" });
+    const update = egsInstallSpec(config, {
+      jobId: "j2",
+      appId: 42,
+      appName: "Hazelnut",
+      update: true,
+    });
+    expect(update.binds).toEqual([
+      "/raid/lib/steamapps/egs/Hazelnut:/install/Hazelnut",
+    ]);
+    expect(update.env).toEqual({
+      CG_EGS_APP: "Hazelnut",
+      CG_EGS_MODE: "update",
+    });
   });
 });
 
@@ -348,7 +436,12 @@ describe("Installer install (EGS)", () => {
         const { container, path, tar } = h.fake.state.put[0]!;
         expect(container).toBe("cg-i-j1");
         expect(path).toBe(EGS_CODE_DIR);
-        expect(decodeTarEntry(tar)).toEqual({ name: EGS_CODE_FILE, mode: 0o400, uid: 1000, gid: 1000 });
+        expect(decodeTarEntry(tar)).toEqual({
+          name: EGS_CODE_FILE,
+          mode: 0o400,
+          uid: 1000,
+          gid: 1000,
+        });
       }),
     ));
 
@@ -357,10 +450,12 @@ describe("Installer install (EGS)", () => {
       Effect.gen(function* () {
         yield* h.installer.install(install);
         yield* h.tick("0 seconds");
-        h.fake.state.log = "[cli] INFO: Download size: 100.00 MiB (Compression savings: 45.1%)\n";
+        h.fake.state.log =
+          "[cli] INFO: Download size: 100.00 MiB (Compression savings: 45.1%)\n";
         yield* h.tick("2 seconds");
         expect(yield* h.drain).toEqual([]);
-        h.fake.state.log += "[DLManager] INFO:  - Downloaded: 50.00 MiB, Written: 50.00 MiB\n";
+        h.fake.state.log +=
+          "[DLManager] INFO:  - Downloaded: 50.00 MiB, Written: 50.00 MiB\n";
         yield* h.tick("2 seconds");
         expect(yield* h.drain).toEqual([
           {
@@ -371,7 +466,11 @@ describe("Installer install (EGS)", () => {
           },
         ]);
         // Файл игры, который должен оказаться в библиотеке после переноса.
-        const scratchApp = join(h.fake.state.installScratch, "egs-j1", "Hazelnut");
+        const scratchApp = join(
+          h.fake.state.installScratch,
+          "egs-j1",
+          "Hazelnut",
+        );
         mkdirSync(scratchApp, { recursive: true });
         writeFileSync(join(scratchApp, "game.bin"), "game");
         h.fake.state.log += "CG-EGS-DONE version=1.0.3 size=104857600\n";
@@ -380,14 +479,25 @@ describe("Installer install (EGS)", () => {
         h.fake.state.running = false;
         yield* h.tick("2 seconds");
         expect(yield* awaitReports(h, 1)).toEqual([
-          { _tag: "InstallFinished", jobId: "j1", sizeBytes: 104857600, buildId: "1.0.3" },
+          {
+            _tag: "InstallFinished",
+            jobId: "j1",
+            sizeBytes: 104857600,
+            buildId: "1.0.3",
+          },
         ]);
         expect(h.installer.running()).toEqual([]);
         const config = testConfig({ libraryDir: h.fake.state.library });
         const gameDir = egsGameDir(config, "Hazelnut");
         expect(existsSync(join(gameDir, "game.bin"))).toBe(true);
-        const appFile = JSON.parse(readFileSync(join(gameDir, ".cg-egs/app.json"), "utf8"));
-        expect(appFile).toEqual({ appId: 42, appName: "Hazelnut", version: "1.0.3" });
+        const appFile = JSON.parse(
+          readFileSync(join(gameDir, ".cg-egs/app.json"), "utf8"),
+        );
+        expect(appFile).toEqual({
+          appId: 42,
+          appName: "Hazelnut",
+          version: "1.0.3",
+        });
         // Scratch убирается уже после отчёта `InstallFinished`, поэтому ждём, а не проверяем сразу.
         const scratch = join(h.fake.state.installScratch, "egs-j1");
         for (let i = 0; i < 400 && existsSync(scratch); i++) {
@@ -406,20 +516,31 @@ describe("Installer install (EGS)", () => {
         writeFileSync(join(target, "old.bin"), "old");
         yield* h.installer.install(install);
         yield* h.tick("0 seconds");
-        const scratchApp = join(h.fake.state.installScratch, "egs-j1", "Hazelnut");
+        const scratchApp = join(
+          h.fake.state.installScratch,
+          "egs-j1",
+          "Hazelnut",
+        );
         mkdirSync(scratchApp, { recursive: true });
         writeFileSync(join(scratchApp, "game.bin"), "game");
         h.fake.state.log = "CG-EGS-DONE version=1.0.3 size=104857600\n";
         h.fake.state.running = false;
         yield* h.tick("2 seconds");
         expect(yield* awaitReports(h, 1)).toEqual([
-          { _tag: "InstallFinished", jobId: "j1", sizeBytes: 104857600, buildId: "1.0.3" },
+          {
+            _tag: "InstallFinished",
+            jobId: "j1",
+            sizeBytes: 104857600,
+            buildId: "1.0.3",
+          },
         ]);
         expect(existsSync(join(target, "game.bin"))).toBe(true);
         expect(existsSync(join(target, "old.bin"))).toBe(false);
         // Корзина — `<libraryDir>/.trash` (не `steamapps/.trash`), и очищена
         // после переноса, а не просто получила вторую копию.
-        expect(existsSync(join(h.fake.state.library, "steamapps", TRASH_DIR))).toBe(false);
+        expect(
+          existsSync(join(h.fake.state.library, "steamapps", TRASH_DIR)),
+        ).toBe(false);
         const trash = join(h.fake.state.library, TRASH_DIR);
         expect(existsSync(trash) ? readdirSync(trash) : []).toEqual([]);
       }),
@@ -430,16 +551,26 @@ describe("Installer install (EGS)", () => {
       Effect.gen(function* () {
         yield* h.installer.install(install);
         yield* h.tick("0 seconds");
-        const scratchApp = join(h.fake.state.installScratch, "egs-j1", "Hazelnut");
+        const scratchApp = join(
+          h.fake.state.installScratch,
+          "egs-j1",
+          "Hazelnut",
+        );
         mkdirSync(scratchApp, { recursive: true });
         writeFileSync(join(scratchApp, "game.bin"), "game");
         // Гонка logs/inspect: контейнер уже не работает, но лог ещё пуст —
         // маркер появится только при повторном чтении после `inspect`.
         h.fake.state.running = false;
-        h.fake.state.revealOnInspect = "CG-EGS-DONE version=1.0.3 size=104857600\n";
+        h.fake.state.revealOnInspect =
+          "CG-EGS-DONE version=1.0.3 size=104857600\n";
         yield* h.tick("2 seconds");
         expect(yield* awaitReports(h, 1)).toEqual([
-          { _tag: "InstallFinished", jobId: "j1", sizeBytes: 104857600, buildId: "1.0.3" },
+          {
+            _tag: "InstallFinished",
+            jobId: "j1",
+            sizeBytes: 104857600,
+            buildId: "1.0.3",
+          },
         ]);
       }),
     ));
@@ -454,7 +585,12 @@ describe("Installer install (EGS)", () => {
           "[DLManager] INFO:  - Downloaded: 10.00 MiB, Written: 10.00 MiB\n";
         yield* h.tick("2 seconds");
         expect(yield* h.drain).toEqual([
-          { _tag: "InstallProgress", jobId: "j1", bytesDownloaded: Math.round(10 * 1024 * 1024), bytesTotal: Math.round(100 * 1024 * 1024) },
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: Math.round(10 * 1024 * 1024),
+            bytesTotal: Math.round(100 * 1024 * 1024),
+          },
         ]);
         // 5 минут без роста — один `exec pkill`.
         yield* h.tick("5 minutes");
@@ -463,7 +599,9 @@ describe("Installer install (EGS)", () => {
         ]);
         // Окно начинается заново: ещё 5 минут без роста — вторая попытка.
         yield* h.tick("5 minutes");
-        expect(h.fake.state.calls.filter((c) => c.includes("pkill"))).toHaveLength(2);
+        expect(
+          h.fake.state.calls.filter((c) => c.includes("pkill")),
+        ).toHaveLength(2);
       }),
     ));
 
@@ -478,7 +616,9 @@ describe("Installer install (EGS)", () => {
         h.fake.state.running = false;
         h.fake.state.exitCode = 3;
         yield* h.tick("2 seconds");
-        expect(yield* awaitReports(h, 1)).toEqual([failed(epicInstallLoginReason)]);
+        expect(yield* awaitReports(h, 1)).toEqual([
+          failed(epicInstallLoginReason),
+        ]);
       }),
     ));
 
@@ -490,7 +630,9 @@ describe("Installer install (EGS)", () => {
         h.fake.state.running = false;
         h.fake.state.exitCode = 1;
         yield* h.tick("2 seconds");
-        expect(yield* awaitReports(h, 1)).toEqual([failed(installReasons.egsFailed)]);
+        expect(yield* awaitReports(h, 1)).toEqual([
+          failed(installReasons.egsFailed),
+        ]);
       }),
     ));
 
@@ -502,7 +644,9 @@ describe("Installer install (EGS)", () => {
         h.fake.state.running = false;
         h.fake.state.exitCode = 0;
         yield* h.tick("2 seconds");
-        expect(yield* awaitReports(h, 1)).toEqual([failed(installReasons.egsFailed)]);
+        expect(yield* awaitReports(h, 1)).toEqual([
+          failed(installReasons.egsFailed),
+        ]);
       }),
     ));
 
@@ -515,11 +659,18 @@ describe("Installer install (EGS)", () => {
           yield* h.tick("0 seconds");
           h.fake.state.log = "CG-EGS-DONE version=1.0.3 size=10\n";
           h.fake.state.running = false;
-          const scratchApp = join(h.fake.state.installScratch, "egs-j1", "Hazelnut");
+          const scratchApp = join(
+            h.fake.state.installScratch,
+            "egs-j1",
+            "Hazelnut",
+          );
           mkdirSync(scratchApp, { recursive: true });
           yield* h.tick("2 seconds");
-          expect(logs.some((line) => line.text.includes("EXCH-SECRET"))).toBe(false);
-          for (const call of h.fake.state.calls) expect(call).not.toContain("EXCH-SECRET");
+          expect(logs.some((line) => line.text.includes("EXCH-SECRET"))).toBe(
+            false,
+          );
+          for (const call of h.fake.state.calls)
+            expect(call).not.toContain("EXCH-SECRET");
         }),
       { logs },
     );
@@ -535,9 +686,14 @@ describe("Installer install (EGS)", () => {
           h.fake.state.running = false;
           h.fake.state.exitCode = 1;
           yield* h.tick("2 seconds");
-          expect(yield* awaitReports(h, 1)).toEqual([failed(installReasons.egsFailed)]);
-          expect(logs.some((line) => line.text.includes("EXCH-SECRET"))).toBe(false);
-          for (const call of h.fake.state.calls) expect(call).not.toContain("EXCH-SECRET");
+          expect(yield* awaitReports(h, 1)).toEqual([
+            failed(installReasons.egsFailed),
+          ]);
+          expect(logs.some((line) => line.text.includes("EXCH-SECRET"))).toBe(
+            false,
+          );
+          for (const call of h.fake.state.calls)
+            expect(call).not.toContain("EXCH-SECRET");
         }),
       { logs },
     );
@@ -548,7 +704,11 @@ describe("Installer install (EGS) — update", () => {
   const updateInstall: InstallGame = {
     ...install,
     jobId: "j2",
-    egs: { appName: "Hazelnut", exchangeCode: Redacted.make("EXCH-SECRET"), update: true },
+    egs: {
+      appName: "Hazelnut",
+      exchangeCode: Redacted.make("EXCH-SECRET"),
+      update: true,
+    },
   };
 
   const seedInstalled = (h: Harness) => {
@@ -568,7 +728,9 @@ describe("Installer install (EGS) — update", () => {
       Effect.gen(function* () {
         yield* h.installer.install(updateInstall);
         yield* h.tick("0 seconds");
-        expect(yield* h.drain).toEqual([failed(installReasons.egsGameMissing, "j2")]);
+        expect(yield* h.drain).toEqual([
+          failed(installReasons.egsGameMissing, "j2"),
+        ]);
         expect(h.fake.state.calls).toEqual([]);
       }),
     ));
@@ -583,13 +745,26 @@ describe("Installer install (EGS) — update", () => {
         h.fake.state.running = false;
         yield* h.tick("2 seconds");
         expect(yield* awaitReports(h, 1)).toEqual([
-          { _tag: "InstallFinished", jobId: "j2", sizeBytes: 104857600, buildId: "1.0.3" },
+          {
+            _tag: "InstallFinished",
+            jobId: "j2",
+            sizeBytes: 104857600,
+            buildId: "1.0.3",
+          },
         ]);
-        const appFile = JSON.parse(readFileSync(join(dir, ".cg-egs", "app.json"), "utf8"));
-        expect(appFile).toEqual({ appId: 42, appName: "Hazelnut", version: "1.0.3" });
+        const appFile = JSON.parse(
+          readFileSync(join(dir, ".cg-egs", "app.json"), "utf8"),
+        );
+        expect(appFile).toEqual({
+          appId: 42,
+          appName: "Hazelnut",
+          version: "1.0.3",
+        });
         // Игра не переносилась — тот же каталог, то же содержимое.
         expect(readFileSync(join(dir, "game.bin"), "utf8")).toBe("game-v1");
-        expect(existsSync(join(h.fake.state.installScratch, "egs-j2"))).toBe(false);
+        expect(existsSync(join(h.fake.state.installScratch, "egs-j2"))).toBe(
+          false,
+        );
       }),
     ));
 
@@ -602,19 +777,33 @@ describe("Installer install (EGS) — update", () => {
         h.fake.state.running = false;
         h.fake.state.exitCode = 1;
         yield* h.tick("2 seconds");
-        expect(yield* awaitReports(h, 1)).toEqual([failed(installReasons.egsFailed, "j2")]);
+        expect(yield* awaitReports(h, 1)).toEqual([
+          failed(installReasons.egsFailed, "j2"),
+        ]);
         expect(readFileSync(join(dir, "game.bin"), "utf8")).toBe("game-v1");
-        const appFile = JSON.parse(readFileSync(join(dir, ".cg-egs", "app.json"), "utf8"));
-        expect(appFile).toEqual({ appId: 42, appName: "Hazelnut", version: "1.0.0" });
+        const appFile = JSON.parse(
+          readFileSync(join(dir, ".cg-egs", "app.json"), "utf8"),
+        );
+        expect(appFile).toEqual({
+          appId: 42,
+          appName: "Hazelnut",
+          version: "1.0.0",
+        });
       }),
     ));
 });
 
 describe("Installer DeleteGame (EGS)", () => {
   const seedEgsGame = (fake: Fake, appId: number, appName: string) => {
-    const dir = egsGameDir(testConfig({ libraryDir: fake.state.library }), appName);
+    const dir = egsGameDir(
+      testConfig({ libraryDir: fake.state.library }),
+      appName,
+    );
     mkdirSync(join(dir, ".cg-egs"), { recursive: true });
-    writeFileSync(join(dir, ".cg-egs", "app.json"), JSON.stringify({ appId, appName, version: "1.0.0" }));
+    writeFileSync(
+      join(dir, ".cg-egs", "app.json"),
+      JSON.stringify({ appId, appName, version: "1.0.0" }),
+    );
     writeFileSync(join(dir, "game.bin"), "game");
     return dir;
   };
@@ -623,16 +812,25 @@ describe("Installer DeleteGame (EGS)", () => {
     run((h) =>
       Effect.gen(function* () {
         const dir = seedEgsGame(h.fake, 42, "Hazelnut");
-        const compat = join(h.fake.state.library, "steamapps", "compatdata", "42");
+        const compat = join(
+          h.fake.state.library,
+          "steamapps",
+          "compatdata",
+          "42",
+        );
         mkdirSync(compat, { recursive: true });
         writeFileSync(join(compat, "pfx.marker"), "x");
         yield* h.installer.deleteGame(42);
-        expect(yield* awaitReports(h, 1)).toEqual([{ _tag: "GameDeleted", appId: 42 }]);
+        expect(yield* awaitReports(h, 1)).toEqual([
+          { _tag: "GameDeleted", appId: 42 },
+        ]);
         expect(existsSync(dir)).toBe(false);
         expect(existsSync(compat)).toBe(false);
         // Игры уже нет — идемпотентно.
         yield* h.installer.deleteGame(42);
-        expect(yield* awaitReports(h, 1)).toEqual([{ _tag: "GameDeleted", appId: 42 }]);
+        expect(yield* awaitReports(h, 1)).toEqual([
+          { _tag: "GameDeleted", appId: 42 },
+        ]);
       }),
     ));
 });

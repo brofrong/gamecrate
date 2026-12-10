@@ -72,13 +72,16 @@ const edges = walk(SRC)
 
 const featureOf = (path: string) =>
   path.startsWith("features/") ? (path.split("/")[1] ?? null) : null;
-const isEntry = (path: string) => /^features\/[^/]+\/(index|rpc)\.tsx?$/.test(path);
+const isEntry = (path: string) =>
+  /^features\/[^/]+\/(index|rpc)\.tsx?$/.test(path);
 const show = (e: { from: string; to: string }) => `${e.from} -> ${e.to}`;
 
 describe("правило импортов веба", () => {
   it("находит исходники и импорты", () => {
     expect(edges.length).toBeGreaterThan(500);
-    expect(new Set(edges.map((e) => featureOf(e.from))).size).toBeGreaterThan(8);
+    expect(new Set(edges.map((e) => featureOf(e.from))).size).toBeGreaterThan(
+      8,
+    );
   });
 
   it("видит импорты после `/*` в строчном комментарии", () => {
@@ -92,8 +95,7 @@ describe("правило импортов веба", () => {
   it("shared/ и brands/ не импортируют фичи и маршруты", () => {
     const bad = edges.filter(
       (e) =>
-        /^(shared|brands)\//.test(e.from) &&
-        /^(features|routes)\//.test(e.to),
+        /^(shared|brands)\//.test(e.from) && /^(features|routes)\//.test(e.to),
     );
     expect(bad.map(show)).toEqual([]);
   });
@@ -101,9 +103,7 @@ describe("правило импортов веба", () => {
   it("фичу снаружи (из других фич и маршрутов) берут только через index.ts или rpc.ts", () => {
     const bad = edges.filter((e) => {
       const target = featureOf(e.to);
-      return (
-        target !== null && featureOf(e.from) !== target && !isEntry(e.to)
-      );
+      return target !== null && featureOf(e.from) !== target && !isEntry(e.to);
     });
     expect(bad.map(show)).toEqual([]);
   });

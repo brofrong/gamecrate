@@ -1,10 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Redacted, Schema } from "effect";
-import {
-  AgentCommand,
-  type EgsLaunch,
-  type EgsInstall,
-} from "../src/agent";
+import { AgentCommand, type EgsLaunch, type EgsInstall } from "../src/agent";
 import {
   EGS_APP_ID_MAX,
   EGS_APP_ID_MIN,

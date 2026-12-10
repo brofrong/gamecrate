@@ -23,12 +23,8 @@ import {
 import { Player } from "../../../src/features/session/Player";
 import { afterBreak } from "../../../src/features/session/SessionControls";
 import type { ShareController } from "../../../src/features/share/useShare";
-import type {
-  SelkiesBridge,
-} from "../../../src/features/session/selkiesBridge";
-import type {
-  StreamSettingsControl,
-} from "../../../src/features/session/useStreamSettings";
+import type { SelkiesBridge } from "../../../src/features/session/selkiesBridge";
+import type { StreamSettingsControl } from "../../../src/features/session/useStreamSettings";
 
 const sessionId = "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b";
 

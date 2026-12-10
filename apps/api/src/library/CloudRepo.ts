@@ -51,12 +51,7 @@ export const cloudStatuses = (
         stage: installJobs.stage,
       })
       .from(installJobs)
-      .where(
-        and(
-          inArray(installJobs.appId, ids),
-          isActiveInstallJob,
-        ),
-      );
+      .where(and(inArray(installJobs.appId, ids), isActiveInstallJob));
     for (const row of active)
       if (!status.has(row.appId))
         status.set(row.appId, {

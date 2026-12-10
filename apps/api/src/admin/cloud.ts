@@ -87,7 +87,10 @@ const cloudSpend = (
       .where(
         and(
           lt(cloudServers.createdAt, monthTo),
-          or(isNull(cloudServers.deletedAt), gte(cloudServers.deletedAt, monthFrom)),
+          or(
+            isNull(cloudServers.deletedAt),
+            gte(cloudServers.deletedAt, monthFrom),
+          ),
         ),
       );
 

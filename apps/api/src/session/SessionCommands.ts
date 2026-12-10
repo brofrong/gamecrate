@@ -82,8 +82,7 @@ export const startSession = (
     if (active !== undefined) return yield* toView(active);
     if (isEgsAppId(appId)) {
       const reason = yield* EgsRepo.unavailableReason(appId, userId);
-      if (reason !== null)
-        return { _tag: "EpicUnavailable", reason } as const;
+      if (reason !== null) return { _tag: "EpicUnavailable", reason } as const;
     }
     if (!(yield* ownsGame(userId, appId))) return "NotOwned" as const;
     const db = yield* Db;

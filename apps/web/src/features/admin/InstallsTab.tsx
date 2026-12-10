@@ -18,12 +18,7 @@ import {
 } from "@/shared/ui/alert-dialog";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Skeleton } from "@/shared/ui/skeleton";
 import {
   formatShortDate,
@@ -90,9 +85,7 @@ function ActiveTable({
             <tr key={install.id} className="border-t">
               <td className={td}>{install.gameName}</td>
               <td className={td}>{install.userName}</td>
-              <td
-                className={cn(td, "whitespace-nowrap text-muted-foreground")}
-              >
+              <td className={cn(td, "whitespace-nowrap text-muted-foreground")}>
                 {install.workerId ?? "—"}
               </td>
               <td className={td}>
@@ -142,11 +135,7 @@ function Outcome({ install }: { install: AdminInstall }) {
   );
 }
 
-function RecentTable({
-  installs,
-}: {
-  installs: ReadonlyArray<AdminInstall>;
-}) {
+function RecentTable({ installs }: { installs: ReadonlyArray<AdminInstall> }) {
   const th = "px-2 py-1.5 text-left font-medium";
   const td = "px-2 py-2";
   return (
@@ -169,9 +158,7 @@ function RecentTable({
               <td className={td}>
                 <Outcome install={install} />
               </td>
-              <td
-                className={cn(td, "whitespace-nowrap text-muted-foreground")}
-              >
+              <td className={cn(td, "whitespace-nowrap text-muted-foreground")}>
                 {formatShortDate(install.updatedAt)}
               </td>
               <td className={td}>
@@ -235,10 +222,7 @@ export function InstallsTab() {
                     Сейчас ничего не ставится
                   </p>
                 ) : (
-                  <ActiveTable
-                    installs={value.active}
-                    onCancel={setToCancel}
-                  />
+                  <ActiveTable installs={value.active} onCancel={setToCancel} />
                 )}
               </CardContent>
             </Card>

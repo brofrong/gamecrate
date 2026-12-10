@@ -389,7 +389,12 @@ describe("GamesTab", () => {
     const [row1, row2] = (await screen.findAllByText("Dup Game")).map((el) =>
       el.closest("tr"),
     );
-    if (row1 === null || row1 === undefined || row2 === null || row2 === undefined) {
+    if (
+      row1 === null ||
+      row1 === undefined ||
+      row2 === null ||
+      row2 === undefined
+    ) {
       throw new Error("row not found");
     }
 
@@ -399,7 +404,9 @@ describe("GamesTab", () => {
     expect(row2.getAttribute("aria-expanded")).toBe("false");
     // Панель требований открылась ровно один раз (под строкой w1), а не под обеими.
     expect(
-      screen.getAllByText("нет данных, запускается только на самом сильном классе"),
+      screen.getAllByText(
+        "нет данных, запускается только на самом сильном классе",
+      ),
     ).toHaveLength(1);
   });
 
@@ -635,9 +642,7 @@ describe("GamesTab EGS games section", () => {
       name: "Сохранить",
     }) as HTMLButtonElement;
     expect(saveButton.disabled).toBe(true);
-    expect(
-      within(row).getByText(/Укажите причину/),
-    ).toBeTruthy();
+    expect(within(row).getByText(/Укажите причину/)).toBeTruthy();
 
     const callsBefore = setEgsBlockedCalls.length;
     fireEvent.click(saveButton);
@@ -660,7 +665,9 @@ describe("GamesTab EGS games section", () => {
     const reasonInput = within(row).getByLabelText(
       "Причина блокировки",
     ) as HTMLInputElement;
-    fireEvent.change(reasonInput, { target: { value: "  не работает мышь  " } });
+    fireEvent.change(reasonInput, {
+      target: { value: "  не работает мышь  " },
+    });
 
     const saveButton = within(row).getByRole("button", {
       name: "Сохранить",
@@ -684,9 +691,7 @@ describe("GamesTab EGS games section", () => {
     });
     renderGames({ games: [], service: null, egs: [game] });
 
-    const row = (await screen.findByText("Already Blocked Game")).closest(
-      "tr",
-    );
+    const row = (await screen.findByText("Already Blocked Game")).closest("tr");
     if (row === null) throw new Error("row not found");
 
     const switchEl = within(row).getByRole("switch", {

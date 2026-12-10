@@ -136,7 +136,7 @@ export function GameHero({
   // угадать Steam CDN нельзя, appId искусственный, и запасной `header.jpg` тоже нет.
   const egsHero =
     game.egs !== undefined
-      ? game.egs.heroUrl ?? (game.coverUrl === "" ? null : game.coverUrl)
+      ? (game.egs.heroUrl ?? (game.coverUrl === "" ? null : game.coverUrl))
       : null;
   const steamHero = heroUrl(game.appId);
 

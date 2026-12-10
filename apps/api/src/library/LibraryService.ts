@@ -151,18 +151,16 @@ const egsLibraryEntries = (userId: string) =>
     const appIds = rows.map((row) => row.appId);
     const cloud = yield* CloudRepo.cloudStatuses(appIds);
     const lastPlayed = yield* CloudRepo.lastPlayedAt(userId, appIds);
-    return rows.map(
-      (row): LibraryEntry => ({
-        appId: row.appId,
-        name: row.name,
-        playtimeMinutes: row.playtimeMinutes,
-        protonTier: "pending",
-        coverUrl: row.coverUrl ?? "",
-        cloud: CloudRepo.cloudStatusOf(cloud, row.appId),
-        lastPlayedAt: lastPlayed.get(row.appId) ?? null,
-        ...(row.notRunnable !== null ? { notRunnable: row.notRunnable } : {}),
-      }),
-    );
+    return rows.map((row): LibraryEntry => ({
+      appId: row.appId,
+      name: row.name,
+      playtimeMinutes: row.playtimeMinutes,
+      protonTier: "pending",
+      coverUrl: row.coverUrl ?? "",
+      cloud: CloudRepo.cloudStatusOf(cloud, row.appId),
+      lastPlayedAt: lastPlayed.get(row.appId) ?? null,
+      ...(row.notRunnable !== null ? { notRunnable: row.notRunnable } : {}),
+    }));
   });
 
 /**

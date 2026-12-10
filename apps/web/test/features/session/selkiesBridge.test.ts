@@ -19,14 +19,18 @@ function fakeContentWindow() {
   const listeners = new Map<string, Set<(event: unknown) => void>>();
   return {
     postMessage: mock((_message: unknown, _targetOrigin: string) => {}),
-    addEventListener: mock((type: string, listener: (event: unknown) => void) => {
-      const set = listeners.get(type) ?? new Set();
-      set.add(listener);
-      listeners.set(type, set);
-    }),
-    removeEventListener: mock((type: string, listener: (event: unknown) => void) => {
-      listeners.get(type)?.delete(listener);
-    }),
+    addEventListener: mock(
+      (type: string, listener: (event: unknown) => void) => {
+        const set = listeners.get(type) ?? new Set();
+        set.add(listener);
+        listeners.set(type, set);
+      },
+    ),
+    removeEventListener: mock(
+      (type: string, listener: (event: unknown) => void) => {
+        listeners.get(type)?.delete(listener);
+      },
+    ),
     fire: (type: string, event: unknown) => {
       for (const listener of listeners.get(type) ?? []) listener(event);
     },
@@ -101,8 +105,14 @@ describe("settingsMessages", () => {
       }
     }
 
-    const prev: StreamSettings = { ...defaultStreamSettings, resolution: "720p" };
-    const next: StreamSettings = { ...defaultStreamSettings, resolution: "1440p" };
+    const prev: StreamSettings = {
+      ...defaultStreamSettings,
+      resolution: "720p",
+    };
+    const next: StreamSettings = {
+      ...defaultStreamSettings,
+      resolution: "1440p",
+    };
     expect(changedSettingsMessages(prev, next, noCap)).toEqual([]);
   });
 });
@@ -154,15 +164,16 @@ describe("changedSettingsMessages", () => {
     ).toEqual([]);
 
     // Та же пара настроек, но ниже потолка тарифа — он один давит оба, разницы нет.
-    expect(
-      changedSettingsMessages(prevBitrate, nextBitrate, 5),
-    ).toEqual([]);
+    expect(changedSettingsMessages(prevBitrate, nextBitrate, 5)).toEqual([]);
   });
 });
 
 describe("createSelkiesBridge", () => {
   it("attach posts all settings with the page origin", () => {
-    const bridge = createSelkiesBridge(() => defaultStreamSettings, () => noCap);
+    const bridge = createSelkiesBridge(
+      () => defaultStreamSettings,
+      () => noCap,
+    );
     const { frame, contentWindow } = fakeFrame();
 
     bridge.attach(frame);
@@ -176,7 +187,10 @@ describe("createSelkiesBridge", () => {
   });
 
   it("attach applies the tariff bitrate cap", () => {
-    const bridge = createSelkiesBridge(() => defaultStreamSettings, () => 9);
+    const bridge = createSelkiesBridge(
+      () => defaultStreamSettings,
+      () => 9,
+    );
     const { frame, contentWindow } = fakeFrame();
 
     bridge.attach(frame);
@@ -189,7 +203,10 @@ describe("createSelkiesBridge", () => {
 
   it("serverSettings re-applies the current settings", () => {
     let settings: StreamSettings = defaultStreamSettings;
-    const bridge = createSelkiesBridge(() => settings, () => noCap);
+    const bridge = createSelkiesBridge(
+      () => settings,
+      () => noCap,
+    );
     const { frame, contentWindow } = fakeFrame();
 
     bridge.attach(frame);
@@ -206,7 +223,8 @@ describe("createSelkiesBridge", () => {
       callsAfterAttach,
     );
 
-    const callsAfterServerSettings = contentWindow.postMessage.mock.calls.length;
+    const callsAfterServerSettings =
+      contentWindow.postMessage.mock.calls.length;
     contentWindow.fire("message", { data: { type: "stats" } });
     expect(contentWindow.postMessage.mock.calls.length).toBe(
       callsAfterServerSettings,
@@ -214,7 +232,10 @@ describe("createSelkiesBridge", () => {
   });
 
   it("reattach drops the old listener", () => {
-    const bridge = createSelkiesBridge(() => defaultStreamSettings, () => noCap);
+    const bridge = createSelkiesBridge(
+      () => defaultStreamSettings,
+      () => noCap,
+    );
     const first = fakeFrame();
     const second = fakeFrame();
 
@@ -240,7 +261,10 @@ describe("createSelkiesBridge", () => {
   });
 
   it("stats open survives a reload", () => {
-    const bridge = createSelkiesBridge(() => defaultStreamSettings, () => noCap);
+    const bridge = createSelkiesBridge(
+      () => defaultStreamSettings,
+      () => noCap,
+    );
     const first = fakeFrame();
     bridge.attach(first.frame);
 

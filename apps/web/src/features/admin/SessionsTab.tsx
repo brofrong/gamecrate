@@ -4,12 +4,7 @@ import { AdminSessionsTable } from "@/features/admin/AdminSessionsTable";
 import { Polled } from "@/features/admin/Polled";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/shared/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Skeleton } from "@/shared/ui/skeleton";
 import {
   formatShortDate,
@@ -35,11 +30,7 @@ function HistoryStatus({ session }: { session: AdminSession }) {
   );
 }
 
-function HistoryTable({
-  sessions,
-}: {
-  sessions: ReadonlyArray<AdminSession>;
-}) {
+function HistoryTable({ sessions }: { sessions: ReadonlyArray<AdminSession> }) {
   const th = "px-2 py-1.5 text-left font-medium";
   const td = "px-2 py-2";
   return (

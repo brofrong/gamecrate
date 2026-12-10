@@ -21,7 +21,11 @@ describe("useStreamSettingsState", () => {
     const save = mock(async () => {});
     const { result, rerender } = renderHook(
       ({ loaded }) => useStreamSettingsState(loaded, save),
-      { initialProps: { loaded: undefined as typeof defaultStreamSettings | undefined } },
+      {
+        initialProps: {
+          loaded: undefined as typeof defaultStreamSettings | undefined,
+        },
+      },
     );
 
     rerender({ loaded: { ...defaultStreamSettings, debug: "short" } });
@@ -44,7 +48,11 @@ describe("useStreamSettingsState", () => {
     const save = mock(async () => {});
     const { result, rerender } = renderHook(
       ({ loaded }) => useStreamSettingsState(loaded, save),
-      { initialProps: { loaded: undefined as typeof defaultStreamSettings | undefined } },
+      {
+        initialProps: {
+          loaded: undefined as typeof defaultStreamSettings | undefined,
+        },
+      },
     );
 
     act(() => result.current.update({ debug: "short" }));
@@ -68,7 +76,11 @@ describe("useStreamSettingsState", () => {
     try {
       const { result, rerender } = renderHook(
         ({ loaded }) => useStreamSettingsState(loaded, save),
-        { initialProps: { loaded: undefined as typeof defaultStreamSettings | undefined } },
+        {
+          initialProps: {
+            loaded: undefined as typeof defaultStreamSettings | undefined,
+          },
+        },
       );
 
       // Правка уже действует (стрим её видит), но запись из умолчаний перетёрла бы аккаунт.
@@ -79,7 +91,11 @@ describe("useStreamSettingsState", () => {
       expect(save).not.toHaveBeenCalled();
 
       rerender({
-        loaded: { ...defaultStreamSettings, resolution: "1440p", bitrateMbps: 35 },
+        loaded: {
+          ...defaultStreamSettings,
+          resolution: "1440p",
+          bitrateMbps: 35,
+        },
       });
       act(() => jest.advanceTimersByTime(SAVE_DEBOUNCE_MS));
       expect(save).toHaveBeenCalledTimes(1);
@@ -131,7 +147,11 @@ describe("useStreamSettingsState", () => {
     try {
       const { rerender, unmount } = renderHook(
         ({ loaded }) => useStreamSettingsState(loaded, save),
-        { initialProps: { loaded: undefined as typeof defaultStreamSettings | undefined } },
+        {
+          initialProps: {
+            loaded: undefined as typeof defaultStreamSettings | undefined,
+          },
+        },
       );
       rerender({ loaded: { ...defaultStreamSettings, debug: "short" } });
       act(() => jest.advanceTimersByTime(1000));
@@ -155,9 +175,7 @@ describe("useStreamSettingsState", () => {
       act(() => jest.advanceTimersByTime(50));
       act(() => result.current.update({ menuTourSeen: true }));
       act(() => jest.advanceTimersByTime(50));
-      act(() =>
-        result.current.update({ quality: "manual", bitrateMbps: 10 }),
-      );
+      act(() => result.current.update({ quality: "manual", bitrateMbps: 10 }));
 
       expect(save).not.toHaveBeenCalled();
       act(() => jest.advanceTimersByTime(SAVE_DEBOUNCE_MS - 1));

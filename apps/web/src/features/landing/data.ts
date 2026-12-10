@@ -80,7 +80,11 @@ export const partnerPerks: ReadonlyArray<{
     text: "Браузер, ПК и телефон",
   },
   { icon: Gamepad2, title: "Любой ввод", text: "Геймпад, клава и мышь" },
-  { icon: Gift, title: "Игры без Steam", text: "Бесплатные сборки, Steam-аккаунт не нужен" },
+  {
+    icon: Gift,
+    title: "Игры без Steam",
+    text: "Бесплатные сборки, Steam-аккаунт не нужен",
+  },
   {
     icon: Hourglass,
     title: "Сессия ждёт",

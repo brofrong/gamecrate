@@ -129,12 +129,7 @@ export const workerBusy = (
     const [slotRow] = yield* db
       .select({ id: sessions.id })
       .from(sessions)
-      .where(
-        and(
-          eq(sessions.workerId, workerId),
-          holdsSlot,
-        ),
-      )
+      .where(and(eq(sessions.workerId, workerId), holdsSlot))
       .limit(1);
     if (slotRow !== undefined) return true;
     const [reservedRow] = yield* db
@@ -146,12 +141,7 @@ export const workerBusy = (
     const [jobRow] = yield* db
       .select({ id: installJobs.id })
       .from(installJobs)
-      .where(
-        and(
-          eq(installJobs.workerId, workerId),
-          isActiveInstallJob,
-        ),
-      )
+      .where(and(eq(installJobs.workerId, workerId), isActiveInstallJob))
       .limit(1);
     return jobRow !== undefined;
   }).pipe(Effect.orDie);
@@ -171,7 +161,9 @@ export const loadCloudSettings: Effect.Effect<CloudSettings, never, Db> =
       .where(eq(settings.key, cloudSettingsKey))
       .pipe(Effect.orDie);
     if (row === undefined) return defaultCloudSettings;
-    return yield* decodeCloudSettings(withCloudSettingsDefaults(row.value)).pipe(
+    return yield* decodeCloudSettings(
+      withCloudSettingsDefaults(row.value),
+    ).pipe(
       Effect.catch((error) =>
         Effect.as(
           Effect.logWarning(

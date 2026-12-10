@@ -44,7 +44,9 @@ const sinceMs = (session: AdminSession, now: number) =>
 /** «3-й», «оцениваем…» (место ещё не считалось), «—» (сессия не в очереди). */
 function queueLabel(session: AdminSession): string {
   if (session.state !== "queued") return "—";
-  return session.queuePosition === null ? "оцениваем…" : `${session.queuePosition}-й`;
+  return session.queuePosition === null
+    ? "оцениваем…"
+    : `${session.queuePosition}-й`;
 }
 
 export function AdminSessionsTable({

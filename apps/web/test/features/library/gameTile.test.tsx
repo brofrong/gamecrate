@@ -210,7 +210,7 @@ describe("GameTile", () => {
     expect(cover.src).not.toContain("steamstatic.com");
   });
 
-  it("EGS без обложки сразу показывает заглушку, не <img src=\"\">", async () => {
+  it('EGS без обложки сразу показывает заглушку, не <img src="">', async () => {
     renderTile(
       <GameTile
         game={game({

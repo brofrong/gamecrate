@@ -1,14 +1,7 @@
 // RPC `admin.users.plan`/`grantTariff`/`revokeTariff`/`addMinutes` (карточка пользователя)
 // и `AdminSession.queuePosition` (`sessions.queue_position`).
 import { describe, expect, it } from "bun:test";
-import {
-  Db,
-  games,
-  minuteCredits,
-  sessions,
-  tariffGrants,
-  user,
-} from "@cg/db";
+import { Db, games, minuteCredits, sessions, tariffGrants, user } from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import { type CurrentUserShape, AdminRpcs, type TariffInput } from "@cg/rpc";
 import { eq } from "drizzle-orm";
@@ -456,8 +449,12 @@ describe("admin.sessions.list steamDialog", () => {
         return yield* rpc["admin.sessions.list"]({ failedOnly: false });
       }),
     );
-    const withDialog = result.active.find((s) => s.id === "33333333-3333-3333-3333-333333333333");
-    const withoutDialog = result.active.find((s) => s.id === "44444444-4444-4444-4444-444444444444");
+    const withDialog = result.active.find(
+      (s) => s.id === "33333333-3333-3333-3333-333333333333",
+    );
+    const withoutDialog = result.active.find(
+      (s) => s.id === "44444444-4444-4444-4444-444444444444",
+    );
     expect(withDialog?.steamDialog).toBe("Error - Steam");
     expect(withoutDialog?.steamDialog).toBeNull();
   });

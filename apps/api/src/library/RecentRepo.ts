@@ -120,7 +120,7 @@ export const recentGames = (
       name: nameByAppId.get(session.appId) ?? "",
       // `coverUrl` ведёт на Steam CDN — для appId EGS там гарантированный 404.
       coverUrl: isEgsAppId(session.appId)
-        ? egsCovers.get(session.appId) ?? ""
+        ? (egsCovers.get(session.appId) ?? "")
         : coverUrl(session.appId),
       cloud: CloudRepo.cloudStatusOf(cloudStatuses, session.appId),
       lastPlayedAt: (session.endedAt ?? session.createdAt).toISOString(),

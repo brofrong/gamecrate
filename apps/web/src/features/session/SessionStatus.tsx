@@ -12,10 +12,7 @@ import {
   SearchX,
 } from "lucide-react";
 import type * as React from "react";
-import {
-  SteamQrLogin,
-  type SteamQrLoginComponent,
-} from "@/features/account";
+import { SteamQrLogin, type SteamQrLoginComponent } from "@/features/account";
 import { Button } from "@/shared/ui/button";
 
 /** Игровое время: «1 ч 12 мин», «1 ч 05 мин»; меньше часа — «10 мин». */

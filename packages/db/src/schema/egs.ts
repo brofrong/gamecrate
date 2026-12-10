@@ -94,10 +94,7 @@ export const epicAccounts = pgTable(
     linkedAt: timestamptz("linked_at").notNull().defaultNow(),
   },
   (t) => [
-    check(
-      "epic_accounts_state_check",
-      sql`${t.state} in ('ok', 'relink')`,
-    ),
+    check("epic_accounts_state_check", sql`${t.state} in ('ok', 'relink')`),
   ],
 );
 
