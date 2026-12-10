@@ -11,7 +11,7 @@ import {
   LOG_TRUNCATED_MARK,
 } from "@cg/rpc";
 import { Effect } from "effect";
-import { fieldsToColumns, ingestAgentLogs } from "../src/logs/ingest";
+import { fieldsToColumns, ingestAgentLogs } from "../../src/logs/ingest";
 
 const run = <A, E>(eff: Effect.Effect<A, E, Db>) =>
   Effect.runPromise(Effect.scoped(eff.pipe(Effect.provide(DbTest))));

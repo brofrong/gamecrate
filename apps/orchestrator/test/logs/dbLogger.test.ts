@@ -6,8 +6,8 @@ import { describe, expect, it } from "bun:test";
 import { Db, type Database, logs } from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import { Cause, Duration, Effect, Layer, References } from "effect";
-import * as DbLogger from "../src/logs/DbLogger";
-import { TestOrchestratorConfig, testRelaySecret } from "./support";
+import * as DbLogger from "../../src/logs/DbLogger";
+import { TestOrchestratorConfig, testRelaySecret } from "../support";
 
 /** Прогоняет тест с реальной временной БД и настоящим `DbLogger.layer` сверху. */
 const run = <A, E>(eff: Effect.Effect<A, E, Db>) =>
