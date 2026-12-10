@@ -28,10 +28,10 @@ import type {
 import { defaultCloudSettings, STREAM_ACCESS_CAPABILITY } from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import { Effect, Redacted } from "effect";
-import * as InstallRepo from "../src/installs/InstallRepo";
-import * as Scheduler from "../src/Scheduler";
-import { SessionRunner } from "../src/sessions/SessionRunner";
-import { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
+import * as InstallRepo from "../../src/installs/InstallRepo";
+import * as Scheduler from "../../src/scheduler/Scheduler";
+import { SessionRunner } from "../../src/sessions/SessionRunner";
+import { SteamLoginSeeds } from "../../src/steamLogin/SteamLoginSeeds";
 import {
   at,
   connectWorker,
@@ -42,7 +42,7 @@ import {
   makeFakeSelectel,
   run,
   seedUsers,
-} from "./support";
+} from "../support";
 
 const GiB = 1024 ** 3;
 

@@ -31,7 +31,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Logger, Redacted, References } from "effect";
 import { AgentHub, type AgentHubEvent } from "../../src/agents/AgentHub";
 import { failReasons } from "../../src/lifecycle";
-import * as Scheduler from "../../src/Scheduler";
+import * as Scheduler from "../../src/scheduler/Scheduler";
 import * as SessionRepo from "../../src/sessions/SessionRepo";
 import {
   RECONCILE_GRACE_MS,

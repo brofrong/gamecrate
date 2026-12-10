@@ -25,15 +25,15 @@ import {
 import { asc, eq } from "drizzle-orm";
 import { Effect, Fiber, Layer, Redacted, References, type Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { AgentHub, type AgentHubEvent } from "../src/agents/AgentHub";
-import { Selectel } from "../src/cloud/Selectel";
-import { EpicTokenError, EpicTokens } from "../src/epic/EpicTokens";
-import { InstallDispatcher } from "../src/installs/InstallDispatcher";
-import * as InstallRepo from "../src/installs/InstallRepo";
-import * as Scheduler from "../src/Scheduler";
-import { SessionRunner } from "../src/sessions/SessionRunner";
-import { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
-import { SteamLoginSeedsTest } from "./seedKey";
+import { AgentHub, type AgentHubEvent } from "../../src/agents/AgentHub";
+import { Selectel } from "../../src/cloud/Selectel";
+import { EpicTokenError, EpicTokens } from "../../src/epic/EpicTokens";
+import { InstallDispatcher } from "../../src/installs/InstallDispatcher";
+import * as InstallRepo from "../../src/installs/InstallRepo";
+import * as Scheduler from "../../src/scheduler/Scheduler";
+import { SessionRunner } from "../../src/sessions/SessionRunner";
+import { SteamLoginSeeds } from "../../src/steamLogin/SteamLoginSeeds";
+import { SteamLoginSeedsTest } from "../seedKey";
 import {
   at,
   connectWorker,
@@ -43,7 +43,7 @@ import {
   like,
   makeFakeHub,
   seedUsers,
-} from "./support";
+} from "../support";
 
 type Env =
   | Db

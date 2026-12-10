@@ -43,13 +43,13 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { Cause, DateTime, Effect, Layer, Redacted, Result, Schedule } from "effect";
-import { AgentHub, type WorkerInfo } from "./agents/AgentHub";
-import { Selectel } from "./cloud/Selectel";
-import * as EpicRepo from "./epic/EpicRepo";
-import { EpicTokens, exchangeCodeWithin } from "./epic/EpicTokens";
-import * as InstallRepo from "./installs/InstallRepo";
-import * as SessionRepo from "./sessions/SessionRepo";
-import { holdsSlot } from "./sessions/SessionRepo";
+import { AgentHub, type WorkerInfo } from "../agents/AgentHub";
+import { Selectel } from "../cloud/Selectel";
+import * as EpicRepo from "../epic/EpicRepo";
+import { EpicTokens, exchangeCodeWithin } from "../epic/EpicTokens";
+import * as InstallRepo from "../installs/InstallRepo";
+import * as SessionRepo from "../sessions/SessionRepo";
+import { holdsSlot } from "../sessions/SessionRepo";
 import {
   ownerFree,
   placeableGame,
@@ -57,8 +57,8 @@ import {
   SCHEDULER_INTERVAL,
   userBlocked,
   waitingInQueue,
-} from "./sessions/queueConditions";
-import { SteamLoginSeeds } from "./steamLogin/SteamLoginSeeds";
+} from "../sessions/queueConditions";
+import { SteamLoginSeeds } from "../steamLogin/SteamLoginSeeds";
 
 export {
   ownerFree,

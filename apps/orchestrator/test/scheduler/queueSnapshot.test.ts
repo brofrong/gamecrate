@@ -12,7 +12,7 @@ import {
   type QueueEntry,
   rankQueue,
   refreshQueue,
-} from "../src/QueueSnapshot";
+} from "../../src/scheduler/QueueSnapshot";
 import {
   at,
   connectWorker,
@@ -20,7 +20,7 @@ import {
   like,
   run,
   seedUsers,
-} from "./support";
+} from "../support";
 
 const T0 = new Date("2026-11-11T12:00:00.000Z");
 
