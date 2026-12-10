@@ -1,6 +1,6 @@
 // Таблица «ключ — значение» для панелей страницы игры (совместимость, факты, сессии).
 import type * as React from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 
 export type KeyValueRow = {
   readonly label: string;

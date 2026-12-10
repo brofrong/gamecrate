@@ -19,23 +19,23 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+} from "@/shared/ui/alert-dialog";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
-} from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+} from "@/shared/ui/card";
+import { Skeleton } from "@/shared/ui/skeleton";
 import {
   formatShortDate,
   installProgressLabel,
   installStageLabel,
 } from "@/lib/adminFormat";
-import { usePolledValue } from "@/shared/usePolling";
-import { cn } from "@/lib/utils";
+import { usePolledValue } from "@/shared/lib/usePolling";
+import { cn } from "@/shared/lib/utils";
 import {
   adminCancelInstallArgs,
   adminCancelInstallAtom,

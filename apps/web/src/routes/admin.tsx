@@ -27,16 +27,16 @@ import { TariffsTab } from "@/components/admin/TariffsTab";
 import { UsersTab } from "@/components/admin/UsersTab";
 import { WorkersTab } from "@/components/admin/WorkersTab";
 import { AppHeader } from "@/components/AppHeader";
-import { FullscreenLoader } from "@/components/FullscreenLoader";
-import { Button } from "@/components/ui/button";
+import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
+import { Button } from "@/shared/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from "@/components/ui/card";
-import { cn } from "@/lib/utils";
+} from "@/shared/ui/card";
+import { cn } from "@/shared/lib/utils";
 import { adminPingAtom } from "@/features/admin/rpc";
 import { authGuard } from "@/features/auth";
 import { meAtom } from "@/features/auth/rpc";

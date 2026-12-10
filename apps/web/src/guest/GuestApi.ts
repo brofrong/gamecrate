@@ -9,7 +9,7 @@ import { BrowserSocket } from "@effect/platform-browser";
 import { Effect, Layer, Stream } from "effect";
 import { AtomRpc } from "effect/reactivity";
 import { RpcClient, RpcSerialization } from "effect/rpc";
-import { retryStreamUnless } from "@/lib/retryStream";
+import { retryStreamUnless } from "@/shared/lib/retryStream";
 
 /** `ws(s)://<тот же хост>/rpc`: cookie гостя уходит с апгрейдом сама (same origin). */
 const rpcUrl = () => {

@@ -4,7 +4,7 @@
 // выходе (в т.ч. средствами ОС) приложение говорит DOM-событием `gamecrate:game-fullscreen`.
 import { afterEach, beforeEach, describe, expect, it, jest, mock } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { GAME_FULLSCREEN_EVENT } from "../src/lib/desktop";
+import { GAME_FULLSCREEN_EVENT } from "../src/shared/lib/desktop";
 import {
   ESC_HOLD_MS,
   enterFullscreen,

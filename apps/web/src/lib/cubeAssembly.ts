@@ -1,7 +1,7 @@
 // Чистая модель сборки изометрического куба 3×3×3 для сцены на странице входа: без
 // DOM/canvas — только уровень сборки по состоянию формы, 27 кубиков с детерминированным
 // порядком и их целевые позиции (дома или в дрейфе).
-import { type BrandPalette, readBrandPalette } from "./brandColors";
+import { type BrandPalette, readBrandPalette } from "../shared/lib/brandColors";
 
 export type Level = 0 | 1 | 2;
 

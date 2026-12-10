@@ -5,7 +5,7 @@ import {
   formatHoursShort,
   formatMinutes,
   formatRelativeDate,
-} from "@/lib/formatTime";
+} from "@/shared/lib/formatTime";
 
 export type TileTone = "muted" | "ok" | "warn";
 

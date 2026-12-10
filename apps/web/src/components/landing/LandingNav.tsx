@@ -2,9 +2,9 @@
 // Логотип сворачивается в GC-куб по прогрессу скролла; якоря скрыты уже < 860px.
 import { useEffect, useState } from "react";
 import { useBrand } from "@/brands";
-import { BrandLogo } from "@/components/brand/BrandLogo";
+import { BrandLogo } from "@/shared/brand/BrandLogo";
 import { useScrollProgress } from "@/components/brand/useScrollProgress";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 import { PlayButton } from "./PlayButton";
 
 export const navLinks = [

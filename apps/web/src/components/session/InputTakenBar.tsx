@@ -7,7 +7,7 @@
 // кнопке и клавиши владельца не доходят до игры.
 import { Keyboard, Mouse } from "lucide-react";
 import type { RefObject } from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 import { focusStream } from "@/lib/fullscreen";
 import type { ShareController } from "./useShare";
 

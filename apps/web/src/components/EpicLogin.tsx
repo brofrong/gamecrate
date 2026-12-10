@@ -21,7 +21,7 @@ import { LoaderCircle } from "lucide-react";
 import QRCode from "qrcode";
 import type * as React from "react";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 import {
   cancelEpicLoginAtom,
   epicLoginStatusAtom,

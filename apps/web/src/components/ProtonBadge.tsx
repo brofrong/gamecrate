@@ -1,7 +1,7 @@
 // Плашка совместимости ProtonDB с русской подписью тира.
 import { type ProtonTier, tierLabel } from "@cg/rpc";
-import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
+import { Badge } from "@/shared/ui/badge";
+import { cn } from "@/shared/lib/utils";
 
 /** Цвета тиров — как на protondb.com. */
 const tierClass: Record<ProtonTier, string> = {

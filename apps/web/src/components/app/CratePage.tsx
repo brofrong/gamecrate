@@ -6,8 +6,8 @@ import { isOwnAppId } from "@cg/rpc";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { GameTile } from "@/components/app/GameTile";
-import { ServerUnreachable } from "@/components/ServerUnreachable";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
+import { Skeleton } from "@/shared/ui/skeleton";
 import { libraryAtom } from "@/features/library/rpc";
 
 const GRID_CLASS_NAME =

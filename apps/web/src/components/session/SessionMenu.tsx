@@ -14,12 +14,12 @@ import {
 } from "@cg/rpc";
 import { Lock, LogOut } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Slider } from "@/components/ui/slider";
-import { Switch } from "@/components/ui/switch";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatClock } from "@/lib/formatTime";
-import { cn } from "@/lib/utils";
+import { Button } from "@/shared/ui/button";
+import { Slider } from "@/shared/ui/slider";
+import { Switch } from "@/shared/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
+import { formatClock } from "@/shared/lib/formatTime";
+import { cn } from "@/shared/lib/utils";
 import { SharePanel } from "./SharePanel";
 import type { ShareController } from "./useShare";
 

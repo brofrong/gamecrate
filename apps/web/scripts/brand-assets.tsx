@@ -5,12 +5,12 @@
 import { mkdir } from "node:fs/promises";
 import { Resvg } from "@resvg/resvg-js";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Logo, type LogoProps } from "../src/components/brand/Logo";
+import { Logo, type LogoProps } from "../src/shared/brand/Logo";
 import {
   BOX_HEIGHT,
   DEFAULT_METRICS,
   MARK_WIDTH,
-} from "../src/components/brand/logo-geometry";
+} from "../src/shared/brand/logo-geometry";
 
 const outDir = new URL("../src/assets/brand/", import.meta.url);
 const BG = "#05060f";

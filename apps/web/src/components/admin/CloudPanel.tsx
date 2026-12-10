@@ -12,13 +12,13 @@ import * as React from "react";
 import { toast } from "sonner";
 import { CloudServersList } from "@/components/admin/CloudServersList";
 import { Polled } from "@/components/admin/Polled";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@/shared/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
+import { Skeleton } from "@/shared/ui/skeleton";
+import { Switch } from "@/shared/ui/switch";
 import { formatMoscowTime } from "@/lib/adminFormat";
-import { usePolledValue } from "@/shared/usePolling";
-import { cn } from "@/lib/utils";
+import { usePolledValue } from "@/shared/lib/usePolling";
+import { cn } from "@/shared/lib/utils";
 import {
   adminAddCloudServerArgs,
   adminAddCloudServerAtom,

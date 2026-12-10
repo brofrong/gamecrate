@@ -5,12 +5,12 @@
 // строк панели нет вовсе.
 import type { GameView } from "@cg/rpc";
 import { Info } from "lucide-react";
-import { Panel, PanelHeader } from "@/components/app/Panel";
+import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import {
   KeyValueList,
   type KeyValueRow,
 } from "@/components/app/game/KeyValueList";
-import { storeUrl } from "@/lib/gameHero";
+import { storeUrl } from "@/shared/lib/gameHero";
 
 const linkClassName = "text-brand-accent hover:underline";
 

@@ -33,7 +33,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef } from "react";
-import { desktopNotify, isDesktop } from "@/lib/desktop";
+import { desktopNotify, isDesktop } from "@/shared/lib/desktop";
 import { useDesktopStatusMirror } from "@/lib/desktopStatus";
 import { meAtom } from "@/features/auth/rpc";
 import {

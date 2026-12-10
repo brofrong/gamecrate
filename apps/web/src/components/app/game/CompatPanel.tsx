@@ -3,7 +3,7 @@
 // панель без строк — не рисуется вовсе.
 import { type GameView, tierLabel } from "@cg/rpc";
 import { Gauge } from "lucide-react";
-import { Panel, PanelHeader } from "@/components/app/Panel";
+import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import {
   KeyValueList,
   type KeyValueRow,

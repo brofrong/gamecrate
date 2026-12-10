@@ -5,15 +5,15 @@
 import type { GameAchievements } from "@cg/rpc";
 import { Trophy } from "lucide-react";
 import { useState } from "react";
-import { Panel, PanelHeader } from "@/components/app/Panel";
-import { Button } from "@/components/ui/button";
+import { Panel, PanelHeader } from "@/shared/shell/Panel";
+import { Button } from "@/shared/ui/button";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { formatRelativeDate } from "@/lib/formatTime";
-import { cn } from "@/lib/utils";
+} from "@/shared/ui/tooltip";
+import { formatRelativeDate } from "@/shared/lib/formatTime";
+import { cn } from "@/shared/lib/utils";
 
 /** Сколько иконок видно до «ещё N». */
 const VISIBLE = 32;

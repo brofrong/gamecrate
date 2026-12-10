@@ -8,7 +8,7 @@
 import type { CurrentUserShape, LibraryView, SessionView } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import type * as React from "react";
-import { currentMonth, formatMinutes, formatMonth } from "@/lib/formatTime";
+import { currentMonth, formatMinutes, formatMonth } from "@/shared/lib/formatTime";
 import { steamCounts } from "@/lib/libraryFilters";
 import { gameInstallPercent } from "@/lib/loadingSteps";
 

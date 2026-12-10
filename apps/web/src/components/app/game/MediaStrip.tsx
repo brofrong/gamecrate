@@ -7,8 +7,8 @@ import { Images } from "lucide-react";
 import { useState } from "react";
 import { Lightbox } from "@/components/app/game/Lightbox";
 import { TrailerPlayer } from "@/components/app/game/TrailerPlayer";
-import { Panel, PanelHeader } from "@/components/app/Panel";
-import { Button } from "@/components/ui/button";
+import { Panel, PanelHeader } from "@/shared/shell/Panel";
+import { Button } from "@/shared/ui/button";
 
 /** Сколько элементов (трейлер + скриншоты) видно до «ещё N». */
 const VISIBLE = 8;

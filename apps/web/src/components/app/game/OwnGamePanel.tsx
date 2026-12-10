@@ -8,7 +8,7 @@ import { BookOpen, Gamepad2, Images } from "lucide-react";
 import { useState } from "react";
 import { KeyValueList } from "@/components/app/game/KeyValueList";
 import { Lightbox } from "@/components/app/game/Lightbox";
-import { Panel, PanelHeader } from "@/components/app/Panel";
+import { Panel, PanelHeader } from "@/shared/shell/Panel";
 
 /** Абзацы описания: разделитель — пустая строка (строки из пробелов тоже). */
 export function paragraphs(text: string): ReadonlyArray<string> {

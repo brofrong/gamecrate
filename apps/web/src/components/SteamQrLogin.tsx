@@ -10,8 +10,8 @@ import QRCode from "qrcode";
 import type * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import { SteamGuardHint } from "@/components/SteamGuardHint";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/lib/utils";
 import {
   startSteamLoginAtom,
   steamLoginStatusAtom,

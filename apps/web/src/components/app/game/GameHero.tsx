@@ -6,15 +6,15 @@ import { type GameView, noServerReason } from "@cg/rpc";
 import { Download, LoaderCircle, Play } from "lucide-react";
 import { useState } from "react";
 import { headerUrl } from "@/components/app/GameCover";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 import { type CardAction, playLabel } from "@/lib/cardAction";
 import {
   formatHoursShort,
   formatMinutes,
   formatRelativeDate,
-} from "@/lib/formatTime";
-import { heroUrl } from "@/lib/gameHero";
-import { cn } from "@/lib/utils";
+} from "@/shared/lib/formatTime";
+import { heroUrl } from "@/shared/lib/gameHero";
+import { cn } from "@/shared/lib/utils";
 
 type Tone = "muted" | "ok" | "warn";
 

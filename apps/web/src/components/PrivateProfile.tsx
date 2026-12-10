@@ -1,13 +1,13 @@
 // Экран для приватного профиля Steam: как открыть «Сведения об играх».
 import { ExternalLink, Lock } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-} from "@/components/ui/card";
+} from "@/shared/ui/card";
 
 export const STEAM_PRIVACY_URL = "https://steamcommunity.com/my/edit/settings";
 

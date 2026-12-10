@@ -22,8 +22,8 @@ import {
   type SocialProvider,
 } from "@/auth";
 import { pageProviders } from "@/brands";
-import { BrandLogo } from "@/components/brand/BrandLogo";
-import { homePath, isDesktop } from "@/lib/desktop";
+import { BrandLogo } from "@/shared/brand/BrandLogo";
+import { homePath, isDesktop } from "@/shared/lib/desktop";
 import {
   browserProvider,
   DESKTOP_ERROR_PATH,

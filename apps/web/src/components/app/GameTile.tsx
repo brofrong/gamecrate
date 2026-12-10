@@ -8,7 +8,7 @@ import { type CloudStatus, isEgsAppId } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { GameCover } from "@/components/app/GameCover";
 import { type TileTone, tileValue } from "@/lib/tileValue";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 
 export type TileGame = {
   readonly appId: number;

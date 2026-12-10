@@ -30,14 +30,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
+} from "@/shared/ui/alert-dialog";
+import { Button } from "@/shared/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
+import { Skeleton } from "@/shared/ui/skeleton";
+import { Switch } from "@/shared/ui/switch";
 import { formatBytes, formatShortDate } from "@/lib/adminFormat";
-import { usePolledValue } from "@/shared/usePolling";
-import { cn } from "@/lib/utils";
+import { usePolledValue } from "@/shared/lib/usePolling";
+import { cn } from "@/shared/lib/utils";
 import {
   adminDeleteGameArgs,
   adminDeleteGameAtom,

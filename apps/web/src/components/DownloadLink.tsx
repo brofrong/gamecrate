@@ -3,7 +3,7 @@
 // GameCrate и открывает сайт GameCrate.
 import { Link } from "@tanstack/react-router";
 import { useBrand } from "@/brands";
-import { isDesktop } from "@/lib/desktop";
+import { isDesktop } from "@/shared/lib/desktop";
 
 export function DownloadLink({ className }: { className?: string }) {
   const brand = useBrand();

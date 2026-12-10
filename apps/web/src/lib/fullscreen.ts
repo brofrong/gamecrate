@@ -19,7 +19,7 @@ import {
   desktopExitGameFullscreen,
   isDesktop,
   onDesktopGameFullscreen,
-} from "./desktop";
+} from "../shared/lib/desktop";
 
 /** Keyboard Lock API — пока не в `lib.dom.d.ts`, поэтому локальное расширение `Navigator`. */
 type KeyboardLockNavigator = Navigator & {

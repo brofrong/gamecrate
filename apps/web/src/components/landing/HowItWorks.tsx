@@ -11,8 +11,8 @@ import {
   PHASE_CUES,
   PHASE_DURATION_MS,
 } from "@/lib/howItWorksTimeline";
-import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
-import { cn } from "@/lib/utils";
+import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
+import { cn } from "@/shared/lib/utils";
 import { coverUrl, demoAppIds, steps } from "./data";
 import { StreamVideo } from "./StreamVideo";
 

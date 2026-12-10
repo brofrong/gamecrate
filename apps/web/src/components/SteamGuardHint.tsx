@@ -4,7 +4,7 @@
 // показывает её, когда игрок далеко от сервера (вход идёт с IP сервера, не игрока).
 import { Check } from "lucide-react";
 import type * as React from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 
 /**
  * Местоположение сервера так, как его пишет Steam (по IP brofrong). Сменится IP или

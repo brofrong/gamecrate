@@ -3,7 +3,7 @@
 // раскрываются по клику на строку. Отдельный файл — чтобы `LogsTab.tsx` не разрастался.
 import type { AdminLogLine, LogLevelName } from "@cg/rpc";
 import * as React from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 
 const LEVEL_CLASS: Readonly<Record<LogLevelName, string>> = {
   Info: "text-muted-foreground",

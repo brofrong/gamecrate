@@ -6,9 +6,9 @@ import { useAtomValue } from "@effect/atom-react";
 import { createRoute, Navigate } from "@tanstack/react-router";
 import type { CurrentUserShape } from "@cg/rpc";
 import { AsyncResult } from "effect/reactivity";
-import { BrandSlot } from "@/components/brand/BrandSlot";
+import { BrandSlot } from "@/shared/brand/BrandSlot";
 import { LandingPage } from "@/components/landing/LandingPage";
-import { isDesktop } from "@/lib/desktop";
+import { isDesktop } from "@/shared/lib/desktop";
 import { meAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 

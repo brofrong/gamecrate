@@ -12,9 +12,9 @@ import {
   type SocialProvider,
 } from "@/auth";
 import { useBrand } from "@/brands";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 import { authErrorMessage } from "@/lib/authErrors";
-import { desktopOpenExternal, isDesktop } from "@/lib/desktop";
+import { desktopOpenExternal, isDesktop } from "@/shared/lib/desktop";
 import { desktopLoginUrl, rememberDesktopState } from "@/lib/desktopLogin";
 import { assemblyLevel, type Level, PROVIDER_TINT } from "@/lib/cubeAssembly";
 import { ProviderButtons } from "./ProviderButtons";

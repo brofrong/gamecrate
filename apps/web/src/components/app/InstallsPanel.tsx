@@ -3,7 +3,7 @@
 // его не знает).
 import type { SessionView } from "@cg/rpc";
 import { Download } from "lucide-react";
-import { Panel, PanelHeader } from "@/components/app/Panel";
+import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { gameInstallPercent } from "@/lib/loadingSteps";
 
 export function InstallsPanel({ session }: { session: SessionView }) {

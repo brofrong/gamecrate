@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { CurrentUserShape } from "@cg/rpc";
 import { confirmEmailChange, requestEmailChange } from "@/auth";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 import { authErrorMessage } from "@/lib/authErrors";
 
 type Step =

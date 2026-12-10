@@ -5,12 +5,12 @@
 // заходя на него, показывает те же кадры (canvas рисует их из видео ноутбука), геймпад
 // покачивается и «жмёт» кнопки. Снизу — три заметки.
 import { useCallback, useRef, useState } from "react";
-import { type BrandPalette, readBrandPalette } from "@/lib/brandColors";
+import { type BrandPalette, readBrandPalette } from "@/shared/lib/brandColors";
 import {
   type CanvasSize,
   type DrawFrame,
   useCanvasLoop,
-} from "@/lib/useCanvasLoop";
+} from "@/shared/lib/useCanvasLoop";
 import { techNotes } from "./data";
 import { Hud, type HudHandle } from "./Hud";
 import { StreamVideo } from "./StreamVideo";

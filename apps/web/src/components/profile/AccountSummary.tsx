@@ -1,7 +1,7 @@
 // Блок «Аккаунт» профиля (§5.1 спеки): аватар и имя, выше раздела почты
 // (`EmailSection` остаётся единственным владельцем самой почты).
 import type { CurrentUserShape } from "@cg/rpc";
-import { avatarInitial, displayName } from "@/lib/accountDisplay";
+import { avatarInitial, displayName } from "@/shared/lib/accountDisplay";
 
 export function AccountSummary({ user }: { user: CurrentUserShape }) {
   return (

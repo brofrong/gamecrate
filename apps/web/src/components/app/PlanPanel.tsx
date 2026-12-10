@@ -8,8 +8,8 @@ import type { PlayerPlan } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { Ticket } from "lucide-react";
 import { useBrand } from "@/brands";
-import { Panel, PanelHeader } from "@/components/app/Panel";
-import { Button } from "@/components/ui/button";
+import { Panel, PanelHeader } from "@/shared/shell/Panel";
+import { Button } from "@/shared/ui/button";
 import { formatMinutes, formatPlanDate } from "@/lib/planFormat";
 
 export function PlanPanel({ plan }: { plan: PlayerPlan | undefined }) {

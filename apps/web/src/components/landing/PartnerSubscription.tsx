@@ -3,7 +3,7 @@
 // (выгодная выделена, в каждой своя кнопка) и полоса «В любой подписке» — только то, что
 // сервис уже даёт. Ссылка на партнёра — если адрес известен.
 import { useBrand } from "@/brands";
-import { PartnerPlanCards } from "@/components/brand/PartnerPlanCards";
+import { PartnerPlanCards } from "@/shared/brand/PartnerPlanCards";
 import { partnerPerks } from "./data";
 import { PlayButton } from "./PlayButton";
 import { SectionHead } from "./SectionHead";

@@ -15,15 +15,15 @@ import { useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
 import { LoaderCircle } from "lucide-react";
 import * as React from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/switch";
+} from "@/shared/ui/dialog";
+import { Switch } from "@/shared/ui/switch";
 import {
   adminCreateTariffArgs,
   adminCreateTariffAtom,

@@ -5,11 +5,11 @@ import type { PlayerPlan } from "@cg/rpc";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useBrand } from "@/brands";
-import { PartnerPlanCards } from "@/components/brand/PartnerPlanCards";
-import { ServerUnreachable } from "@/components/ServerUnreachable";
-import { Skeleton } from "@/components/ui/skeleton";
+import { PartnerPlanCards } from "@/shared/brand/PartnerPlanCards";
+import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
+import { Skeleton } from "@/shared/ui/skeleton";
 import { formatMinutes } from "@/lib/planFormat";
-import { useStalled } from "@/lib/useStalled";
+import { useStalled } from "@/shared/lib/useStalled";
 import { accountPlanAtom } from "@/features/plans/rpc";
 
 function YourPlan({ plan }: { plan: PlayerPlan }) {

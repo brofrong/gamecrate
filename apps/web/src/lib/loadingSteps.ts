@@ -15,7 +15,7 @@ import {
   type SessionView,
   type StageTiming,
 } from "@cg/rpc";
-import { formatClock } from "./formatTime";
+import { formatClock } from "../shared/lib/formatTime";
 import { queueLine } from "./queueText";
 
 export type StepStatus = "done" | "now" | "next";

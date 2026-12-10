@@ -5,9 +5,9 @@ import { LogOut } from "lucide-react";
 import type * as React from "react";
 import { signOut } from "@/auth";
 import { useBrand } from "@/brands";
-import { BrandLogo } from "@/components/brand/BrandLogo";
-import { Button } from "@/components/ui/button";
-import { avatarInitial } from "@/lib/accountDisplay";
+import { BrandLogo } from "@/shared/brand/BrandLogo";
+import { Button } from "@/shared/ui/button";
+import { avatarInitial } from "@/shared/lib/accountDisplay";
 
 export function AppHeader({
   user,

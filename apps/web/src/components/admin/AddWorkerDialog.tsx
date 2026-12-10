@@ -10,14 +10,14 @@ import { Exit } from "effect";
 import { Copy } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@/shared/ui/dialog";
 import { formatShortDate } from "@/lib/adminFormat";
 import {
   adminCreateWorkerArgs,

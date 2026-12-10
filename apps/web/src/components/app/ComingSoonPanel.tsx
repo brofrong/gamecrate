@@ -1,7 +1,7 @@
 // Нижняя панель правой колонки `/app` — задел под будущие облачные провайдеры
 // (Epic Games и т.д., спека §4.2): без действий, скрыта на телефоне (там нет места,
 // и сводка там — `SummaryStrip`).
-import { Panel, PanelHeader } from "@/components/app/Panel";
+import { Panel, PanelHeader } from "@/shared/shell/Panel";
 
 export function ComingSoonPanel({ name }: { name: string }) {
   return (

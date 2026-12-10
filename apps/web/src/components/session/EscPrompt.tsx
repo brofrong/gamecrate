@@ -8,7 +8,7 @@
 // сквозь подсказку уходят в игру. При «уменьшить движение» — без анимации.
 import type { CSSProperties } from "react";
 import { ESC_HOLD_MS } from "@/lib/fullscreen";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 
 export type EscPromptState =
   | { readonly mode: "tutorial" }

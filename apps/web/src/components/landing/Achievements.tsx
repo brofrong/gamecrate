@@ -1,6 +1,6 @@
 // Ачивки: сетка карточек с эмодзи в шестиугольнике; сезонные — серые и подписаны.
 import { useBrand } from "@/brands";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 import { achievements } from "./data";
 import { SectionHead } from "./SectionHead";
 

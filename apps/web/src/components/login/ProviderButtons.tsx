@@ -1,7 +1,7 @@
 // Кнопки способов входа: показываются только провайдеры, включённые на сервере;
 // наведение подсвечивает кубики цветом сервиса, клик запускает вход этим провайдером.
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/lib/utils";
 import type { AuthProviders } from "@cg/rpc";
 
 type Provider = "yandex" | "google" | "telegram";

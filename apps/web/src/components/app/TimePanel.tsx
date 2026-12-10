@@ -4,13 +4,13 @@
 import type { TimeSummary } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { Clock } from "lucide-react";
-import { Panel, PanelHeader } from "@/components/app/Panel";
+import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import {
   currentMonth,
   formatHM,
   formatMinutes,
   formatMonth,
-} from "@/lib/formatTime";
+} from "@/shared/lib/formatTime";
 
 export function TimePanel({ summary }: { summary: TimeSummary | undefined }) {
   const month = summary?.month ?? currentMonth(new Date());

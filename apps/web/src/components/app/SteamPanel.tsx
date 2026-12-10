@@ -7,14 +7,14 @@ import type { CurrentUserShape, LibraryView } from "@cg/rpc";
 import { Copy } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Panel, PanelHeader, Stat } from "@/components/app/Panel";
+import { Panel, PanelHeader, Stat } from "@/shared/shell/Panel";
 import {
   SteamQrLogin,
   SteamQrLoginDialog,
   type SteamQrLoginComponent,
 } from "@/components/SteamQrLogin";
-import { Button } from "@/components/ui/button";
-import { formatRelativeDate } from "@/lib/formatTime";
+import { Button } from "@/shared/ui/button";
+import { formatRelativeDate } from "@/shared/lib/formatTime";
 import { steamCounts } from "@/lib/libraryFilters";
 
 export function SteamPanel({

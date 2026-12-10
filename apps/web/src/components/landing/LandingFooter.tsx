@@ -1,6 +1,6 @@
 // Футер лендинга: знак, имя и слоган, копирайт и упоминание Valve.
 import { useBrand } from "@/brands";
-import { BrandLogo } from "@/components/brand/BrandLogo";
+import { BrandLogo } from "@/shared/brand/BrandLogo";
 import { DownloadLink } from "@/components/DownloadLink";
 
 export function LandingFooter() {

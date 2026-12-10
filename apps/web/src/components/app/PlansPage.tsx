@@ -7,12 +7,12 @@
 import type { HourPack, PlayerPlan, PublicTariff } from "@cg/rpc";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import { ServerUnreachable } from "@/components/ServerUnreachable";
+import { Badge } from "@/shared/ui/badge";
+import { Skeleton } from "@/shared/ui/skeleton";
+import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { formatMinutes, tariffPriorityLabel } from "@/lib/planFormat";
-import { useStalled } from "@/lib/useStalled";
-import { cn } from "@/lib/utils";
+import { useStalled } from "@/shared/lib/useStalled";
+import { cn } from "@/shared/lib/utils";
 import { accountPlanAtom } from "@/features/plans/rpc";
 
 /** Цена тарифа — помесячно. */

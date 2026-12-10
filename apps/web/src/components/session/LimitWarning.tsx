@@ -11,7 +11,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatCountdown } from "@/components/IdlePrompt";
 import { useBrand } from "@/brands";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 
 /** Плашка видна с этого остатка до дедлайна (спека §4: «за 10 и за 2 минуты»). */
 const WARN_MS = 10 * 60 * 1000;

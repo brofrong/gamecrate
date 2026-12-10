@@ -6,14 +6,14 @@
 import type { AdminSession } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { logsLink } from "@/components/admin/logsSearch";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
 import {
   formatAgo,
   formatDuration,
   sessionStageLabel,
 } from "@/lib/adminFormat";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 
 /** Бейдж этапа: играет — зелёный, сбой — красный, остальное — нейтральный. */
 function StageBadge({ session }: { session: AdminSession }) {

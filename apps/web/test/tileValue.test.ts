@@ -2,7 +2,7 @@
 // и его тон; процент — только для полосы прогресса установки.
 import { describe, expect, it } from "bun:test";
 import { headerUrl } from "../src/components/app/GameCover";
-import { coverUrl, heroUrl } from "../src/lib/gameHero";
+import { coverUrl, heroUrl } from "../src/shared/lib/gameHero";
 import { tileValue } from "../src/lib/tileValue";
 
 const ready = { _tag: "Ready" } as const;

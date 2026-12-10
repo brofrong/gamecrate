@@ -1,6 +1,6 @@
 // Заголовок секции лендинга: подпись капсом, h2, лид.
 import type * as React from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 
 export function SectionHead({
   label,

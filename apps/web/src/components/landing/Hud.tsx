@@ -10,9 +10,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { readBrandPalette } from "@/lib/brandColors";
-import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
-import { cn } from "@/lib/utils";
+import { readBrandPalette } from "@/shared/lib/brandColors";
+import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
+import { cn } from "@/shared/lib/utils";
 
 export type HudHandle = {
   /** Один тик цикла: `time` в мс, `boost` — добавка к задержке (курсор у вершины дуги). */

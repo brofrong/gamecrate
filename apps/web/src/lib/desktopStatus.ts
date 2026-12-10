@@ -12,7 +12,7 @@
 // Уход окна с сайта (заглушка без сети) сбрасывает статус в самом приложении.
 import type { SessionView } from "@cg/rpc";
 import { useEffect, useRef } from "react";
-import { type DesktopStatus, desktopSetStatus } from "./desktop";
+import { type DesktopStatus, desktopSetStatus } from "../shared/lib/desktop";
 
 const idle: DesktopStatus = { kind: "idle" };
 

@@ -13,13 +13,13 @@ import * as React from "react";
 import { toast } from "sonner";
 import { Polled } from "@/components/admin/Polled";
 import { TariffDialog } from "@/components/admin/TariffDialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { formatMinutes } from "@/lib/formatTime";
-import { usePolledValue } from "@/shared/usePolling";
-import { cn } from "@/lib/utils";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
+import { Skeleton } from "@/shared/ui/skeleton";
+import { formatMinutes } from "@/shared/lib/formatTime";
+import { usePolledValue } from "@/shared/lib/usePolling";
+import { cn } from "@/shared/lib/utils";
 import {
   adminCreateHourPackArgs,
   adminCreateHourPackAtom,

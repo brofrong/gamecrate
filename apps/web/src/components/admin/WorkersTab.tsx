@@ -25,8 +25,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Skeleton } from "@/components/ui/skeleton";
+} from "@/shared/ui/alert-dialog";
+import { Skeleton } from "@/shared/ui/skeleton";
 import {
   adminClassesAtom,
   adminIssueWorkerCodeArgs,
@@ -43,7 +43,7 @@ import {
   adminSetWorkerRegionAtom,
   adminWorkersAtom,
 } from "@/features/admin/rpc";
-import { usePolledValue } from "@/shared/usePolling";
+import { usePolledValue } from "@/shared/lib/usePolling";
 
 function ListSkeleton() {
   return (

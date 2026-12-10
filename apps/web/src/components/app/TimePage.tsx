@@ -12,7 +12,7 @@ import {
   formatMonth,
   formatRelativeDate,
   monthShift,
-} from "@/lib/formatTime";
+} from "@/shared/lib/formatTime";
 import { timeSummaryAtom } from "@/features/plans/rpc";
 import { appTimeRoute } from "@/routes/app";
 

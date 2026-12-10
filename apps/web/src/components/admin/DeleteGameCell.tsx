@@ -4,12 +4,12 @@
 // кнопка вынесена сюда, а не продублирована. `game: AdminGame` принимает и
 // `AdminEgsGame` — тот содержит все поля `AdminGame` (структурная надстройка).
 import type { AdminGame } from "@cg/rpc";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
+} from "@/shared/ui/tooltip";
 
 /**
  * `deleting` — вместо кнопки текст «Удаляется…»; активная сессия или

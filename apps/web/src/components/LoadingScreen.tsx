@@ -15,9 +15,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import { coverUrl, heroUrl } from "@/lib/gameHero";
+} from "@/shared/ui/alert-dialog";
+import { Button } from "@/shared/ui/button";
+import { coverUrl, heroUrl } from "@/shared/lib/gameHero";
 import {
   type LoadingGroup,
   type LoadingStep,
@@ -27,7 +27,7 @@ import {
   stageOverdue,
 } from "@/lib/loadingSteps";
 import { steamDialogHint } from "@/lib/steamDialog";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 
 /** «Отменить» с подтверждением: случайный клик не должен обрывать долгую установку. */
 function CancelButton({

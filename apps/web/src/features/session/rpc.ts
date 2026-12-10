@@ -3,7 +3,7 @@
 import type { StreamSettings } from "@cg/rpc";
 import { Effect, Stream } from "effect";
 import { Atom } from "effect/reactivity";
-import { retryStreamUnless } from "@/lib/retryStream";
+import { retryStreamUnless } from "@/shared/lib/retryStream";
 import { Api, sessionKeys } from "@/shared/rpc";
 
 /**

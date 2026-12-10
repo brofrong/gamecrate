@@ -1,5 +1,5 @@
 // Тарифы: три карточки по часам игры. Цифры — заглушки, пока PLANS_ARE_PLACEHOLDERS.
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 import { PLANS_ARE_PLACEHOLDERS, plans } from "./data";
 import { PlayButton } from "./PlayButton";
 import { SectionHead } from "./SectionHead";

@@ -11,7 +11,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { Player } from "../src/components/Player";
-import { GAME_FULLSCREEN_EVENT } from "../src/lib/desktop";
+import { GAME_FULLSCREEN_EVENT } from "../src/shared/lib/desktop";
 import { ESC_HOLD_MS } from "../src/lib/fullscreen";
 
 /** То, что шлёт приложение (`fullscreen::event_script` в Rust) при входе и выходе. */

@@ -4,8 +4,8 @@
 // при reduced motion ряды стоят.
 import { type SyntheticEvent, useEffect, useRef, useState } from "react";
 import { initialRows, stepRows } from "@/lib/coverWallPhysics";
-import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
-import { cn } from "@/lib/utils";
+import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
+import { cn } from "@/shared/lib/utils";
 import { coverUrl, headerUrl, heroAppIds } from "./data";
 
 const MAX_DT = 0.05;

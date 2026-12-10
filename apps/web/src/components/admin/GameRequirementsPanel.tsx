@@ -11,17 +11,17 @@ import { Exit } from "effect";
 import * as React from "react";
 import { toast } from "sonner";
 import { Polled } from "@/components/admin/Polled";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/shared/ui/button";
+import { Skeleton } from "@/shared/ui/skeleton";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
+} from "@/shared/ui/tooltip";
 import { formatBytes } from "@/lib/adminFormat";
 import { crashHints, suggestRequirements } from "@/lib/requirementsSuggest";
-import { usePolledValue } from "@/shared/usePolling";
-import { cn } from "@/lib/utils";
+import { usePolledValue } from "@/shared/lib/usePolling";
+import { cn } from "@/shared/lib/utils";
 import {
   adminGameRequirementsAtom,
   adminSetGameRequirementsArgs,

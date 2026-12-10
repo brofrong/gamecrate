@@ -27,14 +27,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+} from "@/shared/ui/alert-dialog";
+import { Button } from "@/shared/ui/button";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from "@/components/ui/popover";
-import { isDesktop } from "@/lib/desktop";
+} from "@/shared/ui/popover";
+import { isDesktop } from "@/shared/lib/desktop";
 import {
   enterFullscreen,
   escHold,
@@ -46,9 +46,9 @@ import {
   watchEscape,
 } from "@/lib/fullscreen";
 import { physicalKeysInFrame } from "@/lib/physicalKeys";
-import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
+import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
 import type { StreamSettingsControl } from "@/lib/useStreamSettings";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 import { EscPrompt, type EscPromptState } from "./EscPrompt";
 import {
   noQualityLimits,

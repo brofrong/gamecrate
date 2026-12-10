@@ -5,7 +5,7 @@
 import { steamOpenIDClient } from "better-auth-steam/client";
 import { createAuthClient } from "better-auth/client";
 import { emailOTPClient, oneTimeTokenClient } from "better-auth/client/plugins";
-import { homePath } from "@/lib/desktop";
+import { homePath } from "@/shared/lib/desktop";
 
 export const authClient = createAuthClient({
   plugins: [steamOpenIDClient(), emailOTPClient(), oneTimeTokenClient()],

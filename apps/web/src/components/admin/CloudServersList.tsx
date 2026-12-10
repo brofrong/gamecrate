@@ -20,11 +20,11 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+} from "@/shared/ui/alert-dialog";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
 import { cloudServerStateLabel, formatDuration } from "@/lib/adminFormat";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 import {
   adminDeleteCloudServerArgs,
   adminDeleteCloudServerAtom,

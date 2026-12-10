@@ -9,11 +9,11 @@ import { Exit } from "effect";
 import * as React from "react";
 import { toast } from "sonner";
 import { Polled } from "@/components/admin/Polled";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { pluralize } from "@/lib/plural";
-import { usePolledValue } from "@/shared/usePolling";
+import { Button } from "@/shared/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
+import { Skeleton } from "@/shared/ui/skeleton";
+import { pluralize } from "@/shared/lib/plural";
+import { usePolledValue } from "@/shared/lib/usePolling";
 import {
   adminCreateRegionArgs,
   adminCreateRegionAtom,

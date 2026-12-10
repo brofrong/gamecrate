@@ -12,9 +12,9 @@ import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { AdminSessionsTable } from "@/components/admin/AdminSessionsTable";
 import { logsLink } from "@/components/admin/logsSearch";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
+import { Card, CardContent } from "@/shared/ui/card";
 import {
   diskLabel,
   formatAgo,
@@ -27,8 +27,8 @@ import {
   rolesLabel,
   topLevelDisks,
 } from "@/lib/adminFormat";
-import { pluralize } from "@/lib/plural";
-import { cn } from "@/lib/utils";
+import { pluralize } from "@/shared/lib/plural";
+import { cn } from "@/shared/lib/utils";
 
 const NO_DATA = "нет данных";
 

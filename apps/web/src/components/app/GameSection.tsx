@@ -6,7 +6,7 @@
 // фильтров). `scroll` — горизонтальная прокрутка на телефоне («Запускал недавно»).
 import { Children, useEffect, useRef, useState } from "react";
 import type * as React from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 
 /** Сколько плиток секция показывает за одну порцию (6 рядов по 4). */
 export const SECTION_PAGE = 24;

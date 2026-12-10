@@ -9,16 +9,16 @@ import {
   useMatchRoute,
 } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { AppShell } from "@/components/app/AppShell";
+import { AppShell } from "@/shared/shell/AppShell";
 import { CratePage } from "@/components/app/CratePage";
 import { GamePage } from "@/components/app/game/GamePage";
 import { MyGamesPage } from "@/components/app/MyGamesPage";
 import { PlansRouteView } from "@/components/app/PlansRouteView";
 import { TimePage } from "@/components/app/TimePage";
 import { TrendingPage } from "@/components/app/TrendingPage";
-import { ServerUnreachable } from "@/components/ServerUnreachable";
+import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { parseSearch, toSearch } from "@/lib/libraryFilters";
-import { useStalled } from "@/lib/useStalled";
+import { useStalled } from "@/shared/lib/useStalled";
 import { authGuard } from "@/features/auth";
 import { meAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";

@@ -11,10 +11,10 @@ import { egsNotRunnableReason, type AdminEgsGame, type AdminGame } from "@cg/rpc
 import * as React from "react";
 import { DeleteCell } from "@/components/admin/DeleteGameCell";
 import { GameRequirementsPanel } from "@/components/admin/GameRequirementsPanel";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@/shared/ui/button";
+import { Switch } from "@/shared/ui/switch";
 import { formatBytes } from "@/lib/adminFormat";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 
 const inputClass =
   "h-8 rounded-md border bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";

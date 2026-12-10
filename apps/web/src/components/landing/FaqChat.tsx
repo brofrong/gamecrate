@@ -3,9 +3,9 @@
 // без IntersectionObserver или при reduced motion видно всё сразу.
 import { useEffect, useRef, useState } from "react";
 import { useBrand } from "@/brands";
-import { BrandLogo } from "@/components/brand/BrandLogo";
-import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
-import { cn } from "@/lib/utils";
+import { BrandLogo } from "@/shared/brand/BrandLogo";
+import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
+import { cn } from "@/shared/lib/utils";
 import { faq } from "./data";
 import { SectionHead } from "./SectionHead";
 

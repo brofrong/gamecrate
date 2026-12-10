@@ -4,9 +4,9 @@
 import type { GameView } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { History } from "lucide-react";
-import { Panel, PanelHeader } from "@/components/app/Panel";
+import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { KeyValueList } from "@/components/app/game/KeyValueList";
-import { formatMinutes, formatRelativeDate } from "@/lib/formatTime";
+import { formatMinutes, formatRelativeDate } from "@/shared/lib/formatTime";
 
 export function SessionsPanel({ game, now }: { game: GameView; now: Date }) {
   return (

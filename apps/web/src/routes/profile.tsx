@@ -15,11 +15,11 @@ import {
   type LinkedAccount,
   LoginMethods,
 } from "@/components/profile/LoginMethods";
-import { ServerUnreachable } from "@/components/ServerUnreachable";
+import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { authErrorMessage } from "@/lib/authErrors";
 import { reportEpicFailure } from "@/lib/epicErrors";
-import { isDesktop } from "@/lib/desktop";
-import { useStalled } from "@/lib/useStalled";
+import { isDesktop } from "@/shared/lib/desktop";
+import { useStalled } from "@/shared/lib/useStalled";
 import {
   epicStatusAtom,
   refreshEpicArgs,

@@ -5,8 +5,8 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import poster from "@/assets/landing/landing-stream.jpg";
 import src from "@/assets/landing/landing-stream.mp4";
-import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
-import { cn } from "@/lib/utils";
+import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
+import { cn } from "@/shared/lib/utils";
 
 export function StreamVideo({
   active = true,

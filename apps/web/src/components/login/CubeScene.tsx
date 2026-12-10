@@ -2,7 +2,7 @@
 // слетаются к своим местам по мере заполнения формы (почта → код → готово), наведение
 // на способ входа подсвечивает их цветом провайдера, а успешный вход зажигает куб.
 import { useRef, useState } from "react";
-import { readBrandPalette } from "@/lib/brandColors";
+import { readBrandPalette } from "@/shared/lib/brandColors";
 import {
   approach,
   CAPTIONS,
@@ -17,9 +17,9 @@ import {
   type CanvasSize,
   type DrawFrame,
   useCanvasLoop,
-} from "@/lib/useCanvasLoop";
-import { usePrefersReducedMotion } from "@/lib/usePrefersReducedMotion";
-import { cn } from "@/lib/utils";
+} from "@/shared/lib/useCanvasLoop";
+import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
+import { cn } from "@/shared/lib/utils";
 
 type Rgb = readonly [number, number, number];
 

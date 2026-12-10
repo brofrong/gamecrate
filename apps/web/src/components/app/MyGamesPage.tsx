@@ -21,7 +21,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ActiveSessionPanel } from "@/components/app/ActiveSessionPanel";
-import { AsideSlot, StickySlot } from "@/components/app/AppShell";
+import { AsideSlot, StickySlot } from "@/shared/shell/AppShell";
 import { ConnectSteam } from "@/components/app/ConnectSteam";
 import { EpicPanel } from "@/components/app/EpicPanel";
 import { FilterBar } from "@/components/app/FilterBar";
@@ -33,12 +33,12 @@ import { PlanPanel } from "@/components/app/PlanPanel";
 import { SteamPanel } from "@/components/app/SteamPanel";
 import { SummaryStrip } from "@/components/app/SummaryStrip";
 import { TimePanel } from "@/components/app/TimePanel";
-import { ServerUnreachable } from "@/components/ServerUnreachable";
+import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { PrivateProfile } from "@/components/PrivateProfile";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/shared/ui/button";
+import { Skeleton } from "@/shared/ui/skeleton";
 import { authErrorMessage } from "@/lib/authErrors";
-import { currentMonth, formatRelativeDate } from "@/lib/formatTime";
+import { currentMonth, formatRelativeDate } from "@/shared/lib/formatTime";
 import { recentCaption } from "@/lib/tileValue";
 import {
   applyFilters,
@@ -50,8 +50,8 @@ import {
   toSearch,
 } from "@/lib/libraryFilters";
 import { usePlaySession } from "@/lib/usePlaySession";
-import { usePolling } from "@/shared/usePolling";
-import { useStalled } from "@/lib/useStalled";
+import { usePolling } from "@/shared/lib/usePolling";
+import { useStalled } from "@/shared/lib/useStalled";
 import { epicStatusAtom } from "@/features/account/rpc";
 import { meAtom } from "@/features/auth/rpc";
 import {

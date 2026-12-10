@@ -4,8 +4,8 @@ import { SessionSettings } from "@cg/rpc";
 import { Schema } from "effect";
 import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/lib/utils";
 
 type Key = keyof SessionSettings;
 

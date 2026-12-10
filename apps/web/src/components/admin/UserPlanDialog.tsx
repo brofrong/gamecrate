@@ -13,15 +13,15 @@ import { AsyncResult } from "effect/reactivity";
 import * as React from "react";
 import { toast } from "sonner";
 import { Polled } from "@/components/admin/Polled";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
-import { formatMinutes } from "@/lib/formatTime";
+} from "@/shared/ui/dialog";
+import { Skeleton } from "@/shared/ui/skeleton";
+import { formatMinutes } from "@/shared/lib/formatTime";
 import { formatShortDate } from "@/lib/adminFormat";
 import {
   adminAddMinutesArgs,

@@ -7,8 +7,8 @@
 import { GUEST_NAME_MAX } from "@cg/rpc";
 import { createRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { FullscreenLoader } from "@/components/FullscreenLoader";
-import { Button } from "@/components/ui/button";
+import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
+import { Button } from "@/shared/ui/button";
 import { GuestNotice, GuestStream } from "@/guest/GuestStream";
 import { rootRoute } from "./__root";
 

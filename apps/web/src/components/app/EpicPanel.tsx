@@ -6,10 +6,10 @@ import type { EpicStatus, LibraryEntry } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { Panel, PanelHeader, Stat } from "@/components/app/Panel";
-import { Button } from "@/components/ui/button";
+import { Panel, PanelHeader, Stat } from "@/shared/shell/Panel";
+import { Button } from "@/shared/ui/button";
 import { reportEpicFailure } from "@/lib/epicErrors";
-import { formatRelativeDate } from "@/lib/formatTime";
+import { formatRelativeDate } from "@/shared/lib/formatTime";
 import { epicCounts } from "@/lib/libraryFilters";
 import { refreshEpicArgs, refreshEpicAtom } from "@/features/account/rpc";
 

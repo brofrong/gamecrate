@@ -5,10 +5,10 @@
 import type { GameDetails } from "@cg/rpc";
 import { BookOpen } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Panel, PanelHeader } from "@/components/app/Panel";
-import { Button } from "@/components/ui/button";
+import { Panel, PanelHeader } from "@/shared/shell/Panel";
+import { Button } from "@/shared/ui/button";
 import { sanitizeSteamHtml } from "@/lib/sanitizeSteamHtml";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 
 /** Длиннее этого (символов HTML) — сворачиваем и показываем «Читать дальше». */
 const COLLAPSE_AFTER = 600;

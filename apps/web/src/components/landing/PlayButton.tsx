@@ -4,8 +4,8 @@
 import { Link } from "@tanstack/react-router";
 import { createContext, use } from "react";
 import type * as React from "react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/lib/utils";
 
 /** Вошёл ли пользователь — задаёт `LandingPage`, читают кнопки по всему лендингу. */
 export const LandingAuth = createContext<{ signedIn: boolean }>({

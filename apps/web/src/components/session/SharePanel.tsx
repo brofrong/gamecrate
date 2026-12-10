@@ -17,8 +17,8 @@ import {
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/lib/utils";
 import type { ShareController } from "./useShare";
 
 /** Мест на геймпаде у гостей: 2–4 (первое — владельца). */

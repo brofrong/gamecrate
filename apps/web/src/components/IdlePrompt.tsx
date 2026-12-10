@@ -1,6 +1,6 @@
 // Предупреждение о простое поверх стрима: «Вы ещё здесь?», обратный отсчёт до idleDeadline.
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/ui/button";
 
 /** Как часто обновлять отсчёт (чаще секунды — чтобы цифра не «залипала» на границе). */
 const TICK_MS = 250;

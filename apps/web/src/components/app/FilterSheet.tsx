@@ -14,7 +14,7 @@ import {
   type SortKey,
   type StatusFilter,
 } from "@/lib/libraryFilters";
-import { cn } from "@/lib/utils";
+import { cn } from "@/shared/lib/utils";
 import { chipActiveClassName, PROTON_OPTIONS } from "./filterOptions";
 
 const STATUS_SEGMENTS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
