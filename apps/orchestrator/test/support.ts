@@ -167,9 +167,8 @@ export type Env =
 
 /**
  * Прогоняет тест с фейковым хабом и полным окружением оркестратора.
- * `Scheduler.tick` с задачи 10 («Epic Games Store») читает `EpicTokens` даже
- * для обычных Steam-сессий (разбор EGS-ветки `placeOne` виден типам
- * безусловно) — здесь это фейк без единой привязки (`EpicTokens.fake({})`);
+ * `Scheduler.tick` читает `EpicTokens` даже для обычных Steam-сессий (EGS-ветка
+ * `placeOne` видна типам безусловно) — здесь это фейк без единой привязки (`EpicTokens.fake({})`);
  * тестам самой EGS-ветки (`egsScheduler.test.ts`) нужны разные коды на
  * пользователя — у них свой `run` с этим слоем вместо настроенного здесь.
  */
@@ -234,7 +233,7 @@ const classIdByRank = (rank: number) =>
 /**
  * `workers.stats` минимально достаточный для планировщика: нагрузка —
  * заглушки, важен только `ownGames` (раскатанные на воркере пакеты своих игр,
- * спека 2026-11-03 «Свои игры», `hasPackage`).
+ * `hasPackage`).
  */
 const statsWith = (
   ownGamesList: ReadonlyArray<OwnGamePackage>,
@@ -250,7 +249,7 @@ const statsWith = (
 /**
  * `workers.versions` подключённого агента: клиент Steam собран
  * (`steamClientBuiltAt` не `null`) — без этого `eligibleWorkers` не даёт
- * воркеру Steam-игры (спека 2026-11-09 §5).
+ * воркеру Steam-игры.
  */
 export const versionsWithSteamClient: WorkerVersions = {
   agentCommit: "test",
@@ -263,7 +262,7 @@ export const versionsWithSteamClient: WorkerVersions = {
 
 /**
  * Игра `appId` в библиотеке сервера `workerId` (строка `gamestore_apps`,
- * своя у каждого сервера, спека 2026-11-09 §5); строка `games` заводится,
+ * своя у каждого сервера); строка `games` заводится,
  * если её ещё нет. `deletingAt` — админ удаляет игру с этого сервера.
  */
 export const installOn = (
@@ -292,16 +291,16 @@ export const installOn = (
 /**
  * Агент воркера подключён: строка `workers` (как пишет хаб) + запись в фейке.
  * По умолчанию класс — «Стандарт» (`rank 1`, заводится, если его ещё нет);
- * `classRank: null` — воркер без класса (спека §2.1, сессий не берёт).
- * `ownGames` — пакеты своих игр, которые воркер уже раскатал (`workers.stats`,
- * спека 2026-11-03 «Свои игры»); нет опции — `stats` пустой (ни одного пакета).
+ * `classRank: null` — воркер без класса (сессий не берёт).
+ * `ownGames` — пакеты своих игр, которые воркер уже раскатал (`workers.stats`);
+ * нет опции — `stats` пустой (ни одного пакета).
  * `roles` — роли агента (по умолчанию `worker`; ставить игры — `gamestore`).
  * `library` — Steam-игры, уже стоящие в библиотеке этого сервера (по
  * умолчанию Dota 2, `570`, — большинство тестов размещают именно её).
  * `steamClient: false` — шаблон клиента Steam не собран
  * (`versions.steamClientBuiltAt = null`), Steam-игр сервер не берёт.
  * `egs: false` — агент старше EGS (в `versions` нет `egs`): игры Epic Games
- * Store ему не дают (план «Epic Games Store», итоговое ревью F3).
+ * Store ему не дают.
  */
 export const connectWorker = (
   fake: FakeHub,
@@ -356,9 +355,9 @@ export const connectWorker = (
 
 /**
  * Служебный сервер, которого нет на связи (в фейковом хабе его нет): у него
- * в библиотеке Dota 2 (`seedUsers`). Библиотека своя у каждого сервера
- * (спека 2026-11-09 §5), а игра на неподключённом сервере для размещения не в
- * счёт — тесты планировщика не должны от него зависеть.
+ * в библиотеке Dota 2 (`seedUsers`). Библиотека своя у каждого сервера, а игра
+ * на неподключённом сервере для размещения не в счёт — тесты планировщика не
+ * должны от него зависеть.
  */
 export const LIBRARY_FIXTURE_WORKER = "library-fixture";
 

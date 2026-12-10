@@ -174,9 +174,8 @@ describe("SteamLoginSeeds", () => {
         yield* seeds.put("u1", makeSeed("expired"));
         yield* TestClock.adjust("2 hours");
         // u2 положен в t=2ч — истекает в t=26ч, ещё жив к моменту чистки.
-        // (Не трогаем u1 никаким `get`/`put` после — иначе их попутная
-        // чистка просроченных строк убрала бы его раньше `pruneExpired`,
-        // и тест не отличил бы эффект от M2.)
+        // u1 после этого не трогаем `get`/`put`: их попутная чистка убрала бы его
+        // раньше `pruneExpired`, и тест не проверял бы саму `pruneExpired`.
         yield* seeds.put("u2", makeSeed("fresh"));
         yield* TestClock.adjust("23 hours");
         // Момент чистки — t=25ч: u1 (24ч) просрочен, u2 (26ч) — ещё нет.

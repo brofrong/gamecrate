@@ -1,10 +1,8 @@
-// Сверка с Selectel (`reconcile`, Task 5 плана «Автомасштабирование»; спека
-// «Сбои и сверка»): база и Selectel разошлись (процесс упал между вызовом
-// Selectel и записью в базу, либо кто-то вручную правил консоль Selectel) —
-// проверяем, что сверка чинит это, трогая только объекты с нашей меткой.
-// Selectel — фейк в памяти (`makeFakeSelectel`), часть сценариев заводит
-// объекты в нём напрямую через реальные методы `Selectel` (как это делал бы
-// упавший на середине `createServer`/`createFloatingIp` оркестратор).
+// База и Selectel расходятся, когда процесс падает между вызовом Selectel и записью
+// в базу или кто-то правит консоль Selectel вручную; сверка трогает только объекты
+// с нашей меткой (правила 1–4 — в src/cloud/reconcile.ts). Selectel — фейк в памяти;
+// часть сценариев заводит объекты в нём через реальные методы `Selectel`, как упавший
+// на середине `createServer`/`createFloatingIp` оркестратор.
 import { describe, expect, it } from "bun:test";
 import { cloudServers, Db, logs, workerCredentials } from "@cg/db";
 import { eq } from "drizzle-orm";
@@ -262,8 +260,7 @@ describe("reconcile", () => {
 
         // Строка `failed`, у которой `osServerId` так и остался `null`
         // (упала до записи) — её сервер в Selectel всё же есть и больше
-        // никому не нужен (round 1, finding 2: «строка failed с osServerId
-        // null — сервер всё равно удаляется»).
+        // никому не нужен — удаляется.
         const failedRowId = crypto.randomUUID();
         const failedServer = yield* selectel.createServer(
           orderReq({ "cg-managed": TAG, "cg-server": failedRowId }),
@@ -401,10 +398,8 @@ describe("reconcile", () => {
       }),
     ));
 
-  // Важно 2 (раунд 1 ревью): defect при записи консоли (NUL-байт в строке —
-  // Postgres не хранит его в text, insertBootLines падает дефектом) не должен
-  // прервать весь проход сверки — captureBootConsole сам ловит дефект, так
-  // что сирота всё равно удаляется.
+  // Дефект при записи консоли не должен прервать весь проход сверки:
+  // captureBootConsole сам ловит дефект, так что сирота всё равно удаляется.
   it("orphan server is still deleted when its console fails to store", () =>
     runReconcile((sel) =>
       Effect.gen(function* () {

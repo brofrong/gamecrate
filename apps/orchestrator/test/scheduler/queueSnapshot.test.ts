@@ -1,7 +1,6 @@
-// Снимок места в очереди (спека 2026-11-10 §5): место/всего среди сессий,
-// претендующих на те же серверы, и оценка ожидания по освобождениям слотов.
-// Задача 10 плана «Автомасштабирование» («Запускаем для вас сервер»):
-// `queue_cloud_since` — пока облако поднимает сервер для очереди Steam-игр.
+// Снимок места в очереди: место/всего среди сессий, претендующих на те же серверы, и
+// оценка ожидания по освобождениям слотов. `queue_cloud_since` — пока облако поднимает
+// сервер для очереди Steam-игр.
 import { describe, expect, it } from "bun:test";
 import { cloudServers, Db, games, saveCloudSettings, sessions } from "@cg/db";
 import { defaultCloudSettings, OWN_APP_ID_MIN } from "@cg/rpc";
@@ -256,8 +255,7 @@ describe("refreshQueue", () => {
     ));
 });
 
-// Задача 10 плана «Автомасштабирование» («Запускаем для вас сервер»):
-// `queue_cloud_since` для ждущих Steam-игру, пока облако поднимает сервер.
+// Метка UI «Запускаем для вас сервер».
 describe("refreshQueue — queue_cloud_since", () => {
   it("marks waiting sessions while a cloud server is booting", () =>
     run(() =>
@@ -318,8 +316,8 @@ describe("refreshQueue — queue_cloud_since", () => {
           flavorId: "3101",
           createdAt: at(t0, -60),
         });
-        // Своя игра — облако под неё не поднимают (ruling задачи 10), метки
-        // не получает, даже когда облачный сервер уже где-то поднимается.
+        // Свою игру облако не обслуживает: метки нет, даже когда облачный сервер
+        // уже где-то поднимается.
         yield* db
           .insert(games)
           .values({ appId: OWN_APP_ID_MIN, name: "Своя игра" })

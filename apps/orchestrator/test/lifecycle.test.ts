@@ -267,7 +267,7 @@ describe("decide", () => {
     expect(settings.startTimeoutMinutes).toBe(15);
     expect(settings.startDialogCeilingMinutes).toBe(30);
 
-    // 16 мин без окна — всё ещё таймаут за 15 (поведение не меняется).
+    // 16 мин без окна — обычный таймаут 15 истёк.
     const now16 = sec(16 * 60);
     expect(
       decide(snap("starting", {}, now16), tick, now16, settings).failReason,

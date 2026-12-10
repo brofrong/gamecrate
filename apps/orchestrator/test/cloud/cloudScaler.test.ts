@@ -1,7 +1,6 @@
-// Цикл автомасштабирования облачных серверов Selectel (`CloudScaler`, Task 4
-// плана «Автомасштабирование»): создание по очереди игроков, загрузка до
-// `ready`, удаление в две фазы, пауза после ошибок Selectel. Selectel — фейк
-// в памяти (`makeFakeSelectel`), хаб — фейковый (`makeFakeHub`).
+// Цикл автомасштабирования облачных серверов Selectel (`CloudScaler`): создание по
+// очереди игроков, загрузка до `ready`, удаление в две фазы, пауза после ошибок
+// Selectel. Selectel — фейк в памяти (`makeFakeSelectel`), хаб — фейковый (`makeFakeHub`).
 import { describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -119,7 +118,7 @@ const workerRow = (id: string) =>
     return row!;
   });
 
-/** Task 2: подменить метки консоли строки напрямую (готовая строка не даёт их выставить иначе). */
+/** Подменить метки консоли строки напрямую (готовая строка не даёт их выставить иначе). */
 const setConsoleFields = (
   id: string,
   fields: {
@@ -283,7 +282,7 @@ describe("userData", () => {
     expect(text.indexOf("cg-net")).toBeGreaterThan(text.indexOf("/agent/install.sh"));
     expect(steamProbeHosts).toContain("steamcloudsweden.blob.core.windows.net");
     expect(steamProbeHosts).toContain("steamcloud-finland.storage.googleapis.com");
-    // Task 2: финальная строка-маркер — по ней цикл автомасштабирования
+    // Финальная строка-маркер — по ней цикл автомасштабирования
     // понимает, что пробу можно перестать дочитывать после `ready`.
     expect(netProbe().trim().endsWith('echo "cg-net done"')).toBe(true);
 
@@ -293,7 +292,7 @@ describe("userData", () => {
       mkdirSync(bin);
       const tool = (name: string, body: string) =>
         writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-      // Хранилища Steam Cloud висят по таймауту (как на проде 2026-12-08), остальное отвечает.
+      // Хранилища Steam Cloud висят по таймауту (как наблюдалось на проде), остальное отвечает.
       tool(
         "curl",
         `case "$*" in *blob.core.windows.net*) printf '000 dns=0.01 tcp=0.05 tls=0.000 total=15.0'; exit 28;; esac
@@ -332,7 +331,7 @@ shift; exec sh -c "$@"`,
       );
       for (const where of ["host", "session"])
         expect(lines.filter((l) => l.startsWith(`cg-net ${where} `))).toHaveLength(steamProbeHosts.length);
-      // Последняя строка — маркер конца пробы (Task 2): по ней цикл
+      // Последняя строка — маркер конца пробы: по ней цикл
       // автомасштабирования перестаёт дочитывать консоль после `ready`.
       expect(lines[lines.length - 1]).toBe("cg-net done");
       // Контейнер — образ сессии из .env, в сети сессий; секреты .env наружу не попадают.
@@ -524,8 +523,8 @@ describe("CloudScaler.tick", () => {
         const failed = (yield* rows()).find((r) => r.id === created.id)!;
         expect(failed.state).toBe("failed");
         expect(failed.error).toContain("No valid host");
-        // Итоговое ревью, Critical 1: асинхронный сбой — та же пауза, что и
-        // у синхронного; «No valid host» — нет мощностей (`capacity`).
+        // Асинхронный сбой — та же пауза, что и у синхронного;
+        // «No valid host» — нет мощностей (`capacity`).
         const status = yield* loadCloudStatus;
         expect(status.createFailures).toBe(1);
         expect(status.pausedUntil).toBe(at(T0, 10 + 30).toISOString());
@@ -621,7 +620,7 @@ describe("CloudScaler.tick", () => {
   it("disabled cloud still drains an idle ready server in the window, then deletes it", () =>
     runCloud((hub, sel) =>
       Effect.gen(function* () {
-        // 2026-12-07: облако выключили при живом сервере — он не должен простаивать за деньги.
+        // Облако выключили при живом сервере — он не должен простаивать за деньги.
         const settings = yield* setup();
         const ready = yield* readyServer(hub, sel, T0);
         yield* saveCloudSettings({ ...settings, enabled: false });
@@ -1240,12 +1239,11 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Round 1, finding 3: фоновый цикл вызывает сверку раз в RECONCILE_EVERY
-  // тиков через `reconcileIfNeeded` — она не должна ходить в Selectel, когда
-  // облаку (как тику) нечего сверять, иначе установка без Selectel или с
-  // выключенным облаком писала бы предупреждение каждую минуту.
-  // Итоговое ревью, Important 3: условие сверки — заданы ли учётные данные,
-  // а не включено ли облако (сирот надо найти и у выключенного облака).
+  // Фоновый цикл вызывает сверку раз в RECONCILE_EVERY тиков через
+  // `reconcileIfNeeded` — она не должна ходить в Selectel, когда облаку нечего
+  // сверять, иначе установка без Selectel писала бы предупреждение каждую минуту.
+  // Условие сверки — заданы ли учётные данные, а не включено ли облако
+  // (сирот надо найти и у выключенного облака).
   it("reconcileIfNeeded skips Selectel when credentials are not configured", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
@@ -1289,8 +1287,8 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Итоговое ревью, Critical 1: K = 3 проваленных сервера за N = 60 мин —
-  // пауза до часа от третьего с конца, даже если нарастающая пауза кончилась.
+  // K = 3 проваленных сервера за N = 60 мин — пауза до часа от третьего с конца,
+  // даже если нарастающая пауза кончилась.
   it("three failed servers within an hour pause creation until the hour passes", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
@@ -1364,7 +1362,7 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Итоговое ревью, Important 2: готовый сервер без агента — не место.
+  // Готовый сервер без агента — не место.
   it("ready server whose agent is gone is not counted as a free slot", () =>
     runCloud((hub, sel) =>
       Effect.gen(function* () {
@@ -1423,9 +1421,9 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Итоговое ревью, Important A: после рестарта оркестратора старые метки
-  // агента не причина упасть готовому серверу раньше enrollTimeout с момента
-  // перезагрузки (пол для отсчёта — время запуска слоя).
+  // После рестарта оркестратора старые метки агента не причина упасть готовому
+  // серверу раньше enrollTimeout с момента перезагрузки (пол для отсчёта — время
+  // запуска слоя).
   it("ready server with old metrics after orchestrator restart is not failed until enrollTimeout from start", () =>
     runCloud((hub, sel) =>
       Effect.gen(function* () {
@@ -1453,8 +1451,8 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Итоговое ревью, Important 5: создание по спросу — по общему правилу
-  // `cloudCanCreate`, в том числе «учётные данные заданы».
+  // Создание по спросу — по общему правилу `cloudCanCreate`, в том числе
+  // «учётные данные заданы».
   it("tick does not create servers when Selectel credentials are not configured", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
@@ -1470,8 +1468,7 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Итоговое ревью, Important 6: спрос — только сессии, которые облачный
-  // класс может запустить.
+  // Спрос — только сессии, которые облачный класс может запустить.
   it("waiting demand skips games the cloud server hardware does not fit", () =>
     runCloud((hub, sel) =>
       Effect.gen(function* () {
@@ -1563,8 +1560,7 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Итоговое ревью, Important 10: одна и та же ошибка Selectel — одно
-  // предупреждение, а не каждые 5 с.
+  // Одна и та же ошибка Selectel — одно предупреждение, а не каждые 5 с.
   it("repeated Selectel error is logged once until it changes", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
@@ -1611,8 +1607,7 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Task 9 (спека §«Загрузка облачного сервера»): досылка логов агента и
-  // консоль — перед первым шагом удаления.
+  // Досылка логов агента и консоль — перед первым шагом удаления.
   it("idle server delete waits for the agent's log flush, then deletes", () =>
     runCloud((hub, sel) =>
       Effect.gen(function* () {
@@ -1650,10 +1645,9 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Итоговое ревью, Important I1: после "go" повторный тик не должен
-  // запрашивать флаш ещё раз — иначе на мёртвом соединении (Nova убила
-  // сервер без FIN, хаб ещё не заметил) второй запрос снова получит
-  // "wait" и ждёт до LOG_FLUSH_TIMEOUT. Как и соседний тест на консоль —
+  // После "go" повторный тик не должен запрашивать флаш ещё раз — иначе на мёртвом
+  // соединении (Nova убила сервер без FIN, хаб ещё не заметил) второй запрос снова
+  // получит "wait" и ждёт до LOG_FLUSH_TIMEOUT. Как и соседний тест на консоль —
   // c общим `memo`, который в проде живёт на весь процесс оркестратора.
   it("log flush is requested only once per row even while Nova is still deleting", () =>
     runCloud((hub, sel) =>
@@ -1816,13 +1810,10 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Ревью M4: то же самое решение скейлера не пишется в лог на каждом тике
-  // (цикл раз в 5 с иначе писал бы тысячи одинаковых строк, пока создание
-  // заблокировано — здесь шлюзом «Selectel не настроен», как в соседнем
-  // тесте «tick does not create servers when Selectel credentials are not
-  // configured»), но меняется, когда решение меняется (вырос спрос).
-  // Общий `memo` между тиками — как у теста I1 выше: в проде он живёт на
-  // весь фоновый фибер, не создаётся заново на каждый тик.
+  // То же самое решение скейлера не пишется в лог на каждом тике (цикл раз в 5 с
+  // иначе писал бы тысячи одинаковых строк, пока создание заблокировано — здесь
+  // шлюзом «Selectel не настроен»), но пишется снова, когда решение меняется.
+  // Общий `memo` между тиками: в проде он живёт на весь фоновый фибер.
   it("logs the scale decision once, then again only once it changes (M4)", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
@@ -1864,9 +1855,8 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Task 2 (спека §«Загрузка облачного сервера»): строки `cg-net …` уходят в
-  // консоль уже после того, как сервер стал `ready` и агент подключился —
-  // переход booting → ready их не захватывает. Переход сам ставит
+  // Строки `cg-net …` уходят в консоль уже после того, как сервер стал `ready`
+  // и агент подключился — переход booting → ready их не захватывает. Переход сам ставит
   // `consoleReadAt`/`consoleDoneAt` по тому же чтению, что уже было
   // (`CloudScaler.advance`, booting case).
   it("booting → ready transition sets consoleReadAt, and consoleDoneAt when the marker is already there", () =>
@@ -1910,7 +1900,7 @@ describe("CloudScaler.tick", () => {
     ));
 
   // Консоль облачного сервера читается не чаще раза в 30 с и не дольше 10
-  // мин после `ready`, до строки `cg-net done` (Global Constraints).
+  // мин после `ready`, до строки `cg-net done`.
   it("tails the console after ready at most every 30 s, stops once the marker is read", () =>
     runCloud((hub, sel) =>
       Effect.gen(function* () {
@@ -1967,9 +1957,9 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  // Review Focus 5: без маркера больше 10 мин после `ready` дочитывать
-  // бесполезно — install.sh давно закончился, а сервер не удалять (сессии
-  // могут идти), поэтому тихо прекращаем читать.
+  // Без маркера больше 10 мин после `ready` дочитывать бесполезно — install.sh
+  // давно закончился, а сервер не удалять (сессии могут идти), поэтому тихо
+  // прекращаем читать.
   it("stops tailing the console once 10 minutes have passed since ready without a marker", () =>
     runCloud((hub, sel) =>
       Effect.gen(function* () {
