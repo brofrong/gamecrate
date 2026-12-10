@@ -1,7 +1,5 @@
-// Данные, общие для FilterBar (строка на десктопе) и FilterSheet (шторка на
-// телефоне): список тиров ProtonDB с русской подписью «неизвестно» для
-// `pending` — одинаковый в `<select>` строки и в чипах шторки — и класс
-// активного чипа.
+// Общее для FilterBar (десктоп) и FilterSheet (телефон), чтобы подписи тиров совпадали;
+// `pending` подписан «неизвестно».
 import type { ProtonFilter } from "@/features/library/libraryFilters";
 
 export const PROTON_OPTIONS: ReadonlyArray<{

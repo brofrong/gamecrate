@@ -1,8 +1,5 @@
-// Своя игра на странице игры (спека 2026-11-03 «Бесплатные игры» §4.2) — вместо
-// Steam-блоков `MediaStrip`/`AboutPanel`: наши скриншоты (клик — `Lightbox`),
-// описание абзацами со строкой «Фанатский ПК-порт» и ссылкой на проект, таблица
-// «Управление» (действие, клавиатура, геймпад). Описание — простой текст, абзацы
-// разделены пустой строкой; HTML не разбираем.
+// Вместо Steam-блоков `MediaStrip`/`AboutPanel`. Описание — простой текст, абзацы разделены
+// пустой строкой; HTML не разбираем.
 import type { OwnGameInfo } from "@cg/rpc";
 import { BookOpen, Gamepad2, Images } from "lucide-react";
 import { useState } from "react";
@@ -18,11 +15,7 @@ export function paragraphs(text: string): ReadonlyArray<string> {
     .filter((paragraph) => paragraph !== "");
 }
 
-/**
- * Текст описания абзацами — общий для своей игры и EGS: пустой текст (нет
- * абзацев) показывает `emptyText`, если он дан (EGS), иначе ничего (своя игра
- * — описание есть всегда).
- */
+/** Общий для своей игры и EGS: пустой текст показывает `emptyText` (EGS) или ничего (у своей игры описание есть всегда). */
 export function Paragraphs({
   text,
   emptyText,

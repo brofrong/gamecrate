@@ -1,6 +1,4 @@
-// Панель «Совместимость» на странице игры (спека 2026-10-27 §3.5): ProtonDB,
-// статус в облаке с размером, геймпад, Linux. Строки без данных не рисуются;
-// панель без строк — не рисуется вовсе.
+// Строки без данных не рисуются, панель без строк — тоже.
 import { type GameView, tierLabel } from "@cg/rpc";
 import { Gauge } from "lucide-react";
 import { Panel, PanelHeader } from "@/shared/shell/Panel";

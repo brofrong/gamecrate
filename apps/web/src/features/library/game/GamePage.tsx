@@ -1,9 +1,6 @@
-// Страница игры `/app/game/<appId>` (спека 2026-10-27 §3.5): шапка, слева медиа,
-// описание и достижения, справа совместимость, факты и сессии. Правой колонки
-// `AppShell` здесь нет — средняя занимает всю ширину. Рисует всё, что знает: без
-// `details` остаются шапка, совместимость, ссылка на Steam и короткая заметка.
-// Своя игра (`own`) — `OwnGamePanel` вместо медиа и описания Steam, без
-// достижений и совместимости. `GameNotFound` — экран «Этой игры нет в твоей библиотеке».
+// Правой колонки `AppShell` здесь нет — средняя занимает всю ширину. Без `details` остаются
+// шапка, совместимость, ссылка на Steam и короткая заметка. Своя игра (`own`) —
+// `OwnGamePanel` вместо медиа и описания Steam, без достижений и совместимости.
 import type { EgsGameInfo } from "@cg/rpc";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
@@ -54,11 +51,7 @@ function NotFound() {
   );
 }
 
-/**
- * Игра EGS вместо медиа/описания Steam (задача 14 интеграции Epic Games Store):
- * описание абзацами, как у своей игры, и разработчик, если его дал Epic. Без
- * достижений и ссылки на Steam — их у EGS нет.
- */
+/** Вместо медиа и описания Steam; достижений и ссылки на Steam у EGS нет. */
 function EgsGamePanel({ egs }: { egs: EgsGameInfo }) {
   return (
     <Panel>
@@ -95,8 +88,8 @@ export function GamePage({ appId }: { appId: number }) {
   if (!AsyncResult.isSuccess(result)) return <GameSkeleton />;
 
   const game = result.value;
-  // EGS-игру, которую нельзя запустить в GameCrate (спека §2.3, Ruling Z), видно в
-  // библиотеке, но без «Играть»/«Установить» — вместо кнопки причина от Epic.
+  // EGS-игру, которую нельзя запустить в GameCrate, видно в библиотеке, но вместо
+  // «Играть»/«Установить» — причина.
   const notRunnable = game.egs?.notRunnable ?? null;
   const action =
     game.inLibrary && notRunnable === null ? cardAction(game, play) : null;

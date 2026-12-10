@@ -1,10 +1,6 @@
-// Поиск и фильтры `/app` (правка владельца от 2026-10-27): верхняя строка — поле
-// поиска на всю ширину (debounce 150 мс, ⌘K/Ctrl+K) и рядом кнопка «Фильтры» с числом
-// активных фильтров; на планшете/десктопе она раскрывает панель под собой (сортировка,
-// статус, время в игре, ProtonDB — применяются сразу), на телефоне — зовёт `onOpenSheet`
-// (шторку `FilterSheet`). Вторая строка — три чипа: «Готовы к запуску», «Нужна
-// установка» и «Играть бесплатно» — ссылка на «Из ящика» (`/app/crate`), где живут свои
-// игры. Контролируемый компонент: не знает про URL — адрес хранит родитель (`MyGamesPage`).
+// Контролируемый компонент: про URL не знает, адрес хранит `MyGamesPage`. На планшете и
+// десктопе фильтры панели применяются сразу, на телефоне открывается шторка `FilterSheet`.
+// Чип «Играть бесплатно» — ссылка на «Из ящика» (`/app/crate`), где живут свои игры.
 import { Link } from "@tanstack/react-router";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -51,7 +47,6 @@ const STATUS_CHIPS: ReadonlyArray<{
   { value: "installing", label: "Нужна установка", dot: "bg-[#ffd166]" },
 ];
 
-/** Переключатель магазина в строке чипов (спека 2026-12-09). */
 const STORE_OPTIONS: ReadonlyArray<{ value: StoreFilter; label: string }> = [
   { value: "all", label: "Все" },
   { value: "steam", label: "Steam" },

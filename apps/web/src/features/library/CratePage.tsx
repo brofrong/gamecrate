@@ -1,7 +1,5 @@
-// «Из ящика» (`/app/crate`): свои игры — фанатские ПК-порты вне Steam (спека
-// 2026-11-03-free-games). Сетка тех же плиток, что в «Мои игры» (`GameTile`, подпись
-// «бесплатно»), по названию; клик — страница игры. Список — свои игры из
-// `library.list` (api отдаёт только открытые игрокам), в «Мои игры» их нет.
+// Свои игры — фанатские ПК-порты вне Steam — из `library.list` (api отдаёт только открытые
+// игрокам). В «Мои игры» их нет.
 import { isOwnAppId } from "@cg/rpc";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";

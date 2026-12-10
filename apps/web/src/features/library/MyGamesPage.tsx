@@ -1,12 +1,6 @@
-// «Мои игры» (`/app`, спека §4.2 и 2026-10-27 §3.3–3.4) — главная страница после
-// входа: заголовок со сводкой, строка поиска с кнопкой «Фильтры» (панель на десктопе,
-// шторка на телефоне) и чипы,
-// «Запускал недавно» (те же плитки, подпись — дата · длительность), секции сетки по
-// статусу облака по 24 плитки с «Показать ещё» (сброс раскрытия — `key` секции от
-// фильтров). Фильтры живут в адресе маршрута (`?status=...`), адрес с фильтром
-// переживает перезагрузку страницы. Своих игр в сетке нет — они на «Из ящика»
-// (`/app/crate`), здесь — только в «Запускал недавно»; игроку без Steam под «Подключите
-// Steam» ссылка туда, если открытые свои игры есть.
+// Фильтры живут в адресе маршрута и переживают перезагрузку. Своих игр в сетке нет — они на
+// «Из ящика» (`/app/crate`), здесь только в «Запускал недавно»; игроку без Steam под
+// «Подключите Steam» ссылка туда, если открытые свои игры есть.
 import {
   isEgsAppId,
   isOwnAppId,
@@ -134,12 +128,9 @@ export function MyGamesPage() {
   const reloadLibrary = useAtomRefresh(libraryAtom);
   const recent = useAtomValue(recentAtom);
   const reloadRecent = useAtomRefresh(recentAtom);
-  // `activeSessionAtom` — живой поток, сам переподписывается после любого сбоя,
-  // кроме `Unauthorized` (`retryStreamUnless`, `shared/lib/retryStream.ts`); перезапрос
-  // нужен только здесь, в «Повторить» на `ServerUnreachable` — и для `Unauthorized`
-  // (сессия истекла, пока страница была открыта), и как подстраховка для любой
-  // другой `Failure`, в которой атом мог оказаться: `reloadActive` форсирует новую
-  // подписку, как и `reloadLibrary`/`reloadRecent`.
+  // `activeSessionAtom` — живой поток, сам переподписывается после любого сбоя, кроме
+  // `Unauthorized` (`retryStreamUnless`, `shared/lib/retryStream.ts`). Ручной перезапрос —
+  // только в «Повторить»: для истёкшей сессии и как подстраховка от любой другой `Failure`.
   const reloadActive = useAtomRefresh(activeSessionAtom);
   const plan = useAtomValue(accountPlanAtom);
   const summary = useAtomValue(timeSummaryAtom(currentMonth(new Date())));
@@ -149,15 +140,13 @@ export function MyGamesPage() {
   const epicStatus: EpicStatus = AsyncResult.isSuccess(epicStatusResult)
     ? epicStatusResult.value
     : { enabled: false, account: null };
-  // Пока Epic синхронизирует библиотеку (`library.epic.syncing` — `epicStatusAtom`
-  // здесь не перезапрашивается и не отражает ход синхронизации) — перезапрашиваем
-  // библиотеку раз в 3 с, чтобы новые игры появились без ручного обновления страницы.
+  // Пока идёт синхронизация Epic, опрашиваем библиотеку, чтобы новые игры появились сами:
+  // `epicStatusAtom` здесь не перезапрашивается и хода синхронизации не отражает.
   const epicSyncing =
     AsyncResult.isSuccess(library) && library.value.epic?.syncing === true;
   usePolling(libraryAtom, 3000, epicSyncing);
-  // Синхронизация закончилась (`syncing` true → false) — перечитываем статус Epic:
-  // «синхр.» и `state` в панели берутся из него, а с клика «Обновить библиотеку» он
-  // запрашивался только до начала фоновой синхронизации.
+  // На `syncing` true → false перечитываем статус Epic: «синхр.» и `state` панели берутся из
+  // него, а по клику «Обновить библиотеку» он запрашивался до начала фоновой синхронизации.
   const reloadEpicStatus = useAtomRefresh(epicStatusAtom);
   const wasEpicSyncing = useRef(epicSyncing);
   useEffect(() => {
@@ -196,9 +185,8 @@ export function MyGamesPage() {
     }
   };
 
-  // `search` объявлен частично опциональным типом (иначе `<Link to="/app" search={{...}}>`
-  // в `Rail`/`BottomTabs` требовал бы все поля сразу) — `validateSearch` на самом деле
-  // всегда возвращает их все через `parseSearch`; прогоняем через него же здесь, это no-op.
+  // Тип `search` частично опционален, иначе `<Link to="/app" search>` требовал бы все поля.
+  // `validateSearch` и так возвращает все поля через `parseSearch`, повтор здесь — no-op.
   const filters: Filters = parseSearch(search);
   // Смена фильтров пересоздаёт секции — раскрытие «Показать ещё» сбрасывается.
   const filtersKey = JSON.stringify(toSearch(filters));
@@ -248,8 +236,7 @@ export function MyGamesPage() {
     AsyncResult.isSuccess(recent) &&
     recent.value.length > 0;
 
-  // «Запускал недавно» и секции сетки: и для обычной библиотеки, и над
-  // «Подключите Steam»/заметкой о закрытом профиле (там — только недавние).
+  // Над «Подключите Steam» и заметкой о закрытом профиле — только недавние.
   const grid = (
     <>
       {hasRecent && AsyncResult.isSuccess(recent) && (
@@ -434,10 +421,9 @@ export function MyGamesPage() {
           />
         )}
       </StickySlot>
-      {/* От md до xl правой колонки нет — её панели под списком, который догружается при
-          прокрутке, и до «Сессии» не докрутить (владелец, 2026-11-05). Там та же компактная
-          карточка, что на телефоне, — закреплена внизу экрана; распорка не даёт ей закрыть
-          последние плитки. */}
+      {/* От md до xl правой колонки нет: её панели под бесконечным списком, до «Сессии» не
+          докрутить. Там закреплена та же компактная карточка, что на телефоне; распорка не
+          даёт ей закрыть последние плитки. */}
       {activeSession && (
         <>
           <div aria-hidden className="hidden h-16 md:block xl:hidden" />
