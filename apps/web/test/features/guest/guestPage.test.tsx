@@ -27,8 +27,8 @@ import {
 import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import * as selkiesBridge from "../src/features/session/selkiesBridge";
-import { mockRpc } from "./moduleStubs";
+import * as selkiesBridge from "../../../src/features/session/selkiesBridge";
+import { mockRpc } from "../../moduleStubs";
 
 const code = "k3f9qa";
 const sessionId = "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b";
@@ -60,14 +60,14 @@ mockRpc(() => ({
   ),
 }));
 
-mock.module("../src/guest/GuestApi", () => ({
+mock.module("../../../src/features/guest/GuestApi", () => ({
   GuestApi: class {},
   guestWatchAtom,
   guestHeartbeatAtom,
 }));
 
-const { rootRoute } = await import("../src/routes/__root");
-const { guestRoute } = await import("../src/routes/w.$code");
+const { rootRoute } = await import("../../../src/routes/__root");
+const { guestRoute } = await import("../../../src/routes/w.$code");
 
 // ---- HTTP ----
 

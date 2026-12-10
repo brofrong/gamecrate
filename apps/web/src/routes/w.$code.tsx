@@ -9,7 +9,7 @@ import { createRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
 import { Button } from "@/shared/ui/button";
-import { GuestNotice, GuestStream } from "@/guest/GuestStream";
+import { GuestNotice, GuestStream } from "@/features/guest";
 import { rootRoute } from "./__root";
 
 /** Ответ `GET /api/share/:code` (`apps/api/src/share/routes.ts`). */
