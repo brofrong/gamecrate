@@ -1,5 +1,3 @@
-// Better Auth: вход через Steam (OpenID), Pocket ID (OIDC), Google, Яндекс и код
-// на почту; одноразовый токен входа в десктоп-приложение; роли пользователей.
 import { defineRequestState, hasRequestState } from "@better-auth/core/context";
 import { account, type Db, session, user, verification } from "@cg/db";
 import { type CurrentUserShape, isSyntheticEmail, type Role } from "@cg/rpc";
@@ -29,7 +27,6 @@ import { authHooks } from "./hooks";
 import { telegramProvider } from "./telegram";
 import { yandexProvider } from "./yandex";
 
-/** Роль пользователя Pocket ID по claim `groups`. */
 export const pocketIdRole = (
   groups: ReadonlyArray<string> | undefined,
   adminGroup: string,
@@ -41,29 +38,16 @@ const groupsClaim = (groups: unknown): ReadonlyArray<string> | undefined =>
     : undefined;
 
 /**
- * Роль, вычисленная из профиля Pocket ID в текущем запросе Better Auth.
  * Пишется в `mapProfileToUser`, читается хуком создания сессии того же запроса
  * (вход) и `after`-хуком `/callback/:id` в `./hooks` (привязка).
  */
 export const pocketIdRoleState = defineRequestState<Role | null>(() => null);
 
 export interface MakeAuthOptions {
-  /**
-   * Дополнительные хуки БД Better Auth. `session.create.before` выполняется
-   * после встроенного обновления роли Pocket ID.
-   */
+  /** `session.create.before` выполняется после встроенного обновления роли Pocket ID. */
   readonly databaseHooks?: BetterAuthOptions["databaseHooks"];
-  /**
-   * Отправка писем (коды входа и смены почты). По умолчанию отбрасывает
-   * письмо ошибкой — `BetterAuth.layer` передаёт настоящую отправку через `Mailer`.
-   */
   readonly sendMail?: (mail: Mail) => Promise<void>;
-  /**
-   * Запуск синхронизации библиотеки после успешной привязки Steam
-   * (`authHooks`, `after` на `/steam/callback`). По умолчанию ничего не делает;
-   * `BetterAuth.layer` передаёт тот же `startSync`, что и `librarySyncHooks`
-   * использует для входа.
-   */
+  /** Синхронизация библиотеки после привязки Steam (`after` на `/steam/callback`). */
   readonly onSteamLinked?: ((userId: string) => void) | undefined;
 }
 
@@ -109,11 +93,9 @@ export const makeAuth = (
       },
     },
     account: {
-      // Привязка аккаунтов включена: один игрок — один user, даже если он входит
-      // то через почту, то через Google/Яндекс/Pocket ID. trustedProviders — эти
-      // провайдеры подтверждают почту сами, поэтому неявная склейка по email не
-      // требует отдельного подтверждения. Steam не в списке (нет email), шатдаун
-      // и хуки входа через Steam — Task 4.
+      // Один игрок — один user, даже если входит то через почту, то через
+      // Google/Яндекс/Pocket ID. trustedProviders подтверждают почту сами, поэтому
+      // склейка по email без отдельного подтверждения. У Steam нет email — не в списке.
       accountLinking: {
         enabled: true,
         trustedProviders: ["google", "yandex", "pocket-id"],
@@ -262,9 +244,8 @@ export const makeAuth = (
 export type Auth = ReturnType<typeof makeAuth>;
 
 /**
- * Хук входа: после создания сессии запускает фоновую синхронизацию библиотеки
- * (`startSync(userId)`; пользователей без `steamId` она пропускает). Не ждёт её
- * и никогда не роняет вход — даже если запустить синхронизацию не удалось.
+ * Синхронизацию не ждёт и никогда не роняет вход, даже если запустить её не
+ * удалось. Пользователей без `steamId` синхронизация пропускает сама.
  */
 export const librarySyncHooks = (
   startSync: (userId: string) => void,
@@ -290,19 +271,15 @@ export const librarySyncHooks = (
 const toWebHeaders = (headers: Headers): globalThis.Headers =>
   new globalThis.Headers(Object.entries(headers));
 
-/** Better Auth для HTTP-роутера и RPC-мидлвара. */
 export class BetterAuth extends Context.Service<
   BetterAuth,
   {
-    /** Обработчик `/api/auth/*`. */
     readonly handler: (request: Request) => Promise<Response>;
-    /** Пользователь сессии по заголовкам запроса (cookie); нет сессии — None. */
     readonly currentUser: (
       headers: Headers,
     ) => Effect.Effect<Option.Option<CurrentUserShape>>;
   }
 >()("@cg/api/BetterAuth") {
-  /** Оборачивает экземпляр Better Auth в сервис. */
   static readonly fromAuth = (auth: Auth): BetterAuth["Service"] => ({
     handler: (request) => auth.handler(request),
     currentUser: (headers) =>
@@ -327,11 +304,8 @@ export class BetterAuth extends Context.Service<
   });
 
   /**
-   * Вход через Steam и привязка Steam (`authHooks`, `after` на `/steam/callback`)
-   * запускают одну и ту же фоновую синхронизацию библиотеки (`startSync`).
-   * Письма (коды входа и смены почты) идут через `Mailer`: `sendMail` прогоняет
-   * `mailer.send` через рантайм слоя (`FiberSet.makeRuntimePromise`), чтобы Better
-   * Auth мог `await`-ить отправку и получить отказавший `MailError` как rejection.
+   * `sendMail` идёт через рантайм слоя (`FiberSet.makeRuntimePromise`), чтобы
+   * Better Auth мог `await`-ить отправку и получить `MailError` как rejection.
    */
   static readonly layer: Layer.Layer<
     BetterAuth,
