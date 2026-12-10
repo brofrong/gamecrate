@@ -1,6 +1,3 @@
-// Блок «Регионы» на вкладке «Серверы» (спека §6/§7): список, добавление, переименование,
-// порядок, удаление. RPC-модули фич подменяются целиком через `mockRpc` (приём как в
-// `adminClasses.test.tsx`).
 import { describe, expect, it, spyOn } from "bun:test";
 import type { AdminRegion } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";

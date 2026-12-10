@@ -1,8 +1,5 @@
-// Вкладка «Тарифы» (`/admin?tab=tariffs`, Task 9, спека §1/§8) и диалог тарифа
-// пользователя (`UserPlanDialog`, карточка пользователя): тестируем компоненты
-// напрямую (приём как в `regionsCard.test.tsx`/`addWorkerDialog.test.tsx`), без
-// похода через весь маршрут `/admin` — им не нужна проверка роли, которую уже
-// покрывают `adminUsers.test.tsx`/`adminSessions.test.tsx`.
+// Компоненты рендерятся напрямую, без маршрута `/admin`: проверку роли уже покрывают
+// `adminUsers.test.tsx`/`adminSessions.test.tsx`.
 import { describe, expect, it, spyOn } from "bun:test";
 import type { AdminUserPlan, HourPack, Tariff } from "@cg/rpc";
 import {
@@ -339,11 +336,9 @@ describe("UserPlanDialog", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Выдать" }));
 
-    // Дата окончания включительна (ревью Task 9, round 1, Finding 2): «до 31 декабря»
-    // должно уйти как конец этого дня по местному времени, а не как
-    // `new Date("2026-12-31")`, которая на api разбирается как полночь UTC — тот же
-    // расчёт, что и в `endOfLocalDay` компонента, без зависимости от часового пояса
-    // прогона теста.
+    // Дата окончания включительна: «до 31 декабря» уходит как конец дня по местному
+    // времени, а не `new Date("2026-12-31")` (полночь UTC на api). Расчёт — как в
+    // `endOfLocalDay` компонента, поэтому тест не зависит от часового пояса прогона.
     const expectedEndsAt = new Date(2026, 11, 31, 23, 59, 59, 999).toISOString();
     await waitFor(() => {
       expect(grantCalls.at(-1)).toEqual({

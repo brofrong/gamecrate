@@ -1,6 +1,3 @@
-// Диалог «Добавить сервер» (вкладка «Серверы», спека §3/§7): форма → команда установки
-// с кодом. RPC-модули фич подменяются целиком через `mockRpc` (приём как в
-// `adminClasses.test.tsx`).
 import { describe, expect, it, spyOn } from "bun:test";
 import type { AdminRegion } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";

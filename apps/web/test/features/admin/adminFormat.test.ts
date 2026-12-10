@@ -104,7 +104,7 @@ describe("sessionStageLabel", () => {
     expect(sessionStageLabel("starting", "steam", "Error - Steam")).toBe(
       "Запускаем Steam · окно Steam: Error - Steam",
     );
-    // Без заголовка (null) или без аргумента — как раньше, без суффикса.
+    // Без заголовка (null) или без аргумента — без суффикса.
     expect(sessionStageLabel("starting", "steam", null)).toBe(
       "Запускаем Steam",
     );

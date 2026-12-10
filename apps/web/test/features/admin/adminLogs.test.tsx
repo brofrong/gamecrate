@@ -1,16 +1,9 @@
-// Вкладка «Логи» (`/admin?tab=logs`, Task 11): список снизу вверх, ссылка-переход с
-// фильтром сессии (follow выключен, когда в адресе есть `to`), «следить» опрашивает
-// `afterId`, пустой период, ссылка «Логи» в строке сессии.
+// `adminLogsListAtom` — не реактивный запрос, а вызываемая вручную мутация
+// (`useAtomSet(…, { mode: "promiseExit" })`, `src/features/admin/rpc.ts`), поэтому свой
+// `Atom.fn`: пишет запросы в `logsCalls` и отвечает тем, что лежит в `nextPage`.
 //
-// `adminLogsListAtom` в этом файле — не реактивный запрос (как остальные в `rpcStubs`),
-// а вызываемая вручную мутация (`useAtomSet(…, { mode: "promiseExit" })`, см.
-// `features/admin/rpc.ts`).
-// Поэтому свой `Atom.fn`, который запоминает переданные запросы в `logsCalls` (для
-// проверки `sessionId`/`from`/`to`) и отвечает тем, что положили в `nextPage`.
-//
-// `setInterval`/`clearInterval` спаим тем же приёмом, что и «polls the shared…» в
-// `adminSessions.test.tsx`: перехватываем только вызовы с нужным таймаутом
-// (`LOGS_FOLLOW_INTERVAL_MS`), остальное — настоящим таймерам.
+// Из `setInterval`/`clearInterval` перехватываются только вызовы с
+// `LOGS_FOLLOW_INTERVAL_MS`, остальное — настоящим таймерам (как в `adminSessions.test.tsx`).
 import { describe, expect, it, spyOn } from "bun:test";
 import type {
   AdminLogLine,
@@ -72,7 +65,7 @@ let pendingLogsCalls: Array<{
 }> = [];
 // `useAtomSet(…)(arg)` передаёт в `Atom.fn` весь `{ payload, reactivityKeys }`, не
 // только `payload` — как и настоящий `Api.mutation` (см. `adminStopSessionArgs` и т.п.
-// в `features/admin/rpc.ts`, вызываемые через такой же объект).
+// в `src/features/admin/rpc.ts`).
 const adminLogsListAtom = Atom.fn((arg: { payload: AdminLogsQuery }) => {
   logsCalls.push(arg.payload);
   if (!manualLogsResponses) return Effect.sync(() => nextPage);
@@ -377,7 +370,7 @@ describe("LogsTab", () => {
       id: 10,
     });
 
-    // `hasOlder` теперь false — повторная прокрутка наверх больше не шлёт запрос.
+    // `hasOlder` стал false — повторная прокрутка наверх не шлёт запрос.
     logsCalls.length = 0;
     await act(async () => {
       fireEvent.scroll(list as HTMLElement);

@@ -1,12 +1,7 @@
-// Вкладка «Игры» (`/admin?tab=games`, Task 4): таблица игр общей библиотеки с
-// размером/датами/запусками и кнопкой «Удалить»; строка «Служебные: …» без кнопки.
-//
-// RPC-модули фич подменяются целиком через `mockRpc` (приём как в `adminUsers.test.tsx`):
-// полный набор экспортов, которые транзитивно тянет `routes/admin.tsx` (все вкладки
-// импортируются в нём статически, не только «Игры») — иначе при запуске этого файла
-// одного (`bun test test/adminGames.test.tsx`) загрузка `UsersTab`/`InstallsTab` падает
-// с «export not found». `errorTag`/`resultErrorTag` живут в `src/shared/rpc` и не
-// подменяются, поэтому ветка `Unauthorized` → «landing» работает настоящая.
+// RPC подменяется через `mockRpc` полным набором экспортов: `src/routes/admin.tsx`
+// статически импортирует все вкладки, и при запуске файла одного неполная подмена
+// роняет загрузку `UsersTab`/`InstallsTab` с «export not found». `errorTag`/`resultErrorTag`
+// живут в `src/shared/rpc` и не подменяются — ветка `Unauthorized` → «landing» настоящая.
 import { describe, expect, it } from "bun:test";
 import {
   egsNotRunnableReason,
@@ -63,10 +58,8 @@ const adminDeleteGameArgs = (workerId: string, appId: number) => ({
 });
 
 /**
- * Требования и замеры по игре (панель, раскрывающаяся из строки): `Atom.family`
- * создаёт атом для `appId` лениво, при первом обращении — поэтому каждый новый
- * тест ниже использует свой `appId` и заполняет этот стор непосредственно перед
- * рендером (см. `adminGames.test.tsx` → `renderGames`/клик по строке).
+ * Требования и замеры по игре: `Atom.family` создаёт атом для `appId` лениво, при первом
+ * обращении, — поэтому каждый тест берёт свой `appId` и заполняет стор перед рендером.
  */
 const requirementsStore: Record<number, AdminGameRequirements> = {};
 const adminGameRequirementsAtom = Atom.family((appId: number) =>
@@ -102,7 +95,7 @@ const adminSetEgsBlockedArgs = (appId: number, reason: string | null) => ({
   reactivityKeys: ["admin"],
 });
 
-// `routes/admin.tsx` импортирует и другие вкладки — им здесь хватает заглушек,
+// `src/routes/admin.tsx` импортирует и другие вкладки — им здесь хватает заглушек,
 // эта вкладка их не трогает.
 const adminUsersAtom = Atom.make(AsyncResult.initial());
 const adminSetRoleAtom = Atom.fn((_arg: unknown) =>
@@ -180,9 +173,8 @@ mockRpc(() => ({
     payload,
     reactivityKeys: ["settings"],
   }),
-  // Атомы других вкладок и блоков `/admin` (классы воркеров, требования игр…):
-  // `routes/admin.tsx` тянет их статически — без них запуск файла одного падает
-  // с «export not found». Этому тесту хватает заглушек.
+  // Атомы других вкладок и блоков `/admin`, которые статически тянет
+  // `src/routes/admin.tsx`: этому тесту хватает заглушек.
   adminClassesAtom: Atom.make(AsyncResult.initial()),
   adminCreateClassAtom: Atom.fn((_arg: unknown) => Effect.succeed(true)),
   adminCreateClassArgs: (name: string) => ({
@@ -239,7 +231,7 @@ const game = (
   ...patch,
 });
 
-/** Строка «Свои сборки» (раздел 2026-11-03 «Свои игры», Task 10). */
+/** Строка «Свои сборки». */
 const ownGame = (
   patch: Partial<AdminOwnGame> & { appId: number; name: string; slug: string },
 ): AdminOwnGame => ({
@@ -252,7 +244,7 @@ const ownGame = (
   ...patch,
 });
 
-/** Строка таблицы EGS (раздел «Epic Games Store», Task 15): надстройка над `AdminGame`. */
+/** Строка таблицы EGS: надстройка над `AdminGame`. */
 const egsGame = (
   patch: Partial<AdminEgsGame> & { appId: number; name: string },
 ): AdminEgsGame => ({
@@ -383,8 +375,8 @@ describe("GamesTab", () => {
 
   it("expanding one server's row does not expand the same game's row on another server", async () => {
     // Та же игра на двух серверах — две строки с одним appId, но разным workerId:
-    // ключ раскрытой строки должен различать их (была ошибка — ключ был просто appId,
-    // раскрытие одной строки раскрывало требования под обеими).
+    // ключ раскрытой строки должен различать их, иначе раскрытие одной строки
+    // раскрывает требования под обеими.
     requirementsStore[1794681] = {
       requirements: null,
       rows: [],
@@ -441,8 +433,7 @@ describe("GamesTab", () => {
   });
 });
 
-// Раздел «Свои сборки» (спека 2026-11-03 «Свои игры», Task 10): воркеры с активным
-// пакетом, переключатель «Открыта игрокам», требования — без удаления и установки.
+// У своих сборок нет удаления и установки.
 describe("GamesTab own games section", () => {
   const withWorkers = ownGame({
     appId: 1900000001,
@@ -533,10 +524,8 @@ describe("GamesTab own games section", () => {
   });
 });
 
-// Раздел «Epic Games Store» (Task 15): игры EGS по образцу `GamesTable` (строка на
-// пару сервер/игра), плюс своё: `appName` каталога, версия с подсказкой об обновлении
-// и флажок «Не запускается в GameCrate» с полем причины. Удаление — тот же
-// `admin.games.delete`, что у игр Steam (`AdminEgsGame` — надстройка над `AdminGame`).
+// Игры EGS — по образцу `GamesTable` (строка на пару сервер/игра); удаление — тот же
+// `admin.games.delete`, что у игр Steam.
 describe("GamesTab EGS games section", () => {
   it("shows appName and the blocked flag; saving the reason calls setEgsBlocked", async () => {
     const game = egsGame({
@@ -607,8 +596,8 @@ describe("GamesTab EGS games section", () => {
   });
 
   it("shows only the installed version and no update hint when the catalog has no latest version", async () => {
-    // M (folded): прямой тест ветки `latestVersion === null` — отдельно от «версии
-    // совпадают» выше, это другая причина не показывать подсказку об обновлении.
+    // Ветка `latestVersion === null` — отдельно от «версии совпадают» выше: это другая
+    // причина не показывать подсказку об обновлении.
     const noLatest = egsGame({
       appId: 1800000006,
       name: "No Latest Version",
@@ -744,9 +733,8 @@ describe("GamesTab EGS games section", () => {
   });
 });
 
-// Панель требований (спека §5.2): строка раскрывается в `GameRequirementsPanel`
-// по клику. Каждый тест — свой `appId`, не пересекающийся с `describe("GamesTab")`
-// выше (комментарий у `requirementsStore`).
+// Каждый тест — свой `appId`, не пересекающийся с `describe("GamesTab")` выше
+// (комментарий у `requirementsStore`).
 describe("GameRequirementsPanel (expand row)", () => {
   const GiB = 1024 ** 3;
 

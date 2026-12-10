@@ -1,6 +1,3 @@
-// Карточка воркера в админке (макет `mockup-workers.html`): железо, версии, загрузка,
-// слоты с сессиями, выбор класса (спека §5.1) и кнопки — на фикстуре brofrong; без
-// снимка/офлайн — «нет данных».
 import { describe, expect, it, mock } from "bun:test";
 import type {
   AdminRegion,

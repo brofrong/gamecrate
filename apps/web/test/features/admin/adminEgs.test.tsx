@@ -1,8 +1,5 @@
-// Карточка «Epic Games Store» на вкладке «Настройки» (Task 15): переключатель
-// «Включён» целиком закрывает/открывает каталог EGS, не трогая уже привязанные
-// аккаунты игроков — плюс строка о риске (неофициальный путь, как у входа Epic,
-// см. `EpicLogin.tsx`). Тестируем `EgsSettingsCard` напрямую (приём как в
-// `adminCloud.test.tsx`), без похода через весь маршрут `/admin`.
+// Переключатель «Включён» закрывает/открывает каталог EGS целиком, не трогая уже
+// привязанные аккаунты игроков. `EgsSettingsCard` рендерится напрямую, без маршрута `/admin`.
 import { describe, expect, it } from "bun:test";
 import type { EgsSettings } from "@cg/rpc";
 import { RegistryProvider } from "@effect/atom-react";
