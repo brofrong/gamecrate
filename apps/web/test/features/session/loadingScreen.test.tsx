@@ -1,6 +1,3 @@
-// Экран загрузки до появления игры (спека 2026-10-27-loading-screen §2): этапы
-// списком, общая полоска, «Отменить», запасной фон вместо битой картинки; время
-// этапов и «Показать экран» при 2× нормы (спека 2026-10-29-launch-timers, часть 2).
 import {
   afterEach,
   describe,
@@ -88,7 +85,6 @@ const launch = [
   "Загружаем игру",
 ];
 
-/** Ключи и статусы групп экрана загрузки. */
 const shape = (
   v: SessionView,
   options?: { readonly waitingPrevious?: boolean },
@@ -1067,7 +1063,6 @@ describe("loading screen: category durations", () => {
     }));
 });
 
-/** Окно Steam внутри сессии (`SessionView.steamDialog`, спека 2026-12-09-steam-dialogs §5). */
 describe("steam dialog on the loading screen", () => {
   it("offers the screen immediately with a dialog and a ready stream, never without a stream", () => {
     const dialog = { title: "Error - Steam", since: at(-5_000) };
@@ -1104,7 +1099,7 @@ describe("steam dialog on the loading screen", () => {
   it("on login the QR hint keeps showing even with a dialog open", () =>
     withClock(0, () => {
       // Окно Steam на «Входим в аккаунт» часто и есть окно входа — подсказка
-      // про QR не должна пропадать из-за него (Review F5).
+      // про QR не должна пропадать из-за него.
       renderPlayer(
         view("starting", {
           stage: "login",

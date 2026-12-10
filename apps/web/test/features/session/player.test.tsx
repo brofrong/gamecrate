@@ -1,5 +1,4 @@
-// Iframe стрима (спека «Ссылка на сессию» §5, Review Focus 3): у защищённой сессии владелец
-// открывает стрим с `?token=`, гость-зритель — ещё с `#shared`; повтор после 5xx от прокси
+// Iframe стрима: у защищённой сессии владелец открывает стрим с `?token=`, гость-зритель — ещё с `#shared`; повтор после 5xx от прокси
 // (Selkies ещё не поднялся) и перезагрузка не теряют ни токен, ни `#shared`.
 import { afterEach, describe, expect, it, jest, mock } from "bun:test";
 import { defaultStreamSettings, type SessionView } from "@cg/rpc";

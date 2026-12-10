@@ -3,9 +3,9 @@
 // `activeSessionAtom` скажет, что прошлой больше нет (или она не завершается), ровно
 // один раз; «Отменить» уходит в `/app` без запуска.
 //
-// RPC-модули фич подменяются целиком через `mockRpc` (`mock.module` глобален на прогон —
-// полный набор имён из `rpcStubs`, см. `moduleStubs.ts`). `activeSessionAtom` — писуемый атом:
-// `Driver` пушит в него новые значения, как это делал бы поток `session.watchActive`.
+// RPC подменяется через `mockRpc` (`mock.module` глобален на прогон, см. `moduleStubs.ts`).
+// `activeSessionAtom` — писуемый атом: `Driver` пушит в него значения вместо потока
+// `session.watchActive`.
 import { describe, expect, it } from "bun:test";
 import type { GameView, SessionView } from "@cg/rpc";
 import {
@@ -182,8 +182,8 @@ describe("launch wait", () => {
   });
 
   it("back after cancel does not start (replace: true prevents re-navigation to launch)", async () => {
-    // With replace: true on cancel navigation, history is [/app] not [/launch, /app].
-    // Test that back from /app goes to /app/game, not back to /launch.
+    // Отмена уходит в `/app` с `replace: true`: история [/app/game, /app], и «назад»
+    // ведёт на страницу игры, а не обратно в `/launch`, где запуск сработал бы снова.
     const appGameRoute = page("/app/game/$appId", "game page");
     const testRouteTree = rootRoute.addChildren([
       launchRoute,
@@ -227,35 +227,31 @@ describe("launch wait", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/app"));
 
-    // Emit null (previous session ended)
+    // Прошлая сессия завершилась уже после ухода со страницы.
     act(() => api.set?.(AsyncResult.success(null)));
 
-    // Go back — with replace: true, should be at /app/game, not /launch
     await act(() => router.history.back());
     expect(router.state.location.pathname).toBe("/app/game/1086940");
 
-    // startCalls should still be 0 because we never navigated back to /launch
     expect(startCalls).toHaveLength(0);
   });
 
   it("params change to different appId starts the new game", async () => {
-    // TanStack reuses component on param change. Verify startedAppId guard works:
-    // navigating /launch/A → /launch/B should start B (startedAppId.current !== appId).
+    // TanStack переиспользует компонент при смене параметра, а `startedAppId` в
+    // `src/routes/launch.$appId.tsx` не должен запретить запуск B после A.
     const appId2 = 1900000001;
     const { router } = renderLaunch(AsyncResult.success(null));
 
-    // Should start appId (1086940) right away
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/session/new-session"),
     );
     expect(startCalls).toHaveLength(1);
     expect(startCalls[0]).toMatchObject({ payload: { appId } });
 
-    // Reset for second navigation
     startCalls.length = 0;
 
-    // Manually render at a different launch route with same component reuse scenario
-    // by setting up a fresh router and testing the scenario where params changed
+    // B — во втором роутере, то есть в новом экземпляре компонента: само переиспользование
+    // при смене параметра здесь не воспроизводится, проверяется только запуск B.
     const router2 = createRouter({
       routeTree,
       history: createMemoryHistory({ initialEntries: [`/launch/${appId2}`] }),
@@ -282,7 +278,6 @@ describe("launch wait", () => {
       </StrictMode>,
     );
 
-    // Should start appId2 (1900000001)
     await waitFor(() =>
       expect(router2.state.location.pathname).toBe("/session/new-session"),
     );

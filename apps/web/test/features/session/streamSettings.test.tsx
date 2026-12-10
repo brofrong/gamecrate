@@ -1,5 +1,4 @@
-// Хук «Запоминание» настроек стрима (спека §4): локальное состояние, debounced-сохранение,
-// учёт правок до загрузки сохранённого значения.
+// Хук «Запоминание» настроек стрима: правки до загрузки сохранённого значения не теряются.
 import { describe, expect, it, jest, mock } from "bun:test";
 import { defaultStreamSettings } from "@cg/rpc";
 import { act, renderHook } from "@testing-library/react";

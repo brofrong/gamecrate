@@ -1,5 +1,3 @@
-// `steamDialogHint` — подсказка на экране загрузки по заголовку окна Steam
-// (спека 2026-12-09-steam-dialogs, задача 5).
 import { describe, expect, it } from "bun:test";
 import { steamDialogHint } from "../../../src/features/session/steamDialog";
 

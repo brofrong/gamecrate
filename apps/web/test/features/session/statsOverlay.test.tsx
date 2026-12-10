@@ -1,5 +1,4 @@
-// Отладочная плашка стрима (спека §3, бриф задачи 5): «Коротко» / «Подробно», графики за минуту,
-// таблица перцентилей, хук сбора (выборка Selkies раз в секунду + `requestVideoFrameCallback`).
+// Хук сбора статистики берёт выборку Selkies раз в секунду и кадры из `requestVideoFrameCallback`.
 import { afterEach, describe, expect, it, jest, mock } from "bun:test";
 import {
   defaultStreamSettings,
