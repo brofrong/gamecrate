@@ -1,6 +1,5 @@
-// Установки игр: раз в 2 с выдаёт задачи из очереди агентам их серверов (задача
-// привязана к серверу, роль gamestore), отменяет брошенные и валит потерянные; отчёты агентов об установке (прогресс,
-// итог) переводит в задачи и ждущие их сессии.
+// Установки игр: выдача задач агентам их серверов (роль gamestore), отмена брошенных,
+// провал потерянных; отчёты агентов — в задачи и ждущие их сессии.
 import { Db, egsGameOf, gamestoreApps, loadEgsSettings } from "@cg/db";
 import {
   type AgentCommand,
@@ -21,7 +20,6 @@ import * as SessionRepo from "../sessions/SessionRepo";
 import { RECONCILE_GRACE_MS } from "../sessions/SessionRunner";
 import { SteamLoginSeeds } from "../steamLogin/SteamLoginSeeds";
 
-/** Период диспетчера установок. */
 export const DISPATCH_INTERVAL = "2 seconds";
 
 /**
@@ -345,34 +343,13 @@ const make = (options: InstallDispatcherOptions) =>
       });
 
     /**
-     * Выдача: по одной задаче за транзакцию (`claimNext`: задача уходит
-     * только агенту своего сервера, если он подключён, с ролью gamestore и
-     * без другой `running`-задачи), InstallGame — после коммита. `steamLogin` — посеянный вход пользователя задачи
-     * (`SteamLoginSeeds.get`, `null` — нет или просрочен; посеянный раньше
-     * пометки сброса входа — забывается, `clearOlderThan`); пометка есть —
-     * команда несёт `steamLoginResetAt` (ISO), нет — поля нет;
-     * `steamLoginTimeoutSeconds` — из текущих настроек сессий (ruling P1),
-     * читаются раз на проход. Не доставлен — задача снова `queued` на том же
-     * сервере, агент до конца прохода не используется. Если процесс упадёт между коммитом и
-     * отправкой, задачу провалит сверка при переподключении агента или
-     * таймаут его молчания.
-     */
-    /**
-     * Задача установки EGS-игры: код обмена владельца задачи в момент
-     * отправки (план «Epic Games Store», задача 10) — свежий при каждой
-     * попытке, в отличие от Steam-входа, который сеется заранее. Неудача —
-     * задача проваливается без повтора (`InstallRepo.fail`): владельцу
-     * причина как есть (`relink`/отсутствие привязки → `epicRelinkReason`,
-     * иначе — `epicExchangeFailedReason`, как в `Scheduler.tick`), а другие
-     * ждущие эту же задачу — назад в очередь (`requeueOthers`, I4): их аккаунт
-     * Epic ни при чём, у каждого свой код. Строка каталога `egs_games`
-     * пропала между выдачей задачи и её отправкой агенту (игру сняли из
-     * каталога) — задача тоже проваливается (`egsNotRunnableReason`), а не
-     * падает оркестратор (M1): `claimNext` уже пометил её `running`, и
-     * провал — такой же нормальный итог, как неудачный код обмена.
-     * `update` — у сервера уже есть строка `gamestore_apps` этой игры
-     * (неважно, свежая или устаревшая: Legendary сам решит, что докачивать)
-     * — определяется прямо тут, в момент отправки, а не в `Scheduler`.
+     * Код обмена Epic берётся в момент отправки, свежий при каждой попытке (Steam-вход сеется
+     * заранее). Неудача — провал без повтора: владельцу причина как есть (`relink` или нет
+     * привязки → `epicRelinkReason`, иначе `epicExchangeFailedReason`), остальные ждущие — назад
+     * в очередь (`requeueOthers`): у каждого свой аккаунт Epic. Строка `egs_games` пропала после
+     * выдачи — тоже провал (`egsNotRunnableReason`), а не падение: `claimNext` уже пометил задачу
+     * `running`. `update` — у сервера есть строка `gamestore_apps` игры (что докачивать, решает
+     * legendary).
      */
     const dispatchEgsInstall = (
       job: { readonly id: string; readonly appId: number; readonly userId: string },
@@ -393,7 +370,7 @@ const make = (options: InstallDispatcherOptions) =>
           return { _tag: "Failed" } as const;
         }
         const code = yield* withDb(
-          // Не дольше `LAUNCH_EXCHANGE_TIMEOUT` (F4): иначе — как
+          // Не дольше `LAUNCH_EXCHANGE_TIMEOUT`: иначе — как
           // недоступность Epic, задача проваливается без повтора.
           exchangeCodeWithin(epic, job.userId).pipe(Effect.result),
         );
@@ -449,6 +426,13 @@ const make = (options: InstallDispatcherOptions) =>
         } as const;
       });
 
+    /**
+     * По одной задаче за транзакцию (`claimNext`), InstallGame — после коммита. Вход, посеянный
+     * раньше пометки сброса, забывается (`clearOlderThan`); пометка есть — команда несёт
+     * `steamLoginResetAt` (ISO), нет — поля нет. Не доставлено — задача снова `queued`, агент до
+     * конца прохода не используется. Падение процесса между коммитом и отправкой — задачу провалит
+     * сверка при переподключении или таймаут молчания агента.
+     */
     const dispatch = (now: Date) =>
       Effect.gen(function* () {
         let candidates = [...hub.connected()].filter(
@@ -456,9 +440,8 @@ const make = (options: InstallDispatcherOptions) =>
         );
         if (candidates.length === 0) return;
         const settings = yield* withDb(SessionRepo.loadSettings());
-        // Выключатель EGS (план «Epic Games Store», задача 10, I1): читаем
-        // раз на проход — задача, выданная до того, как админ выключил EGS,
-        // проваливается тут же, без единого обращения к Epic.
+        // Выключатель EGS читаем раз на проход: задача, выданная до выключения, проваливается
+        // тут же, без обращения к Epic.
         const egsSettings = yield* withDb(loadEgsSettings);
         while (candidates.length > 0) {
           const claim = yield* withDb(InstallRepo.claimNext(candidates, now));
@@ -547,7 +530,7 @@ const make = (options: InstallDispatcherOptions) =>
     return { handle, tick } satisfies InstallDispatcherShape;
   });
 
-/** Подписка на хаб и проход раз в 2 с (как у SessionRunner). */
+/** Подписка на хаб и проход раз в `DISPATCH_INTERVAL`. */
 const startLoops = (dispatcher: InstallDispatcherShape) =>
   Effect.gen(function* () {
     const hub = yield* AgentHub;
@@ -581,7 +564,6 @@ export class InstallDispatcher extends Context.Service<
     Db | AgentHub | SteamLoginSeeds | EpicTokens
   > => Layer.effect(InstallDispatcher, make(options));
 
-  /** Сервис + подписка на события хаба + проход раз в 2 с. */
   static readonly layer: Layer.Layer<
     InstallDispatcher,
     never,

@@ -27,7 +27,6 @@ import * as MetricsRepo from "./MetricsRepo";
 import * as SessionRepo from "./SessionRepo";
 import * as StreamAccess from "./StreamAccess";
 
-/** Период таймеров сессий. */
 export const RUNNER_INTERVAL = "5 seconds";
 
 /** Причина для сессии, о которой переподключившийся агент не знает. */
@@ -347,7 +346,7 @@ const make = (options: SessionRunnerOptions) =>
                 );
               case "GameState":
                 // Игра закрылась сама — её исход (старый агент без `end` —
-                // `unknown`, спека 2026-10-29 §4.2). Только если игра шла:
+                // `unknown`). Только если игра шла:
                 // `running: false` приходит и эхом повторного StartSession
                 // до запуска игры — исход тогда напишет Stopped/Failed.
                 // `endReason` (лаунчер EGS не вошёл в Epic) — причина сессии
@@ -372,15 +371,10 @@ const make = (options: SessionRunnerOptions) =>
                     );
                 });
               case "Heartbeat":
-                // Heartbeat перечисляет все живые сессии агента (включая
-                // создаваемые и останавливаемые, см. SessionSupervisor) —
-                // это тоже отчёт воркера о том, чего на нём больше нет:
-                // ended/failed строка этого воркера не в списке — её
-                // контейнера действительно нет, слот свободен. Иначе
-                // потерянная по таймауту (agentLost) сессия, чей StartSession
-                // потерялся (reconcile её не застал — молодая starting), а
-                // агент с тех пор не переподключался и не прислал
-                // Stopped/Failed, держала бы слот навсегда.
+                // Heartbeat перечисляет все живые сессии агента (включая создаваемые и
+                // останавливаемые): ended/failed строки воркера не из списка — контейнера нет,
+                // слот свободен. Иначе сессия, потерянная по таймауту с потерянным StartSession
+                // (reconcile пощадил молодую starting), держала бы слот, пока агент не переподключится.
                 return Effect.gen(function* () {
                   yield* withDb(
                     SessionRepo.recordHeartbeat(
@@ -398,14 +392,10 @@ const make = (options: SessionRunnerOptions) =>
                   );
                 });
               case "Stopped": {
-                // Профиль не сохранён: агент оставил контейнер со слоями
-                // (`profile-unsaved`) — нужен разбор вручную (deploy/README.md).
-                // Контейнер остановлен (сохранён профиль или нет) — слот
-                // выпускаем независимо от состояния строки: она может быть уже
-                // терминальной (например, если сессию погасили как неизвестную
-                // при сверке), `step` для неё ничего не делает. Кроме
-                // `cleanupPending`: остановка зависла, агент повторяет её в
-                // фоне, и сессия остаётся в его heartbeat.
+                // Профиль не сохранён: агент оставил контейнер со слоями (`profile-unsaved`) —
+                // нужен разбор вручную (deploy/README.md). Слот выпускаем независимо от состояния
+                // строки (она может быть уже терминальной, `step` её не тронет), кроме
+                // `cleanupPending`: остановка зависла, агент повторяет её в фоне.
                 let userId: string | undefined;
                 return Effect.gen(function* () {
                   yield* step(report.sessionId, now, (row) => {
@@ -447,7 +437,7 @@ const make = (options: SessionRunnerOptions) =>
                     yield* withDb(
                       SessionRepo.releaseSlot(workerId, report.sessionId, now),
                     );
-                  // Контейнер неожиданно остановился — игра упала (§4.2).
+                  // Контейнер неожиданно остановился — игра упала.
                   yield* withDb(
                     MetricsRepo.setGameEnd(
                       report.sessionId,
@@ -490,9 +480,8 @@ const make = (options: SessionRunnerOptions) =>
                     );
                 });
               case "WorkerStats":
-                // AgentHub сам пишет снимок в `workers.stats`/`stats_at` и не
-                // публикует это событие в PubSub (Task 3) — сюда оно не
-                // попадает; case — для исчерпанности switch по `AgentReport`.
+                // AgentHub пишет снимок сам и не публикует его в PubSub; case — для
+                // исчерпанности switch.
                 return Effect.void;
               case "GameDeleted":
               case "GameDeleteFailed":
@@ -552,10 +541,9 @@ const make = (options: SessionRunnerOptions) =>
           if (!stopSent.has(session.id))
             yield* sendStop(session.workerId, session.id);
 
-        // Таблица доступа к стриму (задача «Ссылка на сессию»): пересчёт и
-        // отправка всем ожидающим сессиям, не только изменившимся — на случай
-        // пропущенного уведомления (`StreamAccessListener`) или если агент
-        // подтвердил версию, но потом переподключился без `Connected`-сброса.
+        // Таблица доступа — всем ожидающим сессиям, не только изменившимся: на случай
+        // пропущенного уведомления `StreamAccessListener` или переподключения агента без
+        // `Connected`-сброса.
         yield* withAccess(StreamAccess.syncAccess());
       }).pipe(logFailure("Session runner tick failed"));
 
@@ -603,7 +591,6 @@ export class SessionRunner extends Context.Service<
   ): Layer.Layer<SessionRunner, never, Db | AgentHub> =>
     Layer.effect(SessionRunner, make(options));
 
-  /** Сервис + подписка на события хаба + таймеры раз в 5 с. */
   static readonly layer: Layer.Layer<SessionRunner, never, Db | AgentHub> =
     Layer.effect(SessionRunner, make({}).pipe(Effect.tap(startLoops)));
 }

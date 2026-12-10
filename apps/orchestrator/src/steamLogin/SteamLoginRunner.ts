@@ -7,8 +7,7 @@
 // Токен и имя аккаунта живут только в памяти (`Redacted`); в БД, логи и тексты
 // ошибок не попадают. Текст ошибок Steam игроку не показывается — только
 // `steamLoginReasons.steamError` (конец без итога до сканирования QR) или
-// `.notConfirmed` (конец без итога после сканирования — спека §4). Старые
-// завершённые попытки чистит `pruneFinished` (спека §3, `PRUNE_INTERVAL`).
+// `.notConfirmed` (конец без итога после сканирования).
 import type { Db } from "@cg/db";
 import { type SteamLoginSeed, steamLoginReasons } from "@cg/rpc";
 import {
@@ -35,7 +34,7 @@ export const STEAM_LOGIN_INTERVAL = "1 second";
 /** Не больше стольких попыток одновременно на процесс. */
 export const MAX_ACTIVE = 20;
 
-/** Сколько попытка ждёт сканирования и подтверждения (спека: 5 мин). */
+/** Сколько попытка ждёт сканирования и подтверждения. */
 export const QR_LOGIN_TIMEOUT = Duration.minutes(5);
 
 /**
@@ -189,10 +188,10 @@ type RunnerEvent =
   /** Поток Steam кончился без итога. */
   | { readonly _tag: "Ended" };
 
-/** Раз в сколько чистятся старые завершённые попытки (спека §3). */
+/** Раз в сколько чистятся старые завершённые попытки. */
 export const PRUNE_INTERVAL = Duration.hours(24);
 
-/** Завершённые попытки старше этого возраста чистка удаляет (спека §3: 30 дней — решение исполнителя). */
+/** Завершённые попытки старше этого возраста чистка удаляет. */
 export const PRUNE_RETENTION = Duration.days(30);
 
 export interface SteamLoginRunnerOptions {
@@ -218,9 +217,8 @@ const make = (options: SteamLoginRunnerOptions) =>
       });
 
     /**
-     * Чистка старых завершённых попыток (`before = now − PRUNE_RETENTION`) и
-     * просроченных посевов (M2: по сроку, а не только при следующем
-     * `get`/`put` — иначе вход без использования лежит неограниченно долго).
+     * Просроченные посевы тоже чистятся здесь: иначе вход без использования лежал бы, пока не
+     * случится чей-то `get`/`put`.
      */
     const prune = Effect.gen(function* () {
       const before = new Date(
@@ -281,8 +279,7 @@ const make = (options: SteamLoginRunnerOptions) =>
      *
      * `scanned` — отсканировал ли игрок код в этой попытке (событие
      * `Scanned`): если да, то конец без итога (`Ended`/`SteamQrError`) значит
-     * «не подтвердил в приложении» (`notConfirmed`), а не «Steam не ответил»
-     * (`steamError`) — спека §4.
+     * «не подтвердил в приложении» (`notConfirmed`), а не «Steam не ответил» (`steamError`).
      */
     const runAttempt = (attempt: SteamLoginRepo.PendingAttempt) => {
       let scanned = false;

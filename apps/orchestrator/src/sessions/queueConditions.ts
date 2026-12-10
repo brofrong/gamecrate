@@ -10,11 +10,8 @@ import { and, asc, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
 export const SCHEDULER_INTERVAL = "2 seconds";
 
 /**
- * У игры сессии есть строка каталога своих игр (спека 2026-11-03 «Свои игры»):
- * это своя игра (фанатский ПК-порт вне Steam), а не Steam-приложение, —
- * независимо от `published`. Такая сессия никогда не уходит в установку
- * (`placeOne`): пакет раскатывается на воркеры заранее, а не задачей
- * установки; непубликованную `placeOne` даже не просматривает.
+ * Строка в каталоге своих игр (сборки вне Steam) — независимо от `published`. Такая сессия
+ * никогда не уходит в установку: пакет раскатывается на воркеры заранее.
  */
 const ownGameRow: SQL = sql`exists (select 1 from ${ownGames} where ${ownGames.appId} = ${sessions.appId})`;
 
@@ -30,7 +27,7 @@ export const placeableGame: SQL = sql`(${ownGamePublished} or not ${ownGameRow})
 /**
  * У пользователя сессии нет активной (`queued`/`running`) задачи установки,
  * которую качают его Steam-профилем. Иначе сессия ждёт в очереди её конца:
- * профиль пользователя в каждый момент держит ровно один процесс (спека §6),
+ * профиль пользователя в каждый момент держит ровно один процесс,
  * иначе выгрузка установщика сделала бы выгрузку сессии устаревшей.
  */
 export const ownerFree: SQL = sql`not exists (select 1 from ${installJobs} where ${installJobs.userId} = ${sessions.userId} and ${installJobs.state} in ('queued', 'running'))`;
@@ -42,10 +39,6 @@ export const ownerFree: SQL = sql`not exists (select 1 from ${installJobs} where
  */
 export const userBlocked: SQL<boolean> = sql<boolean>`exists (select 1 from ${user} where ${user.id} = ${sessions.userId} and ${user.blockedAt} is not null)`;
 
-/**
- * Сессия ждёт в очереди: `queued` без запроса остановки, пользователь не
- * владеет активной задачей установки (`ownerFree`).
- */
 export const waitingInQueue: SQL = and(
   eq(sessions.state, "queued"),
   isNull(sessions.stopRequestedAt),
@@ -53,9 +46,9 @@ export const waitingInQueue: SQL = and(
 )!;
 
 /**
- * Порядок размещения (спека 2026-11-10 §5): приоритет тарифа по убыванию,
+ * Порядок размещения: приоритет тарифа по убыванию,
  * затем время входа в очередь (`created_at`; после установки сессия его
- * сохраняет и не уходит в хвост), при равенстве — `id` (как `rankQueue`).
+ * сохраняет и не уходит в хвост), при равенстве — `id` (как `scheduler/QueueSnapshot.rankQueue`).
  */
 export const queueOrder = [
   desc(sessions.queuePriority),

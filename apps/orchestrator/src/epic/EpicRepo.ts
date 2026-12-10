@@ -1,7 +1,6 @@
-// SQL поверх привязанных аккаунтов Epic и очереди отзывов refresh-токена (план «Epic Games
-// Store», задача 8). Протокол Epic (HTTP, расшифровка `sealed`) сюда не попадает — это
-// `EpicTokens.ts`; каталог игр и библиотека игрока (`egs_games`/`user_games`) — отдельные функции
-// задачи 2 (`packages/db/src/egs.ts`), здесь не повторяются.
+// SQL поверх привязанных аккаунтов Epic, попыток привязки и очереди отзывов refresh-токена.
+// Протокол Epic (HTTP, расшифровка `sealed`) — в `EpicTokens.ts`; каталог и библиотека игрока
+// (`egs_games`/`user_games`) — в `packages/db/src/egs.ts`.
 import { Db, epicAccounts, epicLogins, epicRevocations } from "@cg/db";
 import type { EpicAccountState, EpicLoginStatus } from "@cg/rpc";
 import { and, asc, eq, inArray, isNull, lte, ne, notInArray, or } from "drizzle-orm";
@@ -45,19 +44,12 @@ export interface LinkAccountInput {
 }
 
 /**
- * Привязать аккаунт Epic к пользователю: аккаунт уже привязан к другому
- * пользователю — `taken` (проверка внутри транзакции, как `linkSteam` в
- * `SteamLoginRepo.ts`; гонка двух одновременных привязок одного `accountId`
- * двумя разными пользователями решается уникальным индексом
- * `epic_accounts_account_id_unique` — проигравшая сторона падает дефектом,
- * повторный запрос увидит уже привязанную строку и вернёт `taken`). Иначе —
- * upsert строки: `state='ok'`, `syncRequestedAt=now` (синхронизация
- * библиотеки просится сразу после привязки/перепривязки). Перепривязка (у
- * пользователя уже есть строка — тот же или другой аккаунт Epic): прежний
- * запечатанный refresh-токен уходит в очередь `epic_revocations` той же
- * транзакцией — как при отвязке (`EpicLoginRepo.unlink` в API), иначе он
- * остаётся действующим у Epic. Сам отзыв делает `EpicRunner` с его
- * повторами (`markRevocationRetry`): неудача отзыва привязку не валит.
+ * Аккаунт уже привязан к другому пользователю — `taken`. Гонку двух одновременных привязок
+ * одного `accountId` решает уникальный индекс `epic_accounts_account_id_unique`: проигравший
+ * падает дефектом, повторный запрос вернёт `taken`. `syncRequestedAt=now` — синхронизация
+ * сразу после привязки. При перепривязке прежний запечатанный refresh-токен уходит в
+ * `epic_revocations` той же транзакцией (как при отвязке, `EpicLoginRepo.unlink` в API), иначе
+ * он остаётся действующим у Epic; неудача самого отзыва привязку не валит.
  */
 export const linkAccount = (
   userId: string,
@@ -120,13 +112,8 @@ export const linkAccount = (
   }).pipe(Effect.orDie);
 
 /**
- * Переписывает запечатанный refresh-токен после его обновления у Epic
- * (ротация). Фильтр по `accountId`, а не только по `userId` — если между
- * чтением строки и этим вызовом пользователь уже отвязал аккаунт и привязал
- * другой (новый `accountId`), обновление не должно задеть чужую (новую)
- * строку: нулевое число затронутых строк в этом случае — ожидаемо, кэш
- * вызывающей стороны всё равно будет отброшен при следующем обращении к
- * `accountOf`.
+ * Ротация refresh-токена. Фильтр и по `accountId`: пользователь мог за это время перепривязать
+ * другой аккаунт, и запись не должна задеть новую строку — ноль затронутых строк тогда ожидаем.
  */
 export const saveSealed = (
   userId: string,
@@ -153,10 +140,8 @@ export const markRelink = (userId: string): Effect.Effect<void, never, Db> =>
   }).pipe(Effect.orDie);
 
 /**
- * Синхронизация не удалась: причина в `syncError` (для админки/диагностики),
- * `syncRequestedAt=retryAt` — своей колонки отсрочки у `epic_accounts` нет,
- * повторная попытка переиспользует тот же момент, который читает
- * `syncQueue`.
+ * `syncRequestedAt=retryAt`: своей колонки отсрочки у `epic_accounts` нет, повтор переиспользует
+ * момент, который читает `syncQueue`.
  */
 export const markSyncFailed = (
   userId: string,
@@ -172,10 +157,8 @@ export const markSyncFailed = (
   }).pipe(Effect.orDie);
 
 /**
- * Пользователи, у которых запрошена (и не отложена дальше `now`)
- * синхронизация библиотеки и аккаунт в порядке (`state='ok'` — `relink`
- * ждёт новой привязки игроком, фоновый цикл его не трогает). Самые старые
- * запросы — первыми.
+ * Запрошенные синхронизации, самые старые первыми; только `state='ok'` — `relink` ждёт новой
+ * привязки игроком, фоновый цикл его не трогает.
  */
 export const syncQueue = (
   limit: number,
@@ -202,11 +185,8 @@ export interface EpicRevocationRow {
 }
 
 /**
- * Отзывы в очереди, готовые к попытке прямо сейчас (`retryAt` не выставлен
- * или уже прошёл) — самые старые первыми. Отзыв, которому отодвинули
- * `retryAt` (`markRevocationRetry`, неудача не `invalidGrant` — Review
- * Focus 5, Fix round 1), пропускается, пока отсрочка не истечёт, но не
- * блокирует более новые отзывы без отсрочки.
+ * Отзывы, готовые к попытке (`retryAt` не выставлен или прошёл), самые старые первыми.
+ * Отложенный отзыв пропускается и не блокирует более новые.
  */
 export const revocations = (
   limit: number,
@@ -236,10 +216,8 @@ export const deleteRevocation = (id: string): Effect.Effect<void, never, Db> =>
   }).pipe(Effect.orDie);
 
 /**
- * Отзыв не удался по причине, не связанной с тем, что токен уже мёртв у Epic
- * (сеть/5xx/429) — следующая попытка не раньше `retryAt`, чтобы не долбить
- * Epic каждый тик (Review Focus 5) и не блокировать более новые отзывы
- * (`revocations` берёт самые старые первыми без учёта отсрочки).
+ * Отзыв не удался не из-за мёртвого токена (сеть/5xx/429) — следующая попытка не раньше
+ * `retryAt`, чтобы не долбить Epic каждый тик и не блокировать более новые отзывы.
  */
 export const markRevocationRetry = (id: string, retryAt: Date): Effect.Effect<void, never, Db> =>
   Effect.gen(function* () {
@@ -247,7 +225,7 @@ export const markRevocationRetry = (id: string, retryAt: Date): Effect.Effect<vo
     yield* db.update(epicRevocations).set({ retryAt }).where(eq(epicRevocations.id, id));
   }).pipe(Effect.orDie);
 
-// --- Попытки привязки аккаунта Epic (device code flow, задача 9) ---------
+// --- Попытки привязки аккаунта Epic (device code flow) ---------
 
 /** Активные состояния попытки — те, что ведёт фоновый цикл `EpicRunner`. */
 const activeLoginStates: ReadonlyArray<EpicLoginStatus> = ["pending", "waiting"];
@@ -337,8 +315,7 @@ export const loginState = (id: string): Effect.Effect<EpicLoginCheck | undefined
 
 /**
  * При старте оркестратора: `device_code` живёт только в памяти процесса
- * `EpicRunner` (Review Focus 1), поэтому все `waiting`-попытки прежнего
- * процесса больше никто не опрашивает — все → `failed` с `reason`.
+ * `EpicRunner`, поэтому `waiting`-попытки прежнего процесса никто не опрашивает → `failed`.
  * `pending` не трогаем: их ещё можно начать заново без потери (код устройства
  * для них ни разу не запрашивался). Возвращает id проваленных.
  */
@@ -354,11 +331,8 @@ export const failWaitingOnStart = (reason: string): Effect.Effect<ReadonlyArray<
   }).pipe(Effect.orDie);
 
 /**
- * Магазин выключен: и `pending`, и `waiting` попытки → `failed` с `reason`
- * (Fix round 1 — раньше трогались только `pending`, а `waiting`-попытки,
- * у которых уже идёт свой fiber опроса, продолжали стучаться в Epic; теперь
- * их fiber'ы интерпретирует сам `EpicRunner` до вызова этой функции, здесь —
- * только финальная запись строки). Без единого запроса к Epic.
+ * Магазин выключен: и `pending`, и `waiting` попытки → `failed` с `reason`, без запросов к Epic.
+ * Fiber'ы опроса `waiting`-попыток `EpicRunner` прерывает до вызова — здесь только запись строк.
  */
 export const failAllPending = (reason: string): Effect.Effect<ReadonlyArray<string>, never, Db> =>
   Effect.gen(function* () {

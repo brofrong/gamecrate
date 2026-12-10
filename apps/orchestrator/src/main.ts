@@ -45,11 +45,8 @@ const SelectelLayer = Layer.unwrap(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 /**
- * `EpicClient` (Task 7) — чистый HTTP-клиент Epic, зависит только от
- * `FetchHttpClient`, как и `Selectel` выше. `EpicTokens` (Task 7/8) шифрует
- * refresh-токен тем же `SEED_KEY`, что `SteamLoginSeeds` (32 байта base64) —
- * ключ не связан с форматом Steam-посевов, совпадение самого секрета
- * допустимо и не обязательно.
+ * `EpicTokens` шифрует refresh-токен тем же `SEED_KEY` (32 байта base64), что и
+ * `SteamLoginSeeds`: ключ не связан с форматом Steam-посевов, общий секрет допустим.
  */
 const EpicClientLayer = EpicClient.layer.pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -59,10 +56,7 @@ const EpicTokensLayer = Layer.unwrap(
   ),
 ).pipe(Layer.provide(EpicClientLayer));
 
-/**
- * Снимок места в очереди (каждые 5 с, спека 2026-11-10 §5); сбои прохода
- * логируются, как у планировщика.
- */
+/** Снимок места в очереди; сбой прохода логируется и не останавливает цикл. */
 const QueueSnapshot = Layer.effectDiscard(
   DateTime.nowAsDate.pipe(
     Effect.flatMap(refreshQueue),
@@ -77,29 +71,12 @@ const QueueSnapshot = Layer.effectDiscard(
 );
 
 /**
- * Логгер оркестратора в таблицу `logs` (`source: "orchestrator"`) и
- * ежедневная чистка этой таблицы (спека 2026-12-07 «Логи в админке», задача
- * 4). `Layer.provideMerge` (не `Layer.mergeAll`) — `LogPruner` строится с уже
- * готовым `DbLogger` как зависимостью, а не параллельно с ним: иначе фоновый
- * цикл `LogPruner` не увидел бы обновлённый `Logger.CurrentLoggers`
- * `DbLogger`, и строки «Logs pruned»/ошибки чистки в таблицу `logs` не
- * попадали бы (фикс по ревью) — а именно это и есть смысл задачи: всё, что
- * происходит, сохраняется. `provideMerge` при этом оставляет выход
- * `DbLogger.layer` в составе `Logging`, так что экземпляр логгера — один.
- * Подключается ниже ко всему дереву `Server` (через каскадное
- * `Layer.provide` — требование `Db` у `Logging` закрывает `Db.layer` в конце
- * той же цепочки), поэтому все фоновые слои (`Sessions`, `CloudScaler`,
- * `AgentHub`, http) логируют через него, а не только код оркестратора,
- * написанный после этой точки.
+ * `provideMerge`, а не `mergeAll`: `LogPruner` строится поверх готового `DbLogger` и видит его
+ * `CurrentLoggers`, иначе его строки в `logs` не попадали бы; экземпляр логгера при этом один.
+ * Подаётся на всё дерево `Server`, чтобы через него логировали все фоновые слои.
  */
 const Logging = LogPruner.layer.pipe(Layer.provideMerge(DbLogger.layer));
 
-/**
- * Фоновая работа: подписки на хаб, таймеры сессий, планировщик и снимок
- * очереди, установки и удаление игр, входы в Steam по QR, вход/синхронизации/
- * отзывы Epic (`EpicRunner`, Task 9), автомасштабирование облачных серверов
- * Selectel.
- */
 const Sessions = Layer.mergeAll(
   SessionRunner.layer,
   Scheduler.layer,
@@ -112,28 +89,18 @@ const Sessions = Layer.mergeAll(
   StreamAccessListener.layer,
 );
 
-// `Layer.provide(Sessions)` строит ведение сессий раньше HTTP-сервера: раннер,
-// диспетчер установок и удаление игр подписаны на хаб до того, как подключится
-// первый агент.
-// Один AgentHub и один SteamLoginSeeds на всех: вход, полученный по QR
-// (SteamLoginRunner), приложенный к запуску сессии/установки
-// (Scheduler/InstallDispatcher) и очищенный принятым посеянным коммитом
-// профиля (http.ts) — одна и та же строка `steam_login_seeds` (ключ `SEED_KEY`
-// из конфига; Db и конфиг подаются ниже). WorkerAuth (токены серверов и
-// фоновое отключение отозванных) — на том же хабе. Один Tunnels на оба
-// сервера: relay ждёт канал, который агент открывает на публичном
-// (/agent/tunnel/:tunnelId). Relay — на своём Bun-сервере (RELAY_PORT,
-// только внутренняя сеть), не в роутере публичного.
+// `Layer.provide(Sessions)` строит ведение сессий раньше HTTP-сервера: подписчики хаба
+// готовы до первого агента. Один AgentHub и один SteamLoginSeeds на всех: вход по QR,
+// приложенный к запуску и очищенный посеянным коммитом профиля, — одна строка
+// `steam_login_seeds`. Один Tunnels на оба сервера: relay ждёт канал, который агент открывает
+// на публичном (/agent/tunnel/:tunnelId). Relay — на своём Bun-сервере (только внутренняя сеть).
 const Server = Layer.mergeAll(
   HttpRouter.serve(HttpApp).pipe(Layer.provide(BunServer)),
   RelayServer,
 ).pipe(
   Layer.provide(Sessions),
   Layer.provide(SelectelLayer),
-  // Задача 10 («Epic Games Store»): `Scheduler` и `InstallDispatcher` из
-  // `Sessions` читают `EpicTokens` безусловно (не только `EpicRunner`, у
-  // которого свой `Layer.provide` этого же слоя выше) — без него граф слоёв
-  // не собрался бы.
+  // `Scheduler` и `InstallDispatcher` тоже требуют `EpicTokens`, не только `EpicRunner`.
   Layer.provide(EpicTokensLayer),
   Layer.provide(Tunnels.layer),
   Layer.provide(WorkerAuth.layer),

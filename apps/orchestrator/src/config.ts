@@ -13,7 +13,7 @@ import type { SelectelCredentials } from "./cloud/Selectel";
 
 /**
  * base64 ровно 32 байт (AES-256): 43 символа и один `=` — после декодирования
- * всегда 32 байта (та же проверка, что `base64_32` в `deploy/deploy.sh`).
+ * всегда 32 байта.
  */
 const base64Key32Pattern = /^[A-Za-z0-9+/]{43}=$/;
 
@@ -182,7 +182,7 @@ const orchestratorEnv = Config.all({
     Schema.String.check(Schema.isPattern(originPattern)),
     "ORCHESTRATOR_PUBLIC_URL",
   ).pipe(Config.map((url) => url.replace(/\/$/, ""))),
-  /** Внутренний порт тоннеля стрима для api (`/relay/<sessionId>/…`, спека §4); наружу не публикуется. */
+  /** Внутренний порт тоннеля стрима для api (`/relay/<sessionId>/…`); наружу не публикуется. */
   relayPort: Config.Port("RELAY_PORT").pipe(Config.withDefault(3002)),
   /**
    * Общий секрет relay с api (`RELAY_SECRET`, не короче 32 символов,
@@ -222,24 +222,21 @@ const orchestratorEnv = Config.all({
   /**
    * Бинарник плагина `docker compose`, который оркестратор отдаёт по `GET /agent/docker-compose`
    * (кладёт в образ deploy/Dockerfile). Облачный сервер ставит плагин отсюда: репозитории Docker и
-   * NVIDIA из Selectel недоступны (2026-12-07), а install.sh без плагина не работает.
+   * NVIDIA из Selectel недоступны, а install.sh без плагина не работает.
    */
   dockerComposeBin: Config.String("DOCKER_COMPOSE_BIN").pipe(
     Config.withDefault("/opt/cg-bin/docker-compose"),
   ),
-  /** Регион Selectel (пул GPU `ru-6a`/`ru-7b` — спека «Selectel facts»). По умолчанию `ru-6`. */
+  /** Регион Selectel (пулы GPU `ru-6a`/`ru-7b`). */
   selectelRegion: Config.String("SELECTEL_REGION").pipe(
     Config.withDefault("ru-6"),
   ),
 });
 
 /**
- * Конфигурация оркестратора. `cloudInstallTag` — метка установки облака
- * Selectel (`cg-managed=<метка>` в метаданных серверов и дисков и в тегах IP
- * и сети, спека «Метка установки»): `CLOUD_INSTALL_TAG`, по умолчанию — хост
- * публичного адреса главного (`gamecrate.srv5.wbrofrong.ru`). Прод и стенд в
- * одном проекте Selectel должны иметь разные метки — тогда сверка одного не
- * трогает серверы другого.
+ * `cloudInstallTag` — метка установки облака (`cg-managed=<метка>` в метаданных серверов и
+ * дисков, в тегах IP и сети), по умолчанию хост публичного адреса. Прод и стенд в одном проекте
+ * Selectel должны иметь разные метки, иначе сверка одного трогает серверы другого.
  */
 export const orchestratorConfig = orchestratorEnv.pipe(
   Config.map(({ cloudInstallTagEnv, ...values }) => ({
@@ -263,7 +260,6 @@ export type OrchestratorConfigValues = Config.Success<
 export const agentWebsocketUrl = (publicUrl: string): string =>
   `${publicUrl.replace(/^http/, "ws").replace(/\/+$/, "")}/agent`;
 
-/** Сервис с прочитанной конфигурацией. */
 export class OrchestratorConfig extends Context.Service<
   OrchestratorConfig,
   OrchestratorConfigValues

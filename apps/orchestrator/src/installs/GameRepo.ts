@@ -1,6 +1,6 @@
 // Удаление игр из библиотеки сервера в БД: api помечает строку `gamestore_apps`
 // пары (сервер, игра) (`deleting_at`), оркестратор по итогу агента этого
-// сервера удаляет её или снимает пометку (спека 2026-11-09 §5).
+// сервера удаляет её или снимает пометку.
 import { Db, gamestoreApps } from "@cg/db";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { Effect } from "effect";
