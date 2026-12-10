@@ -8,13 +8,9 @@ export interface FakeEpicClientCall {
 }
 
 /**
- * Фейковый `EpicClient` для тестов `EpicTokens`/`EpicLibrary` (и далее —
- * задач 9/10): что не подменили в `overrides` — падает дефектом (метод
- * вызван по ошибке, не ожидался этим тестом). `calls` — журнал всех вызовов
- * в порядке, в котором они произошли, с аргументами — для проверки, что
- * метод не стучался к Epic (`calls.filter((call) => call.name === "refresh")`
- * и т.п.) или что он получил ожидаемые аргументы (группировка по `namespace`,
- * размер пачки).
+ * Фейковый `EpicClient`: метод, не подменённый в `overrides`, падает дефектом (тест его не
+ * ожидал). `calls` — журнал вызовов по порядку с аргументами: проверить, что к Epic не
+ * стучались, или что аргументы ожидаемые (группировка по `namespace`, размер пачки).
  */
 export const makeFakeEpicClient = (overrides: Partial<EpicClientShape> = {}) => {
   const calls: Array<FakeEpicClientCall> = [];

@@ -1,7 +1,5 @@
-// Клиент Epic (device-code вход, обмен кодов, токены лаунчера, библиотека, каталог) на
-// подменённом `HttpClient`, который записывает запросы и отвечает фикстурами — никаких
-// настоящих сетевых вызовов, как в `selectel.test.ts`. Пути/параметры — как в проверенном
-// спайке `~/.cache/cg-egs-spike/devauth.py` и `legendary/api/egs.py` 0.21.1.
+// Подменённый `HttpClient` записывает запросы и отвечает фикстурами, без сети. Пути и
+// параметры — как в `legendary/api/egs.py` 0.21.1 (проверены вживую).
 import { describe, expect, it } from "bun:test";
 import { Effect, Layer, Redacted } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -219,7 +217,7 @@ describe("EpicClient", () => {
       const url = new URL(request.url);
       if (url.pathname !== "/account/api/oauth/token")
         throw new Error(`unexpected request ${request.method} ${request.url}`);
-      // Тело без `access_token` — то, что раньше давало `Redacted.make(undefined)`.
+      // Тело без `access_token` ловит `Redacted.make(undefined)` вместо ошибки разбора.
       return respondJson(request, 200, { token_type: "bearer" });
     });
 

@@ -1,4 +1,4 @@
-// Тесты фонового цикла Epic Games Store (план «Epic Games Store», задача 9): попытки привязки
+// Фоновый цикл Epic Games Store: попытки привязки
 // по коду устройства от `pending` до итога, очередь синхронизаций и очередь отзывов. `EpicClient`
 // подменён фейком (`fakeEpicClient.ts`), `EpicTokens` — боевой слой на тестовом `SEED_KEY`
 // (`epicTokens.test.ts`), чтобы проверять настоящие строки `epic_accounts`/`epic_logins`, а не
@@ -84,9 +84,9 @@ const startRunner = () => Layer.build(EpicRunner.layerWith({ interval: "20 milli
  * перед `waitFor`, рассчитанный на то, чтобы разбудить сон фонового fiber'а, может случиться до
  * того, как этот fiber успел этот сон зарегистрировать (он сначала пишет строку в Postgres —
  * настоящий async — и только потом вызывает `Effect.sleep`); тогда сон считает себя от уже
- * продвинутого времени, и штатного продвижения не хватает, чтобы его разбудить (Fix round 1,
- * п. 4f). Маленький шаг на каждой итерации этого избежать не может: даже если несколько первых
- * шагов происходят до регистрации сна (впустую), цикл просто продолжает добавлять время на
+ * продвинутого времени, и штатного продвижения не хватает, чтобы его разбудить. Маленький шаг
+ * на каждой итерации эту гонку обходит: даже если первые шаги происходят до регистрации сна
+ * (впустую), цикл просто продолжает добавлять время на
  * следующих попытках, пока условие не выполнится. Шаг не делается, если условие уже выполнено —
  * это не портит тесты, которые ожидают точных границ интервалов. */
 const waitFor = <A, E, R>(
@@ -129,7 +129,7 @@ const loginRow = (id: string) =>
     return row;
   });
 
-/** Прямая правка строки попытки — симулирует то, что обычно делают RPC-обработчики (не эта задача)
+/** Прямая правка строки попытки — симулирует то, что обычно делают RPC-обработчики api
  * или прежний процесс оркестратора (перезапуск). */
 const updateLoginRaw = (id: string, values: Partial<typeof epicLogins.$inferInsert>) =>
   Effect.gen(function* () {
@@ -288,7 +288,7 @@ describe("EpicRunner", () => {
 
         // interval(1 c), но не меньше MIN_POLL_INTERVAL (5 c) — первый опрос через 5 секунд.
         // Продвижение времени не делаем одним большим `adjust` перед `waitFor` (гонка с
-        // регистрацией сна в фоновом fiber'е, Fix round 1 п. 4f) — `waitFor` сам продвигает
+        // регистрацией сна в фоновом fiber'е) — `waitFor` сам продвигает
         // `TestClock` маленькими шагами на каждой непройденной попытке.
         const done = yield* waitFor(loginRow(loginId), (row) => row.state !== "waiting", "login outcome");
         expect(done.state).toBe("done");
@@ -325,7 +325,7 @@ describe("EpicRunner", () => {
         yield* TestClock.adjust("20 millis");
         yield* waitFor(loginRow(loginId), (row) => row.state !== "pending", "waiting pickup");
 
-        // `waitFor` продвигает `TestClock` сам (Fix round 1 п. 4f) — без отдельного `adjust`.
+        // `waitFor` продвигает `TestClock` сам — без отдельного `adjust`.
         const row = yield* waitFor(loginRow(loginId), (row2) => row2.state !== "waiting", "login outcome");
         expect(row.state).toBe("expired");
         expect(row.reason).toBeNull();
@@ -382,7 +382,7 @@ describe("EpicRunner", () => {
         yield* TestClock.adjust("20 millis");
         yield* waitFor(loginRow(loginId), (row) => row.state !== "pending", "waiting pickup");
 
-        // `waitFor` продвигает `TestClock` сам (Fix round 1 п. 4f) — без отдельного `adjust`.
+        // `waitFor` продвигает `TestClock` сам — без отдельного `adjust`.
         const row = yield* waitFor(loginRow(loginId), (row2) => row2.state !== "waiting", "login outcome");
         expect(row.state).toBe("failed");
         expect(row.reason).toBe(epicAccountTakenReason);
@@ -417,7 +417,7 @@ describe("EpicRunner", () => {
         yield* waitFor(loginRow(loginId), (row) => row.state !== "pending", "waiting pickup");
 
         // Первый опрос — через 5 c (floor), отвечает slow_down: интервал растёт до 10 c.
-        // `waitFor` продвигает `TestClock` сам (Fix round 1 п. 4f) — без отдельного `adjust`
+        // `waitFor` продвигает `TestClock` сам — без отдельного `adjust`
         // перед ним, чтобы не обогнать регистрацию сна в фоновом fiber'е.
         yield* waitFor(Effect.sync(() => pollCalls), (n) => n >= 1, "first poll");
         expect((yield* loginRow(loginId)).state).toBe("waiting");
@@ -441,7 +441,7 @@ describe("EpicRunner", () => {
   });
 
   it("rate limited (429) during poll raises the interval like slow_down, not failed", async () => {
-    // Fix round 1, п. 3: `rateLimited` (429) во время опроса кода устройства — не провал, а
+    // `rateLimited` (429) во время опроса кода устройства — не провал, а
     // тот же +5 c к интервалу, что и `slowDown`, ограниченный `expiresAt` опроса (как и сам
     // слоу-даун — expiresAt здесь заведомо далёкий, 600 c по умолчанию в `deviceAuth()`).
     let pollCalls = 0;
@@ -494,7 +494,7 @@ describe("EpicRunner", () => {
     await run(
       Effect.gen(function* () {
         // Строка "waiting" без начатого в этом процессе fiber'а — как после перезапуска
-        // оркестратора (Review Focus 1): device_code прежнего процесса потерян.
+        // оркестратора: device_code прежнего процесса потерян.
         const loginId = yield* insertLogin("u1");
         yield* updateLoginRaw(loginId, {
           state: "waiting",
@@ -542,17 +542,13 @@ describe("EpicRunner", () => {
   });
 
   it("kill switch interrupts an in-flight login fiber, makes no further requests", async () => {
-    // CRITICAL (Fix round 1, п. 1). Re-review round 2: прежняя версия этого теста не могла упасть —
     // `pollFor` сначала спит `MIN_POLL_INTERVAL` (виртуальных 5 с) и только потом звонит
-    // `pollDeviceCode`, а тест двигал часы лишь на 20 мс вокруг выключения, так что fiber вообще
-    // не успевал дойти до опроса — отсутствие вызовов `pollDeviceCode`/`exchangeCode`/`killSession`
-    // было бы верно и без `Fiber.interruptAll`/карты `active`. Здесь `pollDeviceCode` сам
-    // блокируется (`Effect.never`, как настоящий зависший HTTP-запрос) и помечает своё прерывание
-    // (`Effect.onInterrupt`) — тест ждёт, пока fiber реально войдёт в этот блокирующийся вызов
-    // («в полёте»), и только тогда выключает магазин. Падает без `Fiber.interruptAll` (проверено
-    // вручную — RED в отчёте Fix round 2): тогда `interrupted` остаётся 0, а строка не становится
-    // `failed`, пока fiber не разблокируют (здесь — никогда, `Effect.never`), и `waitFor` на
-    // "disabled failure" падает по таймауту.
+    // `pollDeviceCode`: если выключить магазин раньше, fiber не дойдёт до опроса, и отсутствие
+    // вызовов было бы верно и без `Fiber.interruptAll`/карты `active` — тест бы не мог упасть.
+    // Поэтому `pollDeviceCode` блокируется (`Effect.never`, как зависший HTTP-запрос) и помечает
+    // прерывание (`Effect.onInterrupt`); тест ждёт, пока fiber войдёт в этот вызов, и только тогда
+    // выключает магазин. Без `Fiber.interruptAll` тест падает (проверено вручную): `interrupted`
+    // остаётся 0, строка не становится `failed`, и `waitFor` на "disabled failure" падает по таймауту.
     let interrupted = 0;
     const fake = makeFakeEpicClient({
       switchClientToken: () => Effect.succeed(Redacted.make("switch-client-token")),
@@ -861,7 +857,7 @@ describe("EpicRunner", () => {
         // большим `adjust`: один большой скачок продвигает виртуальное время сразу до конца окна,
         // а фоновый цикл успевает реально выполнить после него не больше одного тика — следующий
         // перерегистрируется уже от нового (уже продвинутого) времени и не окажется «ранее»
-        // (Fix round 1 п. 4g, тот же эффект, что чинит `waitFor` в п. 4f).
+        // (та же гонка, что обходит `waitFor`).
         for (let i = 0; i < 5; i++) {
           yield* TestClock.adjust("20 millis");
           yield* Effect.promise(() => Bun.sleep(10));
@@ -933,7 +929,7 @@ describe("EpicRunner", () => {
   });
 
   it("revocation backoff: a failed revocation waits for retry_at without blocking a newer one", async () => {
-    // Fix round 1, п. 2: любая неудача отзыва (сеть/5xx/429 — внутри `EpicTokens.revoke`
+    // Любая неудача отзыва (сеть/5xx/429 — внутри `EpicTokens.revoke`
     // `invalidGrant` уже превращён в успех и сюда не доходит) откладывает повтор на
     // `SYNC_RETRY_AFTER` (30 мин), а не повторяется каждый тик; `EpicRepo.revocations` берёт
     // только строки с `retryAt === null` или уже прошедшим — более новая запись, пришедшая
@@ -973,7 +969,7 @@ describe("EpicRunner", () => {
         yield* waitFor(revocationExists(newId), (exists) => !exists, "new revocation processed");
         expect(yield* revocationExists(oldId)).toBe(true);
 
-        // Несколько тиков подряд (маленькими шагами с настоящими паузами — Fix round 1 п. 4g/4f),
+        // Несколько тиков подряд (маленькими шагами с настоящими паузами, см. выше),
         // пока отсрочка старого отзыва не истекла — повторной попытки по нему нет.
         for (let i = 0; i < 5; i++) {
           yield* TestClock.adjust("20 millis");
