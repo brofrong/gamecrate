@@ -745,7 +745,7 @@ export const layer: Layer.Layer<
     // не обновляются до переподключения — здоровые серверы не валим из-за долгого рестарта.
     const startedAt = yield* DateTime.nowAsDate;
     // Одна на фоновый фибер, не на тик: отметки «уже сделано» (`console:`, `flushed:`) действуют
-    // на всё удаление строки (`prepareDelete`).
+    // на всё удаление строки (`prepareDelete`); ключи `scaleDecision:` живут в нём же.
     const memo = new Set<string>();
     // Счётчик живёт в этом фоновом фибере (не модуле), так что у каждого
     // построения слоя — свой отсчёт раз в RECONCILE_EVERY тиков.

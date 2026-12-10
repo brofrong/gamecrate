@@ -121,7 +121,7 @@ export const failStale = () =>
 
 /**
  * Удаляет строки в конечных состояниях, обновлённые раньше `before`. Раннер зовёт при старте и
- * раз в сутки (`PRUNE_RETENTION`).
+ * раз в `PRUNE_INTERVAL` с `before = now − PRUNE_RETENTION`.
  */
 export const pruneFinished = (before: Date) =>
   Effect.gen(function* () {

@@ -26,8 +26,9 @@ const dockerMirrors = [
  * Плагин `docker compose`, если его нет: в GPU-образе Selectel стоят только
  * docker-ce и docker-ce-cli, а install.sh без плагина отказывается ставить.
  * download.docker.com и репозиторий NVIDIA из Selectel не открываются
- * (apt-get update виснет до таймаута), поэтому apt не зовём: качаем .deb с зеркал (`dockerMirrors`), сверяем
- * SHA256 и достаём бинарник через `dpkg-deb --fsys-tarfile` — без `dpkg -i`,
+ * (apt-get update виснет до таймаута, и сервер не поднимается), поэтому apt не
+ * зовём: качаем .deb с зеркал (`dockerMirrors`), сверяем SHA256 и достаём
+ * бинарник через `dpkg-deb --fsys-tarfile` — без `dpkg -i`,
  * который на свежей Ubuntu упирается в блокировку автообновлений. Не вышло
  * ни с одного зеркала — бинарник с главного (`GET /agent/docker-compose`,
  * его кладёт образ cg-app). Каталог `/usr/local/lib/docker/cli-plugins` —

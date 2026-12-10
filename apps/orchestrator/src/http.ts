@@ -194,7 +194,8 @@ const releaseDrivers = (text: string) =>
 /**
  * Файлы установки игрового сервера — без авторизации: секретов в них нет. Читаются из копии
  * репозитория в образе при каждом запросе; заглушки `__ORCHESTRATOR_PUBLIC_URL__`,
- * `__CG_VERSION__` и (в `install.sh`) `__CG_DRIVERS__` подставляются. Нет файла — 500.
+ * `__CG_VERSION__` и (в `install.sh`) `__CG_DRIVERS__` подставляются; `compose.worker.yaml`
+ * версию образа берёт из `.env` сервера. Нет файла — 500 (образ собран без него).
  */
 const WorkerFileRoutes = Layer.effectDiscard(
   Effect.gen(function* () {

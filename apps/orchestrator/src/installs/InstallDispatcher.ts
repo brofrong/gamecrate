@@ -348,8 +348,8 @@ const make = (options: InstallDispatcherOptions) =>
      * привязки → `epicRelinkReason`, иначе `epicExchangeFailedReason`), остальные ждущие — назад
      * в очередь (`requeueOthers`): у каждого свой аккаунт Epic. Строка `egs_games` пропала после
      * выдачи — тоже провал (`egsNotRunnableReason`), а не падение: `claimNext` уже пометил задачу
-     * `running`. `update` — у сервера есть строка `gamestore_apps` игры (что докачивать, решает
-     * legendary).
+     * `running`. `update` определяется здесь, в момент отправки, а не в `Scheduler`: у сервера
+     * есть строка `gamestore_apps` игры (что докачивать, решает Legendary).
      */
     const dispatchEgsInstall = (
       job: { readonly id: string; readonly appId: number; readonly userId: string },

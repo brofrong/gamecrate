@@ -460,7 +460,8 @@ const catalogItems = (
  * Legendary); 404 — сессии уже нет, это успех.
  * Токен в пути попал бы в адрес спана трассировки (`effect/http` пишет `request.url` как есть,
  * `UrlParams.redactUrl` правит только query). Трассировки сейчас нет; появится — для этого
- * запроса её надо выключить явно (`HttpClient.TracerDisabledWhen`). */
+ * запроса её надо выключить явно (`HttpClient.TracerDisabledWhen`); заранее не заводим: в
+ * проекте им никто не пользуется, непроверенное поведение дороже. */
 const killSession = (
   client: HttpClient.HttpClient,
   accessToken: Redacted.Redacted<string>,
