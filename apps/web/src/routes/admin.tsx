@@ -12,20 +12,20 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import * as React from "react";
 import { signInWithProvider, AppHeader, authGuard } from "@/features/auth";
-import { EgsSettingsCard } from "@/components/admin/EgsSettingsCard";
-import { GamesTab } from "@/components/admin/GamesTab";
-import { InstallsTab } from "@/components/admin/InstallsTab";
-import { LogsTab } from "@/components/admin/LogsTab";
 import {
+  EgsSettingsCard,
+  GamesTab,
+  InstallsTab,
+  LogsTab,
   parseLogsSearch,
   type LogsSearch,
-} from "@/components/admin/logsSearch";
-import { SessionSettingsCard } from "@/components/admin/SessionSettingsCard";
-import { SessionsTab } from "@/components/admin/SessionsTab";
-import { StopSessionDialog } from "@/components/admin/StopSessionDialog";
-import { TariffsTab } from "@/components/admin/TariffsTab";
-import { UsersTab } from "@/components/admin/UsersTab";
-import { WorkersTab } from "@/components/admin/WorkersTab";
+  SessionSettingsCard,
+  SessionsTab,
+  StopSessionDialog,
+  TariffsTab,
+  UsersTab,
+  WorkersTab,
+} from "@/features/admin";
 import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
 import { Button } from "@/shared/ui/button";
 import {
