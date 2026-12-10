@@ -1471,8 +1471,7 @@ describe("slot release", () => {
     ));
 
   // В отчётах агента нет `StopFinished` — это внутреннее имя события автомата
-  // для отчёта `Stopped` (см. LifecycleEvent в lifecycle.ts); брифовый тест
-  // "StopFinished releases the slot" соответствует этому отчёту.
+  // для отчёта `Stopped` (см. LifecycleEvent в src/lifecycle.ts).
   it("Stopped report releases the slot (profile not saved too)", () =>
     run((fake) =>
       Effect.gen(function* () {

@@ -1,7 +1,5 @@
-// Таблица доступа к стриму Selkies (спека «Ссылка на сессию»): чистая функция
-// accessTable строит ряды для SetStreamAccess из владельца сессии и гостей
-// (задача 2 — sessionGuests), не трогая базу. Остальное (syncAccess,
-// StreamAccessListener) — в runner.test.ts поверх SessionRepo/AgentHub.
+// accessTable — чистая функция без базы. syncAccess и StreamAccessListener проверяются
+// в runner.test.ts поверх SessionRepo/AgentHub.
 import { describe, expect, it } from "bun:test";
 import { Redacted } from "effect";
 import { accessTable } from "../../src/sessions/StreamAccess";
