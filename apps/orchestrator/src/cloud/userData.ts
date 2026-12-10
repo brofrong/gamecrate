@@ -26,8 +26,7 @@ const dockerMirrors = [
  * Плагин `docker compose`, если его нет: в GPU-образе Selectel стоят только
  * docker-ce и docker-ce-cli, а install.sh без плагина отказывается ставить.
  * download.docker.com и репозиторий NVIDIA из Selectel не открываются
- * (apt-get update падал по таймауту, сервер не поднимался — 2026-12-07),
- * поэтому apt не зовём: качаем .deb с зеркал (`dockerMirrors`), сверяем
+ * (apt-get update виснет до таймаута), поэтому apt не зовём: качаем .deb с зеркал (`dockerMirrors`), сверяем
  * SHA256 и достаём бинарник через `dpkg-deb --fsys-tarfile` — без `dpkg -i`,
  * который на свежей Ubuntu упирается в блокировку автообновлений. Не вышло
  * ни с одного зеркала — бинарник с главного (`GET /agent/docker-compose`,
@@ -54,16 +53,15 @@ const composePlugin = (publicUrl: string): string => {
 /**
  * Фильтр `sh` для лога установки: время UTC перед каждой строкой. В консоли сервера
  * меток времени нет (после старта cloud-init — только текст), а без них не понять, на
- * что уходят минуты подъёма (2026-12-07: гадали по логам главного). Последняя строка
+ * что уходят минуты подъёма. Последняя строка
  * без перевода строки тоже не теряется; `printf`, а не `echo`: `echo` в dash раскрыл бы `\\` в строках.
  */
 export const stampLines = `while IFS= read -r l || [ -n "$l" ]; do printf '%s %s\\n' "$(date -u +%T)" "$l"; done`;
 
 /**
  * Хосты сетевой пробы (`netProbe`): хранилища Steam Cloud, куда на Selectel
- * не уходили сохранения (2026-12-08: `cloudSynced: false`, таймауты в логах
- * Steam), CDN Steam («No Connection» там же), API Steam и, для сравнения,
- * зеркало самого Selectel.
+ * не уходили сохранения (`cloudSynced: false`, таймауты в логах Steam), CDN Steam
+ * («No Connection» там же), API Steam и, для сравнения, зеркало самого Selectel.
  */
 export const steamProbeHosts = [
   "steamcloud-finland.storage.googleapis.com",

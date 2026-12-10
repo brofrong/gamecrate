@@ -15,7 +15,7 @@ import { Effect } from "effect";
 const activeStates: Array<SteamLoginState> = ["pending", "waiting", "scanned"];
 const isActive = inArray(steamLogins.state, activeStates);
 
-/** Конечные состояния попытки (спека §3) — кандидаты на удаление по возрасту. */
+/** Конечные состояния попытки — кандидаты на удаление по возрасту. */
 const finishedStates: Array<SteamLoginState> = [
   "done",
   "expired",
@@ -120,10 +120,8 @@ export const failStale = () =>
   });
 
 /**
- * Чистка (спека §3): строки в конечных состояниях (`done`/`expired`/`failed`/
- * `cancelled`), обновлённые раньше `before`, удаляются. Раннер зовёт это при
- * старте и раз в сутки с `before = now − 30 дней`. Возвращает число удалённых
- * строк (для лога).
+ * Удаляет строки в конечных состояниях, обновлённые раньше `before`. Раннер зовёт при старте и
+ * раз в сутки (`PRUNE_RETENTION`).
  */
 export const pruneFinished = (before: Date) =>
   Effect.gen(function* () {
