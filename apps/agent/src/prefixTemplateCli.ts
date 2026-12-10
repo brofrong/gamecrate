@@ -2,7 +2,9 @@
 //   docker exec cg-agent bun apps/agent/src/prefixTemplateCli.ts <appId>…
 // Только когда на сервере нет сессий, установок и удалений игр: имена помощника
 // и слоёв те же, что у агента, а `building(appId)` агента в отдельном процессе
-// не виден (от удаления игры страхует проверка манифеста, исход `skipped`).
+// не виден (от удаления игры страхует проверка манифеста, исход `skipped`), а
+// шаблон игры с живым контейнером не переносится (`deferred`). На каждый appid
+// печатается `<appId> <исход>`; код 1, если есть `failed` или неверный appid.
 import { BunRuntime } from "@effect/platform-bun";
 import { Effect, Layer } from "effect";
 import { AgentConfig } from "./config";

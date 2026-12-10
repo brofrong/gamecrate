@@ -21,7 +21,8 @@ export const PACK_TIMEOUT = Duration.minutes(10);
 /**
  * `sealProfile`/`openProfile` держат архив в памяти: на 1 ГиБ несжимаемого tar пик
  * ≈3.0 ГиБ при сохранении и ≈4.0–4.7 ГиБ при восстановлении, отсюда `mem_limit: 6g`
- * агента в `deploy/compose.worker.yaml`. Больше предела архив не выгружается.
+ * агента в `deploy/compose.worker.yaml`. Больше предела архив не выгружается:
+ * сохранение не удаётся (контейнер остаётся, `profile-unsaved`), импорт старого тома — сбой запуска.
  */
 export const PROFILE_MAX_BYTES = 1024 * 1024 * 1024;
 

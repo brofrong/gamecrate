@@ -115,6 +115,7 @@ const fields = Config.all({
   steamClientDir: HostDir("STEAM_CLIENT_DIR"),
   /** upper/work overlay-слоёв сессий, `<SCRATCH_DIR>/<sessionId>/…`. */
   scratchDir: HostDir("SCRATCH_DIR"),
+  /** `worker` — сессии, `gamestore` — установка игр в общую библиотеку. */
   roles,
   /** Та же ФС, что `LIBRARY_DIR`: готовая игра переносится в библиотеку `rename`. */
   installScratchDir: Config.option(HostDir("INSTALL_SCRATCH_DIR")),
