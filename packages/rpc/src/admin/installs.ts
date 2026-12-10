@@ -1,15 +1,10 @@
 // Задачи установки игр (`admin.installs.*`).
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
+import { installJobStates } from "../literals";
 import { InstallStage } from "../session";
 
-/** Состояние задачи установки, см. `installJobStates` в `@cg/db`. */
-const InstallJobState = Schema.Literals([
-  "queued",
-  "running",
-  "done",
-  "failed",
-]);
+const InstallJobState = Schema.Literals(installJobStates);
 
 /**
  * Задача установки игры. `workerId` — агент `gamestore`, который её выполняет,

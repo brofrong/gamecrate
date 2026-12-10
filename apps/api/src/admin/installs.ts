@@ -1,7 +1,6 @@
 // Задачи установки игр для админки: журнал (активные + недавние) и отмена
 // (само удаление/CancelInstall выполняет оркестратор по `cancel_requested_at`).
 import {
-  activeInstallStates,
   Db,
   games,
   type InstallJobState,
@@ -15,9 +14,6 @@ import { type AdminInstall, type AdminInstalls } from "@cg/rpc";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
-// Список живёт в `@cg/db` (общий с оркестратором); отсюда его импортирует
-// админка игр.
-export { activeInstallStates };
 const recentInstallStates: Array<InstallJobState> = ["done", "failed"];
 
 /** Окно «недавних» задач и предел их числа — те же значения, что у `admin.sessions.list`. */

@@ -11,13 +11,11 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { AdminInstall, SteamLoginView } from "@cg/rpc";
-import { installStages } from "@cg/rpc/literals";
+import type { SteamLoginView } from "@cg/rpc";
+import { installJobStates, installStages } from "@cg/rpc/literals";
 import { games } from "./library";
 import { user } from "./auth";
 import { workers } from "./sessions";
-
-type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -64,19 +62,9 @@ export const gamestoreApps = pgTable(
   ],
 );
 
-/** Состояния задачи установки. */
-export const installJobStates = [
-  "queued",
-  "running",
-  "done",
-  "failed",
-] as const;
+/** Состояния задачи установки, см. `AdminInstall.state` в `@cg/rpc`. */
+export { installJobStates };
 export type InstallJobState = (typeof installJobStates)[number];
-// Тот же список объявлен в контракте админки (`AdminInstall.state`), отдельно
-// он оттуда не экспортируется; расхождение ловит компилятор.
-const installJobStatesMatch: Same<InstallJobState, AdminInstall["state"]> =
-  true;
-void installJobStatesMatch;
 
 /** Этапы задачи установки, см. `InstallStage` в `@cg/rpc`. */
 export { installStages };

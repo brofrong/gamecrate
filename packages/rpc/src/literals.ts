@@ -36,6 +36,14 @@ export const installStages = [
   "moving",
 ] as const;
 
+/** Состояния задачи установки (`AdminInstall.state`, `install_jobs.state`). */
+export const installJobStates = [
+  "queued",
+  "running",
+  "done",
+  "failed",
+] as const;
+
 /** Состояния облачного сервера (`CloudServerState`, `cloud_servers.state`). */
 export const cloudServerStates = [
   "requested",
