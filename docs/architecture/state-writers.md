@@ -16,8 +16,8 @@
 | api `session/SessionRepo.ts` | `heartbeat` | `clientSeenAt` (в очереди — только у `queued`), `lastInputAt`; состояние не меняет |
 | api `session/SessionRepo.ts` | `stopSession` (`requestStop`, `adminStop`) | `stopRequestedAt` у активной; сам переход в `stopping` делает оркестратор |
 | api `admin/users.ts` | `setBlocked` | `stopRequestedAt` у всех активных сессий блокируемого |
-| api `share/ShareRepo.ts` | `bumpAccessVersion`, `createLink`, `revoke` | `shareCode`, `accessVersion + 1` |
-| api `share/ShareRepo.ts` | `guestHeartbeat` | `lastInputAt` по вводу гостя |
+| api `share/accessVersion.ts`, `share/ShareOwner.ts` | `bumpAccessVersion`, `createLink`, `revoke` | `shareCode`, `accessVersion + 1` |
+| api `share/ShareGuest.ts` | `guestHeartbeat` | `lastInputAt` по вводу гостя |
 | orch `SessionRepo.ts` | `apply` (из `transition`) | все переходы `state` автомата (`stateSince`, `endedAt` при `ended`/`failed`), `failReason`, `limitGraceUntil` |
 | orch `SessionRepo.ts` | `releaseSlot`, `releaseStaleSlots` | `slotReleasedAt` (слот выпущен; строка может быть уже терминальной) |
 | orch `SessionRepo.ts` | `recordHeartbeat` | `agentSeenAt` у активных сессий воркера |
