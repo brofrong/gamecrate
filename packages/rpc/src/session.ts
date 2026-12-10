@@ -99,7 +99,7 @@ export type SessionLimitView = typeof SessionLimitView.Type;
  *   может сразу показать установку. У своих игр всегда `false`.
  * - `streamToken` — только при `sessions.stream_protected`, даже если токен в колонке есть.
  *   Чужой `SessionView` api не отдаёт вовсе, так что токен видит только владелец.
- * - `steamDialog` — модальное окно Steam ждёт ответа; только в `starting`.
+ * - `steamDialog` — модальное окно Steam ждёт ответа; только в `starting`. `since` — ISO 8601.
  */
 export const SessionView = Schema.Struct({
   id: Schema.String,
