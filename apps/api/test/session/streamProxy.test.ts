@@ -787,7 +787,7 @@ describe("stream proxy", () => {
     );
   });
 
-  // --- Задача 9: токен Selkies владельцу и гостю, служебные пути, HELLO. ---
+  // Токен Selkies владельцу и гостю, служебные пути, HELLO.
 
   /** HTTP-эхо апстрима для запроса. */
   const echoOf = async (path: string, init: RequestInit = {}) => {
