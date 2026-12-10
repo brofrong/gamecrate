@@ -12,32 +12,23 @@
 // и удаление одной игры не идут одновременно.
 import {
   existsSync,
-  lstatSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   renameSync,
   writeFileSync,
 } from "node:fs";
-import {
-  lstat as lstatAsync,
-  readdir as readdirAsync,
-  rm as rmAsync,
-} from "node:fs/promises";
+import { rm as rmAsync } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
-  type AgentCommand,
   type AgentReport,
   type EgsInstall,
   epicInstallLoginReason,
   type ProfileRef,
   type SteamLoginSeed,
-  steamLoginRequiredReason,
 } from "@cg/rpc";
 import {
   Clock,
   Context,
-  Data,
   Deferred,
   Duration,
   Effect,
@@ -50,9 +41,8 @@ import {
   Scope,
   Semaphore,
 } from "effect";
-import { AgentConfig, type AgentConfigValues } from "./config";
+import { AgentConfig } from "./config";
 import {
-  type ContainerSpec,
   DockerClient,
   type DockerError,
   isGone,
@@ -73,7 +63,6 @@ import {
 } from "./egs/EgsGames";
 import {
   emptyTrash,
-  MANIFEST_FILE,
   moveToTrash,
   planEgsRemoval,
   planRemoval,
@@ -89,7 +78,6 @@ import {
   holdVolumes,
   INSTALL_CLIENT_DIR,
   installLayers,
-  mountsFor,
   type Overlays,
   prepare,
   removeScratch,
@@ -102,10 +90,8 @@ import { restoreProfile, saveProfile } from "./profile/HomeProfile";
 import type { ProfileCommitter } from "./profile/ProfileCommitter";
 import type { ProfileStore } from "./profile/ProfileStore";
 import {
-  desktopSpec,
   STOP_TIMEOUT_SEC,
   sessionPassword,
-  USER_LABEL,
 } from "./SessionSupervisor";
 import {
   awaitSteamLogon,
@@ -113,321 +99,71 @@ import {
   connectionLogTail,
 } from "./steam/connectionLog";
 import { clearSteamLogin, seedSteamLogin } from "./steam/seedContainer";
-import { isInstallDir, parseAppManifest } from "./steam/vdf";
+import { parseAppManifest } from "./steam/vdf";
+import {
+  Abort,
+  count,
+  deleteReasons,
+  INSTALL_LABEL,
+  INSTALL_POLL,
+  type InstallerShape,
+  type InstallGame,
+  installReasons,
+  STALL_TIMEOUT,
+  INSTALL_PROGRESS_LOG_EVERY,
+} from "./installer/common";
+import {
+  applyPromotion,
+  DownloadingBytes,
+  isMissing,
+  planPromotion,
+} from "./installer/disk";
+import {
+  componentProgress,
+  installContainerName,
+  installSpec,
+  manifestName,
+  manifestPath,
+  stubManifest,
+} from "./installer/steamSpec";
 
-/** Метка контейнеров и томов установки: `cg.install=<jobId>`. */
-export const INSTALL_LABEL = "cg.install";
-export const INSTALL_POLL = Duration.seconds(2);
-/**
- * Манифест не менялся столько (байты загрузки и распаковки, `StateFlags`) —
- * загрузка считается остановившейся.
- */
-export const STALL_TIMEOUT = Duration.minutes(10);
-/** Как часто `watch` пишет в лог «Install progress» ходом загрузки. */
-export const INSTALL_PROGRESS_LOG_EVERY = Duration.minutes(1);
-
-/** Причины `InstallFailed` (их видит пользователь). */
-export const installReasons = {
-  busy: "Установщик занят",
-  stalled: "Загрузка остановилась",
-  cancelled: "Установка отменена",
-  dockerStart: "Не удалось запустить установщик",
-  profileRestore: "Не удалось загрузить профиль пользователя",
-  /** Профиля нет: Steam без входа ждал бы невидимый QR (оркестратор покажет как есть). */
-  steamLogin: steamLoginRequiredReason,
-  containerGone: "Установщик неожиданно остановился",
-  stop: "Не удалось остановить установщик",
-  promote: "Не удалось перенести игру в библиотеку",
-  invalidCommand: "Некорректная команда установки",
-  noSpace: "На сервере закончилось место",
-  notGamestore: "Этот сервер не устанавливает игры",
-  unexpected: "Внутренняя ошибка установщика",
-  /** Legendary завершился без `CG-EGS-DONE`/`CG-EGS-LOGIN-FAILED` (см. `cg-egs-install`). */
-  egsFailed: "Не удалось установить игру Epic Games",
-  /** `update`, но каталога игры нет — иначе бинд создал бы его Docker, от root. */
-  egsGameMissing: "Игра для обновления не найдена",
-} as const;
-
-/** Причины `GameDeleteFailed` (их видит администратор); иначе — текст ошибки. */
-export const deleteReasons = {
-  notGamestore: "Нет роли gamestore",
-  installing: "Игра сейчас устанавливается",
-  running: "Игра запущена",
-  /** Идёт `PrefixTemplates.ensure`: удалять шаблон, в который пишет Proton, нельзя. */
-  templateBuilding: "Собирается шаблон префикса",
-  invalidCommand: "Некорректная команда удаления",
-} as const;
-
-export const installContainerName = (jobId: string) => `cg-install-${jobId}`;
-
-const manifestName = (appId: number) => `appmanifest_${appId}.acf`;
-/** Манифест игры в контейнере установщика. */
-export const manifestPath = (appId: number) =>
-  `${STEAMAPPS_DIR}/${manifestName(appId)}`;
-
-/**
- * Каталог частично скачанных файлов целевого приложения в upper apps-слоя
- * (внутри `steamapps`, рядом с `common`): `<apps upper>/downloading/<appId>`.
- * Второй, более плавный источник процента вместе с манифестом (спека §4.3);
- * проверка на настоящей установке — Task 7. Отключить — убрать единственный
- * вызов `downloadingBytes` в `watch`.
- */
-const downloadingDir = (job: Job) =>
-  join(job.overlays.apps.upper, "downloading", String(job.appId));
-
-/**
- * Сколько места занимают обычные файлы под `dir` рекурсивно — выделенные
- * блоки (`blocks * 512`), а не `size`: Steam может заранее растянуть или
- * создать разреженными файлы на весь размер, и процент прыгнул бы к 100 %.
- * Агент читает upper хоста напрямую, overlay тут ни при чём; асинхронно — та
- * же ФС, что у библиотеки, и тот же процесс может держать живые сессии (роли
- * worker+gamestore), опрос не должен блокировать его event loop. Ссылки не
- * разыменовываются (`lstat`). Каталога нет или запись не читается (гонка с
- * Steam, права) — пропускается, сбоя наружу нет.
- */
-export const downloadingBytes = (dir: string): Effect.Effect<number> =>
-  Effect.promise(async () => {
-    const walk = async (path: string): Promise<number> => {
-      let entries;
-      try {
-        entries = await readdirAsync(path, { withFileTypes: true });
-      } catch {
-        return 0;
-      }
-      let total = 0;
-      for (const entry of entries) {
-        const full = join(path, entry.name);
-        if (entry.isDirectory()) total += await walk(full);
-        else if (entry.isFile()) {
-          try {
-            total += (await lstatAsync(full)).blocks * 512;
-          } catch {
-            // гонка со Steam/права — пропускаем, не валим установку
-          }
-        }
-      }
-      return total;
-    };
-    return walk(dir);
-  });
-
-export type DownloadingBytesShape = (dir: string) => Effect.Effect<number>;
-
-/**
- * Как измерять `downloadingDir` — по умолчанию настоящий асинхронный обход
- * (`downloadingBytes`). Как и `FreeSpace` в `DiskSpace.ts`: тесты подменяют
- * синхронным фейком — настоящий промис внутри цикла опроса, driven
- * `TestClock`, рвёт цепочку, которой `TestClock.adjust` сам продвигает подряд
- * идущие `Effect.sleep`, и гоняется с реальным event loop не детерминированно.
- */
-export const DownloadingBytes = Context.Reference<DownloadingBytesShape>(
-  "@cg/agent/DownloadingBytes",
-  { defaultValue: () => downloadingBytes },
-);
-
-/**
- * Заготовка манифеста: «нужно обновление, обновление начато» (`StateFlags 1026`)
- * — Steam при старте ставит игру в очередь загрузки. `installdir` Steam
- * перезапишет настоящим; `<appId>` — чтобы не зависеть от названия.
- */
-export const stubManifest = (appId: number) =>
-  [
-    '"AppState"',
-    "{",
-    `\t"appid"\t\t"${appId}"`,
-    '\t"Universe"\t\t"1"',
-    `\t"installdir"\t\t"${appId}"`,
-    '\t"StateFlags"\t\t"1026"',
-    "}",
-    "",
-  ].join("\n");
+export {
+  deleteReasons,
+  INSTALL_LABEL,
+  INSTALL_POLL,
+  INSTALL_PROGRESS_LOG_EVERY,
+  type InstallerShape,
+  installReasons,
+  STALL_TIMEOUT,
+} from "./installer/common";
+export {
+  applyPromotion,
+  DownloadingBytes,
+  type DownloadingBytesShape,
+  downloadingBytes,
+  planPromotion,
+  type Promotion,
+  type PromotionPlan,
+} from "./installer/disk";
+export {
+  componentProgress,
+  installContainerName,
+  installSpec,
+  manifestPath,
+  stubManifest,
+} from "./installer/steamSpec";
 
 /** Разбор манифеста перенесён в `steam/vdf.ts` (его читает и `PrefixTemplate`). */
 export { parseAppManifest };
 
-/** Неотрицательное целое из поля манифеста (байты); иначе `undefined`. */
-const count = (value: string | undefined) =>
-  value !== undefined && /^\d{1,15}$/.test(value) ? Number(value) : undefined;
-
 /**
- * Ход общих компонентов (Steam Linux Runtime, Proton…) по выводу `grep -H`
- * манифестов (`readActivity`): компонент — любой манифест, кроме цели, который
- * в этой задаче хоть раз был в работе (`StateFlags` не 4 и есть байты загрузки
- * или распаковки); `seen` накапливает их между опросами, чтобы вставший
- * компонент оставался в сумме (иначе процент проваливался бы в ноль). Байты —
- * загрузка и распаковка вместе: у рантаймов распаковка дольше загрузки.
- * Компонентов в работе ещё не было — `undefined`.
+ * Каталог частично скачанных файлов целевого приложения в upper apps-слоя
+ * (внутри `steamapps`, рядом с `common`): `<apps upper>/downloading/<appId>`.
+ * Второй, более плавный источник процента вместе с манифестом.
  */
-export const componentProgress = (
-  activity: string,
-  targetAppId: number,
-  seen: Set<number>,
-): { readonly bytesDone: number; readonly bytesTotal: number } | undefined => {
-  const manifests = new Map<number, Record<string, string>>();
-  for (const line of activity.split("\n")) {
-    const match = /appmanifest_(\d+)\.acf:\s*"(\w+)"\s+"([^"]*)"/.exec(line);
-    if (match === null) continue;
-    const appId = Number(match[1]);
-    if (appId === targetAppId) continue;
-    const fields = manifests.get(appId) ?? {};
-    fields[match[2] as string] = match[3] as string;
-    manifests.set(appId, fields);
-  }
-  const bytesOf = (fields: Record<string, string>) => ({
-    done:
-      (count(fields.BytesDownloaded) ?? 0) + (count(fields.BytesStaged) ?? 0),
-    total:
-      (count(fields.BytesToDownload) ?? 0) + (count(fields.BytesToStage) ?? 0),
-  });
-  for (const [appId, fields] of manifests)
-    if (fields.StateFlags !== "4" && bytesOf(fields).total > 0) seen.add(appId);
-  let bytesDone = 0;
-  let bytesTotal = 0;
-  for (const appId of seen) {
-    const fields = manifests.get(appId);
-    if (fields === undefined) continue;
-    const { done, total } = bytesOf(fields);
-    bytesDone += Math.min(done, total);
-    bytesTotal += total;
-  }
-  return seen.size === 0 || bytesTotal === 0
-    ? undefined
-    : { bytesDone, bytesTotal };
-};
+const downloadingDir = (job: Job) =>
+  join(job.overlays.apps.upper, "downloading", String(job.appId));
 
-const lstat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
-
-/** Ошибка `Effect.try` из-за отсутствующего каталога (`ENOENT`). */
-const isMissing = (error: unknown) => {
-  const cause = (error as { cause?: unknown } | undefined)?.cause ?? error;
-  return (cause as { code?: unknown } | undefined)?.code === "ENOENT";
-};
-
-export interface Promotion {
-  readonly appId: number;
-  readonly dir: { readonly from: string; readonly to: string };
-  readonly manifest: { readonly from: string; readonly to: string };
-}
-
-export interface PromotionPlan {
-  /** Новые приложения: каталог и манифест из upper в библиотеку. */
-  readonly moves: ReadonlyArray<Promotion>;
-  /** Приложения, чей манифест уже в библиотеке: не трогаются. */
-  readonly existing: ReadonlyArray<number>;
-}
-
-/**
- * Что перенести из upper apps-слоя (`upper`, overlay уже размонтирован) в
- * библиотеку (`lower`): каждый обычный файл `appmanifest_<id>.acf` со
- * `StateFlags 4` и тем же `appid`, которого нет в библиотеке, вместе с обычным
- * каталогом `common/<installdir>`, которого в библиотеке тоже нет. Всё прочее
- * (`compatdata`, `workshop`, `shadercache`, `Steam Controller Configs`,
- * обновления игр библиотеки, ссылки, whiteout-устройства) не переносится.
- */
-export const planPromotion = (upper: string, lower: string): PromotionPlan => {
-  const moves: Array<Promotion> = [];
-  const existing: Array<number> = [];
-  const dirs = new Set<string>();
-  const entries = readdirSync(upper, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name),
-  );
-  for (const entry of entries) {
-    const match = MANIFEST_FILE.exec(entry.name);
-    if (match === null) continue;
-    const appId = Number(match[1]);
-    if (lstat(join(lower, entry.name)) !== undefined) {
-      existing.push(appId);
-      continue;
-    }
-    if (!entry.isFile()) continue;
-    const fields = parseAppManifest(
-      readFileSync(join(upper, entry.name), "utf8"),
-    );
-    if (
-      fields === undefined ||
-      fields.appid !== match[1] ||
-      fields.StateFlags !== "4"
-    )
-      continue;
-    const installDir = fields.installdir;
-    if (!isInstallDir(installDir) || dirs.has(installDir)) continue;
-    const from = join(upper, "common", installDir);
-    const to = join(lower, "common", installDir);
-    if (lstat(from)?.isDirectory() !== true || lstat(to) !== undefined)
-      continue;
-    dirs.add(installDir);
-    moves.push({
-      appId,
-      dir: { from, to },
-      manifest: {
-        from: join(upper, entry.name),
-        to: join(lower, entry.name),
-      },
-    });
-  }
-  return { moves, existing };
-};
-
-/**
- * Перенос `rename` (upper и библиотека на одной ФС): каталог раньше манифеста —
- * Steam не увидит в библиотеке «установленную» игру без файлов.
- */
-export const applyPromotion = (plan: PromotionPlan, lower: string) => {
-  if (plan.moves.length > 0)
-    mkdirSync(join(lower, "common"), { recursive: true });
-  for (const move of plan.moves) {
-    renameSync(move.dir.from, move.dir.to);
-    renameSync(move.manifest.from, move.manifest.to);
-  }
-};
-
-type InstallGame = Extract<AgentCommand, { _tag: "InstallGame" }>;
-
-/**
- * Контейнер установщика: как у сессии (графическая сессия нужна клиенту Steam),
- * но без UDP-порта и без запуска игры; слои — `installLayers`.
- */
-export const installSpec = (
-  config: AgentConfigValues,
-  command: Pick<InstallGame, "jobId" | "appId" | "userId">,
-  password: string,
-): ContainerSpec =>
-  desktopSpec(config, {
-    name: installContainerName(command.jobId),
-    env: { CG_MODE: "install", PASSWD: password },
-    labels: {
-      [INSTALL_LABEL]: command.jobId,
-      "cg.app": String(command.appId),
-      [USER_LABEL]: command.userId,
-    },
-    udpPorts: [],
-    mounts: mountsFor(installLayers(config, command.jobId)),
-  });
-
-export interface InstallerShape {
-  /** `InstallGame`; возвращается сразу, установка идёт в фоне. */
-  readonly install: (command: InstallGame) => Effect.Effect<void>;
-  /** `CancelInstall`: контейнер и scratch удаляются, `InstallFailed`. */
-  readonly cancel: (jobId: string) => Effect.Effect<void>;
-  /**
-   * `DeleteGame`; возвращается сразу, удаление идёт в фоне (по одному за раз):
-   * манифест и каталоги игры — в корзину, корзина — очистить; итог —
-   * `GameDeleted` (Steam игру больше не видит, в том числе если её и не было)
-   * или `GameDeleteFailed` (игра на месте: идёт её установка или перенос в
-   * корзину сорвался и откатился).
-   */
-  readonly deleteGame: (appId: number) => Effect.Effect<void>;
-  /** Идущие установки для `agent.connect.installs` (не больше одной). */
-  readonly running: () => ReadonlyArray<string>;
-  /** Отчёты установок в порядке возникновения. */
-  readonly reports: Queue.Queue<AgentReport>;
-}
-
-/** Установку нельзя продолжать: убрать контейнер и scratch, `InstallFailed`. */
-class Abort extends Data.TaggedError("InstallAbort")<{
-  readonly reason: string;
-  readonly cause?: unknown;
-}> {}
 
 interface Job {
   readonly jobId: string;
