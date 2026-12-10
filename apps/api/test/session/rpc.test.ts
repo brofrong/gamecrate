@@ -1,4 +1,3 @@
-// RPC `session.*` на временной БД: запуск, наблюдение, heartbeat, остановка, игровое время.
 import { describe, expect, it, spyOn } from "bun:test";
 import {
   cloudServers,
@@ -81,10 +80,8 @@ const run = <A, E>(
 const client = RpcTest.makeClient(SessionRpcs);
 
 /**
- * alice владеет Hades (10); Celeste (20) есть в каталоге, но не у неё; у bob —
- * Hades. Воркер `w1` недавно на связи и с классом — у Hades и Celeste нет
- * строки в `game_requirements`, так что ей годится любой подключённый
- * воркер с классом (§2.3); без него `session.start` вернул бы `NoServer`.
+ * alice владеет Hades (10); Celeste (20) есть в каталоге, но не у неё; у bob — Hades. У игр нет строки
+ * в `game_requirements`, поэтому годится любой подключённый воркер с классом (`w1`); без него `NoServer`.
  */
 const seed = Effect.gen(function* () {
   const db = yield* Db;
@@ -112,7 +109,7 @@ const seed = Effect.gen(function* () {
     roles: ["worker"],
     classId: cls!.id,
     lastSeenAt: new Date(),
-    // Клиент Steam собран — без него Steam-игры недоступны (спека 2026-11-09 §5).
+    // Клиент Steam собран — без него Steam-игры недоступны.
     versions: {
       agentCommit: "test",
       sessionImage: "cg-session:test",
@@ -373,17 +370,11 @@ describe("session rpc", () => {
   });
 
   it("watchActive ignores another user's sessions", async () => {
-    // Значение, которое читает `watchActive(alice.id)`, не отличает "перечитали
-    // из-за своего уведомления" от "перечитали из-за чужого, isOwnSession не
-    // сработал": в обоих случаях у alice по-прежнему нет сессии, читается тот
-    // же null, и `changesWith` его не пропустит в поток — на одних значениях
-    // потока пропажу фильтра `isOwnSession` (rpc.ts) не поймать (ревью финала
-    // ветки, minor 2). Поэтому считаем сами чтения: `selectSessions`
-    // (`SessionRepo.ts`, экспортирована ради этого теста — см. её комментарий)
-    // вызывается заново при каждом перезапуске Effect `activeView(userId)`,
-    // с `where`, привязанным к конкретному userId; сравниваем его по значению
-    // (`Bun.deepEquals`), чтобы не путать чтения для alice и для bob (у bob
-    // свои вызовы `selectSessions` внутри его собственного `session.start`).
+    // По значениям потока пропажу фильтра `isOwnSession` (src/session/rpc.ts) не поймать: при чужом
+    // уведомлении alice перечитывает тот же null, и `changesWith` его отбрасывает. Поэтому считаем
+    // сами чтения: `selectSessions` (src/session/SessionViews.ts, реэкспорт через SessionRepo;
+    // экспортирована ради этого теста — см. её комментарий) вызывается при каждом перезапуске
+    // `activeView(userId)`. `where` сравнивается по значению (`Bun.deepEquals`): у bob свои чтения.
     const selectSessionsSpy = spyOn(SessionRepo, "selectSessions");
     const aliceWhere = and(eq(sessions.userId, alice.id), SessionRepo.isActive);
     const countAliceReads = () =>

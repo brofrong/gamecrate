@@ -1,7 +1,5 @@
-// RPC `admin.games.requirements`/`admin.games.setRequirements` (спека §5.2):
-// короткие сессии (< `MIN_GAME_SECONDS`) не учитываются, группировка по GPU
-// (p95, доли `crash`/other, `perSlotVramBytes`), сумма по всем GPU (`overall`),
-// сохранение/очистка требований с `updated_by`. По образцу classes.test.ts.
+// RPC `admin.games.requirements`/`setRequirements`: сессии короче `MIN_GAME_SECONDS` не учитываются,
+// статистика по GPU (p95, доли `crash`/other, `perSlotVramBytes`) и по всем GPU (`overall`).
 import { describe, expect, it } from "bun:test";
 import {
   Db,
@@ -70,10 +68,7 @@ const hardware = (vramBytes: number, slots = 1): WorkerHardware => ({
 const insertUser = (db: Db["Service"], id: string) =>
   db.insert(user).values({ id, name: id, email: `${id}@example.test` });
 
-/**
- * Миграция сидирует класс «Стандарт» (`rank 1`) — тесты строят свой набор с
- * нуля, как `clearSeededClass` в `classes.test.ts`.
- */
+/** Миграция сидирует класс «Стандарт» (`rank 1`), а тесты строят свой набор с нуля. */
 const clearSeededClass = (db: Db["Service"]) => db.delete(workerClasses);
 
 const insertWorker = (

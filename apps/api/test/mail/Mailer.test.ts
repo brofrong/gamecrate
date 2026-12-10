@@ -1,4 +1,3 @@
-// Тесты Mailer: log-транспорт, SMTP через nodemailer, ошибки, шаблоны писем.
 import { describe, expect, it } from "bun:test";
 import { Effect, Logger } from "effect";
 import nodemailer from "nodemailer";

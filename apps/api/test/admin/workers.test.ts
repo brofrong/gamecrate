@@ -1,5 +1,3 @@
-// RPC `admin.workers.*`/`admin.sessions.*`: воркеры с онлайном и активными
-// сессиями, обслуживание, журнал сессий, остановка (по образцу settings.test.ts).
 import { describe, expect, it } from "bun:test";
 import {
   account,
@@ -133,7 +131,7 @@ describe("admin.workers", () => {
       state: "playing",
     });
     expect(byId.get("offline-worker")?.sessions).toHaveLength(0);
-    // Воркеры по id.
+    // Список отсортирован по id.
     expect(result.map((w) => w.id)).toEqual([
       "no-stats-worker",
       "offline-worker",
@@ -520,7 +518,7 @@ describe("admin.workers/sessions access", () => {
           slot: 0,
           state: "playing",
         });
-        // Секреты Steam (как в auth/auth.steamLogin.test.ts: steam_logins + account с токеном).
+        // Секреты Steam: строка steam_logins и account с токеном.
         yield* db.insert(steamLogins).values({
           id: "steam-login-1",
           userId: "u1",

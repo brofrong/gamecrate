@@ -1,5 +1,5 @@
-// Привязка аккаунтов включена (Task 3): Steam — только привязка (Task 4), правило
-// последнего способа входа при отвязке, роль Pocket ID при привязке/отвязке.
+// Привязка аккаунтов: Steam только привязывается (вход отключён), правило последнего способа
+// входа при отвязке, роль Pocket ID при привязке/отвязке.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { runWithRequestState } from "@better-auth/core/context";
 import {
@@ -65,9 +65,8 @@ beforeAll(async () => {
   const orm = drizzle({ client: db });
   await migrate(orm, { migrationsFolder });
 
-  // Админ Pocket ID с активной сессией — подтверждённая настоящая почта (нужно
-  // для теста "отвязка pocket-id" ниже: без неё отвязка последнего способа входа
-  // была бы запрещена).
+  // Подтверждённая настоящая почта нужна тесту отвязки pocket-id: без неё это последний
+  // способ входа и отвязка запрещена.
   await orm.insert(user).values({
     id: "u-admin",
     name: "Админ",
@@ -90,9 +89,8 @@ beforeAll(async () => {
     updatedAt: new Date(),
   });
 
-  // Игрок с почтой (Google) и уже привязанным Steam — для правила последнего
-  // способа входа. Steam-аккаунт здесь никак не связан со steamId из
-  // steamFixtures (используется только в «уже привязан другому» ниже).
+  // Игрок с почтой (Google) и привязанным Steam — для правила последнего способа входа.
+  // Его Steam не связан со steamId из steamFixtures (тот нужен только в «уже привязан другому»).
   await orm.insert(user).values({
     id: "u-mail",
     name: "Ivan",
@@ -117,9 +115,8 @@ beforeAll(async () => {
     {
       id: "acc-mail-steam",
       accountId: "76500000000000001",
-      // "steam", не "steam-openid" — PROVIDER_ID в better-auth-steam@0.2.3
-      // отличается от id плагина ("steam-openid"), которым он зарегистрирован
-      // в `plugins` и под которым виден в `/callback/:id`.
+      // "steam", не "steam-openid": в better-auth-steam@0.2.3 PROVIDER_ID аккаунта отличается
+      // от id плагина ("steam-openid"), под которым он виден в `plugins` и `/callback/:id`.
       providerId: "steam",
       userId: "u-mail",
       updatedAt: new Date(),
@@ -309,10 +306,8 @@ describe("account linking", () => {
   });
 
   it("a body without providerId still enforces the last-login-method rule", async () => {
-    // emailVerified ещё false (из предыдущего теста) — google остаётся
-    // единственным способом входа. Тело не несёт providerId вовсе: before-хук
-    // резолвит провайдера сам по accountId из БД (см. hooks.ts), поэтому
-    // отсутствие поля не открывает лазейку.
+    // emailVerified ещё false (с прошлого теста): google — единственный способ входа. Тело без
+    // providerId: before-хук (hooks.ts) берёт провайдера по accountId из БД, лазейки нет.
     const response = await auth.handler(
       new Request(`${origin}/api/auth/unlink-account`, {
         method: "POST",
@@ -353,9 +348,8 @@ describe("account linking", () => {
 
   it("unlinking Steam is allowed even when it is the only other account, and marks the login reset", async () => {
     const beforeUnlink = new Date();
-    // Посев входа (Task 5, QR): отвязка должна убрать его сразу (M3), а не
-    // только помечать сброс на будущее — строку не расшифровываем (это делает
-    // только оркестратор своим `SEED_KEY`), для проверки важно только её наличие.
+    // Посев входа Steam (QR): отвязка удаляет его сразу, а не только помечает сброс. Строку
+    // не расшифровываем (это умеет только оркестратор своим `SEED_KEY`), важно лишь наличие.
     await drizzle({ client: db })
       .insert(steamLoginSeeds)
       .values({
@@ -396,14 +390,13 @@ describe("account linking", () => {
       .from(user)
       .where(eq(user.id, "u-mail"));
     expect(mailUser?.steamId).toBeNull();
-    // Тот же механизм, что «Сбросить вход Steam» из админки (Task 3):
-    // оркестратор выбросит посев до этого момента, агент сотрёт вход из
-    // профиля при следующем старте.
+    // Тот же механизм, что «Сбросить вход Steam» в админке: оркестратор выбрасывает посев
+    // старше этой метки, агент стирает вход из профиля при следующем старте.
     expect(mailUser?.steamLoginResetAt).not.toBeNull();
     expect(
       mailUser?.steamLoginResetAt && mailUser.steamLoginResetAt.getTime(),
     ).toBeGreaterThanOrEqual(beforeUnlink.getTime());
-    // M3: посев убран сразу отвязкой, не дожидаясь следующего запуска/TTL.
+    // Посев убран самой отвязкой, не дожидаясь следующего запуска или TTL.
     const seedRows = await orm
       .select({ userId: steamLoginSeeds.userId })
       .from(steamLoginSeeds)
@@ -460,12 +453,9 @@ describe("account linking", () => {
 });
 
 /**
- * Юнит-тест `after`-хука (а не всего `auth.handler`): `authHooks(...).after` —
- * обычный `createAuthMiddleware`-миддлвар, который можно вызвать напрямую с
- * минимальным фейковым `ctx` — `getSessionFromCtx` коротит на `ctx.context.session`,
- * если он уже задан (`better-auth/dist/api/routes/session.mjs`), и реальная БД/куки
- * не нужны. Состояние запроса (`pocketIdRoleState`, экспортированное `auth.ts`)
- * нужно поднять через `runWithRequestState`, как это делает сам роутер Better Auth.
+ * `authHooks(...).after` вызывается напрямую с фейковым `ctx`: `getSessionFromCtx` берёт готовый
+ * `ctx.context.session` (better-auth/dist/api/routes/session.mjs), БД и куки не нужны. Состояние запроса (`pocketIdRoleState` из auth.ts)
+ * поднимается через `runWithRequestState`, как это делает роутер Better Auth.
  */
 describe("authHooks after-hook resilience (finding 2)", () => {
   const fakeSession = { user: { id: "u-stub" }, session: {} };
@@ -523,13 +513,9 @@ describe("authHooks after-hook resilience (finding 2)", () => {
     });
     const after = hooks.after as (ctx: unknown) => Promise<unknown>;
 
-    // after-хук /unlink-account читает providerId из unlinkProviderIdState —
-    // это приватное состояние модуля hooks.ts, недостижимое напрямую из теста;
-    // поднимаем его тем же способом, каким это делает before-хук этого же
-    // запроса (см. hooks.ts), не затрагивая реальную БД (before для
-    // "/unlink-account" тоже читает accounts из deps.db.select — не нужен
-    // здесь, поэтому просто подменяем before на no-op через второй вызов
-    // authHooks с рабочим before).
+    // after-хук /unlink-account читает providerId из приватного `unlinkProviderIdState` (hooks.ts),
+    // а выставляет его только before-хук того же запроса. Поэтому before берётся из вторых
+    // `authHooks` с заглушкой БД, отдающей аккаунты, а after — из хуков с падающей БД.
     const liveHooks = authHooks({
       db: {
         select: () => ({

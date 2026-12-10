@@ -1,8 +1,6 @@
-// RPC `admin.egs.*`/`admin.games.setEgsBlocked`/`admin.users.resetEpic` и
-// поле `AdminUser.epic` (план «Epic Games Store», задача 12), по образцу
-// games.test.ts/users.test.ts. `setEgsBlocked` проверяется и со
-// стороны игрока (`library.list`, `EgsRepo.unavailableReason`/`egsNotRunnable`,
-// задача 11) — одним комбинированным окружением (`admin.*` + `library.*`).
+// RPC `admin.egs.*`/`admin.games.setEgsBlocked`/`admin.users.resetEpic` и поле `AdminUser.epic`.
+// `setEgsBlocked` проверяется и со стороны игрока (`library.list`, `EgsRepo.unavailableReason`/
+// `egsNotRunnable`) — в общем окружении `admin.*` + `library.*`.
 import { describe, expect, it } from "bun:test";
 import {
   Db,
@@ -204,8 +202,7 @@ describe("admin.egs / admin.games.setEgsBlocked / admin.users.resetEpic", () => 
       thirdParty: null,
       sizeBytes: 123,
       workerId: "w1",
-      // I1 (fix round 1): установленная версия (`gamestore_apps.build_id`
-      // этой пары сервер–игра) и версия каталога `Live`
+      // Установленная версия (`gamestore_apps.build_id` пары сервер–игра) и версия каталога `Live`
       // (`egs_games.build_version`) — чтобы видеть, что сервер отстал.
       installedVersion: "egs-b1",
       latestVersion: "2.1",
@@ -397,7 +394,7 @@ describe("admin.games.setEgsBlocked makes the game unavailable in the player's l
         yield* insertUser(db, { id: player.id, steamId: null });
         yield* seedEgsGame(db, egsAppId, { title: "Alan Wake" });
         yield* ownsAppId(db, player.id, egsAppId);
-        // Магазин EGS включён — иначе игра не видна вовсе (задача 11).
+        // Магазин EGS включён — иначе игра не видна вовсе.
         yield* (yield* adminClient)["admin.egs.update"]({ enabled: true });
 
         yield* (yield* adminClient)["admin.games.setEgsBlocked"]({

@@ -1,5 +1,3 @@
-// Сводка игрового времени за месяц (`time.summary`) для главной /app: тест
-// TimeRepo через RPC, плюс отдельная проверка `monthRangeMoscow`.
 import { describe, expect, it } from "bun:test";
 import { Db, games, playSegments, sessions, user } from "@cg/db";
 import { DbTest } from "@cg/db/test";
@@ -225,8 +223,8 @@ describe("time.summary", () => {
         yield* insertUser(db, timeUser.id);
         yield* insertGames(db, [5, 6]);
 
-        // Game 5: two 50s segments. Floor per segment = 0 + 0 = 0; flooring
-        // the raw sum (100s ≈ 1.67 min) would wrongly give 1.
+        // Game 5: два отрезка по 50 с. Округление вниз по отрезку = 0 + 0 = 0; округление
+        // суммы (100 с ≈ 1,67 мин) ошибочно дало бы 1.
         yield* insertSession(db, {
           id: "s-floor-zero",
           userId: timeUser.id,
@@ -252,8 +250,8 @@ describe("time.summary", () => {
           open: false,
         });
 
-        // Game 6: two 90s segments. Floor per segment = 1 + 1 = 2; flooring
-        // the raw sum (180s = 3 min exactly) would wrongly give 3.
+        // Game 6: два отрезка по 90 с. По отрезку = 1 + 1 = 2; округление суммы
+        // (180 с = ровно 3 мин) ошибочно дало бы 3.
         yield* insertSession(db, {
           id: "s-floor-two",
           userId: timeUser.id,

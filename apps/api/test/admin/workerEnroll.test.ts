@@ -1,6 +1,4 @@
-// RPC `admin.workers.create`/`issueCode`/`revoke`: одноразовый код
-// подключения сервера, перевыпуск, отзыв (спека §3, по образцу
-// classes.test.ts/workers.test.ts).
+// RPC `admin.workers.create`/`issueCode`/`revoke`: одноразовый код подключения сервера.
 import { describe, expect, it } from "bun:test";
 import {
   Db,
@@ -156,7 +154,7 @@ describe("admin.workers.issueCode", () => {
         const regionId = yield* insertRegion(db);
         const rpc = yield* client;
         yield* rpc["admin.workers.create"]({ id: "spb-01", regionId });
-        // Симулируем обмен кода на постоянный токен (Task 3 делает это сам).
+        // Обмен кода на постоянный токен делает оркестратор (WorkerAuth), здесь он имитирован.
         yield* db
           .update(workerCredentials)
           .set({ tokenHash: sha256Hex("cgw_token"), tokenIssuedAt: new Date() })

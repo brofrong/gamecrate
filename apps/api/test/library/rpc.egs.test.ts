@@ -1,9 +1,6 @@
-// EGS-игры в библиотеке, на странице игры и в запуске (план «Epic Games
-// Store», задача 11): синхронизация Steam не трогает строки EGS, видимость
-// EGS-игр и состояния `epic` зависит от выключателя, запрос синхронизации
-// Epic по сроку (`EgsRepo.requestSyncIfStale`), ProtonDB не спрашивают про
-// appId EGS, страница игры EGS без Steam Store, порядок проверок запуска
-// сессии (`SessionRepo.startSession`) для игр EGS.
+// EGS-игры в библиотеке, на странице игры и в запуске: синхронизация Steam не трогает строки EGS,
+// видимость зависит от выключателя, ProtonDB и Steam Store про appId EGS не спрашивают, порядок
+// проверок запуска (`SessionRepo.startSession`) для игр EGS.
 import { describe, expect, it } from "bun:test";
 import {
   Db,
@@ -728,8 +725,8 @@ describe("EGS: запуск сессии", () => {
         yield* ownsAppId(alice.id, egs);
         yield* seedEpicAccount(alice.id);
         const started = yield* (yield* sessionClient)["session.start"]({ appId: egs });
-        // Переключатель выключили, пока сессия уже идёт — play не должен
-        // прерывать её, вернув EpicUnavailable (code review M3).
+        // Переключатель выключили, пока сессия уже идёт — play не должен прерывать её,
+        // вернув EpicUnavailable.
         yield* saveEgsSettings({ enabled: false });
         return {
           started,

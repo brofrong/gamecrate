@@ -1,5 +1,4 @@
-// Блок «В тренде» на главной /app: сейчас играют (живые сессии) и за неделю
-// (разные пользователи за 7 суток) — тест TrendingRepo через RPC.
+// Блок «В тренде» на /app: «сейчас» — живые сессии, «за неделю» — разные пользователи за 7 суток.
 import { describe, expect, it } from "bun:test";
 import { Db, games, sessions, user, userGames } from "@cg/db";
 import { DbTest } from "@cg/db/test";

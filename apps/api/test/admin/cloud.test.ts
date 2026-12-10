@@ -1,7 +1,4 @@
-// RPC `admin.cloud.*`: блок «Облако Selectel» в админке (план
-// «Автомасштабирование», Task 8) — настройки/статус/список серверов/расход
-// читает и пишет только через БД (к Selectel сам не обращается, это дело
-// оркестратора). По образцу regions.test.ts/workers.test.ts.
+// RPC `admin.cloud.*` (блок «Облако Selectel»): только БД, к Selectel ходит оркестратор, не api.
 import { describe, expect, it } from "bun:test";
 import { cloudServers, Db, saveCloudSettings, settings } from "@cg/db";
 import { DbTest } from "@cg/db/test";

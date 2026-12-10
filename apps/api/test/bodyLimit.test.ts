@@ -1,7 +1,6 @@
-// Общий страж тела запроса (src/bodyLimit.ts): всё, кроме `PUT /download/desktop/*`, — не больше
-// 1 МиБ по `Content-Length` (иначе 413) и только с `Content-Length` (chunked — 411). Проверяется
-// и на `toWebHandler`, и на настоящем Bun-сервере с лимитом из main.ts (там заголовки ставит
-// сам HTTP-парсер Bun).
+// Страж тела (src/bodyLimit.ts): кроме `PUT /download/desktop/*` — не больше 1 МиБ по `Content-Length`
+// (413), без `Content-Length` — 411. Проверяется и на `toWebHandler`, и на настоящем Bun-сервере
+// с лимитом из main.ts: там заголовки ставит сам HTTP-парсер Bun.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { BunHttpServer } from "@effect/platform-bun";
 import { Effect, Layer, ManagedRuntime, Option } from "effect";

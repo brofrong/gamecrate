@@ -1,6 +1,5 @@
-// RPC `admin.users.*`: список пользователей (без Steam-секретов), роль,
-// блокировка (останавливает активную сессию) и сброс входа Steam, по образцу
-// games.test.ts.
+// RPC `admin.users.*`: список пользователей отдаётся без Steam-секретов, блокировка
+// останавливает активную сессию.
 import { describe, expect, it } from "bun:test";
 import {
   account,
@@ -430,9 +429,8 @@ describe("admin.users.resetSteamLogin", () => {
     expect(result.notFound).toBe(false);
   });
 
-  // Через RPC проверить точность нечем (`resetSteamLogin` отдаёт только
-  // `boolean`) — вызываем функцию репозитория напрямую с конкретным `now`
-  // (оркестратор, Task 3, сравнивает это значение с точностью до мс).
+  // RPC `resetSteamLogin` отдаёт только `boolean`, поэтому функция репозитория вызывается напрямую
+  // с конкретным `now`: оркестратор сравнивает это значение с точностью до мс.
   it("stores the exact now passed in (millisecond precision)", async () => {
     const now = new Date("2026-10-28T12:34:56.789Z");
     const result = await run(

@@ -1,4 +1,3 @@
-// Вход по коду на почту (emailOTP), регистрация Google/Яндекс и правила склейки аккаунтов.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { BrandId } from "@cg/brands";
 import { migrationsFolder, user } from "@cg/db";
@@ -181,13 +180,9 @@ describe("email otp sign-in", () => {
     expect(signIn.headers.getSetCookie()).toEqual([]);
   });
 
-  // ВАЖНО (отклонение от брифа Task 3, см. отчёт/concerns): better-auth 1.7.10
-  // зовёт sendVerificationOTP через ctx.context.runInBackgroundOrAwait, который
-  // всегда глушит исключение (await promise; catch { logger.error(...) }) —
-  // это намеренно (комментарий в types.d.mts: "recommended to not await the email
-  // sending to avoid timing attacks"). Отказ sendMail никогда не долетает до
-  // ответа эндпоинта: проверяем реальное поведение (200, код не выдаётся),
-  // а не придуманное.
+  // better-auth 1.7.10 зовёт sendVerificationOTP через runInBackgroundOrAwait, который намеренно
+  // глушит исключение (защита от timing-атак): отказ sendMail не долетает до ответа. Поэтому
+  // проверяем 200 и то, что кода нет, а не ошибку запроса.
   it("mailer failure does not fail the request but no code is delivered", async () => {
     const email = "fails@example.com";
     const attempts: Array<Mail> = [];
@@ -204,10 +199,8 @@ describe("email otp sign-in", () => {
         body: JSON.stringify({ email, type: "sign-in" }),
       }),
     );
-    // better-auth отправляет письмо в фоне и не роняет запрос из-за отказа почты.
     expect(response.status).toBe(200);
-    // Попытка отправить письмо была (sendMail вызван), но она провалилась — код
-    // пользователю не попал, значит валидного кода для входа не существует.
+    // sendMail вызван, но упал: код до игрока не дошёл, войти нечем.
     expect(attempts.length).toBe(1);
 
     const signIn = await failingAuth.handler(
