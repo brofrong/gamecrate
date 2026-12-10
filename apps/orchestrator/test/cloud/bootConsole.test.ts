@@ -6,10 +6,10 @@ import { describe, expect, it } from "bun:test";
 import { Db, logs } from "@cg/db";
 import { eq } from "drizzle-orm";
 import { Effect, Logger, References } from "effect";
-import { captureBootConsole, parseConsole } from "../src/cloud/bootConsole";
-import type { CreateServerRequest } from "../src/cloud/Selectel";
-import { Selectel, SelectelError } from "../src/cloud/Selectel";
-import { type Env, type FakeSelectel, makeFakeSelectel, run } from "./support";
+import { captureBootConsole, parseConsole } from "../../src/cloud/bootConsole";
+import type { CreateServerRequest } from "../../src/cloud/Selectel";
+import { Selectel, SelectelError } from "../../src/cloud/Selectel";
+import { type Env, type FakeSelectel, makeFakeSelectel, run } from "../support";
 
 const runBoot = <A, E>(
   body: (sel: FakeSelectel) => Effect.Effect<A, E, Env | Selectel>,

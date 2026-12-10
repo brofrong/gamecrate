@@ -10,7 +10,7 @@ import {
   Selectel,
   SelectelError,
   type SelectelCredentials,
-} from "../src/cloud/Selectel";
+} from "../../src/cloud/Selectel";
 
 const farFuture = new Date(Date.now() + 60 * 60 * 1000).toISOString();
 

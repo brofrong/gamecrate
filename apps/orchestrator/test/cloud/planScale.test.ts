@@ -3,7 +3,7 @@
 // каждые ~5 с (Task 4).
 import { describe, expect, it } from "bun:test";
 import { type CloudSettings, defaultCloudSettings } from "@cg/rpc";
-import { inDeleteWindow, planScale, type ScaleServer } from "../src/cloud/planScale";
+import { inDeleteWindow, planScale, type ScaleServer } from "../../src/cloud/planScale";
 
 const T0 = new Date("2026-12-02T14:00:00.000Z");
 const at = (minute: number) =>

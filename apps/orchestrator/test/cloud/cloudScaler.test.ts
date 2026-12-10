@@ -33,10 +33,10 @@ import {
 } from "@cg/rpc";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Logger, References } from "effect";
-import * as CloudScaler from "../src/cloud/CloudScaler";
-import { type Selectel, SelectelError } from "../src/cloud/Selectel";
-import { netProbe, stampLines, steamProbeHosts, userData } from "../src/cloud/userData";
-import type { OrchestratorConfig } from "../src/config";
+import * as CloudScaler from "../../src/cloud/CloudScaler";
+import { type Selectel, SelectelError } from "../../src/cloud/Selectel";
+import { netProbe, stampLines, steamProbeHosts, userData } from "../../src/cloud/userData";
+import type { OrchestratorConfig } from "../../src/config";
 import {
   at,
   type Env,
@@ -49,7 +49,7 @@ import {
   seedUsers,
   TestOrchestratorConfig,
   versionsWithSteamClient,
-} from "./support";
+} from "../support";
 
 /** Метка установки тестового конфига (хост `publicUrl`). */
 const TAG = "game.example.ru";

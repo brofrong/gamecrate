@@ -9,12 +9,12 @@ import { describe, expect, it } from "bun:test";
 import { cloudServers, Db, logs, workerCredentials } from "@cg/db";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger, References } from "effect";
-import * as CloudScaler from "../src/cloud/CloudScaler";
-import { CLOUD_ZONE } from "../src/cloud/cloudRows";
-import { reconcile } from "../src/cloud/reconcile";
-import type { CreateServerRequest } from "../src/cloud/Selectel";
-import { Selectel, SelectelError } from "../src/cloud/Selectel";
-import type { OrchestratorConfig } from "../src/config";
+import * as CloudScaler from "../../src/cloud/CloudScaler";
+import { CLOUD_ZONE } from "../../src/cloud/cloudRows";
+import { reconcile } from "../../src/cloud/reconcile";
+import type { CreateServerRequest } from "../../src/cloud/Selectel";
+import { Selectel, SelectelError } from "../../src/cloud/Selectel";
+import type { OrchestratorConfig } from "../../src/config";
 import {
   at,
   type Env,
@@ -26,7 +26,7 @@ import {
   seedUsers,
   seedWorker,
   TestOrchestratorConfig,
-} from "./support";
+} from "../support";
 
 /** Метка установки тестового конфига (хост `publicUrl`), как в `cloudScaler.test.ts`. */
 const TAG = "game.example.ru";
