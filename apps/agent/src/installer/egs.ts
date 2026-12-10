@@ -72,8 +72,14 @@ export interface EgsPipelineDeps {
 export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
   const { config, docker, freeSpace, scope, state, emit, failed, clearTrash } =
     deps;
-  const { release, enterFinishing, stopAndRemove, removeContainer } =
-    deps.pipeline;
+  const {
+    release,
+    enterFinishing,
+    stopAndRemove,
+    removeContainer,
+    ensureTemplate,
+    runLifecycle,
+  } = deps.pipeline;
 
   /**
    * Контейнер → код обмена (`putArchive`, секрет распаковывается только
@@ -366,7 +372,7 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
         sizeBytes: result.sizeBytes,
         buildId: result.version,
       });
-      yield* deps.pipeline.ensureTemplate(job.appId);
+      yield* ensureTemplate(job.appId);
       if (!job.update) yield* removeEgsScratch(job.jobId);
     });
 
@@ -434,7 +440,7 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
         update: job.update,
       });
       yield* Effect.forkIn(
-        deps.pipeline.runLifecycle(job, {
+        runLifecycle(job, {
           download: downloadEgs,
           finish: finishEgs,
           fail: failEgs,

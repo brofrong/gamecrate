@@ -386,8 +386,12 @@ describe("Installer install (EGS)", () => {
         expect(existsSync(join(gameDir, "game.bin"))).toBe(true);
         const appFile = JSON.parse(readFileSync(join(gameDir, ".cg-egs/app.json"), "utf8"));
         expect(appFile).toEqual({ appId: 42, appName: "Hazelnut", version: "1.0.3" });
-        // Scratch убран после переноса.
-        expect(existsSync(join(h.fake.state.installScratch, "egs-j1"))).toBe(false);
+        // Scratch убирается уже после отчёта `InstallFinished`, поэтому ждём, а не проверяем сразу.
+        const scratch = join(h.fake.state.installScratch, "egs-j1");
+        for (let i = 0; i < 400 && existsSync(scratch); i++) {
+          yield* Effect.promise(() => Bun.sleep(5));
+        }
+        expect(existsSync(scratch)).toBe(false);
       }),
     ));
 
