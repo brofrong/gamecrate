@@ -1,9 +1,6 @@
-// «Ссылка на сессию» со стороны владельца: представление (`ownerView`),
-// создание/отзыв ссылки, права гостей (геймпад, клавиатура и мышь) и их
-// выгон. Каждая правка таблицы доступа — одна транзакция с
-// `select ... for update` строки сессии (как `setDefaultTariff`,
-// `apps/api/src/admin/tariffs.ts`) и `access_version + 1` — единственная
-// точка синхронизации конкурентных вызовов на одной сессии.
+// «Ссылка на сессию» со стороны владельца. Каждая правка доступа — одна транзакция с
+// `select ... for update` строки сессии и `access_version + 1`: это единственная точка
+// синхронизации конкурентных вызовов на одной сессии.
 import { Db, sessionGuests, sessions } from "@cg/db";
 import {
   GUEST_ONLINE_MS,
@@ -18,16 +15,13 @@ import { isActive } from "../session/SessionRepo";
 import { bumpAccessVersion } from "./accessVersion";
 import { newShareCode } from "./tokens";
 
-/** Нарушение частичного уникального индекса места геймпада (`sessions.ts`). */
 const SLOT_UNIQUE_INDEX = "session_guests_slot_idx";
 
-/** Нарушение уникального ограничения `sessions.share_code` (миграция Task 2). */
 const SHARE_CODE_UNIQUE_CONSTRAINT = "sessions_share_code_key";
 
-/** Места геймпада (2–4, владелец — `slot: 1`, см. схему `sessionGuests`). */
+/** Владелец держит место 1. */
 const GAMEPAD_SLOTS = [2, 3, 4] as const;
 
-/** Поля строки сессии, нужные бизнес-правилам «Поделиться». */
 const ownerSessionCols = {
   streamToken: sessions.streamToken,
   streamUrl: sessions.streamUrl,
@@ -47,14 +41,11 @@ type OwnerSessionRow = {
   readonly accessAppliedVersion: number | null;
 };
 
-/** Не выгнанный гость (`kicked_at is null`) — общее условие всех запросов ниже. */
 const notKicked = isNull(sessionGuests.kickedAt);
 
 /**
- * Почему «Поделиться» недоступна (`ShareOwnerView.unavailable`): `old_session`
- * — у сессии ещё нет `stream_token` (создана до этой задачи); `old_server` —
- * стрим уже поднят, но без защищённого режима Selkies (старый образ
- * воркера, `StreamReady.protected` не пришёл). `null` — доступна.
+ * `old_session` — у сессии нет `stream_token` (создана до появления токенов);
+ * `old_server` — стрим поднят без защищённого режима Selkies (старый образ воркера).
  */
 const unavailableReasonOf = (
   row: OwnerSessionRow,
@@ -65,13 +56,8 @@ const unavailableReasonOf = (
 };
 
 /**
- * `ShareOwnerView.keyboardShare` — независимо от `unavailableReasonOf`
- * («Поделиться» вообще может быть недоступна): `not_ready` — стрим ещё не
- * поднят (`stream_url` пуст); `ok` — поднят, и образ сессии несёт метку
- * общей клавиатуры (`stream_shared_keyboard`, пишет оркестратор по отчёту
- * агента); `old_server` — поднят, но без метки (старый образ воркера). Эта
- * проверка, а не `streamProtected`, решает `KeyboardShareUnavailable` в
- * `setGuest`.
+ * `stream_shared_keyboard` пишет оркестратор по отчёту агента; без метки — старый образ
+ * воркера. Именно это, а не `streamProtected`, решает `KeyboardShareUnavailable`.
  */
 const keyboardShareOf = (row: {
   readonly streamUrl: string | null;
@@ -82,7 +68,6 @@ const keyboardShareOf = (row: {
   return "old_server";
 };
 
-/** Не выгнанные гости сессии, по времени входа — порядок в `ShareOwnerView.guests`. */
 const guestsOf = (sessionId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -100,11 +85,7 @@ const guestsOf = (sessionId: string) =>
       .orderBy(asc(sessionGuests.joinedAt));
   });
 
-/**
- * Строка гостя → `ShareGuestRow`: `online` — на связи младше
- * `GUEST_ONLINE_MS`; `keyboard`/`mouse` — `kb_control`/`mk_control` как есть,
- * без «ИЛИ» (см. докстринг `ShareGuestRow`, `packages/rpc/src/share.ts`).
- */
+/** `keyboard`/`mouse` — `kb_control`/`mk_control` как есть, без «ИЛИ» (см. `ShareGuestRow`). */
 const toGuestRow = (
   guest: {
     readonly id: string;
@@ -126,7 +107,6 @@ const toGuestRow = (
   mouse: guest.mkControl,
 });
 
-/** `ShareOwnerView` строки сессии и её (не выгнанных) гостей. */
 const toOwnerView = (
   row: OwnerSessionRow,
   guests: ReadonlyArray<Parameters<typeof toGuestRow>[0]>,
@@ -145,11 +125,7 @@ const toOwnerView = (
   };
 };
 
-/**
- * Представление владельца своей активной сессии; чужая, нет такой, или уже
- * `ended`/`failed` — `undefined` (хендлер `share.*` сам превращает это в
- * `SessionNotFound`).
- */
+/** Чужая, нет или терминальная — `undefined`. */
 export const ownerView = (
   ownerId: string,
   sessionId: string,
@@ -168,12 +144,7 @@ export const ownerView = (
     return toOwnerView(row, guests, now);
   }).pipe(Effect.orDie);
 
-/**
- * Строка сессии владельца (активной) под `for update` — первый шаг каждой
- * мутации доступа: лок строки сессии синхронизирует конкурентные правки
- * одной сессии (как `setDefaultTariff`, `apps/api/src/admin/tariffs.ts`).
- * Чужая, нет, или терминальная — `undefined`.
- */
+/** Первый шаг каждой правки доступа. Чужая, нет или терминальная — `undefined`. */
 const lockOwnedSession = (ownerId: string, sessionId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -188,13 +159,9 @@ const lockOwnedSession = (ownerId: string, sessionId: string) =>
   });
 
 /**
- * Завести (или вернуть уже заведённый) код ссылки. Недоступно сейчас
- * (`unavailableReasonOf`) — `ShareUnavailable`; уже есть код — отдаём его же,
- * без новой версии (повторное «Поделиться» — не правка доступа). Код старого
- * формата (12 символов base62, до rc.25) `shareInfo` уже не примет — такой
- * заменяем новым, как если бы кода не было. Новый код — {@link newShareCode},
- * коллизия (31^6 ≈ 887 млн — редкая) ловится на самой записи и код
- * перегенерируется — до 5 попыток.
+ * Существующий код отдаётся без новой версии: повторное «Поделиться» — не правка доступа.
+ * Код старого формата (12 символов base62) `shareInfo` не примет — его заменяем. Коллизию
+ * (31^6 ≈ 887 млн) ловит уникальное ограничение, до 5 попыток.
  */
 export const createLink = (
   ownerId: string,
@@ -248,12 +215,7 @@ export const createLink = (
     );
   }).pipe(Effect.orDie);
 
-/**
- * Отозвать ссылку: код сбрасывается, все не выгнанные гости выгоняются
- * (место, клавиатура и мышь снимаются — частичные уникальные индексы
- * смотрят только на не выгнанных). Одна версия доступа на всю правку, не по
- * гостю.
- */
+/** Одна версия доступа на всю правку, не по гостю. */
 export const revoke = (
   ownerId: string,
   sessionId: string,
@@ -291,12 +253,8 @@ export const revoke = (
   }).pipe(Effect.orDie);
 
 /**
- * Сессия не выгнанного гостя `guestId` из сессий владельца `ownerId` (гость
- * чужой сессии или нет такого — `undefined`, то есть `GuestNotFound`: id
- * чужой сессии не раскрывается), вне транзакции — только чтобы узнать, какую
- * сессию лочить. Сам гость перечитывается заново под локом сессии
- * (`setGuest`/`kick`) — между этим чтением и локом его могли выгнать или
- * перенести права другому; терминальность сессии проверяет лок.
+ * Вне транзакции, только чтобы узнать, какую сессию лочить: гость перечитывается под
+ * локом. Гость чужой сессии — `undefined` (`GuestNotFound`), id чужой сессии не раскрывается.
  */
 const sessionOfGuest = (ownerId: string, guestId: string) =>
   Effect.gen(function* () {
@@ -316,40 +274,14 @@ const sessionOfGuest = (ownerId: string, guestId: string) =>
   });
 
 /**
- * Назначить/снять геймпад (`gamepad`) и/или клавиатуру (`keyboard`,
- * `kb_control`) и/или мышь (`mouse`, `mk_control`) гостю. Место геймпада —
- * наименьшее свободное из 2–4 (владелец — `slot: 1`), уже занятое своё
- * место не трогается; `gamepad: false` снимает место. `keyboard` пишется
- * как есть — её может держать сразу несколько гостей (задача «общая
- * клавиатура»), поэтому в отличие от мыши других гостей `keyboard` не
- * трогает; `keyboard: true` ВКЛЮЧАЕТ клавиатуру гостю, у которого её сейчас
- * нет (`!guest.kbControl`), только если на сессии есть признак общей
- * клавиатуры (`keyboardShareOf(session) === "ok"`) — иначе
- * `KeyboardShareUnavailable`, проверяется под локом сессии, до любой правки
- * строк. У гостя, который уже держит клавиатуру (`guest.kbControl === true`,
- * например её не отобрали при откате образа агента на старый, без общей
- * клавиатуры), `keyboard: true` не проверяет `keyboardShareOf` — так можно
- * менять его мышь/геймпад, не трогая уже выданную клавиатуру (находка F2:
- * иначе старый агент пишет `stream_shared_keyboard: false`, и у гостя с живой
- * клавиатурой переставала работать смена мыши/геймпада). `mouse: true`
- * сначала снимает мышь у всех остальных не выгнанных гостей сессии (перенос,
- * не больше одного сразу — частичный уникальный индекс), их `keyboard` не
- * трогает; `mouse: false` снимает мышь только у самого гостя. Лок строки
- * сессии (`lockOwnedSession`) сериализует конкурентные вызовы на одной
- * сессии, так что свободные места читаются без гонки; нарушение уникального
- * индекса места — запасной путь на тот же случай (`23505` → `NoFreeGamepad`),
- * а не ожидаемый при этом локе исход.
+ * Клавиатуру держат сразу несколько гостей, мышь — один (её выдача снимает мышь у остальных).
+ * Новую клавиатуру выдаём только при `keyboardShareOf === "ok"`; гостю, который уже её держит,
+ * проверку не делаем — иначе после отката агента на старый образ у него ломалась бы смена
+ * мыши и геймпада. Нарушение индекса места — лишь запасной путь: лок сессии исключает гонку.
  *
- * Уведомление гостю о смене прав (`session_guests_update_trigger`,
- * `20261208182601_session_share_notify`) следит за `name`, `slot`,
- * `mk_control`, `kicked_at` — НЕ за `kb_control` (находка F3). Сам по себе
- * `kb_control` молча не долетел бы до гостя; это работает только потому, что
- * ниже всегда вызывается `bumpAccessVersion`, которая бьёт `access_version`
- * сессии — а его смену отдельно слушает `session_changed_update_trigger` на
- * таблице `sessions`. Если когда-нибудь `bumpAccessVersion` уберут из этой
- * функции (например, решив, что для чистого изменения клавиатуры он не
- * нужен), триггер на `session_guests` нужно будет научить видеть и
- * `kb_control`, иначе гость перестанет узнавать о выданной клавиатуре.
+ * Триггер `session_guests_update_trigger` не следит за `kb_control`: до гостя смена доходит
+ * только через `bumpAccessVersion` (его слушает триггер на `sessions`). Без этого вызова
+ * триггер придётся научить видеть `kb_control`.
  */
 export const setGuest = (
   ownerId: string,
@@ -434,11 +366,7 @@ export const setGuest = (
     );
   }).pipe(Effect.orDie);
 
-/**
- * Выгнать гостя: `kicked_at`, место, клавиатура и мышь снимаются (частичные
- * уникальные индексы смотрят только на не выгнанных — освобождает их для
- * остальных немедленно). Уже выгнан или нет вовсе — `GuestNotFound`.
- */
+/** Частичные уникальные индексы смотрят только на не выгнанных — места освобождаются сразу. */
 export const kick = (
   ownerId: string,
   guestId: string,
@@ -477,10 +405,8 @@ export const kick = (
   }).pipe(Effect.orDie);
 
 /**
- * Забрать мышь у всех гостей сессии себе (владельцу); клавиатуру
- * (`kb_control`) гостей не трогает — спека «Общая клавиатура» §5 (её можно
- * держать независимо от мыши). Версия доступа растёт в любом случае —
- * явный запрос владельца, а не следствие чьего-то выхода.
+ * Клавиатуру гостей не трогает: её держат независимо от мыши. Версия растёт в любом
+ * случае — это явный запрос владельца.
  */
 export const takeBackInput = (
   ownerId: string,

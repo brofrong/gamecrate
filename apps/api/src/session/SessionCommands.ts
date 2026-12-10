@@ -1,5 +1,3 @@
-// Команды над сессиями пользователя: создание, heartbeat клиента, запрос
-// остановки и адрес стрима для прокси.
 import {
   Db,
   gameAvailable,
@@ -18,7 +16,6 @@ import * as EgsRepo from "../library/EgsRepo";
 import { newStreamToken } from "../share/tokens";
 import { activeRow, toView } from "./SessionViews";
 
-/** Пользователь заблокирован администратором (`admin.users.setBlocked`). */
 const isBlocked = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -29,11 +26,7 @@ const isBlocked = (userId: string) =>
     return row?.blockedAt !== null && row?.blockedAt !== undefined;
   });
 
-/**
- * Игра есть и в каталоге, и в библиотеке пользователя. Своя игра
- * (`isOwnAppId`) — в библиотеке у всех, пока она открыта игрокам
- * (`own_games.published`); Steam не нужен.
- */
+/** Своя игра есть в библиотеке у всех, пока `own_games.published`. */
 const ownsGame = (userId: string, appId: number) =>
   Effect.gen(function* () {
     if (isOwnAppId(appId)) return (yield* ownGameOf(appId))?.published === true;
@@ -47,18 +40,14 @@ const ownsGame = (userId: string, appId: number) =>
   });
 
 /**
- * Результат `startSession` для игры Epic Games Store (план «Epic Games
- * Store»), которую прямо сейчас не запустить: магазин выключен, аккаунт Epic
- * не привязан или протух, либо сама игра не запускается в GameCrate
- * (сторонний лаунчер или пометка админа). `reason` — готовый русский текст
- * (`EgsRepo.unavailableReason`), его и показывает экран запуска.
+ * Игру EGS сейчас не запустить (магазин выключен, аккаунт Epic не привязан или протух,
+ * сторонний лаунчер, пометка админа). `reason` — готовый русский текст для экрана запуска.
  */
 export interface EpicUnavailableResult {
   readonly _tag: "EpicUnavailable";
   readonly reason: string;
 }
 
-/** Различает `EpicUnavailableResult` среди прочих результатов `startSession`. */
 export const isEpicUnavailableResult = (
   value: unknown,
 ): value is EpicUnavailableResult =>
@@ -67,30 +56,12 @@ export const isEpicUnavailableResult = (
   (value as { readonly _tag?: unknown })._tag === "EpicUnavailable";
 
 /**
- * Активная сессия пользователя: существующая (любой игры) или новая `queued`
- * для `appId`. Пользователь заблокирован (`user.blocked_at`) — `"Blocked"`
- * (проверяется до владения игрой — блокировка важнее отсутствия игры). Игра
- * Epic Games Store (план «Epic Games Store», `isEgsAppId`), которую сейчас не
- * запустить (магазин выключен, нужна привязка/повторная привязка аккаунта
- * Epic, игра заблокирована или несовместима) — `EpicUnavailableResult`, тоже
- * до проверки владения: игрок мог никогда не владеть игрой, но причина
- * недоступности самого магазина важнее этого различия (та же игра у другого
- * игрока недоступна по той же причине). Игры нет в библиотеке — `"NotOwned"`.
- * Минут по тарифу не осталось (`loadBalance`, `@cg/db`, спека §3) —
- * `"NoMinutes"` (проверяется только когда активной сессии ещё нет — уже
- * идущую игру нехватка минут не прерывает, это сделает отдельный тик
- * оркестратора). Игра недоступна — нет сейчас ни одного подходящего воркера
- * (`gameAvailable`, спека §3) — `"NoServer"`; уже активная сессия (любой
- * игры) возвращается как есть, раньше всех прочих проверок (минут,
- * доступности, EGS, владения) — магазин EGS могли выключить, аккаунт Epic
- * отвязать, игру заблокировать или сделать недоступной, минуты кончиться —
- * всё уже после запуска, идущую сессию это не прерывает (code review M3 —
- * «Идущие сессии не прерываются»). Новая сессия
- * сохраняет приоритет очереди (`queuePriority`) действующего тарифа на
- * момент постановки — тариф может поменяться позже, сессия приоритет не
- * пересчитывает. Гонка двух вызовов решается частичным уникальным индексом:
- * вставка без конфликта не проходит (`ON CONFLICT DO NOTHING`), и
- * проигравший читает сессию победителя.
+ * Существующая активная сессия (любой игры) или новая `queued`. Порядок проверок важен:
+ * блокировка → идущая сессия как есть (её не прерывают ни EGS, ни минуты, ни доступность;
+ * минуты отключит тик оркестратора) → недоступность EGS (важнее владения: та же причина
+ * у всех игроков) → владение → минуты → воркер. `queuePriority` фиксируется на момент
+ * постановки. Гонку двух вызовов решает частичный уникальный индекс: проигравший читает
+ * сессию победителя.
  */
 export const startSession = (
   userId: string,
@@ -107,10 +78,6 @@ export const startSession = (
 > =>
   Effect.gen(function* () {
     if (yield* isBlocked(userId)) return "Blocked" as const;
-    // Идущую сессию (любой игры) возвращаем до проверок самого `appId` —
-    // переключатель EGS выключили, игру заблокировали или с пользователя
-    // сняли привязку Epic уже после запуска, это не должно прерывать то, что
-    // уже идёт (code review M3 — «Идущие сессии не прерываются»).
     const active = yield* activeRow(userId);
     if (active !== undefined) return yield* toView(active);
     if (isEgsAppId(appId)) {
@@ -152,20 +119,13 @@ export const startSession = (
     );
   }).pipe(Effect.orDie);
 
-/** Максимум `inputAgeMs`: больше суток — считается сутками. */
 export const clampInputAge = (inputAgeMs: number, max: number) =>
   Math.min(Math.max(0, Math.floor(inputAgeMs)), max);
 
 /**
- * Heartbeat клиента для своей активной сессии: `clientSeenAt = now`,
- * `lastInputAt = now - inputAgeMs` (не раньше уже записанного — вторая вкладка
- * без ввода не отодвигает время последнего ввода назад). `queueOnly` — клиент
- * только ждёт в очереди (вкладка открыта, не играет): обновляется только
- * `clientSeenAt`, и только пока сессия и правда `queued` — `lastInputAt` не
- * трогается вовсе (нет ввода, который можно было бы записать). Сессия уже не
- * `queued` (ушла дальше, пока клиент ещё слал `queueOnly`) — не ошибка, просто
- * ничего не обновляется, сессия своя и активна. Нет такой активной сессии —
- * false.
+ * `greatest` — вторая вкладка без ввода не отодвигает `lastInputAt` назад. `queueOnly`
+ * (вкладка ждёт в очереди) трогает только `clientSeenAt` и только в `queued`; если сессия
+ * уже ушла дальше — не ошибка. false — нет своей активной сессии.
  */
 export const heartbeat = (
   userId: string,
@@ -205,23 +165,11 @@ export const heartbeat = (
     return updated.length > 0;
   }).pipe(Effect.orDie);
 
-/**
- * Выражение `stop_requested_at = coalesce(stop_requested_at, now)` (первый
- * запрос не перезаписывается) — общее для `stopSession` здесь и `setBlocked`
- * в `apps/api/src/admin/users.ts` (там блокировка останавливает активные
- * сессии той же логикой).
- */
+/** Первый запрос остановки не перезаписывается; общее со `setBlocked` в `admin/users.ts`. */
 export const requestStopAt = (now: Date): SQL =>
   sql`coalesce(${sessions.stopRequestedAt}, ${now.toISOString()}::timestamptz)`;
 
-/**
- * Общая логика остановки: сессия найдена под `extraCondition` (например,
- * владелец) — активной выставляется `stopRequestedAt = coalesce(..., now)`
- * (первый запрос не перезаписывается), завершённой — ничего; формат id
- * неверный или по `extraCondition` сессии нет — `false`. `requestStop`
- * (игрок, свою сессию) и `adminStop` (админка, apps/api/src/admin/sessions.ts,
- * любую сессию, без проверки владельца) — её частные случаи.
- */
+/** Завершённую сессию не трогает, но отвечает true; false — сессии нет под `extraCondition`. */
 const stopSession = (
   sessionId: string,
   extraCondition: SQL | undefined,
@@ -247,28 +195,18 @@ const stopSession = (
     return true;
   }).pipe(Effect.orDie);
 
-/**
- * Запрос остановки своей сессии: активной — `stopRequestedAt = now` (первый
- * запрос не перезаписывается), завершённой — ничего. Чужая/нет — false.
- */
+/** Чужая или нет — false. */
 export const requestStop = (
   userId: string,
   sessionId: string,
 ): Effect.Effect<boolean, never, Db> =>
   stopSession(sessionId, eq(sessions.userId, userId));
 
-/**
- * Остановка любой сессии администратором (без проверки владельца) — та же
- * логика `stopRequestedAt`, что и у `requestStop`.
- */
+/** Без проверки владельца. */
 export const adminStop = (
   sessionId: string,
 ): Effect.Effect<boolean, never, Db> => stopSession(sessionId, undefined);
 
-/**
- * Адрес стрима сессии для прокси: только своя активная сессия с готовым
- * стримом, иначе undefined.
- */
 export const streamUrlOf = (
   userId: string,
   sessionId: string,

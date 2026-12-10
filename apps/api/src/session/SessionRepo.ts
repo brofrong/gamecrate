@@ -1,10 +1,7 @@
-// Сессии пользователя в БД для `session.*` и прокси стрима: входной файл,
-// собирающий представление `SessionView` (`SessionViews.ts`) и команды —
-// создание, heartbeat и запрос остановки (`SessionCommands.ts`).
+// Входной файл сессий: представления (`SessionViews.ts`) и команды (`SessionCommands.ts`).
 import { holdsSlot, isActive, terminalStates } from "@cg/db";
 
-// Условия живут в `@cg/db` (общие с оркестратором); отсюда их импортируют
-// админка и ссылки на сессию.
+// Условия общие с оркестратором, поэтому живут в `@cg/db`.
 export { holdsSlot, isActive, terminalStates };
 export {
   activeView,

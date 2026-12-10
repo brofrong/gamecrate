@@ -1,5 +1,3 @@
-// Представление сессии `SessionView` из строки БД: этап экрана загрузки и
-// его время, очередь, лимит тарифа, игровое время.
 import {
   cloudServers,
   Db,
@@ -31,7 +29,6 @@ import { loadSessionSettings } from "../admin/settings";
 import * as CloudRepo from "../library/CloudRepo";
 import * as StageNorms from "./StageNorms";
 
-/** Строка сессии вместе с названием игры и байтами её задачи установки (если есть). */
 const sessionWithGame = {
   id: sessions.id,
   userId: sessions.userId,
@@ -87,15 +84,8 @@ type SessionWithGame = {
 };
 
 /**
- * Сессии с названием игры, отобранные по `where`. Экспортирована только ради
- * `session.test.ts` (`watchActive ignores another user's sessions`): тест
- * подсчитывает по аргументу `where`, сколько раз на самом деле читалось
- * активное представление конкретного пользователя — иначе отличить "фильтр
- * `isOwnSession` отбросил чужое уведомление" от "отбросил `changesWith`,
- * потому что значение не изменилось" нельзя: `activeView`/`activeRow` как
- * JS-функции вызываются один раз при подписке (строят Effect), а повторные
- * чтения по уведомлениям — это повторный запуск того же Effect, и видно их
- * только на этом уровне. Поведение не меняется, только видимость.
+ * Экспорт только для теста `watchActive ignores another user's sessions`: повторные
+ * чтения — перезапуск одного Effect, и сосчитать их можно лишь здесь, по `where`.
  */
 export const selectSessions = (where: SQL | undefined) =>
   Effect.gen(function* () {
@@ -109,11 +99,8 @@ export const selectSessions = (where: SQL | undefined) =>
   });
 
 /**
- * Процент установки: `bytesDownloaded`/`bytesTotal` задачи установки, `0` пока
- * `bytesTotal` не пришёл (ещё 0 или неизвестен) — не деление на 0; всегда в
- * 0..100 (скачано бывает больше заявленного). Только в
- * `installing`: `installJobId` не очищается после установки (история), поэтому
- * в других состояниях процент не считаем.
+ * Только в `installing`: `installJobId` после установки остаётся для истории.
+ * Ограничение 0..100 — скачано бывает больше заявленного.
  */
 const installPercentOf = (
   state: DbSessionState,
@@ -126,21 +113,15 @@ const installPercentOf = (
   return Math.min(100, Math.max(0, percent));
 };
 
-/**
- * Этап задачи установки, которую сессия ждёт (экран загрузки) — как
- * `installPercentOf`, только в `installing`: `installJobId` не очищается
- * после установки (история), поэтому в других состояниях этап не её.
- */
+/** Только в `installing`, как `installPercentOf`. */
 const installStageOf = (
   state: DbSessionState,
   installStage: DbInstallStage | null,
 ): DbInstallStage | null => (state === "installing" ? installStage : null);
 
 /**
- * Окно Steam внутри сессии ждёт ответа игрока (`SessionView.steamDialog`,
- * спека 2026-12-09-steam-dialogs): только пока `starting` и заголовок есть
- * (`steamDialogTitle`) — иначе null, даже если колонка почему-то не очищена.
- * `since` — `steamDialogSince`, а если его нет (старая строка) — `stateSince`.
+ * Окно Steam ждёт ответа игрока: только в `starting`, даже если колонку не очистили.
+ * Без `steamDialogSince` (старая строка) `since` берётся из `stateSince`.
  */
 const steamDialogOf = (
   row: SessionWithGame,
@@ -153,8 +134,8 @@ const steamDialogOf = (
 };
 
 /**
- * Игровое время сессии в секундах: сумма billable-отрезков, открытый — до `now`
- * (а не до сохранённого `endedAt`, который продлевается только heartbeat'ом агента).
+ * Секунды billable-отрезков; открытый считается до `now`, а не до `endedAt`,
+ * который продлевается только heartbeat'ом агента.
  */
 const playedSeconds = (sessionId: string, now: Date) =>
   Effect.gen(function* () {
@@ -179,10 +160,7 @@ const playedSeconds = (sessionId: string, now: Date) =>
     return Math.floor(totalMs / 1000);
   });
 
-/**
- * Когда пользователь играл до этой сессии: конец последнего его отрезка в других сессиях
- * (индекс `play_segments_user_ended_idx`), null — не играл.
- */
+/** Конец последнего отрезка в других сессиях (индекс `play_segments_user_ended_idx`); null — не играл. */
 const previousPlayedAt = (userId: string, sessionId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -198,10 +176,7 @@ const previousPlayedAt = (userId: string, sessionId: string) =>
     return row?.endedAt ?? null;
   });
 
-/**
- * Отметки этапов по времени → `StageTiming`: этап кончается со следующей
- * отметкой (последний — ещё идёт, `endedAt` null), норма — `normOf(stage)`.
- */
+/** Этап кончается со следующей отметкой; у последнего `endedAt` null — ещё идёт. */
 const stageTimings = <S extends string>(
   marks: ReadonlyArray<{ readonly stage: S; readonly at: Date }>,
   normOf: (stage: S) => number | undefined,
@@ -214,17 +189,9 @@ const stageTimings = <S extends string>(
   }));
 
 /**
- * Время экрана загрузки (`SessionView.timing`): null, когда сессия уже не на
- * нём (`stage = visible` или терминальное состояние) — тогда ни отметки, ни
- * нормы не читаются. Отметки установки — только в `installing` (как
- * `installStageOf`: `installJobId` после установки остаётся для истории).
- * Нормы — `StageNorms.normsFor` (кэш по `appId`), у `downloading` нормы нет.
- *
- * `serverNow` ниже — часы процесса api, а отметки этапов (`session_stage_marks`/
- * `install_stage_marks`) пишет оркестратор своими часами (`SessionRunner`):
- * корректно, пока api и оркестратор — один хост с одним системным клоком. При
- * переходе на несколько хостов `serverNow` надо брать из БД (`now()`), а не из
- * часов процесса api.
+ * `serverNow` — часы процесса api, а отметки этапов пишет оркестратор своими часами:
+ * верно, пока они на одном хосте. На нескольких хостах брать `now()` из БД.
+ * У `downloading` нормы нет.
  */
 const timingOf = (row: SessionWithGame, now: Date) =>
   Effect.gen(function* () {
@@ -263,14 +230,9 @@ const timingOf = (row: SessionWithGame, now: Date) =>
   });
 
 /**
- * `SessionView.queue`: только в `queued` с посчитанной позицией
- * (`queuePosition` не null — планировщик очереди пишет все три поля одним
- * отчётом, `queueTotal`/`queueEtaMinutes` защищаемся запасным значением
- * просто на случай рассинхрона, а не ломаем вид отсутствующим числом).
- * `cloudStartingSince` — тем же отчётом (`queue_cloud_since`), в ISO 8601.
- * `cloudStage` — этап самого раннего поднимающегося облачного сервера (тот же,
- * от которого оркестратор считает `queue_cloud_since`), только когда
- * `cloudStartingSince` задан.
+ * Планировщик очереди (оркестратор) пишет `queue_*` одним отчётом; запасное значение
+ * `total` — только на случай рассинхрона. `queue_cloud_since` он считает от того же
+ * самого раннего поднимающегося сервера, что и `startingCloudStage`.
  */
 const queueOf = (row: SessionWithGame) =>
   Effect.gen(function* () {
@@ -286,10 +248,6 @@ const queueOf = (row: SessionWithGame) =>
     } satisfies SessionQueue;
   });
 
-/**
- * Этап самого раннего ещё не готового облачного сервера: `requested`/`creating`
- * — `ordering`, `booting` — `booting`; такого сервера нет — `null`.
- */
 const startingCloudStage: Effect.Effect<CloudStage | null, never, Db> =
   Effect.gen(function* () {
     const db = yield* Db;
@@ -305,12 +263,8 @@ const startingCloudStage: Effect.Effect<CloudStage | null, never, Db> =
   });
 
 /**
- * `SessionView.limit`: только в `playing`/`idle_warning`, когда у тарифа
- * действует лимит минут или длины сессии (`sessionLimit`, `@cg/db`);
- * `deadline` — `now + max(0, remainingMs)` (остаток не бывает отрицательным
- * на экране, даже если расчёт между тиками на миг ушёл в долг), но не раньше
- * `limit_grace_until` — окна предупреждения, раньше которого оркестратор сессию
- * по лимиту не останавливает.
+ * Остаток между тиками может на миг уйти в долг — на экране он не отрицательный.
+ * `deadline` не раньше `limit_grace_until`: до него оркестратор по лимиту не останавливает.
  */
 const limitOf = (row: SessionWithGame, now: Date) =>
   Effect.gen(function* () {
@@ -329,13 +283,8 @@ const limitOf = (row: SessionWithGame, now: Date) =>
   });
 
 /**
- * `SessionView.installExpected`: только в `queued` без своей задачи установки
- * (`installJobId === null` — пока задачи нет, оркестратор решит на своём
- * тике), когда облачный статус игры (`CloudRepo.cloudStatuses`) не `Ready` —
- * почти наверняка перед запуском придётся ставить игру. Своя игра всегда
- * `Ready` → `false`. Запрос к `cloudStatuses` делается только для `queued` —
- * в остальных состояниях он не нужен (`toView` синхронно читает строку в
- * других случаях).
+ * Пока задачи установки нет (оркестратор решит на своём тике), а игра не `Ready`
+ * в облаке — почти наверняка придётся ставить. Своя игра всегда `Ready`.
  */
 const installExpectedOf = (row: SessionWithGame) =>
   Effect.gen(function* () {
@@ -344,7 +293,6 @@ const installExpectedOf = (row: SessionWithGame) =>
     return CloudRepo.cloudStatusOf(statuses, row.appId)._tag !== "Ready";
   });
 
-/** `SessionView` из строки: игровое время и (в `idle_warning`) срок автозакрытия. */
 export const toView = (row: SessionWithGame) =>
   Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
@@ -394,7 +342,6 @@ export const activeRow = (userId: string) =>
     return row;
   });
 
-/** Представление активной сессии пользователя или null. */
 export const activeView = (
   userId: string,
 ): Effect.Effect<SessionView | null, never, Db> =>
@@ -408,7 +355,7 @@ export const activeView = (
 // Функции по `sessionId` из запроса сначала проверяют формат (`isSessionId`):
 // не uuid — сессии заведомо нет, БД не спрашиваем.
 
-/** Представление сессии пользователя; чужая или нет — undefined. */
+/** Чужая или нет — undefined. */
 export const ownView = (
   userId: string,
   sessionId: string,
@@ -421,12 +368,7 @@ export const ownView = (
     return row === undefined ? undefined : yield* toView(row);
   }).pipe(Effect.orDie);
 
-/**
- * Принадлежит ли сессия пользователю (в любом состоянии, в т. ч. уже
- * терминальном) — чтобы `session.watchActive` отличал свои уведомления
- * `SessionEvents` от чужих. Формат id неверный — заведомо `false`, БД не
- * спрашиваем.
- */
+/** В любом состоянии, включая терминальное: `session.watchActive` отсеивает чужие уведомления. */
 export const isOwnSession = (
   userId: string,
   sessionId: string,

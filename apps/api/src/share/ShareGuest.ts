@@ -1,5 +1,3 @@
-// «Ссылка на сессию» со стороны гостя: вход по ссылке и его собственное
-// состояние.
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { Db, games, sessionGuests, sessions } from "@cg/db";
 import { GUEST_NAME_MAX, isShareCode, type ShareGuestView } from "@cg/rpc";
@@ -11,27 +9,20 @@ import { bumpAccessVersion } from "./accessVersion";
 import type { GuestCookie } from "./guestCookie";
 import { newGuestSecret, newStreamToken, sha256Hex } from "./tokens";
 
-/** Поля гостя, нужные для проверки cookie (секрет) и построения `ShareGuestView`. */
 const guestSecretCols = {
   id: sessionGuests.id,
   sessionId: sessionGuests.sessionId,
   secretHash: sessionGuests.secretHash,
 };
 
-/** Гость, прошедший проверку cookie (её секрет совпал с хэшем в базе). */
 export type GuestRow = {
   readonly id: string;
   readonly sessionId: string;
 };
 
 /**
- * Гость по cookie (`cg_guest`): секрет из cookie сравнивается с хэшем в базе
- * через `timingSafeEqual` за постоянное время — обе стороны всегда sha256
- * (32 байта), но длины на всякий случай всё равно сверяются сначала: кривая
- * cookie (не hex/не та длина) не должна бросать. Нет такой строки, или секрет
- * не совпал — `null`. Выгнанного гостя (`kicked_at` не null) эта функция
- * тоже возвращает — решать, что с ним делать (403 на `join`, `kicked: true`
- * в `watchGuest`), оставлено хендлерам.
+ * Сравнение за постоянное время; длины сверяются заранее, чтобы кривая cookie не бросала
+ * из `timingSafeEqual`. Выгнанного гостя тоже возвращает — решают вызывающие.
  */
 export const guestByCookie = (
   cookie: GuestCookie,
@@ -50,7 +41,7 @@ export const guestByCookie = (
     return { id: row.id, sessionId: row.sessionId };
   }).pipe(Effect.orDie);
 
-/** Всего гостей (когда-либо зашедших, включая выгнанных) у сессии — для имени «Гость N». */
+/** Включая выгнанных — для имени «Гость N». */
 const totalGuestsOf = (sessionId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -61,7 +52,7 @@ const totalGuestsOf = (sessionId: string) =>
     return row?.n ?? 0;
   });
 
-/** Состояние ссылки и сессии — ответ `GET /api/share/:code` (без данных владельца, кроме его id). */
+/** Ответ `GET /api/share/:code`: данных владельца не раскрывает. */
 export type ShareInfo = {
   readonly state: "ok" | "ended" | "revoked" | "kicked";
   readonly game: { readonly title: string; readonly cover: string } | null;
@@ -76,7 +67,6 @@ const revokedInfo: ShareInfo = {
   ownerSessionId: null,
 };
 
-/** Выгнан ли гость (`kicked_at is not null`); нет такого — `false` (не должно происходить тут). */
 const isGuestKicked = (guestId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -88,15 +78,8 @@ const isGuestKicked = (guestId: string) =>
   });
 
 /**
- * Состояние ссылки `code` для запроса (`userId` — Better Auth, если вошёл;
- * `cookie` — его `cg_guest`, если уже заходил по этой или другой ссылке).
- * Код не из 6 символов `SHARE_CODE_ALPHABET`, или такой сессии нет (включая отозванный —
- * `share_code` после отзыва не хранится, см. `revoke`) — `revoked`, `game:
- * null`. Сессия нашлась, но терминальна — `ended`. `ownerSessionId` — только
- * когда `userId` совпал с владельцем сессии (ни email, ни имя владельца
- * никогда не возвращаются). Гость этой сессии по cookie — `joined: true`,
- * `kicked`, если выгнан; иначе (новый гость) — `ok` (число гостей по ссылке
- * не ограничено, 2026-12-09).
+ * Отозванный код не хранится, поэтому неверный и отозванный неразличимы — `revoked`.
+ * `ownerSessionId` — только самому владельцу. Число гостей по ссылке не ограничено.
  */
 export const shareInfo = (
   code: string,
@@ -145,42 +128,26 @@ export const shareInfo = (
     } as ShareInfo;
   }).pipe(Effect.orDie);
 
-/** Имя по умолчанию для n-го зашедшего гостя сессии (считая этого). */
 const defaultGuestName = (n: number): string => `Гость ${n}`;
 
-/** Итог `join` — ответ `POST /api/share/:code/join` строит из него хендлер (routes.ts). */
 export type JoinResult =
   | {
       readonly _tag: "ok";
       readonly sessionId: string;
       readonly guestId: string;
       readonly secret: string;
-      /** Завёлся новый гость (не повторный вход по живой cookie) — роут считает это в join-лимитёре. */
+      /** Новый гость, а не повторный вход по cookie — считается в лимите входов. */
       readonly created: boolean;
     }
   | { readonly _tag: "revoked" }
   | { readonly _tag: "ended" }
   | { readonly _tag: "kicked" }
-  /** Новый гость был бы создан, но `allowNewGuest` запрещает (найдёнка F1, лимит адреса). */
+  /** Адрес исчерпал лимит новых входов (`allowNewGuest`). */
   | { readonly _tag: "busy" };
 
 /**
- * Войти по ссылке `code`: одна транзакция с `for update` строки сессии —
- * активна и `share_code = code` (иначе `revoked`/`ended`, как в `shareInfo`),
- * синхронизирует конкурентные входы той же сессии. Живая (не выгнанная)
- * cookie этой же сессии — повторный вход: тот же `sessionId`, новой строки
- * нет, секрет — тот же, что принесла cookie (новый не заводится), `created:
- * false`; это разрешено ВСЕГДА, даже если `allowNewGuest` false — лимит на
- * адрес (F1) бьёт только по новым гостям, не по повторным входам своих же.
- * Выгнанная cookie этой сессии — `kicked`. Иначе — новый гость: если
- * `allowNewGuest` false (адрес исчерпал лимит новых входов за окно, см.
- * `makeShareJoinLimiter` в `missLimiter.ts`) — `busy`, строка не заводится.
- * Иначе заводится (число гостей по ссылке не ограничено, 2026-12-09): имя —
- * обрезка до {@link GUEST_NAME_MAX} или, если пустое, «Гость N» по номеру
- * входа; новый секрет ({@link newGuestSecret}, в базе — только его
- * `sha256Hex`) и собственный токен Selkies ({@link newStreamToken});
- * `access_version +1` (как любая правка состава гостей, см.
- * `bumpAccessVersion`); `created: true`.
+ * `for update` строки сессии синхронизирует конкурентные входы. Повторный вход по живой
+ * cookie разрешён всегда: лимит адреса бьёт только по новым гостям.
  */
 export const join = (
   code: string,
@@ -250,12 +217,8 @@ export const join = (
   }).pipe(Effect.orDie);
 
 /**
- * Представление гостя своей сессии (`share.watchGuest`). Строка гостя делась
- * (не бывает — `session_guests` не удаляют отдельно, только каскадом с
- * сессией, под наблюдателя не попадёт) или сама сессия — `undefined`
- * (вызывающий, `rpc.ts`, считает это невозможным путём и роняет эффект).
- * `linkActive`/`streamToken` — по правилам спеки §4 (см. комментарий
- * `ShareGuestView`, `packages/rpc/src/share.ts`).
+ * `undefined` не бывает на деле: строки гостей удаляются только каскадом с сессией.
+ * Правила `linkActive`/`streamToken` — в `ShareGuestView`.
  */
 export const guestView = (
   guestId: string,
@@ -309,14 +272,9 @@ export const guestView = (
   }).pipe(Effect.orDie);
 
 /**
- * На связи: `share.guestHeartbeat`. Выгнанного гостя не трогает вовсе (ни
- * `last_seen_at`, ничего). Иначе всегда обновляет свой `last_seen_at = now`
- * (включая зрителя без места/клавиатуры/мыши) — но `sessions.last_input_at`
- * (общий таймер простоя сессии) правит только у гостя с местом геймпада,
- * `mkControl` или `kbControl` — через `greatest(прежний, now − inputAgeMs)`,
- * как `SessionRepo.heartbeat`; `inputAgeMs` вызывающий (`rpc.ts`) уже
- * прогнал через `SessionRepo.clampInputAge`. `sessions.client_seen_at` эта
- * функция не трогает никогда — это поле только владельца.
+ * Таймер простоя сессии (`last_input_at`) двигает только гость с геймпадом, клавиатурой
+ * или мышью; зритель — лишь свой `last_seen_at`. `client_seen_at` — поле только владельца.
+ * `inputAgeMs` уже ограничен вызывающим.
  */
 export const guestHeartbeat = (
   guestId: string,

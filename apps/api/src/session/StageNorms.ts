@@ -1,7 +1,5 @@
-// Нормы этапов экрана загрузки («обычно ~N», спека 2026-10-29-launch-timers §2
-// «Норма этапа»): медианы длительностей этапов по отметкам `session_stage_marks`
-// и `install_stage_marks`, с кэшем в памяти — `session.watch` перечитывает
-// сессию каждые ~5 с на игрока.
+// Нормы этапов экрана загрузки («обычно ~N») — медианы по отметкам этапов. Кэш в памяти:
+// `session.watch` перечитывает сессию каждые ~5 с на игрока.
 import {
   type Database,
   Db,
@@ -17,10 +15,8 @@ import { Clock, Effect } from "effect";
 type Sql = Database["$client"];
 
 /**
- * Нормы этапов, мс. Этапа нет в записи — норму не набрать (меньше
- * `minSamples` замеров и у игры, и у всех игр): веб подставит свою
- * ориентировочную (`STAGE_MS`). `launchTotal` — норма всего запуска
- * (`computer` → `visible`); у `downloading` нормы нет никогда (там процент).
+ * Мс. Нет этапа — замеров меньше `minSamples`, веб подставит свою `STAGE_MS`.
+ * `launchTotal` — `computer` → `visible`; у `downloading` нормы нет (там процент).
  */
 export type StageNorms = {
   readonly launch: Partial<Record<SessionStage, number>>;
@@ -35,21 +31,14 @@ const window = 50;
 const minSamples = 5;
 
 /**
- * Сколько дней истории берут запросы норм: без этой границы `lead` требует
- * сканировать все замеры всех сессий/установок целиком (растёт без предела
- * с базой) — индекс `(stage, at desc)` всё равно не годится (нужны все
- * отметки сессии подряд), но хотя бы само сканируемое окно не растёт.
+ * Индекс `(stage, at desc)` для `lead` не годится (нужны все отметки сессии подряд),
+ * так что граница хотя бы не даёт сканируемому окну расти с базой.
  */
 const historyDays = 30;
 
-/** Сколько живёт успешно посчитанная норма в кэше. */
 const cacheMs = 60_000;
 
-/**
- * Сколько живёт в кэше пустой результат после сбоя запроса: норма — лишь
- * украшение экрана загрузки, но без паузы повторный промах (следующий тик
- * любого `session.watch`) снова бил бы по той же, возможно ещё больной, БД.
- */
+/** Пустой результат после сбоя: без паузы каждый тик `session.watch` бил бы по больной БД. */
 const failureCacheMs = 5_000;
 
 /** Псевдоэтап «весь запуск» в выборке запуска (`visible − computer`). */
@@ -58,14 +47,7 @@ const total = "total";
 /** Верхняя граница любого диапазона `appId` — выше неё игр не бывает. */
 const maxAppId = 2_147_483_647;
 
-/**
- * Пул, с которым усредняется норма запуска игры `appId` (три пула не
- * пересекаются и не искажают нормы друг друга — у каждого свои типичные этапы
- * и время): Steam (`appId` ниже `EGS_APP_ID_MIN`), EGS (план «Epic Games
- * Store», диапазон `EGS_APP_ID_MIN..OWN_APP_ID_MIN - 1`) и свои игры (`appId
- * >= OWN_APP_ID_MIN`). Своя норма игры (`own_*` в `launchQuery`) считается
- * как обычно независимо от пула.
- */
+/** Steam, EGS и свои игры усредняются раздельно: у каждого пула свои типичные этапы и время. */
 const poolRangeOf = (appId: number): readonly [number, number] => {
   if (appId >= OWN_APP_ID_MIN) return [OWN_APP_ID_MIN, maxAppId];
   if (appId >= EGS_APP_ID_MIN) return [EGS_APP_ID_MIN, OWN_APP_ID_MIN - 1];
@@ -81,19 +63,9 @@ type Row = {
 };
 
 /**
- * Замеры запуска: длительность этапа = следующая отметка той же сессии −
- * отметка этапа (`lead`, только где следующая есть: упавший посреди этапа
- * запуск не замер, пропущенный агентом этап — тоже, а предыдущий длится до
- * следующей пришедшей отметки); плюс замеры всего запуска (`visible −
- * computer`) как этап `total`. Длительность не бывает отрицательной (клиентские
- * часы здесь не участвуют, но `greatest(0, …)` на случай отметки назад во
- * времени — обратный шаг часов между отметками, отметка из ручной правки БД).
- * По каждому этапу — медиана и число последних `window` замеров этой игры
- * (`own_*`) и всех игр её пула (`all_*`, `poolMin..poolMax` — `poolRangeOf`)
- * не старше `historyDays`; «последние» — по моменту отметки начала этапа.
- * Игры другого пула (Steam/EGS/свои — у каждого другие типичные этапы и
- * время) в `all_*` не входят, они искажали бы норму; своя норма игры считается
- * как обычно независимо от пула.
+ * Этап длится до следующей отметки той же сессии: упавший посреди этапа запуск не замер,
+ * а пропущенный агентом этап присоединяется к предыдущему. `greatest(0, …)` — на случай
+ * обратного шага часов или ручной правки БД. `own_*` — эта игра, `all_*` — её пул.
  */
 const launchQuery = (sql: Sql, appId: number, poolMin: number, poolMax: number) => sql<Row>`
   with marks as (
@@ -138,10 +110,7 @@ const launchQuery = (sql: Sql, appId: number, poolMin: number, poolMax: number) 
   where (pooled and all_rn <= ${window}) or (own and own_rn <= ${window})
   group by stage`;
 
-/**
- * Замеры установки — как у запуска, но только по всем играм (своей нормы у
- * игры не набрать: ставится один раз) и без `downloading`.
- */
+/** Только общая норма: игра ставится один раз, своей не набрать. */
 const installQuery = (sql: Sql) => sql<Row>`
   with marks as (
     select stage, at,
@@ -162,7 +131,6 @@ const installQuery = (sql: Sql) => sql<Row>`
   where all_rn <= ${window}
   group by stage`;
 
-/** Норма по правилу: своя от `minSamples` замеров, иначе общая от `minSamples`, иначе нет. */
 const normOf = (row: Row): number | null => {
   if (row.own_count >= minSamples && row.own_ms !== null) return row.own_ms;
   if (row.all_count >= minSamples && row.all_ms !== null) return row.all_ms;
@@ -175,19 +143,16 @@ const isSessionStage = (stage: string): stage is SessionStage =>
 const isInstallStage = (stage: string): stage is InstallStage =>
   (installStages as ReadonlyArray<string>).includes(stage);
 
-/** Нормы запуска (без установки) по одной игре. */
 type LaunchNorms = Pick<StageNorms, "launch" | "launchTotal">;
 
 const emptyLaunch: LaunchNorms = { launch: {}, launchTotal: null };
 const emptyInstall: Partial<Record<InstallStage, number>> = {};
 
-/** Нормы запуска игры `appId` из БД, без кэша. */
 const computeLaunch = (appId: number) =>
   Effect.gen(function* () {
     const db = yield* Db;
     const [poolMin, poolMax] = poolRangeOf(appId);
-    // Сырой SQL — через PgClient под drizzle (`execute` drizzle 1.0 rc
-    // типизирован массивом строк, а возвращает `{ rows }`).
+    // PgClient, а не `execute`: drizzle 1.0 rc типизирует его массивом, а возвращает `{ rows }`.
     const rows = yield* launchQuery(db.$client, appId, poolMin, poolMax);
     const launch: Partial<Record<SessionStage, number>> = {};
     let launchTotal: number | null = null;
@@ -200,11 +165,6 @@ const computeLaunch = (appId: number) =>
     return { launch, launchTotal } satisfies LaunchNorms;
   });
 
-/**
- * Нормы установки из БД, без кэша. Игра здесь не участвует — установка не
- * знает своей нормы, норма у неё одна общая на все игры — поэтому, в отличие
- * от `computeLaunch`, этот запрос не нужно повторять на каждый `appId`.
- */
 const computeInstall = () =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -222,26 +182,19 @@ interface CacheEntry<A> {
   readonly value: A;
 }
 
-/** Кэш норм запуска, по `appId` (своя норма игры зависит от игры). */
 const launchCache = new Map<number, CacheEntry<LaunchNorms>>();
 
-/** Кэш норм установки — одна запись на все игры. */
 let installCache: CacheEntry<Partial<Record<InstallStage, number>>> | undefined;
 
-/** Сбросить кэш норм (тесты: новая БД — новые нормы). */
+/** Для тестов: новая БД — новые нормы. */
 export const clearCache = (): void => {
   launchCache.clear();
   installCache = undefined;
 };
 
 /**
- * Нормы запуска игры `appId` (правило — `normOf`), кэш в памяти на `cacheMs`:
- * одновременные промахи посчитают дважды — не страшно. Запрос к БД
- * (`computeLaunch`) не падает наружу: сбой — предупреждение в лог (без
- * секретов — таблицы замеров их не несут) и пустые нормы, закэшированные на
- * короткое `failureCacheMs`, чтобы не долбить упавшую БД на каждый следующий
- * тик `session.watch`. Норма — лишь украшение экрана загрузки (веб подставит
- * `STAGE_MS`), поэтому она никогда не должна валить `session.start`/`.watch`.
+ * Одновременные промахи посчитают дважды — не страшно. Сбой не выходит наружу: норма лишь
+ * украшает экран загрузки и не должна валить `session.start`/`.watch`.
  */
 const launchNormsFor = (
   appId: number,
@@ -269,7 +222,6 @@ const launchNormsFor = (
     return value;
   });
 
-/** Нормы установки (см. `launchNormsFor` — тот же кэш/сбой-фоллбэк, но без `appId`). */
 const installNorms = (
   now: number,
 ): Effect.Effect<Partial<Record<InstallStage, number>>, never, Db> =>
@@ -291,7 +243,6 @@ const installNorms = (
     return value;
   });
 
-/** Нормы этапов игры `appId` — запуска (по игре) и установки (общие для всех). */
 export const normsFor = (appId: number): Effect.Effect<StageNorms, never, Db> =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
