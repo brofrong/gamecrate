@@ -7,13 +7,11 @@
 # Ставит deploy/worker/install.sh: этот файл лежит в /opt/cloud-gaming/compose.yaml (скачан с
 # главного, GET /agent/compose.worker.yaml), переменные — в /opt/cloud-gaming/.env (права 600):
 #   docker compose -f /opt/cloud-gaming/compose.yaml --env-file /opt/cloud-gaming/.env up -d
-# На стенде brofrong — вместе с compose.main.yaml и оверлеем compose.stand.yaml (deploy-stand.sh).
 #
 # Обязательны CG_VERSION (тег образа), SESSION_IMAGE и DOCKER_GID. ORCHESTRATOR_URL, WORKER_ID,
-# WORKER_TOKEN, WORKER_PUBLIC_IP и GBM_ALLOCATOR_PATH здесь без `:?`, хотя агенту они нужны: на
-# стенде их задаёт оверлей compose.stand.yaml, а `:?` проверяется в каждом файле до слияния. На
-# игровом сервере их всегда пишет install.sh; пустое значение агент отвергает при старте (лог
-# cg-agent).
+# WORKER_TOKEN, WORKER_PUBLIC_IP и GBM_ALLOCATOR_PATH здесь без `:?`, хотя агенту они нужны:
+# раньше их задавал оверлей стенда, а `:?` проверяется в каждом файле до слияния. На игровом
+# сервере их всегда пишет install.sh; пустое значение агент отвергает при старте (лог cg-agent).
 name: cloud-gaming
 
 # Ротация логов docker: без неё json-file растёт без ограничений.
@@ -30,7 +28,7 @@ services:
   # к :8080 только его — deploy/session-isolation.sh). Адрес агента в cg-sessions закреплён
   # (CG_AGENT_IP, по умолчанию 172.31.240.2): правило изоляции привязано к нему и не ломается
   # от пересоздания контейнера. Сеть создана с фиксированной подсетью CG_SESSIONS_SUBNET и
-  # ip-range CG_SESSIONS_IP_RANGE (install.sh/deploy-stand.sh): контейнеры сессий агент
+  # ip-range CG_SESSIONS_IP_RANGE (install.sh): контейнеры сессий агент
   # подключает без адреса, Docker выдаёт им адреса из ip-range, а адрес агента вне его.
   # Сокет Docker смонтирован; процесс — пользователь bun (1000) с дополнительной группой
   # владельца сокета (DOCKER_GID, install.sh берёт её из `stat -c %g /var/run/docker.sock`), без
@@ -129,7 +127,7 @@ services:
     # оркестратора («Agent connected» workerId=<id>).
 
 networks:
-  # Сеть контейнеров сессий. Создаёт install.sh (deploy-stand.sh на стенде):
+  # Сеть контейнеров сессий. Создаёт install.sh:
   # `docker network create --subnet $CG_SESSIONS_SUBNET --ip-range $CG_SESSIONS_IP_RANGE cg-sessions`.
   cg-sessions:
     name: cg-sessions

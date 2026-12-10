@@ -2,7 +2,6 @@
 # cg-rustfs. GPU не нужен. Образ приложения — из реестра по тегу релиза CG_VERSION, без `build`
 # (собирает CI на тег vX.Y.Z, .gitlab-ci.yml). Переменные — из .env рядом:
 #   docker compose -f compose.main.yaml --env-file .env up -d
-# (на стенде brofrong — вместе с compose.worker.yaml и compose.stand.yaml, см. deploy-stand.sh).
 # Бакет профилей — один раз: docker compose -f compose.main.yaml --env-file .env run --rm cg-rustfs-bucket
 # Бакет десктоп-сборок — один раз, тем же сервисом с другим именем бакета:
 #   docker compose -f compose.main.yaml --env-file .env run --rm -e BUCKET=cg-desktop cg-rustfs-bucket
