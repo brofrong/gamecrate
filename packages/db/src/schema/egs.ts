@@ -1,13 +1,9 @@
-// Каталог Epic Games Store и привязка аккаунтов Epic (план «Epic Games
-// Store», 2026-12-07, задача 2): каталог игр EGS со своим диапазоном appId,
-// привязанные аккаунты (device code flow), попытки привязки и отзывы
-// refresh-токена при отвязке/сбросе (чтобы Task 3 мог их реально отозвать у
-// Epic, не держа сам токен в открытом виде дольше необходимого).
+// Каталог Epic Games Store, привязанные аккаунты Epic (device code flow), попытки
+// привязки и очередь отзыва refresh-токенов.
 //
-// Диапазон appId — `EGS_APP_ID_MIN/MAX` в `@cg/rpc` (`egs.ts`); сюда значения
-// просто повторяются литералами: drizzle-kit транспилирует файлы схемы без
-// алиасов монорепы, рантайм-импорт корня `@cg/rpc` сюда не резолвится — как
-// `OWN_APP_ID_MIN` в `own_games_app_id_range` (`library.ts`).
+// Диапазон appId повторяет `EGS_APP_ID_MIN/MAX` из `@cg/rpc` литералами:
+// drizzle-kit транспилирует схему без алиасов монорепы, рантайм-импорт корня
+// `@cg/rpc` здесь не резолвится.
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -25,12 +21,7 @@ import { games } from "./library";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
-/**
- * Выдача `appId` каталога EGS: `nextval('egs_app_id_seq')` в `upsertEgsGames`
- * (`egs.ts`) заводит новую игру в её диапазоне (у игр EGS нет собственного
- * числового appId, как у Steam). Границы — как `EGS_APP_ID_MIN/MAX`
- * (1_800_000_000..1_899_999_999, ниже диапазона своих игр).
- */
+/** У игр EGS нет числового appId, как у Steam, — выдаём из своего диапазона. */
 export const egsAppIdSeq = pgSequence("egs_app_id_seq", {
   startWith: 1800000000,
   minValue: 1800000000,
@@ -38,20 +29,11 @@ export const egsAppIdSeq = pgSequence("egs_app_id_seq", {
 });
 
 /**
- * Игра каталога Epic Games Store. `appId` — в диапазоне `egs_games_app_id_range`
- * (проверка дублирует `EGS_APP_ID_MIN/MAX` в БД), строка `games` заводится тем
- * же `appId` (имя = `title`). `appName` — человекочитаемый ID Epic (ключ
- * `upsertEgsGames`, строка каталога запросов библиотек игроков), `namespace`/
- * `catalogItemId` — ID каталога Epic нужные для скачивания и обращений к API.
- * `buildVersion` — последняя известная версия сборки `Live` (сравнивается при
- * установке, чтобы не переустанавливать то, что уже стоит на сервере).
- * `thirdParty` — сторонний лаунчер из поля Epic `ThirdPartyManagedApp`
- * (например, EA/Ubisoft) — такую игру через наш клиент не запустить, см.
- * `egsNotRunnable`. `blockedReason` — админ скрыл игру вручную (пометка,
- * видна только админке). `catalogFetchedAt` — когда последний раз брали
- * каталожные поля (`title`/`description`/`developer`/`coverUrl`/`heroUrl`/
- * `thirdParty`) у Epic; `null` — ещё не брали (игра известна только по
- * манифесту сборки, без карточки каталога).
+ * Игра EGS; строка `games` заводится с тем же `appId` (имя = `title`). `appName`
+ * — ID Epic, ключ upsert. `buildVersion` — последняя сборка `Live`, сверяется,
+ * чтобы не переустанавливать. `thirdParty` — сторонний лаунчер (EA, Ubisoft),
+ * такую игру не запустить. `blockedReason` — админ скрыл игру. `catalogFetchedAt
+ * = null` — каталожные поля у Epic ещё не брали (игра известна только по манифесту).
  */
 export const egsGames = pgTable(
   "egs_games",
@@ -84,23 +66,14 @@ export const egsGames = pgTable(
   ],
 );
 
-/** Состояние привязанного аккаунта Epic — как `EpicAccountState` в `@cg/rpc`. */
 export { epicAccountStates };
 export type EpicAccountState = (typeof epicAccountStates)[number];
 
 /**
- * Привязанный аккаунт Epic (device code flow, план «Epic Games Store»):
- * ровно один на пользователя (PK — `userId`) и ровно один пользователь на
- * аккаунт Epic (`accountId` unique — как `account_provider_account_idx` для
- * обычных провайдеров Better Auth). `sealed` — запечатанный refresh-токен
- * (формат как `steamLoginSeeds.sealed`: iv ‖ tag ‖ AES-256-GCM(JSON)), сам
- * токен нигде в открытом виде не хранится. `refreshExpiresAt` — когда токен
- * протухнет сам у Epic, даже если игрок ничего не делал. `state` — `relink`,
- * когда обновление токена не удалось (протух/отозван) и библиотека Epic
- * недоступна игроку, пока он не подключит аккаунт заново (`epicRelinkReason`
- * в `@cg/rpc`). `syncRequestedAt` — запрошена синхронизация библиотеки
- * (`epic.refresh` или фоновый цикл Task 3), `syncedAt` — когда она последний
- * раз реально прошла успешно, `syncError` — причина последней неудачи.
+ * Аккаунт Epic: один на пользователя и один пользователь на аккаунт. `sealed` —
+ * refresh-токен в формате `steamLoginSeeds.sealed`, в открытом виде не хранится.
+ * `refreshExpiresAt` — токен протухнет у Epic сам. `relink` — обновление токена
+ * не удалось, библиотека Epic недоступна до повторной привязки.
  */
 export const epicAccounts = pgTable(
   "epic_accounts",
@@ -126,17 +99,12 @@ export const epicAccounts = pgTable(
   ],
 );
 
-/** Состояние попытки привязки аккаунта Epic — как `EpicLoginStatus` в `@cg/rpc`. */
 export { epicLoginStates };
 export type EpicLoginState = (typeof epicLoginStates)[number];
 
 /**
- * Попытка привязки аккаунта Epic (device code flow, экран «Подключить Epic
- * Games»): `userCode`/`verifyUrl` — код и адрес от Epic (`null`, пока код не
- * выдан — `pending`), `expiresAt` — срок действия кода у Epic, `reason` —
- * причина `failed`. У пользователя может быть несколько строк во времени
- * (прежние попытки не удаляются, терминальные просто перестают опрашиваться)
- * — индекс `(userId, createdAt)` для выборки последней.
+ * Попытка привязки Epic (device code flow). `userCode`/`verifyUrl` — `null`, пока
+ * код не выдан (`pending`). Прежние попытки не удаляются — берётся последняя.
  */
 export const epicLogins = pgTable(
   "epic_logins",
@@ -166,15 +134,9 @@ export const epicLogins = pgTable(
 );
 
 /**
- * Отзыв refresh-токена Epic (отвязка аккаунта, сброс админом, повторная
- * привязка другого аккаунта): запечатанный токен (`sealed`, тот же формат,
- * что `epic_accounts.sealed`) сохраняется здесь, чтобы Task 3 отозвал его у
- * Epic фоновым циклом — отзыв по сети не делаем синхронно в запросе игрока.
- * `userId` без внешнего ключа — пользователь к этому моменту мог быть уже
- * удалён (отвязка аккаунта не блокируется удалением пользователя). `retryAt`
- * — отзыв не повторять раньше этого момента (сеть/5xx/429 у Epic отложили
- * его на `SYNC_RETRY_AFTER`, задача 9, Fix round 1); `null` — можно забирать
- * в любой тик, как и до появления колонки.
+ * Очередь отзыва refresh-токенов Epic: отзыв по сети идёт фоновым циклом, а не в
+ * запросе игрока. `userId` без FK — пользователь мог быть уже удалён. `retryAt` —
+ * не повторять раньше (сеть/5xx/429 у Epic); `null` — забирать в любой тик.
  */
 export const epicRevocations = pgTable("epic_revocations", {
   id: uuid("id").primaryKey().defaultRandom(),
