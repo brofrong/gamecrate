@@ -1,7 +1,5 @@
-// Загрузчики действующего тарифа, остатка минут и лимита сессии (Task 3,
-// спека 2026-11-10 §2–§3): `currentTariff`/`loadBalance` — тонкая обвязка
-// над `computeBalance` (Task 2, покрыт `minutes.test.ts`), здесь проверяется
-// только сбор входных данных из БД и выбор действующей выдачи/лимита сессии.
+// Загрузчики тарифа, остатка и лимита сессии — обвязка над `computeBalance`
+// (его покрывает `minutes.test.ts`), здесь только сбор данных из БД.
 import { describe, expect, it } from "bun:test";
 import { Effect } from "effect";
 import {

@@ -1,5 +1,4 @@
-// Каталог Epic Games Store, выдача appId и настройки магазина (план «Epic
-// Games Store», 2026-12-07, задача 2).
+// Каталог Epic Games Store, выдача appId и настройки магазина.
 import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { Effect, Exit } from "effect";

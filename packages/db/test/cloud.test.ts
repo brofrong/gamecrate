@@ -1,5 +1,4 @@
-// Общие функции облачных серверов (`@cg/db/cloud`) и схема настроек облака
-// (`@cg/rpc`), задача 1 плана «Автомасштабирование».
+// Общие функции облачных серверов (`@cg/db/cloud`) и схема настроек облака (`@cg/rpc`).
 import { CloudSettings, defaultCloudSettings } from "@cg/rpc";
 import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
