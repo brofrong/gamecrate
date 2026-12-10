@@ -12,7 +12,7 @@
 // запускается в GameCrate» — таблица в своём файле (решение исполнителя: этот файл
 // и так на границе ~300 строк задачи, делить разрешено явно).
 import type { AdminGame, AdminGames, AdminOwnGame } from "@cg/rpc";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomSet } from "@effect/atom-react";
 import { Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import * as React from "react";
@@ -36,7 +36,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { formatBytes, formatShortDate } from "@/lib/adminFormat";
-import { usePolling } from "@/lib/usePolling";
+import { usePolledValue } from "@/shared/usePolling";
 import { cn } from "@/lib/utils";
 import {
   adminDeleteGameArgs,
@@ -275,8 +275,7 @@ function deleteToast(result: "started" | "inUse" | "notFound") {
 }
 
 export function GamesTab() {
-  const games = useAtomValue(adminGamesAtom);
-  usePolling(adminGamesAtom);
+  const games = usePolledValue(adminGamesAtom);
   const [toDelete, setToDelete] = React.useState<AdminGame | null>(null);
   // Общий на оба раздела: диапазоны appId своих сборок и игр библиотеки не
   // пересекаются, раскрытая строка в одном разделе не мешает другому. Ключ —

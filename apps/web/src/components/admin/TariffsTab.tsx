@@ -7,7 +7,7 @@
 // только показ на странице-заглушке): список с формой добавления того же вида, что у
 // `RegionsCard`/`ClassesCard`, без отдельного диалога — полей всего три.
 import type { HourPack, HourPackInput, Tariff } from "@cg/rpc";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
 import * as React from "react";
 import { toast } from "sonner";
@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatMinutes } from "@/lib/formatTime";
-import { usePolling } from "@/lib/usePolling";
+import { usePolledValue } from "@/shared/usePolling";
 import { cn } from "@/lib/utils";
 import {
   adminCreateHourPackArgs,
@@ -277,10 +277,8 @@ function HourPackRow({
 }
 
 export function TariffsTab() {
-  const tariffs = useAtomValue(adminTariffsAtom);
-  usePolling(adminTariffsAtom);
-  const hourPacks = useAtomValue(adminHourPacksAtom);
-  usePolling(adminHourPacksAtom);
+  const tariffs = usePolledValue(adminTariffsAtom);
+  const hourPacks = usePolledValue(adminHourPacksAtom);
 
   // `null` — диалог закрыт, `"new"` — создание, иначе редактирование этого тарифа.
   const [editing, setEditing] = React.useState<Tariff | "new" | null>(null);

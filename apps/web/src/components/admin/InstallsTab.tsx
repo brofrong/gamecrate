@@ -3,7 +3,7 @@
 // `cancelRequested` вместо кнопки показывает бейдж «Отменяется…»; «За 7 дней» — итог
 // («Готово» / причина красным бейджем, как у `HistoryStatus` в `SessionsTab`).
 import type { AdminInstall } from "@cg/rpc";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomSet } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { Exit } from "effect";
 import * as React from "react";
@@ -34,7 +34,7 @@ import {
   installProgressLabel,
   installStageLabel,
 } from "@/lib/adminFormat";
-import { usePolling } from "@/lib/usePolling";
+import { usePolledValue } from "@/shared/usePolling";
 import { cn } from "@/lib/utils";
 import {
   adminCancelInstallArgs,
@@ -201,8 +201,7 @@ function RecentTable({
 }
 
 export function InstallsTab() {
-  const installs = useAtomValue(adminInstallsAtom);
-  usePolling(adminInstallsAtom);
+  const installs = usePolledValue(adminInstallsAtom);
   const [toCancel, setToCancel] = React.useState<AdminInstall | null>(null);
   const cancelInstall = useAtomSet(adminCancelInstallAtom, {
     mode: "promiseExit",

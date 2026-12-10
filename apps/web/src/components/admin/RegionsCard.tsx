@@ -4,7 +4,7 @@
 // чтобы не ждать круглого рейса ради заведомо проигранного запроса). По образцу
 // `ClassesCard.tsx`.
 import type { AdminRegion } from "@cg/rpc";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
 import * as React from "react";
 import { toast } from "sonner";
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { pluralize } from "@/lib/plural";
-import { usePolling } from "@/lib/usePolling";
+import { usePolledValue } from "@/shared/usePolling";
 import {
   adminCreateRegionArgs,
   adminCreateRegionAtom,
@@ -185,8 +185,7 @@ function RegionRow({
 }
 
 export function RegionsCard() {
-  const regions = useAtomValue(adminRegionsAtom);
-  usePolling(adminRegionsAtom);
+  const regions = usePolledValue(adminRegionsAtom);
 
   const [editingId, setEditingId] = React.useState<string | null>(null);
   // Как в `ClassesCard`: смена key после успеха ремоунтит форму добавления, чтобы

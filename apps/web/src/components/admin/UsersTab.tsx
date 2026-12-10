@@ -50,7 +50,7 @@ import {
 import { formatBytes, formatShortDate } from "@/lib/adminFormat";
 import { formatMinutes } from "@/lib/formatTime";
 import { pluralize } from "@/lib/plural";
-import { usePolling } from "@/lib/usePolling";
+import { usePolledValue } from "@/shared/usePolling";
 import { cn } from "@/lib/utils";
 import {
   adminResetEpicArgs,
@@ -374,8 +374,7 @@ export function UsersTab() {
   const me = useAtomValue(meAtom);
   const myId = AsyncResult.isSuccess(me) ? me.value.id : undefined;
 
-  const users = useAtomValue(adminUsersAtom);
-  usePolling(adminUsersAtom);
+  const users = usePolledValue(adminUsersAtom);
 
   const [query, setQuery] = React.useState("");
   const [toBlock, setToBlock] = React.useState<AdminUser | null>(null);

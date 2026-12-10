@@ -58,7 +58,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { usePolling } from "@/lib/usePolling";
+import { usePolledValue } from "@/shared/usePolling";
 import { cn } from "@/lib/utils";
 import {
   adminClassesAtom,
@@ -346,15 +346,11 @@ function RevokeWorkerDialog({
 }
 
 function WorkersTab({ onStop }: { onStop: (sessionId: string) => void }) {
-  const workers = useAtomValue(adminWorkersAtom);
-  usePolling(adminWorkersAtom);
+  const workers = usePolledValue(adminWorkersAtom);
   const failuresAtom = adminSessionsAtom(true);
-  const failures = useAtomValue(failuresAtom);
-  usePolling(failuresAtom);
-  const classesResult = useAtomValue(adminClassesAtom);
-  usePolling(adminClassesAtom);
-  const regionsResult = useAtomValue(adminRegionsAtom);
-  usePolling(adminRegionsAtom);
+  const failures = usePolledValue(failuresAtom);
+  const classesResult = usePolledValue(adminClassesAtom);
+  const regionsResult = usePolledValue(adminRegionsAtom);
   // Выбор класса/региона в карточке воркера нужен сразу — пока список не
   // пришёл (или упал), показываем пустой (карточка покажет текущее значение всё равно).
   const classes = AsyncResult.isSuccess(classesResult)

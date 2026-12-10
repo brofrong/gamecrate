@@ -50,7 +50,7 @@ import {
   toSearch,
 } from "@/lib/libraryFilters";
 import { usePlaySession } from "@/lib/usePlaySession";
-import { usePolling } from "@/lib/usePolling";
+import { usePolling } from "@/shared/usePolling";
 import { useStalled } from "@/lib/useStalled";
 import { epicStatusAtom } from "@/features/account/rpc";
 import { meAtom } from "@/features/auth/rpc";
