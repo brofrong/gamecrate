@@ -1,11 +1,5 @@
-// Overlay-тома дома Steam: `client` (lower — чистый клиент Steam) монтируется на
-// `~/.local/share/Steam`, `apps` (lower — общая библиотека) — на
-// `~/.local/share/Steam/steamapps`. Запись контейнера попадает только в upper:
-// `<root слоя>/<id>/{client,apps}/{upper,work}`. Тома собирает dockerd (`local`,
-// `type=overlay`), sudo не нужен. Сессии — `sessionLayers` (оба слоя в
-// `SCRATCH_DIR`), установщик — `installLayers` (клиент в
-// `SCRATCH_DIR/.install`, apps в `INSTALL_SCRATCH_DIR`). Одноразовые слои
-// монтируются с `volatile` (без fsync) и `metacopy=on`, кроме apps установщика.
+// Запись контейнера попадает только в upper; lower — чистый клиент Steam и
+// общая библиотека. Тома собирает dockerd (`local`, `type=overlay`), sudo не нужен.
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Option, Schema } from "effect";
@@ -14,7 +8,6 @@ import { DockerClient, type DockerError } from "./DockerClient";
 import { helperSpec, runHelper } from "./Helper";
 import { isValidId } from "./ids";
 
-/** Не удалось подготовить или убрать слои. */
 export class OverlayError extends Schema.TaggedError<OverlayError>()(
   "OverlayError",
   {
@@ -29,52 +22,39 @@ export interface Layer {
   readonly lower: string;
   readonly upper: string;
   readonly work: string;
-  /** Монтируется с `volatile` (см. `OverlayVolumeSpec`). */
   readonly volatile: boolean;
-  /**
-   * Монтируется с `metacopy=on` (см. `OverlayVolumeSpec`) — у одноразовых
-   * (`volatile`) слоёв: их upper после слоя не нужен и читается только через
-   * overlay.
-   */
+  /** Только у `volatile`: их upper после слоя не нужен и читается только через overlay. */
   readonly metacopy: boolean;
 }
 
-/** Каталог слоёв `id` под одним корнем scratch. */
 export interface ScratchDir {
-  /** Корень scratch (bind помощника очистки). */
+  /** Bind помощника очистки. */
   readonly root: string;
-  /** Каталог слоёв этого `id`: ровно `<root>/<id>`. */
   readonly dir: string;
 }
 
 export interface Overlays {
   readonly id: string;
   readonly prefix: string;
-  /** Метки томов (по ним агент находит осиротевшие тома). */
+  /** По ним агент находит осиротевшие тома. */
   readonly labels: Readonly<Record<string, string>>;
-  /** Каталоги слоёв (без повторов): их удаляет `removeScratch`. */
   readonly scratch: ReadonlyArray<ScratchDir>;
   readonly client: Layer;
   readonly apps: Layer;
 }
 
 /**
- * Подкаталог `SCRATCH_DIR` со слоями клиента Steam установщиков:
- * `<SCRATCH_DIR>/.install/<jobId>/client`. Имя — не `isValidId` (точка), поэтому
- * уборка слоёв сессий, которая берёт из `SCRATCH_DIR` только каталоги-id, его
- * не видит; убирает его только Installer.
+ * Имя с точкой не проходит `isValidId`, поэтому уборка слоёв сессий в
+ * `SCRATCH_DIR` его не видит; убирает его только Installer.
  */
 export const INSTALL_CLIENT_DIR = ".install";
 
-/** Цели монтирования слоёв в доме контейнера. */
 export const STEAM_DIR = "/home/ubuntu/.local/share/Steam";
 export const STEAMAPPS_DIR = `${STEAM_DIR}/steamapps`;
 
 /**
- * Слои `id` с томами `<prefix>-<id>-client|apps`; слой `name` — в
- * `<roots[name]>/<id>/<name>/{upper,work}`. `id` и `prefix` — по правилу
- * `isValidId` (иначе исключение — ошибка вызывающего): из них строятся имена
- * томов и каталоги, которые `cleanup` удаляет от root.
+ * Неверные `id`/`prefix` — исключение, ошибка вызывающего: из них строятся
+ * каталоги, которые `cleanup` удаляет от root.
  */
 export const layers = (
   config: AgentConfigValues,
@@ -117,7 +97,7 @@ export const layers = (
   };
 };
 
-/** Слои сессии: тома `cg-s-<id>-*`, scratch `<SCRATCH_DIR>/<id>` (NVMe). */
+/** `SCRATCH_DIR` — NVMe. */
 export const sessionLayers = (config: AgentConfigValues, sessionId: string) =>
   layers(config, {
     roots: { client: config.scratchDir, apps: config.scratchDir },
@@ -128,12 +108,9 @@ export const sessionLayers = (config: AgentConfigValues, sessionId: string) =>
   });
 
 /**
- * Слои установки (роль `gamestore`): тома `cg-i-<jobId>-*`. Клиент Steam — в
- * `<SCRATCH_DIR>/.install/<jobId>` (NVMe: pressure-vessel при старте копирует в
- * upper клиента ~300 МБ рантайма мелкими файлами с fsync, на RAID это часы);
- * `steamapps` — в `<INSTALL_SCRATCH_DIR>/<jobId>` (ФС библиотеки: готовая игра
- * переносится `rename`). Без `INSTALL_SCRATCH_DIR` — исключение (конфиг роли
- * gamestore его требует). `apps` — без `volatile`: его upper уходит в общую
+ * Клиент — на NVMe: pressure-vessel при старте копирует в upper ~300 МБ
+ * рантайма мелкими файлами с fsync, на RAID это часы. `apps` — на ФС библиотеки
+ * (готовая игра переносится `rename`) и без `volatile`: его upper уходит в
  * библиотеку, и после сбоя хоста без fsync там оказалась бы битая игра.
  */
 export const installLayers = (config: AgentConfigValues, jobId: string) =>
@@ -151,7 +128,6 @@ export const installLayers = (config: AgentConfigValues, jobId: string) =>
     volatile: { client: true, apps: false },
   });
 
-/** Тома слоёв для `ContainerSpec.mounts`. */
 export const mountsFor = (overlays: Overlays) => [
   { volume: overlays.client.volume, target: STEAM_DIR },
   { volume: overlays.apps.volume, target: STEAMAPPS_DIR },
@@ -160,10 +136,7 @@ export const mountsFor = (overlays: Overlays) => [
 const fromDocker = (operation: string) => (error: DockerError) =>
   new OverlayError({ operation, message: error.message });
 
-/**
- * Каталоги upper/work (агент, uid 1000 — владелец тот же, что у процессов
- * контейнера) и overlay-тома с метками слоёв.
- */
+/** Каталоги создаёт агент (uid 1000) — тот же владелец, что у процессов контейнера. */
 export const prepare = (overlays: Overlays) =>
   Effect.gen(function* () {
     const docker = yield* DockerClient;
@@ -192,7 +165,7 @@ export const prepare = (overlays: Overlays) =>
     }
   });
 
-/** `rm -rf` от root: только ровно `<root>/<id>` с допустимыми id и префиксом. */
+/** `rm -rf` от root — только ровно `<root>/<id>`. */
 const ownDir = (overlays: Overlays) =>
   isValidId(overlays.id) &&
   isValidId(overlays.prefix) &&
@@ -210,8 +183,8 @@ const ownDir = (overlays: Overlays) =>
       );
 
 /**
- * Удаляет оба тома: контейнер, который их монтирует, должен быть уже удалён
- * (иначе 409). После успеха overlay размонтирован — upper можно читать и менять.
+ * Контейнер с этими томами должен быть уже удалён (иначе 409). После успеха
+ * overlay размонтирован — upper можно читать и менять.
  */
 export const removeVolumes = (overlays: Overlays) =>
   Effect.gen(function* () {
@@ -223,10 +196,9 @@ export const removeVolumes = (overlays: Overlays) =>
   });
 
 /**
- * Удаляет каталоги `<root>/<id>` (тома уже удалены) — одним помощником от
- * root: `work/work` ядро создаёт от root с правами 000, агенту (uid 1000) его
- * не удалить. Монтируются корни целиком, а не `<root>/<id>`: точку монтирования
- * `rm` не удалил бы. Каталогов нет — помощник не запускается.
+ * Помощником от root: `work/work` ядро создаёт от root с правами 000, агенту
+ * (uid 1000) его не удалить. Монтируются корни целиком: точку монтирования
+ * `rm` не удалил бы.
  */
 export const removeScratch = (overlays: Overlays) =>
   Effect.gen(function* () {
@@ -246,7 +218,6 @@ export const removeScratch = (overlays: Overlays) =>
     ).pipe(Effect.mapError(fromDocker("removeScratch")));
   });
 
-/** Имя помощника `holdVolumes` этих слоёв. */
 export const holdName = (overlays: Overlays) =>
   `${overlays.prefix}-${overlays.id}-hold`;
 
@@ -292,12 +263,10 @@ export const holdVolumes = (overlays: Overlays) =>
   }).pipe(Effect.mapError(fromDocker("holdVolumes")));
 
 /**
- * Слои оставленного остановленного контейнера (`profile-unsaved`) снова можно
- * смонтировать: одним помощником от root — `sync` ФС scratch (без fsync
- * `volatile` upper мог быть ещё не на диске) и удаление меток ядра
- * `<work>/work/incompat` у слоёв с `volatile` (пока метка есть, `docker start`
- * падает с `invalid argument`). Тома должны быть размонтированы — контейнер
- * остановлен. Каталогов или таких слоёв нет — помощник не запускается.
+ * Чтобы снова смонтировать слои оставленного контейнера (`profile-unsaved`):
+ * `sync` ФС scratch (без fsync `volatile` upper мог быть ещё не на диске) и
+ * удаление меток ядра `incompat` (с ними `docker start` падает с `invalid
+ * argument`). Контейнер должен быть остановлен, тома — размонтированы.
  */
 export const unmarkVolatile = (overlays: Overlays) =>
   Effect.gen(function* () {
@@ -329,7 +298,7 @@ export const unmarkVolatile = (overlays: Overlays) =>
     ).pipe(Effect.mapError(fromDocker("unmarkVolatile")));
   });
 
-/** Тома, затем scratch (`removeVolumes` → `removeScratch`); каталоги проверяются до любых вызовов. */
+/** Каталоги проверяются до любых вызовов. */
 export const cleanup = (overlays: Overlays) =>
   Effect.gen(function* () {
     yield* ownDir(overlays);

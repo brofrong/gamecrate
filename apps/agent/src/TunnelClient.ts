@@ -1,24 +1,11 @@
-// TunnelClient: канал тоннеля стрима со стороны агента (спека 2026-11-09 §4).
-// По команде `OpenTunnel{tunnelId, sessionId}` агент открывает WebSocket
-// `ws(s)://<оркестратор>/agent/tunnel/<tunnelId>` со своим токеном
-// (`Authorization: Bearer WORKER_TOKEN`), читает первое управляющее
-// сообщение (протокол — `@cg/rpc` `tunnel.ts`) и обслуживает ровно одно
-// соединение с Selkies сессии на этом сервере: HTTP-запрос (ответ — текстом
-// `response`, тело — бинарными кусками, закрытие 1000) или WebSocket
-// (`open` и кадры 1:1 в обе стороны, код и причина закрытия переходят на
-// другую сторону). Selkies не ответил или не открыл WebSocket —
-// `{ kind: "error" }` и закрытие 1011.
+// Один канал — ровно одно соединение с Selkies (HTTP или WebSocket); протокол
+// канала — `@cg/rpc` `tunnel.ts`.
 //
-// Защита от SSRF: адрес Selkies агент берёт только из `sessionId`
-// (`TunnelUpstream`, по умолчанию `http://cg-session-<id>:8080`), из канала —
-// лишь путь, и итоговый адрес обязан остаться на том же origin. Тоннель
-// открывается только к сессии, которую ведёт этот агент и чей стрим готов
-// (`SessionSupervisor.hasStream`); чужая — канал не открывается вовсе
-// (оркестратор ответит api 502 по тайм-ауту).
+// Защита от SSRF: адрес Selkies берётся только из `sessionId`, из канала —
+// лишь путь, и итоговый адрес обязан остаться на том же origin. К чужой сессии
+// или без готового стрима канал не открывается вовсе (api получит 502 по тайм-ауту).
 //
-// Заголовки к Selkies — присланные оркестратором, кроме hop-by-hop и
-// `host`/`origin`: `Host` ставит клиент по адресу Selkies, а с чужим `Origin`
-// и `Host` контейнера Selkies отвечает 403 (см. прокси стрима api).
+// `Host` и `Origin` не пересылаются: с чужими значениями Selkies отвечает 403.
 import {
   decodeTunnelControl,
   encodeTunnelControl,
@@ -36,30 +23,18 @@ import * as Socket from "effect/socket/Socket";
 import { AgentConfig, orchestratorHttpBase } from "./config";
 import { SessionSupervisor } from "./SessionSupervisor";
 
-/**
- * Больше одновременных каналов агент не держит (у оркестратора тот же
- * предел на сервер, `MAX_TUNNELS_PER_WORKER`): сверх — отказ без канала и
- * предупреждение в логе.
- */
+/** Тот же предел, что `MAX_TUNNELS_PER_WORKER` у оркестратора. */
 export const MAX_TUNNELS = 64;
 
-/**
- * Сколько ждём каждого шага: открытия канала, запроса оркестратора по нему,
- * ответа (заголовков) Selkies или открытия его WebSocket.
- */
+/** На каждый шаг отдельно: открытие канала, запрос по нему, ответ Selkies. */
 export const TUNNEL_TIMEOUT = "10 seconds";
 
-/**
- * Адрес Selkies сессии. По умолчанию — `http://cg-session-<id>:8080`
- * (`sessionStreamUrl`); тесты подменяют адресом фейкового Selkies (как
- * `StreamUpstream` в api).
- */
+/** Тесты подменяют адресом фейкового Selkies. */
 export const TunnelUpstream = Context.Reference<(sessionId: string) => string>(
   "@cg/agent/TunnelUpstream",
   { defaultValue: () => sessionStreamUrl },
 );
 
-/** Адрес канала тоннеля: база оркестратора (`ws`/`wss`) + `/agent/tunnel/<id>`. */
 export const tunnelChannelUrl = (orchestratorUrl: string, tunnelId: string) => {
   const url = new URL(orchestratorHttpBase(orchestratorUrl));
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -68,14 +43,10 @@ export const tunnelChannelUrl = (orchestratorUrl: string, tunnelId: string) => {
 };
 
 /**
- * Заголовки запроса, которые не уходят в Selkies: hop-by-hop (RFC 9110
- * §7.6.1), рукопожатие WebSocket (своё у каждого участка, подпротоколы — в
- * `protocols`), `host`/`origin` (см. шапку), `content-length` (ставит fetch
- * по телу) и `accept-encoding` (fetch Bun сам распаковывает ответ — просим
- * без сжатия, как прокси api). `selkies-authorization` — запасной заголовок
- * secure mode Selkies для главного ключа (помимо `Authorization: Bearer`):
- * гостевой запрос не должен донести его до Selkies вместо своего личного
- * токена (задача 5, тот же принцип, что у отказа служебным путям ниже).
+ * Рукопожатие WebSocket своё у каждого участка; `content-length` ставит fetch;
+ * без `accept-encoding`, потому что fetch Bun сам распаковывает ответ.
+ * `selkies-authorization` — запасной заголовок главного ключа Selkies: гость не
+ * должен донести его вместо своего личного токена.
  */
 const droppedRequestHeaders = new Set([
   "host",
@@ -97,7 +68,6 @@ const droppedRequestHeaders = new Set([
   "selkies-authorization",
 ]);
 
-/** Hop-by-hop ответа Selkies: в канал не уходят. */
 const droppedResponseHeaders = new Set([
   "connection",
   "keep-alive",
@@ -109,17 +79,14 @@ const droppedResponseHeaders = new Set([
   "upgrade",
 ]);
 
-/** Канал или Selkies подвели: причина уходит в лог (и оркестратору, если канал жив). */
+/** Причина уходит в лог и оркестратору, если канал жив. */
 class TunnelFailed extends Data.TaggedError("TunnelFailed")<{
   readonly message: string;
 }> {}
 
 /**
- * Путь без query/fragment: `isSelkiesAdminPath` (задача 3) смотрит только на
- * путь, а `request.path` канала несёт его с query (см. шапку файла) — гостевой
- * токен в query не должен влиять на то, служебный это путь или нет. Путь не
- * разбирается как URL (не абсолютный, нет origin) — на этот случай
- * `isSelkiesAdminPath` сама отказывает по умолчанию.
+ * Гостевой токен в query не должен влиять на то, служебный ли путь. Неразборчивый
+ * путь `isSelkiesAdminPath` сама отклоняет по умолчанию.
  */
 const pathnameOf = (path: string) => {
   try {
@@ -134,10 +101,7 @@ type Pairs = ReadonlyArray<readonly [string, string]>;
 const forwarded = (headers: Pairs) =>
   headers.filter(([name]) => !droppedRequestHeaders.has(name.toLowerCase()));
 
-/**
- * Адрес у Selkies: путь с query из канала поверх `base`. Путь — только
- * абсолютный, и адрес не уходит с origin Selkies (`//host/…` и т. п.).
- */
+/** Отсекает `//host/…` и прочие пути, уводящие с origin Selkies. */
 const targetUrl = (base: string, path: string) => {
   const origin = new URL(base).origin;
   if (!path.startsWith("/"))
@@ -153,9 +117,8 @@ const targetUrl = (base: string, path: string) => {
 };
 
 /**
- * Заголовки ответа Selkies парами (повторяющиеся `set-cookie` — отдельными).
- * Тело сжатым не было или fetch его уже распаковал: исходные кодировка и
- * длина к нему не относятся (как в прокси api).
+ * fetch уже распаковал тело, поэтому исходные кодировка и длина к нему не
+ * относятся. `set-cookie` — отдельными парами.
  */
 const responseHeaders = (headers: Headers) => {
   const decoded = headers.has("content-encoding");
@@ -172,10 +135,7 @@ const responseHeaders = (headers: Headers) => {
   return pairs;
 };
 
-/**
- * Сообщения канала по одному поверх `Reader.pull` (он отдаёт пачками):
- * `next` — следующее, `rest` — уже вычитанное из сокета, но ещё не отданное.
- */
+/** `Reader.pull` отдаёт пачками; `rest` — вычитанное из сокета, но ещё не отданное. */
 const channelMessages = (reader: Socket.Reader) => {
   let buffered: Array<string | Uint8Array> = [];
   const next = Effect.suspend(() => {
@@ -195,10 +155,7 @@ const channelMessages = (reader: Socket.Reader) => {
 };
 type ChannelMessages = ReturnType<typeof channelMessages>;
 
-/**
- * WebSocket-клиент Bun (заголовки рукопожатия и подпротоколы); `protocol` —
- * подпротокол, выбранный сервером (пусто — без него), после открытия.
- */
+/** `protocol()` — выбранный сервером подпротокол, пусто — без него. */
 const dialWebSocket = (
   url: string,
   options: {
@@ -223,7 +180,7 @@ const dialWebSocket = (
     return { socket, protocol };
   }).pipe(Effect.provide(BunSocket.layerWebSocketConstructor));
 
-/** Ответ оркестратору о сбое и закрытие канала 1011 (канал мог уже закрыться). */
+/** Канал мог уже закрыться. */
 const refuse = (writer: Socket.Writer, message: string) =>
   writer
     .write(encodeTunnelControl({ kind: "error", message }))
@@ -238,16 +195,10 @@ const timeoutAs = (message: string) =>
     orElse: () => Effect.fail(new TunnelFailed({ message })),
   });
 
-/** Канал закрылся (или упал) — для гонки с перекачкой тела ответа. */
 const untilClosed = (reader: Socket.Reader) =>
   Effect.forever(reader.pull).pipe(Effect.ignore);
 
-/**
- * HTTP: запрос к Selkies (тело — следующее бинарное сообщение канала, если
- * `hasBody`), ответ — `response` и тело кусками, закрытие 1000. Selkies не
- * ответил за `TUNNEL_TIMEOUT` или сбой соединения — `error` и 1011. Канал
- * закрылся посреди тела (api бросил запрос) — запрос к Selkies отменяется.
- */
+/** Канал закрылся посреди тела (api бросил запрос) — запрос к Selkies отменяется. */
 const serveHttp = (
   request: TunnelOpenHttp,
   base: string,
@@ -332,10 +283,8 @@ const serveHttp = (
   });
 
 /**
- * WebSocket: открыть WebSocket Selkies с подпротоколами api, ответить
- * `open` с выбранным Selkies, затем кадры в обе стороны до закрытия любой.
- * Обе стороны — клиент WebSocket Bun, а он (в отличие от браузерного)
- * отправляет и коды 1001–1014, поэтому `browserApi = false`, как в relay.
+ * Обе стороны — клиент WebSocket Bun, а он, в отличие от браузерного, шлёт и
+ * коды 1001–1014, поэтому `browserApi = false`.
  */
 const serveWs = (
   request: TunnelOpenWs,
@@ -371,7 +320,7 @@ const serveWs = (
     yield* writer.write(
       encodeTunnelControl({ kind: "open", protocol: selkies.protocol() }),
     );
-    // Кадры api, пришедшие вместе с запросом (обычно их нет: api ждёт `open`).
+    // Обычно их нет: api ждёт `open`.
     const [first, ...rest] = messages.rest();
     if (first !== undefined) yield* selkiesWriter.writeAll([first, ...rest]);
     yield* Effect.raceFirst(
@@ -382,9 +331,8 @@ const serveWs = (
 
 export interface TunnelClientShape {
   /**
-   * Обслужить тоннель `tunnelId` к Selkies сессии `sessionId`; завершается,
-   * когда канал закрыт. Не падает: отказы и сбои — предупреждения в логе.
-   * Долгий (WebSocket живёт всю игру) — запускать в фоне, не в потоке команд.
+   * Не падает: сбои — предупреждения в логе. WebSocket живёт всю игру, поэтому
+   * запускать в фоне, не в потоке команд.
    */
   readonly open: (command: {
     readonly tunnelId: string;
@@ -397,7 +345,6 @@ const make = Effect.gen(function* () {
   const supervisor = yield* SessionSupervisor;
   const upstreamFor = yield* TunnelUpstream;
   const authorization = `Bearer ${Redacted.value(config.workerToken)}`;
-  /** Каналы в работе (от проверки предела до закрытия). */
   let inFlight = 0;
 
   const reserve = Effect.acquireRelease(
@@ -430,7 +377,6 @@ const make = Effect.gen(function* () {
       );
       const writer = yield* channel.socket.writer;
       const messages = channelMessages(reader);
-      // Любой сбой после открытия канала — `error` оркестратору и код 1011.
       yield* Effect.gen(function* () {
         const request = yield* messages.next.pipe(
           Effect.mapError(
@@ -444,12 +390,8 @@ const make = Effect.gen(function* () {
               : Option.none<TunnelControl>(),
           ),
         );
-        // Служебный путь Selkies (принимает главный ключ, не личный токен
-        // гостя) — тоннель открыт не с оркестратора/агента, а с чужого
-        // запроса гостя через API; отказ даже своей сессии (задача 5,
-        // ревизия стенда задачи 1: `isSelkiesAdminPath` накрывает все
-        // найденные пути, включая `/api/switch`/`/api/recording`/
-        // `/api/sessions/<id>`, не только `/api/tokens`).
+        // Служебные пути Selkies принимают главный ключ, а тоннель несёт
+        // запрос гостя, поэтому отказ даже для своей сессии.
         if (
           Option.isSome(request) &&
           (request.value.kind === "http" || request.value.kind === "ws") &&
@@ -502,9 +444,7 @@ const make = Effect.gen(function* () {
           Effect.logWarning("Stream tunnel failed", {
             tunnelId,
             sessionId,
-            // На случай, если причина когда-нибудь будет эхо пути с query
-            // (`token=` гостя) — маскируем его тут же, а не только на входе
-            // (задача 5, защита на будущее).
+            // Причина может оказаться эхом пути с `token=` гостя.
             cause: maskStreamToken(
               error._tag === "TunnelFailed"
                 ? error.message
