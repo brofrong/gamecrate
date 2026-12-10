@@ -29,18 +29,18 @@ import {
 } from "@cg/rpc";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Logger, Redacted, References } from "effect";
-import { AgentHub, type AgentHubEvent } from "../src/agents/AgentHub";
-import { failReasons } from "../src/lifecycle";
-import * as Scheduler from "../src/Scheduler";
-import * as SessionRepo from "../src/SessionRepo";
+import { AgentHub, type AgentHubEvent } from "../../src/agents/AgentHub";
+import { failReasons } from "../../src/lifecycle";
+import * as Scheduler from "../../src/Scheduler";
+import * as SessionRepo from "../../src/sessions/SessionRepo";
 import {
   RECONCILE_GRACE_MS,
   SessionRunner,
   lostOnRestartReason,
-} from "../src/SessionRunner";
-import * as StreamAccess from "../src/StreamAccess";
-import { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
-import { sentToken } from "./seedKey";
+} from "../../src/sessions/SessionRunner";
+import * as StreamAccess from "../../src/sessions/StreamAccess";
+import { SteamLoginSeeds } from "../../src/steamLogin/SteamLoginSeeds";
+import { sentToken } from "../seedKey";
 import {
   at,
   connectWorker,
@@ -50,7 +50,7 @@ import {
   makeFakeHub,
   run,
   seedUsers,
-} from "./support";
+} from "../support";
 
 /** Открытый (или закрытый) отрезок сессии напрямую в БД. */
 const insertSegment = (values: {

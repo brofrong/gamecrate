@@ -17,7 +17,7 @@ import { RpcSerialization, RpcServer } from "effect/rpc";
 import { AgentHub } from "./agents/AgentHub";
 import { agentWebsocketUrl, OrchestratorConfig } from "./config";
 import { ingestAgentLogs } from "./logs/ingest";
-import * as SessionRepo from "./SessionRepo";
+import * as SessionRepo from "./sessions/SessionRepo";
 import { SteamLoginSeeds } from "./steamLogin/SteamLoginSeeds";
 import { TunnelRoute } from "./agents/Tunnels";
 import { bearerToken, WorkerAuth, type WorkerAuthShape } from "./agents/WorkerAuth";

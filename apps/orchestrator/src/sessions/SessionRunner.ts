@@ -15,14 +15,14 @@ import {
   PubSub,
   Schedule,
 } from "effect";
-import { AgentHub, type AgentHubEvent } from "./agents/AgentHub";
+import { AgentHub, type AgentHubEvent } from "../agents/AgentHub";
 import {
   AGENT_TIMEOUT_MS,
   failReasons,
   type LifecycleEvent,
   type Snapshot,
-} from "./lifecycle";
-import { logFailure } from "./logFailure";
+} from "../lifecycle";
+import { logFailure } from "../logFailure";
 import * as MetricsRepo from "./MetricsRepo";
 import * as SessionRepo from "./SessionRepo";
 import * as StreamAccess from "./StreamAccess";

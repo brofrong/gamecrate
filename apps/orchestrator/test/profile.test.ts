@@ -5,7 +5,7 @@ import type { SteamLoginSeed } from "@cg/rpc";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, Logger, Redacted, References } from "effect";
 import { applyProfileCommit } from "../src/http";
-import * as SessionRepo from "../src/SessionRepo";
+import * as SessionRepo from "../src/sessions/SessionRepo";
 import { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
 import { SteamLoginSeedsTest } from "./seedKey";
 

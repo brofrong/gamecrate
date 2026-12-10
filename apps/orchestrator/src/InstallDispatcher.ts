@@ -17,8 +17,8 @@ import { EpicTokens, exchangeCodeWithin } from "./epic/EpicTokens";
 import * as InstallRepo from "./InstallRepo";
 import { AGENT_TIMEOUT_MS } from "./lifecycle";
 import { logFailure } from "./logFailure";
-import * as SessionRepo from "./SessionRepo";
-import { RECONCILE_GRACE_MS } from "./SessionRunner";
+import * as SessionRepo from "./sessions/SessionRepo";
+import { RECONCILE_GRACE_MS } from "./sessions/SessionRunner";
 import { SteamLoginSeeds } from "./steamLogin/SteamLoginSeeds";
 
 /** Период диспетчера установок. */

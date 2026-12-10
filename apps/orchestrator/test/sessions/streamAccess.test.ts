@@ -4,7 +4,7 @@
 // StreamAccessListener) — в runner.test.ts поверх SessionRepo/AgentHub.
 import { describe, expect, it } from "bun:test";
 import { Redacted } from "effect";
-import { accessTable } from "../src/StreamAccess";
+import { accessTable } from "../../src/sessions/StreamAccess";
 
 describe("accessTable", () => {
   it("только владелец — controller, slot 1, mkControl true, kbControl true", () => {

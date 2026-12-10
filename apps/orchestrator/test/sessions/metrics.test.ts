@@ -7,10 +7,10 @@ import {
 } from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import type { AgentHubEvent } from "../src/agents/AgentHub";
-import * as MetricsRepo from "../src/MetricsRepo";
-import { SessionRunner } from "../src/SessionRunner";
-import { connectWorker, insertSession, like, run, seedUsers } from "./support";
+import type { AgentHubEvent } from "../../src/agents/AgentHub";
+import * as MetricsRepo from "../../src/sessions/MetricsRepo";
+import { SessionRunner } from "../../src/sessions/SessionRunner";
+import { connectWorker, insertSession, like, run, seedUsers } from "../support";
 
 const GiB = 1024 ** 3;
 

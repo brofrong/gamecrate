@@ -18,7 +18,7 @@ import {
   Redacted,
   Schedule,
 } from "effect";
-import { AgentHub } from "./agents/AgentHub";
+import { AgentHub } from "../agents/AgentHub";
 import * as SessionRepo from "./SessionRepo";
 
 /** Канал `pg_notify`, которым триггер на `sessions` сообщает о смене `access_version`. */

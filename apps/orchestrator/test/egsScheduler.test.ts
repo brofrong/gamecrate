@@ -31,7 +31,7 @@ import { EpicTokenError, EpicTokens } from "../src/epic/EpicTokens";
 import { InstallDispatcher } from "../src/InstallDispatcher";
 import * as InstallRepo from "../src/InstallRepo";
 import * as Scheduler from "../src/Scheduler";
-import { SessionRunner } from "../src/SessionRunner";
+import { SessionRunner } from "../src/sessions/SessionRunner";
 import { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
 import { SteamLoginSeedsTest } from "./seedKey";
 import {

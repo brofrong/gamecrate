@@ -54,7 +54,7 @@ import {
   type LifecycleEvent,
   type Snapshot,
   decide,
-} from "./lifecycle";
+} from "../lifecycle";
 
 export type SessionRow = typeof sessions.$inferSelect;
 

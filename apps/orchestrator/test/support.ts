@@ -48,7 +48,7 @@ import {
 } from "../src/cloud/Selectel";
 import { OrchestratorConfig } from "../src/config";
 import { EpicTokens } from "../src/epic/EpicTokens";
-import { SessionRunner, type SessionRunnerOptions } from "../src/SessionRunner";
+import { SessionRunner, type SessionRunnerOptions } from "../src/sessions/SessionRunner";
 import type { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
 import { SteamLoginSeedsTest, testSeedKey } from "./seedKey";
 
