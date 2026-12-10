@@ -1,6 +1,4 @@
-// Круглый аватар пользователя для полоски и нижней панели `/app`: фото из профиля
-// (Google/Yandex/Pocket ID), без фото — первая буква имени на фирменном градиенте.
-// Декоративный: подпись даёт ссылка-родитель («Профиль»), `alt` пустой.
+// Декоративный: подпись даёт ссылка-родитель («Профиль»), поэтому `alt` пустой.
 import type { CurrentUserShape } from "@cg/rpc";
 import { avatarInitial } from "@/shared/lib/accountDisplay";
 import { cn } from "@/shared/lib/utils";
@@ -10,7 +8,6 @@ export function UserAvatar({
   className,
 }: {
   user: Pick<CurrentUserShape, "name" | "email" | "image">;
-  /** Размер и прочее — от места: `size-10` в полоске, `size-6` во вкладке. */
   className?: string;
 }) {
   if (user.image !== null && user.image !== "") {

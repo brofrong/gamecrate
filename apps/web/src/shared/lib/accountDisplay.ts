@@ -1,6 +1,5 @@
-// Отображаемое имя и буква для аватара без фото: шапка и блок «Аккаунт» в профиле
-// используют один и тот же фолбэк — пустое имя (код на почту до смокового фикса
-// не спрашивал имя) не должно превращаться в пустой кружок/подпись.
+// Имя бывает пустым (вход кодом на почту раньше не спрашивал имя), а пустой кружок или подпись
+// недопустимы — отсюда общий фолбэк для шапки и профиля.
 import type { CurrentUserShape } from "@cg/rpc";
 
 type NameAndEmail = Pick<CurrentUserShape, "name" | "email">;
@@ -13,6 +12,5 @@ export const displayName = (user: NameAndEmail): string => {
   return local && local.length > 0 ? local : "?";
 };
 
-/** Первая буква `displayName` в верхнем регистре — для круглого аватара без фото. */
 export const avatarInitial = (user: NameAndEmail): string =>
   displayName(user).slice(0, 1).toUpperCase();

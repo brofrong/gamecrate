@@ -1,6 +1,3 @@
-// Сцена «сборка куба» для левой половины страницы входа: 27 изометрических кубиков
-// слетаются к своим местам по мере заполнения формы (почта → код → готово), наведение
-// на способ входа подсвечивает их цветом провайдера, а успешный вход зажигает куб.
 import { useRef, useState } from "react";
 import { readBrandPalette } from "@/shared/lib/brandColors";
 import {
@@ -27,7 +24,6 @@ const EDGE_WIDE = 34;
 const EDGE_NARROW = 24;
 const WIDE_BREAKPOINT = 900;
 
-/** Изометрический кубик: верх и две затемнённые боковые грани, тонкая белая рамка. */
 const drawCube = (
   ctx: CanvasRenderingContext2D,
   x: number,

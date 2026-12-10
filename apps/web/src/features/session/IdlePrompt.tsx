@@ -1,11 +1,10 @@
-// Предупреждение о простое поверх стрима: «Вы ещё здесь?», обратный отсчёт до idleDeadline.
 import { useEffect, useState } from "react";
 import { Button } from "@/shared/ui/button";
 
-/** Как часто обновлять отсчёт (чаще секунды — чтобы цифра не «залипала» на границе). */
+/** Чаще секунды, чтобы цифра не «залипала» на границе. */
 const TICK_MS = 250;
 
-/** Оставшееся время «m:ss» (округление вверх: «0:00» — только когда срок вышел). */
+/** Округление вверх: «0:00» — только когда срок вышел. */
 export function formatCountdown(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
   const minutes = Math.floor(total / 60);
@@ -21,7 +20,6 @@ export function IdlePrompt({
   /** ISO 8601 автозакрытия сессии. */
   deadline: string;
   onHere: () => void;
-  /** Часы (подменяются в тестах). */
   now?: () => number;
 }) {
   const deadlineMs = Date.parse(deadline);

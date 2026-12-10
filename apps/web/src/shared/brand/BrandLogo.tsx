@@ -1,4 +1,3 @@
-// Логотип текущей витрины: GameCrate рисует анимированный знак, партнёр — свой.
 import type * as React from "react";
 import { useBrand } from "@/brands";
 

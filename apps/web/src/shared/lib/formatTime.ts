@@ -1,4 +1,3 @@
-
 const MONTHS_SHORT = [
   "янв",
   "фев",
