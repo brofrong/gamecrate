@@ -48,7 +48,7 @@ import {
   type Section,
   toSearch,
 } from "@/lib/libraryFilters";
-import { usePlaySession } from "@/lib/usePlaySession";
+import { usePlaySession } from "@/features/session";
 import { usePolling } from "@/shared/lib/usePolling";
 import { useStalled } from "@/shared/lib/useStalled";
 import { epicStatusAtom } from "@/features/account/rpc";

@@ -17,10 +17,14 @@ import { AsyncResult } from "effect/reactivity";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBrand } from "@/brands";
 import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
-import { StreamFrame } from "@/components/Player";
+import {
+  StreamFrame,
+  focusStream,
+  useIsFullscreen,
+  type InputActivity,
+  useInputActivity,
+} from "@/features/session";
 import { Button } from "@/shared/ui/button";
-import { focusStream, useIsFullscreen } from "@/lib/fullscreen";
-import { type InputActivity, useInputActivity } from "@/lib/inputActivity";
 import { resultErrorTag } from "@/shared/rpc";
 import { guestHeartbeatAtom, guestWatchAtom } from "./GuestApi";
 

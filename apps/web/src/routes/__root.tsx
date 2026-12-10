@@ -1,6 +1,6 @@
 // Корневой маршрут: страница + тосты.
 import { createRootRoute, Link, Outlet } from "@tanstack/react-router";
-import { QueueWatcher } from "@/components/QueueWatcher";
+import { QueueWatcher } from "@/features/session";
 import { Button } from "@/shared/ui/button";
 import { Toaster } from "@/shared/ui/sonner";
 import { homePath } from "@/shared/lib/desktop";

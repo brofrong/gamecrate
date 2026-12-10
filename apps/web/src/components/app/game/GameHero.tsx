@@ -7,7 +7,7 @@ import { Download, LoaderCircle, Play } from "lucide-react";
 import { useState } from "react";
 import { headerUrl } from "@/components/app/GameCover";
 import { Button } from "@/shared/ui/button";
-import { type CardAction, playLabel } from "@/lib/cardAction";
+import { type CardAction, playLabel } from "@/features/session";
 import {
   formatHoursShort,
   formatMinutes,

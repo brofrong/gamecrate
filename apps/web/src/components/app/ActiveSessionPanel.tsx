@@ -13,7 +13,7 @@ import { Gamepad2, Loader2 } from "lucide-react";
 import { GameCover, headerUrl } from "@/components/app/GameCover";
 import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { Button } from "@/shared/ui/button";
-import { gameInstallPercent } from "@/lib/loadingSteps";
+import { gameInstallPercent } from "@/features/session";
 
 /** Русская подпись состояния сессии (спека §4.4). */
 function stateLabel(session: SessionView): string {

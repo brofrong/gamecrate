@@ -27,7 +27,7 @@ import {
 import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import * as selkiesBridge from "../src/lib/selkiesBridge";
+import * as selkiesBridge from "../src/features/session/selkiesBridge";
 import { mockRpc } from "./moduleStubs";
 
 const code = "k3f9qa";

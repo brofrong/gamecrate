@@ -9,8 +9,7 @@ import { createRoute, useNavigate } from "@tanstack/react-router";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
-import { LoadingScreen } from "@/components/LoadingScreen";
-import { reportStartError } from "@/lib/usePlaySession";
+import { LoadingScreen, reportStartError } from "@/features/session";
 import { authGuard } from "@/features/auth";
 import { gameAtom } from "@/features/library/rpc";
 import {

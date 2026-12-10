@@ -62,7 +62,7 @@ mockRpc(() => ({
 const { useShare } = await import("../../../src/features/share/useShare");
 const { SharePanel } = await import("../../../src/features/share/SharePanel");
 const { InputTakenBar } =
-  await import("../../../src/components/session/InputTakenBar");
+  await import("../../../src/features/session/InputTakenBar");
 
 const guest = (
   patch: Partial<ShareGuestRow> & { id: string; name: string },

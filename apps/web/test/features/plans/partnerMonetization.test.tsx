@@ -16,9 +16,9 @@ const { BrandProvider, WEB_BRANDS } = await import("../../../src/brands");
 const { LandingPage } = await import("../../../src/components/landing/LandingPage");
 const { LandingNav } = await import("../../../src/components/landing/LandingNav");
 const { PlanPanel } = await import("../../../src/features/plans/PlanPanel");
-const { LimitWarning } = await import("../../../src/components/session/LimitWarning");
+const { LimitWarning } = await import("../../../src/features/session/LimitWarning");
 const { showHigherTariffHint } = await import("../../../src/features/plans/planFormat");
-const { reportStartError } = await import("../../../src/lib/usePlaySession");
+const { reportStartError } = await import("../../../src/features/session/usePlaySession");
 const { toast } = await import("sonner");
 
 type Brand = (typeof WEB_BRANDS)[keyof typeof WEB_BRANDS];

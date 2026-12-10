@@ -4,7 +4,7 @@
 import type { SessionView } from "@cg/rpc";
 import { Download } from "lucide-react";
 import { Panel, PanelHeader } from "@/shared/shell/Panel";
-import { gameInstallPercent } from "@/lib/loadingSteps";
+import { gameInstallPercent } from "@/features/session";
 
 export function InstallsPanel({ session }: { session: SessionView }) {
   if (session.state !== "installing") return null;

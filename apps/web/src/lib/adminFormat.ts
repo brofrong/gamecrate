@@ -11,7 +11,7 @@ import type {
   WorkerHardware,
   WorkerStats,
 } from "@cg/rpc";
-import { installSteps, launchSteps } from "@/lib/loadingSteps";
+import { installSteps, launchSteps } from "@/features/session";
 
 type Disk = WorkerHardware["disks"][number];
 type Purposes = WorkerStats["filesystems"][number]["purposes"];

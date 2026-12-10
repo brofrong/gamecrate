@@ -9,18 +9,20 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useBrand } from "@/brands";
 import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
-import { Player } from "@/components/Player";
+import {
+  Player,
+  SessionMissing,
+  useDesktopGameStatus,
+  useInputActivity,
+  reportStartError,
+  useStreamSettings,
+} from "@/features/session";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
-import { SessionMissing } from "@/components/SessionStatus";
 import { useShare } from "@/features/share";
 import { Button } from "@/shared/ui/button";
 import { homePath } from "@/shared/lib/desktop";
-import { useDesktopGameStatus } from "@/lib/desktopStatus";
-import { useInputActivity } from "@/lib/inputActivity";
 import { showHigherTariffHint } from "@/features/plans";
-import { reportStartError } from "@/lib/usePlaySession";
 import { useStalled } from "@/shared/lib/useStalled";
-import { useStreamSettings } from "@/lib/useStreamSettings";
 import { authGuard, isUnauthorized } from "@/features/auth";
 import { accountPlanAtom } from "@/features/plans/rpc";
 import {
