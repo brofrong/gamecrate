@@ -19,7 +19,7 @@ import * as SteamLoginRepo from "./SteamLoginRepo";
  * дольше этого без обновления — оркестратор перестал её вести (упал,
  * перезапустился без `failStale`, потерял сетевой доступ): таймаут его
  * собственной попытки — `QR_LOGIN_TIMEOUT = 5 min`
- * (`apps/orchestrator/src/SteamLoginRunner.ts`), здесь — тот же срок с
+ * (`apps/orchestrator/src/steamLogin/SteamLoginRunner.ts`), здесь — тот же срок с
  * запасом. В обоих случаях строку в БД не трогаем (её доведёт оркестратор
  * при следующем старте через `failStale`) — только перестаём показывать
  * вечное ожидание на сайте.

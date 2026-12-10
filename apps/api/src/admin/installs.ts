@@ -36,7 +36,7 @@ const installColumns = {
   createdAt: installJobs.createdAt,
   updatedAt: installJobs.updatedAt,
   // Сессии, ждущие эту задачу (`installing` с этим `installJobId`), как
-  // `waitersOf` в `apps/orchestrator/src/InstallRepo.ts`.
+  // `waitersOf` в `apps/orchestrator/src/installs/InstallRepo.ts`.
   waitingSessions: sql<number>`(select count(*)::int from ${sessions} where ${sessions.installJobId} = ${installJobs.id} and ${sessions.state} = 'installing')`,
 };
 
