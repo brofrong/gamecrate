@@ -1,6 +1,13 @@
 // Статус облачной версии игры (установка хотя бы на одном игровом сервере), облачный
 // профиль Steam (MVP-3) и время последней сессии — для `library.list`.
-import { Db, gamestoreApps, installJobs, profiles, sessions } from "@cg/db";
+import {
+  Db,
+  gamestoreApps,
+  installJobs,
+  isActiveInstallJob,
+  profiles,
+  sessions,
+} from "@cg/db";
 import { type CloudStatus, isOwnAppId } from "@cg/rpc";
 import { and, eq, inArray, max, ne } from "drizzle-orm";
 import { Effect } from "effect";
@@ -53,7 +60,7 @@ export const cloudStatuses = (
       .where(
         and(
           inArray(installJobs.appId, ids),
-          inArray(installJobs.state, ["queued", "running"]),
+          isActiveInstallJob,
         ),
       );
     for (const row of active)

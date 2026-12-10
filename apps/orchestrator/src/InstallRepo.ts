@@ -10,13 +10,14 @@
 // а общая строка задачи сериализует присоединение и итог: сессия не
 // присоединится к задаче, которую в это же время завершают.
 import {
+  activeInstallStates,
   Db,
   gamestoreApps,
-  type InstallJobState,
   installJobs,
   installStageMarks,
   installStages,
   type InstallStage,
+  isActiveInstallJob,
   sessions,
   user,
   workers,
@@ -49,11 +50,6 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import type { LifecycleEvent } from "./lifecycle";
 import * as SessionRepo from "./SessionRepo";
-
-const activeStates: InstallJobState[] = ["queued", "running"];
-
-/** Условие «задача активна» (`queued`/`running`). */
-const isActiveJob = inArray(installJobs.state, activeStates);
 
 /**
  * Серверы, на которых игра `appId` стоит и не удаляется (`deleting_at is
@@ -158,7 +154,7 @@ export const lockActiveJob = (
         and(
           eq(installJobs.appId, appId),
           inArray(installJobs.workerId, [...workerIds]),
-          isActiveJob,
+          isActiveInstallJob,
         ),
       )
       .orderBy(asc(installJobs.createdAt))
@@ -430,7 +426,7 @@ const lockJob = (jobId: string, workerId?: string) =>
       .from(installJobs)
       .where(eq(installJobs.id, jobId))
       .for("update");
-    if (job === undefined || !activeStates.includes(job.state))
+    if (job === undefined || !activeInstallStates.includes(job.state))
       return undefined;
     if (workerId !== undefined && job.workerId !== workerId) return undefined;
     return job;
@@ -645,7 +641,7 @@ export const cancelRequestedJobs = () =>
         workerId: installJobs.workerId,
       })
       .from(installJobs)
-      .where(and(isActiveJob, isNotNull(installJobs.cancelRequestedAt)))
+      .where(and(isActiveInstallJob, isNotNull(installJobs.cancelRequestedAt)))
       .orderBy(asc(installJobs.createdAt));
     return rows.flatMap(({ id, state, workerId }) =>
       state === "queued" || state === "running"
@@ -663,7 +659,7 @@ export const abandonedJobs = () =>
       .from(installJobs)
       .where(
         and(
-          isActiveJob,
+          isActiveInstallJob,
           notExists(
             db
               .select({ id: sessions.id })

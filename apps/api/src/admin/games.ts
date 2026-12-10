@@ -13,6 +13,7 @@ import {
   gamestoreApps,
   hasPackage,
   installJobs,
+  isActiveInstallJob,
   ownGames,
   sessions,
   workers,
@@ -32,14 +33,12 @@ import {
   asc,
   desc,
   eq,
-  inArray,
   or,
   sql,
 } from "drizzle-orm";
 import { Effect } from "effect";
 import { OwnGameCatalog } from "../library/OwnGameCatalog";
 import { holdsSlot, isActive } from "../session/SessionRepo";
-import { activeInstallStates } from "./installs";
 
 /**
  * Сессии игры `appId`, дошедшие до размещения на воркере (`worker_id is not
@@ -380,7 +379,7 @@ export const deleteGame = (
             and(
               eq(installJobs.appId, appId),
               eq(installJobs.workerId, workerId),
-              inArray(installJobs.state, activeInstallStates),
+              isActiveInstallJob,
             ),
           )
           .limit(1);

@@ -5,9 +5,11 @@ import {
   Db,
   gameAvailable,
   games,
+  holdsSlot,
   type InstallStage as DbInstallStage,
   installJobs,
   installStageMarks,
+  isActive,
   loadBalance,
   ownGameOf,
   playSegments,
@@ -16,6 +18,7 @@ import {
   type SessionState as DbSessionState,
   sessionStageMarks,
   sessions,
+  terminalStates,
   user,
   userGames,
 } from "@cg/db";
@@ -36,11 +39,8 @@ import {
   asc,
   eq,
   inArray,
-  isNotNull,
-  isNull,
   max,
   ne,
-  notInArray,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -56,27 +56,9 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
 const statesMatch: Same<SessionState, DbSessionState> = true;
 void statesMatch;
 
-/** Терминальные состояния сессии (см. `isTerminalSessionState` в `@cg/rpc`). */
-export const terminalStates: Array<DbSessionState> = ["ended", "failed"];
-
-/**
- * Условие «сессия активна» (не `ended`/`failed`) — единственное определение,
- * переиспользуется в `apps/api/src/admin/{sessions,workers}.ts` (своя копия
- * этого условия там не нужна).
- */
-export const isActive = notInArray(sessions.state, terminalStates);
-
-/**
- * Условие «слот воркера удерживается» — своя копия того же условия, что и в
- * `apps/orchestrator/src/SessionRepo.ts` (`holdsSlot`): строка может быть уже
- * `ended`/`failed`, но контейнер на GPU воркера ещё не погашен (агент не
- * прислал `Stopped`/`Failed`). Используется в `admin/games.ts`, чтобы не
- * удалять игру, пока её контейнер ещё жив.
- */
-export const holdsSlot = and(
-  isNotNull(sessions.slot),
-  isNull(sessions.slotReleasedAt),
-);
+// Условия живут в `@cg/db` (общие с оркестратором); отсюда их импортируют
+// админка и ссылки на сессию.
+export { holdsSlot, isActive, terminalStates };
 
 /** Строка сессии вместе с названием игры и байтами её задачи установки (если есть). */
 const sessionWithGame = {

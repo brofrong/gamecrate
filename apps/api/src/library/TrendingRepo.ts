@@ -1,6 +1,6 @@
 // Блок «В тренде» на главной /app: сейчас играют и за неделю — по числу
 // сессий (now) и разных пользователей (week) на игру.
-import { Db, games, loadEgsSettings, sessions } from "@cg/db";
+import { Db, games, isActive, loadEgsSettings, sessions } from "@cg/db";
 import { isEgsAppId, type TrendingEntry, type TrendingView } from "@cg/rpc";
 import {
   and,
@@ -11,7 +11,6 @@ import {
   eq,
   gte,
   ne,
-  notInArray,
 } from "drizzle-orm";
 import { Effect } from "effect";
 import * as CloudRepo from "./CloudRepo";
@@ -81,7 +80,7 @@ export const trending = (
         .innerJoin(games, eq(sessions.appId, games.appId))
         .where(
           and(
-            notInArray(sessions.state, ["ended", "failed"]),
+            isActive,
             OwnGamesRepo.shownToPlayers(sessions.appId, egsSettings.enabled),
           ),
         )
