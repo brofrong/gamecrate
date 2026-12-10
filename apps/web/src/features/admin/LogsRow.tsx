@@ -1,6 +1,4 @@
-// Строка списка вкладки «Логи» (`LogsTab.tsx`): время с секундами, уровень цветом,
-// источник (+ `stream`), короткие метки связанных объектов, текст; `fields` (если есть)
-// раскрываются по клику на строку. Отдельный файл — чтобы `LogsTab.tsx` не разрастался.
+// Строка вкладки «Логи»; `fields` (если есть) раскрываются по клику на строку.
 import type { AdminLogLine, LogLevelName } from "@cg/rpc";
 import * as React from "react";
 import { cn } from "@/shared/lib/utils";

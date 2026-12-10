@@ -1,6 +1,3 @@
-// Подписи админки (`/admin`, вкладки «Воркеры», «Сессии» и «Установки»): объёмы,
-// «сколько назад», длительности, диски, назначения ФС, роли воркера, этап сессии и
-// этап/прогресс установки. Чистая логика, без React и без обращений к сети.
 import type {
   AdminInstall,
   AgentRoles,
@@ -90,10 +87,7 @@ const moscowTimeFormatter = new Intl.DateTimeFormat("ru-RU", {
   minute: "2-digit",
 });
 
-/**
- * «14:30» по московскому времени (блок «Облако Selectel»: пауза создания, истечение
- * токена) — как `formatPlanDate` в `planFormat.ts`, но часы и минуты вместо дня и месяца.
- */
+/** «14:30» по московскому времени, как `formatPlanDate` в `features/plans/planFormat.ts`. */
 export function formatMoscowTime(iso: string): string {
   return moscowTimeFormatter.format(new Date(iso));
 }
@@ -163,11 +157,8 @@ const launchLabel = (stage: SessionStage | null) =>
   launchSteps.find(([key]) => key === stage)?.[1];
 
 /**
- * Столбец «Этап»: пока игра запускается — этап как на экране загрузки («Запускаем
- * Steam», «Загружаем игру»), дальше — состояние сессии по-русски. `steamDialog` —
- * заголовок открытого окна Steam внутри сессии (`AdminSession.steamDialog`,
- * спека 2026-12-09-steam-dialogs) — добавляется суффиксом «· окно Steam: …»,
- * когда есть.
+ * Пока игра запускается — этап как на экране загрузки, дальше — состояние сессии.
+ * `steamDialog` — заголовок открытого окна Steam в сессии, добавляется суффиксом «· окно Steam: …».
  */
 export function sessionStageLabel(
   state: SessionState,
@@ -199,11 +190,7 @@ export function sessionStageLabel(
   return steamDialog ? `${base} · окно Steam: ${steamDialog}` : base;
 }
 
-/**
- * Столбец «Этап» вкладки «Установки»: `queued` — «В очереди», иначе подпись этапа
- * установки с экрана загрузки («Готовим установщик», «Скачиваем игру»…); этап ещё
- * не пришёл от агента — «—».
- */
+/** `queued` — «В очереди», иначе подпись этапа с экрана загрузки; этап ещё не пришёл от агента — «—». */
 export function installStageLabel(
   state: AdminInstall["state"],
   stage: InstallStage | null,

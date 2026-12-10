@@ -1,7 +1,5 @@
-// Предложение требований игры и подсказки о падениях (вкладка «Игры» → игра,
-// спека §5.2, Global Constraints): чистая логика без сети — панель вызывает
-// её на данных `admin.games.requirements`. Пороги — константы (5 мин уже
-// применены на сервере, здесь ≥ 3 сессии, запас 20%, порог падений 30%).
+// Чистая логика на данных `admin.games.requirements`. Отсев коротких сессий (меньше 5 мин)
+// уже сделан на сервере.
 import type { AdminGameMetricsRow, Requirements } from "@cg/rpc";
 
 const GiB = 1024 ** 3;
@@ -9,7 +7,7 @@ const GiB = 1024 ** 3;
 /** Нужно хотя бы столько долгих сессий, чтобы считать p95 показательным. */
 export const MIN_SESSIONS_FOR_SUGGESTION = 3;
 
-/** Запас сверх p95 пиковых значений («Предложение», спека §5.2). */
+/** Запас сверх p95 пиковых значений. */
 export const SUGGESTION_FACTOR = 1.2;
 
 /** Доля `crash` на модели GPU, с которой показывается подсказка. */
@@ -23,11 +21,9 @@ const roundUpTo = (bytes: number, stepBytes: number) =>
   Math.ceil(bytes / stepBytes) * stepBytes;
 
 /**
- * Требования по сумме всех сессий игры (`overall` из `admin.games.requirements`):
- * p95 пиковых значений × `SUGGESTION_FACTOR`, VRAM вверх до 0,5 GiB, RAM — до
- * 1 GiB, потоки CPU — до целого. Меньше `MIN_SESSIONS_FOR_SUGGESTION` долгих
- * сессий или хоть один p95 неизвестен (замер не удался ни на одной сессии) —
- * `null` (нечего предлагать).
+ * По сумме всех сессий игры: p95 пиков × `SUGGESTION_FACTOR`, VRAM вверх до 0,5 GiB,
+ * RAM — до 1 GiB, потоки CPU — до целого. `null` — мало долгих сессий или хоть один p95
+ * неизвестен (замер не удался ни на одной сессии).
  */
 export function suggestRequirements(overall: {
   readonly sessions: number;
@@ -58,11 +54,8 @@ export type CrashHint = {
 };
 
 /**
- * Модели GPU, где игра падает часто (спека §5.2): хотя бы
- * `MIN_SESSIONS_FOR_SUGGESTION` сессий и доля `crash` не меньше
- * `CRASH_HINT_THRESHOLD`. `suggestVramBytes` — видеопамять этой карты на
- * слот плюс `CRASH_HINT_VRAM_STEP_BYTES`; строка без известного железа
- * (`perSlotVramBytes: null`) не попадает в список — нечем предложить.
+ * Модели GPU, где игра падает часто. Строка без известного железа (`perSlotVramBytes:
+ * null`) в список не попадает: предложить нечего.
  */
 export function crashHints(
   rows: ReadonlyArray<AdminGameMetricsRow>,

@@ -1,6 +1,3 @@
-// Вкладка «Сессии»: «Сейчас идут» — все живые сессии со всех воркеров (колонки как у
-// карточки воркера плюс «Воркер» и «Остановить»); «История за 7 дней» — завершённые и
-// упавшие сессии с переключателем «Только сбои»; у `failed` — причина красным бейджем.
 import type { AdminSession } from "@cg/rpc";
 import * as React from "react";
 import { AdminSessionsTable } from "@/features/admin/AdminSessionsTable";
@@ -80,10 +77,9 @@ export function SessionsTab({
 }: {
   onStop: (sessionId: string) => void;
 }) {
-  // «Сейчас идут» всегда без фильтра; «История» — с тем, что выбрал тумблер (при
-  // `false` это тот же запрос/атом, что у «Сейчас идут» — `Atom.family` отдаёт один и
-  // тот же объект на одинаковый аргумент). Опрашиваем его только одним интервалом —
-  // опрос второго `usePolledValue` ниже на этот же атом выключен, иначе шёл бы вдвое чаще.
+  // При `failedOnly = false` история — тот же атом, что «Сейчас идут» (`Atom.family`
+  // отдаёт один объект на одинаковый аргумент): второй опрос на него выключен, иначе
+  // запросы шли бы вдвое чаще.
   const [failedOnly, setFailedOnly] = React.useState(false);
 
   const activeAtom = adminSessionsAtom(false);

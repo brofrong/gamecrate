@@ -1,5 +1,4 @@
-// Вкладка «Серверы»: классы, регионы, облако, карточки серверов по регионам и
-// «Последние сбои». Остановку сессии подтверждает оболочка админки (`onStop`).
+// Остановку сессии подтверждает `routes/admin.tsx` (`onStop`).
 import type { AdminRegion, AdminWorker } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
@@ -55,10 +54,9 @@ function ListSkeleton() {
 }
 
 /**
- * Серверы по регионам (спека §7): группы в порядке `position`, «Без региона» —
- * последняя (в т. ч. если `regionId` указывает на уже удалённый регион — по id
- * которого региона уже нет в списке, сервер всё равно должен быть виден).
- * Регион без серверов — в список групп не попадает (ему всё равно нечего показать).
+ * Группы в порядке `position`, «Без региона» — последняя. Туда же идёт сервер, чей
+ * `regionId` указывает на уже удалённый регион: он всё равно должен быть виден.
+ * Регион без серверов в группы не попадает.
  */
 function groupWorkersByRegion(
   workers: ReadonlyArray<AdminWorker>,
@@ -134,8 +132,7 @@ export function WorkersTab({
   const failures = usePolledValue(failuresAtom);
   const classesResult = usePolledValue(adminClassesAtom);
   const regionsResult = usePolledValue(adminRegionsAtom);
-  // Выбор класса/региона в карточке воркера нужен сразу — пока список не
-  // пришёл (или упал), показываем пустой (карточка покажет текущее значение всё равно).
+  // Пока список не пришёл (или упал) — пустой: карточка всё равно покажет текущее значение.
   const classes = AsyncResult.isSuccess(classesResult)
     ? classesResult.value
     : [];

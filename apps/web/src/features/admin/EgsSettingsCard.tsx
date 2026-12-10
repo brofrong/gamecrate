@@ -1,10 +1,6 @@
-// Карточка «Epic Games Store» на вкладке «Настройки» (Task 15, план «Epic Games
-// Store»): переключатель «Включён» закрывает/открывает каталог EGS целиком —
-// выключение не трогает уже привязанные аккаунты игроков (`admin.egs.update`,
-// `AdminGames.egs`/`epic.*` продолжают работать для тех, кто уже вошёл), оно
-// только прячет каталог и запрещает новую привязку. Строка о риске — тот же
-// неофициальный путь входа Epic, что у `EpicLogin.tsx` (device code через
-// Heroic/Legendary).
+// Выключение EGS только прячет каталог и запрещает новую привязку: у уже вошедших
+// игроков `epic.*` продолжают работать. Риск — неофициальный вход Epic (device code
+// через Heroic/Legendary), как в `features/account/EpicLogin.tsx`.
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";

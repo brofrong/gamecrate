@@ -1,7 +1,3 @@
-// Вкладка «Установки» (`/admin?tab=installs`, Task 5): «Сейчас» — активные задачи установки
-// (этап, прогресс закачки, сколько сессий ждёт) и «Отменить» с подтверждением —
-// `cancelRequested` вместо кнопки показывает бейдж «Отменяется…»; «За 7 дней» — итог
-// («Готово» / причина красным бейджем, как у `HistoryStatus` в `SessionsTab`).
 import type { AdminInstall } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";

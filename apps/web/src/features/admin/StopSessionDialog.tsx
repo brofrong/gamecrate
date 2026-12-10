@@ -1,5 +1,4 @@
-// Подтверждение «Остановить» для сессии. Открывает его оболочка админки:
-// диалог общий для вкладок «Серверы» и «Сессии».
+// Диалог общий для вкладок «Серверы» и «Сессии», поэтому его держит `routes/admin.tsx`.
 import { useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
 import { toast } from "sonner";

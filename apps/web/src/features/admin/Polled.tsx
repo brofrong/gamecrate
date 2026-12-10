@@ -1,5 +1,3 @@
-// Общий хелпер вкладок админки (`routes/admin.tsx`, `SessionsTab.tsx`): отрисовка
-// опрашиваемого запроса (`usePolling`) без мигания при очередном неудачном опросе.
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import type * as React from "react";

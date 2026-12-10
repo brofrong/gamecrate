@@ -1,11 +1,6 @@
-// Диалог «Тариф пользователя» (карточка в «Пользователях», спека §2/§3/§8): текущий
-// тариф и остаток, «Выдать тариф» (тариф + необязательная дата окончания), «Снять
-// тариф», «Начислить часы» (целые часы и комментарий; RPC `admin.users.addMinutes`
-// берёт минуты — отправляем часы × 60, спека говорит о часах) и история
-// выдач/начислений. Формы очищаются после успешной отправки — повторное нажатие не
-// начислит второй раз. Монтируется только когда выбран
-// пользователь (`UsersTab`), как `GameRequirementsPanel` для раскрытой строки —
-// не держит подписку на `admin.users.plan` впустую.
+// Формы очищаются после успешной отправки, чтобы повторное нажатие не начислило второй раз.
+// Монтируется только для выбранного пользователя (`UsersTab`): подписка на
+// `admin.users.plan` не держится впустую.
 import type { AdminUserPlan } from "@cg/rpc";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Exit } from "effect";
@@ -68,12 +63,8 @@ function CurrentPlan({ plan }: { plan: AdminUserPlan }) {
 }
 
 /**
- * `"YYYY-MM-DD"` (значение `<input type="date">`) → ISO конец этого дня по местному
- * времени: дата окончания выдачи включительна (ревью Task 9, round 1, Finding 2) —
- * «до 31 декабря» значит «до конца 31 декабря», а не до полуночи UTC этой даты
- * (`new Date(endsAt)` на api парсит без времени как UTC-полночь — выбор «сегодня»
- * тогда всегда попадал в прошлое и падал в `"badEnd"`). `formatShortDate` в `CurrentPlan`
- * всё равно покажет выбранный день, время суток там не отображается.
+ * `"YYYY-MM-DD"` → ISO конец этого дня по местному времени: дата окончания включительна.
+ * Голую дату api парсит как UTC-полночь, и «сегодня» всегда падало бы в `"badEnd"`.
  */
 function endOfLocalDay(dateStr: string): string {
   const [year, month, day] = dateStr.split("-").map(Number);
@@ -171,7 +162,6 @@ function AddMinutesForm({
       className="flex flex-wrap items-end gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        // Целое число больше нуля — та же проверка, что у часов в `TariffsTab`.
         const value = Number(hours);
         if (!Number.isInteger(value) || value <= 0) return;
         void onSubmit(value * 60, comment.trim()).then((ok) => {

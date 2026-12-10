@@ -1,6 +1,4 @@
-// Блок «Классы» на вкладке «Воркеры» (спека §5.1): список по силе (сильнейший
-// сверху), добавить, переименовать, поднять/опустить, удалить (сервер отказывает,
-// если у класса есть воркеры — `"inUse"`).
+// Классы по силе, сильнейший сверху. Удалить класс с воркерами сервер не даёт (`"inUse"`).
 import type { AdminWorkerClass } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
@@ -27,7 +25,6 @@ import {
 const inputClass =
   "h-8 rounded-md border bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";
 
-/** Текст тоста по ответу `create`/`rename`. */
 function createRenameToast(
   result: "ok" | "duplicate" | "notFound",
   okMessage: string,
@@ -161,8 +158,8 @@ export function ClassesCard() {
   const classes = usePolledValue(adminClassesAtom);
 
   const [editingId, setEditingId] = React.useState<string | null>(null);
-  // Меняет key формы добавления после успеха — ремоунт очищает поле ввода
-  // (NameForm держит значение в несвязанном состоянии, initial — только при монтировании).
+  // Смена key после успеха ремоунтит форму и очищает поле: NameForm берёт `initial`
+  // только при монтировании.
   const [addKey, setAddKey] = React.useState(0);
 
   const create = useAtomSet(adminCreateClassAtom, { mode: "promiseExit" });
