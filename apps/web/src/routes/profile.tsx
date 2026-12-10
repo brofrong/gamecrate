@@ -14,7 +14,7 @@ import {
   authGuard,
 } from "@/features/auth";
 import { pageProviders } from "@/brands";
-import { DownloadLink } from "@/components/DownloadLink";
+import { DownloadLink } from "@/features/download";
 import { AccountSummary } from "@/components/profile/AccountSummary";
 import { EmailSection } from "@/components/profile/EmailSection";
 import {

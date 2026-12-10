@@ -5,8 +5,13 @@
 import { createRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Logo } from "@/shared/brand/Logo";
-import { type DesktopOs, detectOs } from "@/lib/detectOs";
-import { formatSize, parseRelease, type Release } from "@/lib/desktopRelease";
+import {
+  type DesktopOs,
+  detectOs,
+  formatSize,
+  parseRelease,
+  type Release,
+} from "@/features/download";
 import { homePath } from "@/shared/lib/desktop";
 import { rootRoute } from "./__root";
 

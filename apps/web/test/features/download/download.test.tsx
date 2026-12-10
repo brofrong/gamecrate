@@ -4,15 +4,18 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
-import { DownloadLink } from "../src/components/DownloadLink";
-import { LandingFooter } from "../src/components/landing/LandingFooter";
+import { DownloadLink } from "../../../src/features/download/DownloadLink";
+import { LandingFooter } from "../../../src/components/landing/LandingFooter";
 import {
   DownloadContent,
   DownloadPage,
-} from "../src/routes/download";
-import { detectOs } from "../src/lib/detectOs";
-import { parseRelease, type Release } from "../src/lib/desktopRelease";
-import { testRouter } from "./router";
+} from "../../../src/routes/download";
+import { detectOs } from "../../../src/features/download/detectOs";
+import {
+  parseRelease,
+  type Release,
+} from "../../../src/features/download/desktopRelease";
+import { testRouter } from "../../router";
 
 const ua = {
   windows:
