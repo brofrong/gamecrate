@@ -5,7 +5,8 @@ import { logLevels, logSources } from "./literals";
 
 /**
  * `agent` — `Effect.log*` агента; `steam` — файлы Steam (`content_log`, `connection_log`…);
- * `container` — stdout/stderr контейнера; `boot` — консоль загрузки облачного сервера.
+ * `container` — stdout/stderr контейнера; `boot` — консоль загрузки облачного сервера;
+ * `orchestrator` — `Effect.log*` оркестратора.
  */
 export const LogSource = Schema.Literals(logSources);
 export type LogSource = typeof LogSource.Type;
@@ -38,12 +39,16 @@ export const AgentLogBatch = Schema.Struct({
 });
 export type AgentLogBatch = typeof AgentLogBatch.Type;
 
+/** Строка длиннее обрезается (`truncateLine`). */
 export const LOG_LINE_MAX_BYTES = 8192;
+/** `fields` длиннее в JSON заменяются на `{ truncated }` (`safeFields`). */
 export const LOG_FIELDS_MAX_BYTES = 4096;
 export const LOG_BATCH_MAX_LINES = 500;
+/** Имя способности в `AgentConnect.capabilities`: агент умеет слать `agent.logs`. */
 export const LOGS_CAPABILITY = "logs";
 export const LOG_TRUNCATED_MARK = " …[обрезано]";
 
+/** Строка-маркер вместо строк, выброшенных при переполнении буфера. */
 export const droppedMessage = (n: number): string => `пропущено ${n} строк`;
 
 const utf8Encoder = new TextEncoder();

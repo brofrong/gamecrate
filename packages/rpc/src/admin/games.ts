@@ -5,7 +5,7 @@ import { Rpc } from "effect/rpc";
  * Пара сервер–игра: библиотека у каждого сервера своя. `activeSessions` не считает
  * `queued`/`installing` — они ещё ни к одному серверу не относятся. `installing` — есть
  * активная задача установки на этот сервер; `deleting` — админ уже попросил удалить.
- * `deleteError` — текст агента о последнем неудачном удалении.
+ * `deleteError` — текст агента о последнем неудачном удалении, без секретов.
  */
 export const AdminGame = Schema.Struct({
   workerId: Schema.String,
@@ -68,7 +68,8 @@ export type AdminOwnGame = typeof AdminOwnGame.Type;
 
 /**
  * `service` — служебные пакеты (Proton, Steam Linux Runtime) первого `gamestore`, их не
- * удаляют; `null` — нет снимка библиотеки. `egs` удаляются тем же `admin.games.delete`.
+ * удаляют; `null` — нет такого воркера или снимка его библиотеки. `egs` удаляются тем же
+ * `admin.games.delete`.
  */
 export const AdminGames = Schema.Struct({
   games: Schema.Array(AdminGame),

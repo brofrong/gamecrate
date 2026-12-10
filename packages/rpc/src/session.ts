@@ -65,6 +65,8 @@ export type CloudStage = typeof CloudStage.Type;
  * `position`/`total` — по приоритету тарифа; `etaMinutes` — целые минуты, `null` — не
  * оценить (округляет сайт). `cloudStartingSince` — ISO 8601 начала подъёма облачного
  * сервера для этой сессии (`sessions.queue_cloud_since`), `null` — облако не поднимает.
+ * `cloudStage: null` — вместе с `cloudStartingSince: null` или когда поднимающегося
+ * сервера уже нет.
  */
 export const SessionQueue = Schema.Struct({
   position: Schema.Int,

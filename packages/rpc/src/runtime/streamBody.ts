@@ -11,7 +11,10 @@ export class StreamBodyTooLarge extends Data.TaggedError("StreamBodyTooLarge")<{
   readonly limit: number;
 }> {}
 
-/** Content-Length не доверяем: без него или с ложным чтение обрывается на первом куске сверх предела. */
+/**
+ * Content-Length годится только для раннего отказа: без него или с ложным чтение
+ * обрывается на первом куске сверх предела.
+ */
 export const readStreamBody = (
   request: HttpServerRequest.HttpServerRequest,
   limit: number = MAX_STREAM_BODY_BYTES,

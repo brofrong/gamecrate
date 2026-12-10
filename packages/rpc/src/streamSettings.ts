@@ -16,7 +16,7 @@ export type StreamResolution = typeof StreamResolution.Type;
 export const DebugMode = Schema.Literals(["off", "short", "detailed"]);
 export type DebugMode = typeof DebugMode.Type;
 
-/** Мбит/с, целые. */
+/** Мбит/с, целые; `autoBitrateMbps` — потолок режима «Авто». */
 export const minBitrateMbps = 2;
 export const maxBitrateMbps = 40;
 export const autoBitrateMbps = 20;

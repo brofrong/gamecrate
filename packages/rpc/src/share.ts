@@ -85,7 +85,8 @@ const SessionId = Schema.Struct({ sessionId: Schema.String });
 
 /**
  * Сторона владельца. `share.watch` — сразу текущее, затем при изменении и не реже раза
- * в 5 с; завершённая сессия — тоже `SessionNotFound`. `share.create` идемпотентен. `share.revoke` сбрасывает код и выгоняет всех.
+ * в 5 с; завершённая сессия — тоже `SessionNotFound`. `share.create` идемпотентен.
+ * `share.revoke` сбрасывает код и выгоняет всех.
  * `share.setGuest` с `mouse` забирает мышь у прежнего держателя. `share.takeBackInput`
  * забирает только мышь, клавиатуру гостей не трогает.
  */

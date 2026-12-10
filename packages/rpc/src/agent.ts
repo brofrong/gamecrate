@@ -1,4 +1,4 @@
-// Протокол агент воркера ↔ оркестратор: только оркестратор на `GET /agent`
+// Протокол агента воркера ↔ оркестратор: только оркестратор на `GET /agent`
 // (Bearer — токен сервера); в `AppRpcs` не входит, браузерный API его не обслуживает.
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
@@ -93,6 +93,7 @@ export type WorkerHardware = typeof WorkerHardware.Type;
  * (ISO), `null` — каталог недоступен; `agentVersion` — `CG_VERSION` (тег релиза или
  * `dev`). `egs: true` — агент умеет Epic Games Store через Legendary; без поля
  * (старый агент) он принял бы игру EGS за Steam, поэтому сессий и установок EGS не получает.
+ * Поля `optional`: старый оркестратор лишнее поле не читает.
  */
 export const WorkerVersions = Schema.Struct({
   agentCommit: Schema.String,
@@ -207,7 +208,8 @@ export type SteamLoginSeed = typeof SteamLoginSeed.Type;
 
 /**
  * Запуск игры EGS: `appName` — `egs.app_name` каталога, `exchangeCode` — одноразовый
- * код входа Legendary аккаунтом игрока (`Redacted`, как `SteamLoginSeed`).
+ * код входа Legendary аккаунтом игрока (`Redacted`, как `SteamLoginSeed`);
+ * `accountId`/`displayName` — аккаунт входа, для журналов и экрана сессии.
  */
 export const EgsLaunch = Schema.Struct({
   appName: Schema.String,
@@ -244,7 +246,8 @@ export type EgsInstall = typeof EgsInstall.Type;
  * `FlushLogs` — дослать буфер логов и подтвердить (`agent.logs` с `flushed: flushId`)
  * перед удалением облачного сервера.
  * `streamToken` — токен владельца для Selkies в secure mode; таблицу гостей агент
- * получает позже через `SetStreamAccess`.
+ * получает позже через `SetStreamAccess`. Нет поля — старый оркестратор: сессия без
+ * токенов, доступ публичный.
  * `SetStreamAccess` — вся таблица токенов сессии (не дельта); `version` монотонна,
  * агент отбрасывает версию старше применённой (две команды в полёте).
  */
@@ -466,7 +469,8 @@ export type ProfileCommit = typeof ProfileCommit.Type;
  * завершился — подключился более новый агент с тем же `workerId` или токен отозван.
  * `agent.report` и `agent.profileCommit` идут по тому же WebSocket. `agent.logs` —
  * отдельный RPC, чтобы пачки строк не задерживали отчёты в общей очереди; на дефект
- * «неизвестный тег» агент перестаёт слать логи до переподключения.
+ * «неизвестный тег» (его возвращает старый оркестратор) агент перестаёт слать логи до
+ * переподключения.
  */
 export const AgentRpcs = RpcGroup.make(
   Rpc.make("agent.connect", {

@@ -6,8 +6,9 @@ export const sessionSettingsKey = "session";
  * Применяются на лету, в том числе к уже идущим таймерам.
  * - `idleGraceMinutes` — время ответить на предупреждение о простое.
  * - `disconnectGraceMinutes` — ожидание возврата после отключения.
- * - `steamLoginTimeoutSeconds` — ожидание входа клиента Steam, считая от начала попытки входа,
- *   а не от старта клиента (до попытки действует `STEAM_CLIENT_START_TIMEOUT` агента).
+ * - `steamLoginTimeoutSeconds` — сколько установщик ждёт входа клиента Steam, считая от начала
+ *   попытки входа, а не от старта клиента (до попытки действует `STEAM_CLIENT_START_TIMEOUT`
+ *   агента); не дождался — `InstallFailed` «Войдите в Steam».
  * - `startDialogCeilingMinutes` — таймаут запуска, пока на экране окно клиента Steam:
  *   `max(startDialogCeilingMinutes, startTimeoutMinutes)`.
  */

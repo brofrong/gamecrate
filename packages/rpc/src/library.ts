@@ -74,8 +74,9 @@ export type EpicLibraryState = typeof EpicLibraryState.Type;
 /**
  * `Private` — профиль Steam скрывает «Сведения об играх»; `entries` — только свои игры.
  * `Ready.entries` — Steam-игры (по убыванию времени в игре, затем по имени), за ними
- * свои (по имени); `syncedAt` — ISO 8601, null — синхронизации не было. `epic` нет —
- * EGS выключен или не привязан.
+ * открытые свои (по имени); `syncedAt` — ISO 8601, null — синхронизации не было.
+ * `steamProfile` — у пользователя привязан Steam (иначе библиотека только из своих игр).
+ * `epic` нет — EGS выключен или не привязан.
  */
 export const LibraryView = Schema.Union([
   Schema.TaggedStruct("Private", {
