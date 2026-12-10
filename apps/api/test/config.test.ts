@@ -1,4 +1,3 @@
-// Тесты конфигурации: обязательные почтовые переменные и опциональные провайдеры входа.
 import { describe, expect, it } from "bun:test";
 import { ConfigProvider, Effect, Option, Redacted } from "effect";
 import { appConfig, appHosts, rpcAllowedOrigins } from "../src/config";

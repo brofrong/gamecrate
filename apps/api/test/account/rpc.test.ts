@@ -1,5 +1,3 @@
-// RPC `account.plan` (спека §2, §3): тариф и остаток минут текущего игрока,
-// каталог не скрытых тарифов и пакетов часов — по образцу `streamSettings/rpc.test.ts`.
 import { describe, expect, it } from "bun:test";
 import { Db, hourPacks, tariffGrants, tariffs, user } from "@cg/db";
 import { DbTest } from "@cg/db/test";
