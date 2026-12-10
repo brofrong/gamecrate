@@ -632,7 +632,7 @@ describe("session", () => {
   });
 
   it("the stream gets the keyboard when the loading screen goes away", () => {
-    // Zen: игра загрузилась, а клавиши остаются на странице до перезагрузки.
+    // Ловит случай из Zen: игра загрузилась, а клавиши остаются на странице до перезагрузки.
     const focus = spyOn(HTMLIFrameElement.prototype, "focus");
     try {
       const { container, rerender } = renderPlayer(

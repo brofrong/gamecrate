@@ -1,5 +1,6 @@
 // Переключатель «Включён» закрывает/открывает каталог EGS целиком, не трогая уже
-// привязанные аккаунты игроков. `EgsSettingsCard` рендерится напрямую, без маршрута `/admin`.
+// привязанные аккаунты игроков. Строка о риске — тот же неофициальный путь, что у входа Epic
+// (`EpicLogin.tsx`). `EgsSettingsCard` рендерится напрямую, без маршрута `/admin`.
 import { describe, expect, it } from "bun:test";
 import type { EgsSettings } from "@cg/rpc";
 import { RegistryProvider } from "@effect/atom-react";
