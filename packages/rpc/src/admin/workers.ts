@@ -12,7 +12,7 @@ import { AdminSession } from "./sessions";
 export const WORKER_ONLINE_MS = 20_000;
 
 /**
- * `lastSeenAt` — время снимка загрузки, без снимков — последнее подключение агента, иначе
+ * `regionId: null` — регион не привязан. `lastSeenAt` — время снимка загрузки, без снимков — последнее подключение агента, иначе
  * `null`. `enrolled` — код обменян на постоянный токен и токен не отозван; `pendingCode` —
  * есть не истёкший код. Серверу без кода — `enrolled: false`, `pendingCode: null`.
  * `cloud` — сервер Selectel среди «живых» строк `cloud_servers`.

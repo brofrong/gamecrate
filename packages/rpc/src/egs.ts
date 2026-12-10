@@ -48,7 +48,10 @@ export const epicAccountTakenReason =
 export const epicLoginRetryReason =
   "Не удалось получить код. Попробуйте ещё раз";
 
-/** Привязка по device code: `pending` — кода ещё нет, `waiting` — ждём подтверждения на странице Epic. */
+/**
+ * Привязка по device code: `pending` — кода ещё нет, `waiting` — ждём подтверждения на
+ * странице Epic, `cancelled` — игрок отменил сам (`epic.linkCancel`).
+ */
 export const EpicLoginStatus = Schema.Literals(epicLoginStates);
 export type EpicLoginStatus = typeof EpicLoginStatus.Type;
 

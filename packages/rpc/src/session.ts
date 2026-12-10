@@ -98,6 +98,7 @@ export type SessionLimitView = typeof SessionLimitView.Type;
  * - `installExpected` — `queued`, своей задачи установки нет и игра не `Ready`: экран
  *   может сразу показать установку. У своих игр всегда `false`.
  * - `streamToken` — только при `sessions.stream_protected`, даже если токен в колонке есть.
+ *   Чужой `SessionView` api не отдаёт вовсе, так что токен видит только владелец.
  * - `steamDialog` — модальное окно Steam ждёт ответа; только в `starting`.
  */
 export const SessionView = Schema.Struct({

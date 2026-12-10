@@ -16,6 +16,7 @@ const IntBetween = (minimum: number, maximum: number) =>
  *   очереди.
  * - `imageId` печатает `deploy/selectel/build-image.sh`.
  * - Окно удаления — минуты часа: конец оплаченного часа, удалять раньше не выгоднее.
+ * - `activeTimeoutMinutes` — ожидание ACTIVE у Selectel, дальше сервер `failed`.
  * - `enrollTimeoutMinutes` — ожидание агента после ACTIVE, он же TTL кода подключения.
  * - `pricePerHourRub` задаётся вручную: биллинг Selectel ролью member недоступен.
  * - `classId`/`regionId: null` — создание не начнётся.
@@ -94,6 +95,8 @@ export type CloudInfra = typeof CloudInfra.Type;
  * Последняя проверка Selectel. Не `CloudStatus`: имя занято в `library.ts` с другим смыслом.
  * - `pausedUntil` — пауза создания после ошибки: min(30 с × 2^(n−1), 10 мин), n =
  *   `createFailures`; счётчик сбрасывается, когда любой сервер становится `ready`.
+ * - `tokenExpiresAt` — срок токена Keystone/панели; `floatingIpQuota: null` — не узнавали;
+ *   `infra: null` — инфраструктура ещё не создана.
  * - `errorKind: null` — ошибки нет или она не от Selectel; после `auth`/`quota`/
  *   `notConfigured` облако не создаёт серверы (`cloudCanCreate`).
  */

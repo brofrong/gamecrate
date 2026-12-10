@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
 
-/** `rank` — сила, больше — сильнее. Класс с воркерами не удалить. */
+/** `rank` — сила, больше — сильнее; список отсортирован по нему. Класс с воркерами не удалить. */
 export const AdminWorkerClass = Schema.Struct({
   id: Schema.String,
   name: Schema.String,

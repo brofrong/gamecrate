@@ -147,8 +147,8 @@ export const GameDetails = Schema.Struct({
 export type GameDetails = typeof GameDetails.Type;
 
 /**
- * `None` — достижений нет или Steam не ответил; `Ready.unlocked` — по дате получения,
- * новые первыми.
+ * `None` — достижений нет или Steam не ответил; `Private` — профиль Steam закрыт;
+ * `Unlinked` — у пользователя нет Steam; `Ready.unlocked` — по дате получения, новые первыми.
  */
 export const GameAchievements = Schema.Union([
   Schema.TaggedStruct("None", {}),
@@ -201,6 +201,7 @@ export type EgsGameInfo = typeof EgsGameInfo.Type;
 
 /**
  * Страница `/app/game/<appId>`. `details: null` — Steam Store не ответил и кэша нет.
+ * `inLibrary: false` — игры нет в библиотеке пользователя (открыта из «В тренде»).
  * `own`/`egs` — своя игра или EGS, показываются вместо Steam-блоков.
  */
 export const GameView = Schema.Struct({

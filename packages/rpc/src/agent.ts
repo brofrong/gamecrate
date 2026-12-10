@@ -230,8 +230,8 @@ export type EgsInstall = typeof EgsInstall.Type;
  * `InstallGame.steamLoginTimeoutSeconds` — ожидание ответа Steam на попытку входа
  * (отсчёт с самой попытки, а не с начала журнала: клиент начинает её не сразу) до
  * `InstallFailed` «Войдите в Steam».
- * `StartSession.display` — 1280×720/1920×1080/2560×1440, нет поля — 1920×1080; читается
- * только при старте контейнера.
+ * `StartSession.display` — 1280×720/1920×1080/2560×1440 из настроек стрима пользователя
+ * (`displaySizeOf`), нет поля — 1920×1080; читается только при старте контейнера.
  * `steamLoginResetAt` — ISO-момент сброса входа Steam админом: агент стирает вход из
  * восстановленного дома (`ConnectCache` в `local.vdf`, `loginusers.vdf`, `Accounts` в
  * `config.vdf`, `AutoLoginUser`/`RememberPassword` в `registry.vdf`; сохранения не

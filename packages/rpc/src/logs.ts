@@ -3,6 +3,10 @@
 import { Cause, Redacted, Schema } from "effect";
 import { logLevels, logSources } from "./literals";
 
+/**
+ * `agent` — `Effect.log*` агента; `steam` — файлы Steam (`content_log`, `connection_log`…);
+ * `container` — stdout/stderr контейнера; `boot` — консоль загрузки облачного сервера.
+ */
 export const LogSource = Schema.Literals(logSources);
 export type LogSource = typeof LogSource.Type;
 
@@ -12,6 +16,7 @@ export type LogLevelName = typeof LogLevelName.Type;
 
 /**
  * `at` — время на источнике (ISO 8601); `stream` — файл/поток у `steam`/`container`.
+ * `sessionId`/`installJobId` — только если привязка известна там, где строка родилась.
  * `workerId` нет намеренно: оркестратор берёт его из авторизации соединения, а не из данных.
  */
 export const LogLine = Schema.Struct({

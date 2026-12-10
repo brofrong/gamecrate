@@ -119,6 +119,7 @@ export const streamDisplaySizes: Record<StreamResolution, DisplaySize> = {
 
 export const defaultDisplaySize: DisplaySize = streamDisplaySizes["1080p"];
 
+/** При качестве «Авто» разрешение не выбирается — экран по умолчанию. */
 export const displaySizeOf = (settings: StreamSettings): DisplaySize =>
   settings.quality === "auto"
     ? defaultDisplaySize
@@ -152,6 +153,7 @@ export const allowedDisplaySize = (value: unknown): DisplaySize => {
   return match ?? defaultDisplaySize;
 };
 
+/** `streamSettings.get` без записи или с битой записью отдаёт умолчания. */
 export const StreamSettingsRpcs = RpcGroup.make(
   Rpc.make("streamSettings.get", { success: StreamSettings }),
   Rpc.make("streamSettings.save", {

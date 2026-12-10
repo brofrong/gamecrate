@@ -4,8 +4,8 @@ import { CloudProviderStatus, CloudServerState, CloudSettings } from "../cloud";
 
 /**
  * `workerId: null`, пока сервер `requested`. `busy` — держит слот сессии, резерв под установку
- * или ведёт установку: «Удалить сейчас» удалит его только после этой работы. Строки — «живые»
- * и удалённые за последние 7 дней.
+ * или ведёт установку: «Удалить сейчас» удалит его только после этой работы; при
+ * `deleteRequested` повторный запрос не ошибка. Строки — «живые» и удалённые за последние 7 дней.
  */
 export const AdminCloudServer = Schema.Struct({
   id: Schema.String,

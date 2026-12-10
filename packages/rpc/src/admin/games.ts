@@ -3,8 +3,9 @@ import { Rpc } from "effect/rpc";
 
 /**
  * Пара сервер–игра: библиотека у каждого сервера своя. `activeSessions` не считает
- * `queued`/`installing` — они ещё ни к одному серверу не относятся. `deleteError` —
- * текст агента о последнем неудачном удалении.
+ * `queued`/`installing` — они ещё ни к одному серверу не относятся. `installing` — есть
+ * активная задача установки на этот сервер; `deleting` — админ уже попросил удалить.
+ * `deleteError` — текст агента о последнем неудачном удалении.
  */
 export const AdminGame = Schema.Struct({
   workerId: Schema.String,
@@ -22,9 +23,11 @@ export const AdminGame = Schema.Struct({
 export type AdminGame = typeof AdminGame.Type;
 
 /**
+ * `installedVersion` — сборка Legendary на этом сервере.
  * `latestVersion` — ветка `Live`, `null` — каталог её ещё не узнал; отличается от
  * `installedVersion` — пора переустановить. `appName: null` — каталог не знает `appId`
- * (строка попала по диапазону). `thirdParty` — DRM/лончер поверх EGS (EAC, Denuvo online).
+ * (строка попала по диапазону). `blockedReason` — игра закрыта игрокам, текст вместо кнопки
+ * запуска. `thirdParty` — DRM/лончер поверх EGS (EAC, Denuvo online).
  */
 export const AdminEgsGame = Schema.Struct({
   workerId: Schema.String,
