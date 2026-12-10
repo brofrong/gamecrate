@@ -1,5 +1,5 @@
-// Удаление игр с сервера: DeleteGame агенту сервера строки, итоги — к паре
-// (сервер, игра) (библиотека своя у каждого сервера, спека 2026-11-09 §5).
+// DeleteGame уходит агенту сервера строки, итоги пишутся к паре (сервер, игра):
+// библиотека своя у каждого сервера.
 import { describe, expect, it } from "bun:test";
 import { Db, gamestoreApps, games, workers } from "@cg/db";
 import { DbTest } from "@cg/db/test";

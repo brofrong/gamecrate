@@ -1,5 +1,5 @@
-// Планировщик с классами воркеров и требованиями к железу (спека §2) и
-// библиотекой игр у каждого сервера (спека 2026-11-09 §5).
+// Планировщик с классами воркеров, требованиями к железу и библиотекой игр
+// у каждого сервера.
 import { describe, expect, it } from "bun:test";
 import {
   cloudServers,
@@ -130,7 +130,7 @@ const busyPortalSetup = (fake: FakeHub, t0: Date) =>
     });
   });
 
-/** Требования к железу игры (минимумы на слот, спека §1.2). */
+/** Требования к железу игры (минимумы на слот). */
 const setRequirements = (
   appId: number,
   req: { minVramBytes: number; minRamBytes: number; minCpuThreads: number },
@@ -142,12 +142,12 @@ const setRequirements = (
       .values({ appId, updatedBy: null, ...req });
   });
 
-/** appId своей игры вне диапазона Steam (SoH, Global Constraints). */
+/** appId своей игры вне диапазона Steam (SoH). */
 const OWN_APP_ID = 1_900_000_001;
 
 /**
- * Строка `games`/`own_games` своей игры (слаг и версия SoH, Global
- * Constraints) + требования с нулями (не мешают проверке пакета/публикации).
+ * Строка `games`/`own_games` своей игры (слаг и версия SoH) + требования
+ * с нулями (не мешают проверке пакета/публикации).
  * `published` по умолчанию `false`, как в таблице.
  */
 const seedOwnGame = (opts: { readonly published?: boolean } = {}) =>
@@ -196,7 +196,7 @@ describe("scheduler: classes and hardware requirements", () => {
         yield* connectWorker(fake, "w-weak", 1, { classRank: 1 });
         yield* connectWorker(fake, "w-strong", 1, { classRank: 2 });
         // Требования с нулями — порядок проверяем через `fitsRequirements`,
-        // а не через правило «только сильнейший класс» (§2.3).
+        // а не через правило «только сильнейший класс».
         yield* setRequirements(570, {
           minVramBytes: 0,
           minRamBytes: 0,
@@ -813,8 +813,8 @@ describe("scheduler: game library of each server (спека 2026-11-09 §5)", (
       }),
     ));
 
-  // Итоговое ревью, Important 5: облако, которое сейчас сервер не создаст,
-  // не держит игрока в очереди — игра ставится на занятый `gamestore`.
+  // Облако, которое сейчас сервер не создаст, не держит игрока в очереди —
+  // игра ставится на занятый `gamestore`.
   it("installs on a busy gamestore when Selectel credentials are missing", () =>
     run((fake) =>
       Effect.gen(function* () {

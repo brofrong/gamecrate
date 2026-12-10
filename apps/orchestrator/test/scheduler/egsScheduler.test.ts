@@ -1,8 +1,6 @@
-// Планировщик и диспетчер установки для игр Epic Games Store (план «Epic
-// Games Store», задача 10): размещение без клиента Steam, свежая/устаревшая
-// копия библиотеки сервера (`buildId` против `egs_games.buildVersion`), код
-// обмена Legendary перед `StartSession`/`InstallGame`, выключатель и причины
-// отказа («Подключите Epic Games заново» и т. п.).
+// Планировщик и диспетчер установки для игр Epic Games Store: размещение без
+// клиента Steam, свежесть копии (`buildId` против `egs_games.buildVersion`), код
+// обмена Legendary перед `StartSession`/`InstallGame`, выключатель и причины отказа.
 import { describe, expect, it } from "bun:test";
 import {
   Db,
@@ -56,10 +54,9 @@ type Env =
   | Scope.Scope;
 
 /**
- * Как `EpicTokens.fake`, но со счётчиком вызовов `exchangeCode`/`accessToken`
- * (план «Epic Games Store», задача 10, fix round 1, M4): тесты, где к Epic не
- * должно быть ни единого обращения (выключатель, отвязка до прохода),
- * проверяют это прямо счётчиком, а не только по отсутствию задачи/команды.
+ * Как `EpicTokens.fake`, но со счётчиком вызовов `exchangeCode`/`accessToken`:
+ * тесты, где к Epic не должно быть ни единого обращения (выключатель, отвязка
+ * до прохода), проверяют это прямо счётчиком, а не только по отсутствию задачи/команды.
  * Дублирует логику `EpicTokens.fake` вместо изменения самого фейка — чтобы
  * существующие вызовы `EpicTokens.fake` остались как есть.
  */
@@ -85,7 +82,7 @@ const fakeEpicTokensCounted = (
 
 /**
  * `EpicTokens`, чей `exchangeCode`/`accessToken` не отвечает никогда — Epic
- * «завис» (F4 финального ревью): проверяем, что общий срок кода обмена не
+ * «завис»: проверяем, что общий срок кода обмена не
  * даёт такому вызову остановить проход планировщика/диспетчера.
  */
 const hangingEpicTokens = (calls: { count: number }): Layer.Layer<EpicTokens> =>
@@ -127,7 +124,7 @@ const runUnderTestClock = <E, R>(pass: Effect.Effect<unknown, E, R>) =>
 /**
  * Окружение теста: как в `install.test.ts`, но код(-ы) обмена Epic — свои на
  * каждый тест (`codes`), а не общий пустой фейк из `support.ts`/`install.test.ts`
- * (там он нужен лишь как заглушка для не-EGS тестов). `calls` (M4) — счётчик
+ * (там он нужен лишь как заглушка для не-EGS тестов). `calls` — счётчик
  * обращений к `EpicTokens` этого запуска для тестов «к Epic не обратились».
  */
 const run = <A, E>(
@@ -619,7 +616,7 @@ describe("egs scheduler: размещение, установка и запус�
 
           // u1 помечен «unavailable» — Epic временно недоступен (а не
           // отвязан/нужна новая привязка), значит причина — общая
-          // `epicExchangeFailedReason` (I2: отсутствие привязки/`relink`
+          // `epicExchangeFailedReason` (отсутствие привязки/`relink`
           // уходят в `epicRelinkReason`, это отдельные тесты).
           yield* Scheduler.tick(t0);
 
@@ -659,7 +656,7 @@ describe("egs scheduler: размещение, установка и запус�
 
           // u1 помечен «unavailable» — обмен провалится при выдаче задачи
           // агенту по временной недоступности Epic, а не по отвязке (та
-          // причина проверяется отдельным тестом ниже, Review Focus 3).
+          // причина проверяется отдельным тестом ниже).
           yield* dispatcher.tick(at(t0, 1));
 
           like(yield* onlyJob(), { state: "failed", error: epicExchangeFailedReason });
@@ -768,7 +765,7 @@ describe("egs scheduler: размещение, установка и запус�
           like(yield* sessionRow("s1"), { state: "installing", installJobId: job.id });
 
           // Игрок отвязал Epic уже после постановки задачи в очередь — в
-          // фейке у u1 нет кода ⇒ `EpicTokenError.kind === "notLinked"` (I2):
+          // фейке у u1 нет кода ⇒ `EpicTokenError.kind === "notLinked"`:
           // нужна новая привязка, а не временная недоступность Epic.
           yield* dispatcher.tick(at(t0, 1));
 
@@ -802,7 +799,7 @@ describe("egs scheduler: размещение, установка и запус�
 
           // Админ выключил EGS уже после того, как задача встала в очередь —
           // `InstallDispatcher.dispatch` читает настройку заново перед самой
-          // отправкой (I1): задача проваливается без единого обращения к Epic.
+          // отправкой: задача проваливается без единого обращения к Epic.
           yield* saveEgsSettings({ enabled: false });
           yield* dispatcher.tick(at(t0, 1));
 
@@ -819,7 +816,7 @@ describe("egs scheduler: размещение, установка и запус�
     );
   });
 
-  /** Второй appId EGS — отдельная игра, не связанная с `EGS_APP` (I3). */
+  /** Второй appId EGS — отдельная игра, не связанная с `EGS_APP`. */
   const EGS_APP_2 = 1_800_000_322;
 
   /** Админ запросил отмену задачи (как пишет api); дублирует `install.test.ts`. */
@@ -863,8 +860,8 @@ describe("egs scheduler: размещение, установка и запус�
           // Другая игра EGS, сессия создана позже начала отмены — она не за
           // устаревающей копией `EGS_APP`, значит проверка `cancelling` её не
           // касается: ей заводится своя задача и она уходит в установку в
-          // том же проходе, без затора за отменяемой игрой (I3, по образцу
-          // `install.test.ts`'s "M4" для Steam-пути).
+          // том же проходе, без затора за отменяемой игрой (Steam-путь — тот же
+          // тест в `install.test.ts`).
           yield* insertSession({
             id: "s2",
             userId: "u2",
@@ -917,7 +914,7 @@ describe("egs scheduler: размещение, установка и запус�
 
           // Код обмена владельца (u1) не прошёл — задача проваливается, но
           // это не касается чужого аккаунта: вторая сессия возвращается в
-          // очередь (`requeueOthers`, I4), а не проваливается вместе с ней.
+          // очередь (`requeueOthers`), а не проваливается вместе с ней.
           yield* dispatcher.tick(at(t0, 3));
 
           like(yield* onlyJob(), { state: "failed", error: epicExchangeFailedReason });
@@ -934,7 +931,7 @@ describe("egs scheduler: размещение, установка и запус�
   // Обновление поставило сборку новее той, что знает каталог (Epic выпустил
   // её после последней синхронизации): копия «устаревшей» не считается — она
   // поставлена под текущую версию каталога, и следующий запуск идёт без
-  // повторного обновления (раньше — задача обновления на каждый запуск, пока
+  // повторного обновления (регрессия: обновление на каждый запуск, пока
   // синхронизация не перепишет `buildVersion`).
   it("update that installs a build newer than the catalog does not repeat on the next launch", () =>
     run(
