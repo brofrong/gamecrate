@@ -43,7 +43,7 @@ Dev-сервер SPA (`apps/web/dev.ts`) слушает `WEB_PORT` (по умо�
 | Команда                                           | Что делает                                                                       |
 | ------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `bun run check`                                   | проверка типов всех пакетов (`bun check` через Turbo)                            |
-| `bun run lint`                                    | `bun lint` по `apps`, `packages`, `deploy/test`; нужен Bun с командой `bun lint` |
+| `bun run lint`                                    | `bun lint` по `apps`, `packages`, `deploy/test`; Bun 1.4.6+, на 1.4.5 зависает   |
 | `bunx turbo run lint`                             | тот же линт по пакетам через Turbo (без `deploy/test`)                           |
 | `bun run fmt` / `bun run fmt:check`               | формат `bun fmt` / проверка формата (её же запускает CI)                         |
 | `bun run test --concurrency=1 -- --timeout=30000` | тесты всех пакетов, как в CI                                                     |

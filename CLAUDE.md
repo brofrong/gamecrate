@@ -114,7 +114,7 @@ cd <пакет> && bun run test -- --timeout=30000   # тесты затрону
 bun test deploy/test                            # если менялись скрипты деплоя
 ```
 
-CI (`.gitlab-ci.yml`) гоняет `check`, тесты и формат. Линт — только локально: в образе
-`oven/bun:1.4` (Bun 1.4.5) команды `bun lint` нет.
+CI (`.gitlab-ci.yml`) гоняет `check`, тесты и формат; эталон формата — Bun 1.4.5 из джобы `format`,
+`bun run fmt` повторяют до чистого `fmt:check`. Линта в CI нет: в Bun 1.4.5 нет `bun lint`.
 
 Коммиты — на русском, `тип(область): что сделано`: `fix(api): …`, `chore(ci): …`, `docs: …`.
