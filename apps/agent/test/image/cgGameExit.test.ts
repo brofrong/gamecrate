@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * Обёртка образа сессии (спека 2026-10-29 §4.2): Steam запускает игру через
+ * Обёртка образа сессии: Steam запускает игру через
  * неё (`LaunchOptions`: `/usr/local/bin/cg-game-exit %command%`), она пишет,
  * чем кончился процесс игры, в `/tmp/cg-game-exit` (`CG_GAME_EXIT_FILE`).
  */

@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 /**
  * Скрипт образа сессии: агент зовёт его `docker exec <container> cg-session-stage <appid>`
- * раз в 2 с (план «экран загрузки», §4.1).
+ * раз в 2 с.
  *
  * Фейковые `pgrep`/`xdotool`/`xwininfo` в `PATH` вместо настоящих:
  * - `pgrep` ищет по таблице процессов `${FAKE_PGREP_DIR}/processes` (строки «pid командная
@@ -21,7 +21,7 @@ import { join } from "node:path";
  * - `xdotool search --onlyvisible --class/--pid …` отдаёт `${FAKE_XDOTOOL_DIR}/class-*`/`pid-*`
  *   (значение без `[^A-Za-z0-9_]`).
  * - `xdotool getwindowname <win>` отдаёт содержимое `${FAKE_XDOTOOL_DIR}/getwindowname-<win>`
- *   (задача 7, окно Steam второй строкой `dialog <заголовок>`): `setWindowName` пишет его как
+ *   (для второй строки `dialog <заголовок>`): `setWindowName` пишет его как
  *   есть, включая перевод строки — проверка обрезки/очистки заголовка идёт в самом скрипте.
  * - `xwininfo -id <win>` отдаёт `${FAKE_XWININFO_DIR}/geom-<win>` (строки `Width:`/`Height:`).
  * - `xdotool` и `xwininfo` без `DISPLAY` падают с 1, как настоящие: `docker exec` его не передаёт,
@@ -91,7 +91,7 @@ const setGeometry = (winId: string, width: number, height: number) =>
     `  Width: ${width}\n  Height: ${height}\n`,
   );
 
-// Заголовок окна для `xdotool getwindowname <win>` (задача 7): пишется как есть, без очистки —
+// Заголовок окна для `xdotool getwindowname <win>`: пишется как есть, без очистки —
 // обрезку до 120 символов и удаление `\n`/`\r` делает сам `cg-session-stage`, не фейк.
 const setWindowName = (winId: string, name: string) =>
   writeFileSync(join(xdotoolDir, `getwindowname-${winId}`), name);
@@ -121,12 +121,12 @@ const addReaper = () =>
       "/home/ubuntu/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point",
   );
 
-// Обёртка своей игры (план «свои игры»): `cg-game-exit` запускает `/opt/cg-game/run` напрямую,
+// Обёртка своей игры: `cg-game-exit` запускает `/opt/cg-game/run` напрямую,
 // без Steam/reaper.
 const addWrapper = () =>
   addProcess(WRAPPER_PID, "/usr/local/bin/cg-game-exit /opt/cg-game/run");
 
-// Обёртка EGS-игры (план «Epic Games Store»): `cg-game-exit` запускает `cg-egs-launch`, у неё
+// Обёртка EGS-игры: `cg-game-exit` запускает `cg-egs-launch`, у неё
 // есть промежуточный этап prepare/loading — файл этапа (см. ниже setEgsStage).
 const addEgsWrapper = () =>
   addProcess(
@@ -291,7 +291,7 @@ exit 1
   // настоящая команда уже отработала (нормальный случай почти всегда): его stdin/stdout/stderr
   // явно отвязаны от `/dev/null`, иначе он держал бы открытым дескриптор стандартного вывода
   // всего теста (который `Bun.spawnSync` читает через pipe) ещё секунду после каждого вызова —
-  // при нескольких вызовах `timeout` подряд в одном тесте (задача 7, несколько окон) это
+  // при нескольких вызовах `timeout` подряд в одном тесте (несколько окон) это
   // складывалось и не укладывалось в таймаут самого теста.
   writeExecutable(
     join(bin, "timeout"),
@@ -502,7 +502,7 @@ describe("cg-session-stage", () => {
     });
   });
 
-  // Задача 7: вторая строка `dialog <заголовок>` — видимое модальное окно Steam-клиента
+  // Вторая строка `dialog <заголовок>` — видимое модальное окно Steam-клиента
   // (например, запрос подтверждения входа «Error - Steam»), которое не относится к игре.
   describe("dialog line", () => {
     it("prints the dialog title alongside login", () => {
@@ -559,7 +559,7 @@ describe("cg-session-stage", () => {
       expect(stage()).toEqual({ stdout: "steam", exitCode: 0 });
     });
 
-    // Полный список игнора по живому снятию (задача 6, ruling): пустой заголовок уже отдельно
+    // Полный список игнора по живому снятию: пустой заголовок уже отдельно
     // проверен ниже, остальные — здесь одним прогоном по каждому заголовку.
     const IGNORED_DIALOG_TITLES = [
       "Steam",

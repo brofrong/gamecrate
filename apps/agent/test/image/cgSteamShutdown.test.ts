@@ -6,9 +6,9 @@ import { join } from "node:path";
 /**
  * Скрипт образа сессии: агент зовёт его `docker exec` перед снятием профиля, чтобы закрыть
  * клиент Steam штатно (`steam -shutdown`), а не оставить недописанные config.vdf/local.vdf.
- * Окружение для Steam скрипт берёт через cg-session-exec (реальный скрипт из images/session —
- * он уже проверен отдельно в cgSessionExec.test.ts, здесь он просто должен быть на PATH, как
- * в образе, где оба лежат в /usr/local/bin). Фейковые `pgrep`/`steam` — как в cgSessionExec.test.ts.
+ * Окружение для Steam скрипт берёт через настоящий cg-session-exec из images/session: здесь он
+ * только лежит на PATH, как в образе (/usr/local/bin), проверен в cgSessionExec.test.ts.
+ * Фейковые `pgrep`/`steam` — как в cgSessionExec.test.ts.
  */
 const script = join(import.meta.dir, "../../../../images/session/cg-steam-shutdown");
 const sessionDir = join(import.meta.dir, "../../../../images/session");

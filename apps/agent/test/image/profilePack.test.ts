@@ -180,13 +180,10 @@ describe("cg-profile-pack", () => {
   });
 
   it("--top survives a profile with 5000+ distinct depth-5 directories (no SIGPIPE)", () => {
-    // 5000 каталогов на диске — создание и упаковка медленнее обычного теста.
-    // Регрессия: раньше `--top` кончал конвейер `head -5`, и `sort` получал
-    // SIGPIPE (exit 141) на большом выводе раньше, чем успевал всё дописать —
-    // под `set -o pipefail` это валило скрипт, и лог «крупнейших каталогов»
-    // для большого профиля был пуст (HomeProfile.ts checkPackedSize отбрасывает
-    // stdout при ненулевом коде). 5000+ записей гарантированно переполняют
-    // буфер пайпа (обычно 64 КиБ) между `sort` и следующей стадией.
+    // 5000 каталогов — тест медленнее обычного. Ловит SIGPIPE (exit 141) у `sort`, если `--top`
+    // кончает конвейер `head -5`: под `set -o pipefail` скрипт падает, а checkPackedSize
+    // (src/profile/HomeProfile.ts) отбрасывает stdout при ненулевом коде, и лог «крупнейших
+    // каталогов» пуст. 5000+ записей гарантированно переполняют буфер пайпа (обычно 64 КиБ).
     const packOutput = "/tmp/cg-profile.tar";
     const dir = mkdtempSync(join(tmpdir(), "cg-profile-pack-manydirs-"));
     try {
