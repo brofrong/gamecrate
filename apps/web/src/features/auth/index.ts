@@ -1,4 +1,4 @@
-// Вход для других фич и маршрутов: охрана страниц от гостя. Атомы — в `./rpc`.
+// Вход фичи auth для других фич и маршрутов. Атомы — в `./rpc` (не реэкспортируются).
 export { AppHeader } from "./AppHeader";
 export { authErrorMessage } from "./authErrors";
 export {

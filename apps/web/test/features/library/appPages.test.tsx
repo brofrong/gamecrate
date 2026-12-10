@@ -39,8 +39,8 @@ import {
 import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider } from "@effect/atom-react";
-import { currentMonth, formatMonth, monthShift } from "../src/shared/lib/formatTime";
-import { mockRpc } from "./moduleStubs";
+import { currentMonth, formatMonth, monthShift } from "../../../src/shared/lib/formatTime";
+import { mockRpc } from "../../moduleStubs";
 
 /** Элемент `initialValues` у `RegistryProvider` — без своего `any` в этом файле. */
 type InitialValue =
@@ -145,8 +145,8 @@ const {
   appTrendingRoute,
   appCrateRoute,
   appTimeRoute,
-} = await import("../src/routes/app");
-const { rootRoute } = await import("../src/routes/__root");
+} = await import("../../../src/routes/app");
+const { rootRoute } = await import("../../../src/routes/__root");
 
 const user: CurrentUserShape = {
   id: "u1",

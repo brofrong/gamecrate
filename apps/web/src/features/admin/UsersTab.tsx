@@ -65,7 +65,7 @@ import {
 } from "@/features/admin/rpc";
 import { meAtom } from "@/features/auth/rpc";
 
-// Дублирует `METHOD_LABELS` из `components/profile/LoginMethods.tsx` — тот тянет
+// Дублирует `METHOD_LABELS` из `features/account/LoginMethods.tsx` — тот тянет
 // `SteamQrLogin` (вход Steam по QR) со своими RPC-атомами, которые тут ни при чём, а
 // список способов входа стабилен (новые добавляет Task 1 в `LoginProviderId`).
 const PROVIDER_LABELS: Record<LoginProviderId, string> = {

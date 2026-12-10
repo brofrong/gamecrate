@@ -1,3 +1,4 @@
+// Вход фичи session для других фич и маршрутов. Атомы — в `./rpc` (не реэкспортируются).
 export { cardAction, playLabel, type CardAction } from "./cardAction";
 export { useDesktopGameStatus } from "./desktopStatus";
 export { focusStream, useIsFullscreen } from "./fullscreen";

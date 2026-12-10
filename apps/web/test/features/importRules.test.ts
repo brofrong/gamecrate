@@ -1,0 +1,132 @@
+// Правило импортов раскладки по фичам (`src/features/README.md`), по исходникам `src/`:
+// `shared/` и `brands/` не знают о фичах; фичу снаружи берут только через её `index.ts`
+// или `rpc.ts`; `rpc.ts` строится только на `shared/`; рёбра «фича → чужой index.ts»
+// не дают циклов. Рёбра к чужому `rpc.ts` в циклы не входят: атомы закреплены за
+// фичей-владельцем, а сам `rpc.ts` других фич не импортирует.
+import { describe, expect, it } from "bun:test";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+
+const SRC = resolve(import.meta.dir, "../../src");
+
+// Компоненты, которые берут объект маршрута (`Route.useSearch()` и т.п.) из `routes/`.
+// Убрать можно только правкой кода; тест следит, чтобы список не пополнялся и не устаревал.
+const ROUTE_IMPORTS = [
+  "features/admin/LogsTab.tsx -> routes/admin.tsx",
+  "features/library/MyGamesPage.tsx -> routes/app.tsx",
+  "features/plans/TimePage.tsx -> routes/app.tsx",
+];
+
+const walk = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const path = join(dir, e.name);
+    return e.isDirectory() ? walk(path) : [path];
+  });
+
+const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
+
+const resolveSpec = (from: string, spec: string): string | null => {
+  let base: string;
+  if (spec.startsWith("@/")) base = join(SRC, spec.slice(2));
+  else if (spec.startsWith(".")) base = resolve(dirname(from), spec);
+  else return null;
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    join(base, "index.ts"),
+    join(base, "index.tsx"),
+  ];
+  const found = candidates.find(isFile);
+  if (found === undefined) throw new Error(`не найден ${spec} из ${from}`);
+  return relative(SRC, found);
+};
+
+const SPEC =
+  /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)(["'])([^"'\n]+)\1/gm;
+
+/** Импорты внутри `src/`: файл → файлы, оба пути относительно `src/`. */
+const edges = walk(SRC)
+  .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".d.ts"))
+  .flatMap((file) => {
+    const text = readFileSync(file, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|\s)\/\/.*$/gm, "");
+    return [...text.matchAll(SPEC)].flatMap(([, , spec]) => {
+      const to = resolveSpec(file, spec ?? "");
+      return to === null ? [] : [{ from: relative(SRC, file), to }];
+    });
+  });
+
+const featureOf = (path: string) =>
+  path.startsWith("features/") ? (path.split("/")[1] ?? null) : null;
+const isEntry = (path: string) => /^features\/[^/]+\/(index|rpc)\.tsx?$/.test(path);
+const show = (e: { from: string; to: string }) => `${e.from} -> ${e.to}`;
+
+describe("правило импортов веба", () => {
+  it("находит исходники и импорты", () => {
+    expect(edges.length).toBeGreaterThan(500);
+    expect(new Set(edges.map((e) => featureOf(e.from))).size).toBeGreaterThan(8);
+  });
+
+  it("shared/ и brands/ не импортируют фичи и маршруты", () => {
+    const bad = edges.filter(
+      (e) =>
+        /^(shared|brands)\//.test(e.from) &&
+        /^(features|routes)\//.test(e.to),
+    );
+    expect(bad.map(show)).toEqual([]);
+  });
+
+  it("фичу снаружи (из других фич и маршрутов) берут только через index.ts или rpc.ts", () => {
+    const bad = edges.filter((e) => {
+      const target = featureOf(e.to);
+      return (
+        target !== null && featureOf(e.from) !== target && !isEntry(e.to)
+      );
+    });
+    expect(bad.map(show)).toEqual([]);
+  });
+
+  it("rpc.ts фичи импортирует только shared/", () => {
+    const bad = edges.filter(
+      (e) =>
+        /^features\/[^/]+\/rpc\.ts$/.test(e.from) && !e.to.startsWith("shared/"),
+    );
+    expect(bad.map(show)).toEqual([]);
+  });
+
+  it("фичи не импортируют маршруты, кроме известных исключений", () => {
+    const found = edges
+      .filter((e) => featureOf(e.from) !== null && e.to.startsWith("routes/"))
+      .map(show)
+      .sort();
+    expect(found).toEqual([...ROUTE_IMPORTS].sort());
+  });
+
+  it("между фичами нет циклов (по рёбрам к чужому index.ts)", () => {
+    const graph = new Map<string, Set<string>>();
+    for (const e of edges) {
+      const from = featureOf(e.from);
+      const to = featureOf(e.to);
+      if (from === null || to === null || from === to) continue;
+      if (!/\/index\.tsx?$/.test(e.to)) continue;
+      graph.set(from, (graph.get(from) ?? new Set()).add(to));
+    }
+    const cycles: string[] = [];
+    const state = new Map<string, "visiting" | "done">();
+    const visit = (node: string, path: string[]) => {
+      if (state.get(node) === "done") return;
+      if (state.get(node) === "visiting") {
+        cycles.push([...path.slice(path.indexOf(node)), node].join(" -> "));
+        return;
+      }
+      state.set(node, "visiting");
+      for (const next of graph.get(node) ?? []) visit(next, [...path, node]);
+      state.set(node, "done");
+    };
+    for (const node of graph.keys()) visit(node, []);
+    expect(graph.size).toBeGreaterThan(0);
+    expect(cycles).toEqual([]);
+  });
+});

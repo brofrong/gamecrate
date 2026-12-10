@@ -7,26 +7,51 @@
 
 | Фича | Что внутри | Атомы `rpc.ts` |
 | --- | --- | --- |
-| `auth` | вход `/login`, `/login/desktop`, клиент Better Auth, guard страниц для вошедших, `AppHeader` | `meAtom`, `providersAtom` |
-| `account` | профиль `/profile`: почта, способы входа, привязка Steam (QR, Steam Guard) и Epic, `EpicPanel` | `startSteamLoginAtom`, `steamLoginStatusAtom`, `epicStatusAtom`, `startEpicLoginAtom`, `epicLoginStatusAtom`, `cancelEpicLoginAtom`, `unlinkEpicAtom`/`Args`, `refreshEpicAtom`/`Args` |
-| `library` | `/app`: «Мои игры», «В тренде», «Из ящика», фильтры, страница игры | `libraryAtom`, `refreshLibraryAtom`/`Args`, `recentAtom`, `trendingAtom`, `gameAtom` |
-| `plans` | тариф и минуты: `/app/plans` (свой и партнёрский), «Время», `PlanPanel`, `TimePanel` | `accountPlanAtom`, `timeSummaryAtom` |
-| `session` | запуск `/launch`, экран загрузки, очередь (`QueueWatcher`), плеер `/session`, меню и настройки стрима, статистика, полный экран, мост Selkies | `activeSessionAtom`, `startSessionAtom`/`Args`, `sessionWatchAtom`, `heartbeatAtom`, `stopSessionAtom`, `streamSettingsAtom`, `saveStreamSettingsAtom`/`Args` |
-| `share` | «Поделиться» владельца (`SharePanel`, `useShare`) и страница гостя `/w/$code` (`guest/`, свой сокет `GuestApi`) | `shareWatchAtom`, `shareCreateAtom`, `shareSetGuestAtom`, `shareKickAtom`, `shareTakeBackAtom` |
-| `admin` | `/admin` и все вкладки (`components/admin/`, `lib/adminFormat.ts`) | `adminPingAtom`, `sessionSettingsAtom`, `updateSessionSettingsAtom`/`Args`, `adminLogsListAtom`, остальные `admin*Atom`/`admin*Args` |
-| `landing` | лендинг `/`: секции `components/landing/`, стена обложек, «Как это работает» | — |
+| `auth` | вход `/login`, `/login/desktop`, клиент Better Auth (`client.ts`), guard страниц для вошедших, `AppHeader` | `meAtom`, `providersAtom` |
 | `download` | `/download`: релизы десктопа, определение ОС, `DownloadLink` | — |
+| `plans` | тариф и минуты: `/app/plans` (свой и партнёрский), «Время», `PlanPanel`, `TimePanel` | `accountPlanAtom`, `timeSummaryAtom` |
+| `share` | «Поделиться» владельца (`SharePanel`, `useShare`) | `shareWatchAtom`, `shareCreateAtom`, `shareSetGuestAtom`, `shareKickAtom`, `shareTakeBackAtom` |
+| `account` | профиль `/profile`: почта, способы входа, привязка Steam (QR, Steam Guard) и Epic (`EpicLogin`) | `startSteamLoginAtom`, `steamLoginStatusAtom`, `epicStatusAtom`, `startEpicLoginAtom`, `epicLoginStatusAtom`, `cancelEpicLoginAtom`, `unlinkEpicAtom`/`Args`, `refreshEpicAtom`/`Args` |
+| `session` | запуск `/launch`, экран загрузки, очередь (`QueueWatcher`), плеер `/session`, меню и настройки стрима, статистика, полный экран, мост Selkies | `activeSessionAtom`, `startSessionAtom`/`Args`, `sessionWatchAtom`, `heartbeatAtom`, `stopSessionAtom`, `streamSettingsAtom`, `saveStreamSettingsAtom`/`Args` |
+| `guest` | страница гостя `/w/$code`: `GuestStream`, свой сокет `GuestApi` | — |
+| `library` | `/app`: «Мои игры», «В тренде», «Из ящика», фильтры, страница игры (`game/`), панели `SteamPanel`, `EpicPanel`, `ConnectSteam` | `libraryAtom`, `refreshLibraryAtom`/`Args`, `recentAtom`, `trendingAtom`, `gameAtom` |
+| `admin` | `/admin` и все вкладки, `adminFormat`, `requirementsSuggest` | `adminPingAtom`, `sessionSettingsAtom`, `updateSessionSettingsAtom`/`Args`, `adminLogsListAtom`, остальные `admin*Atom`/`admin*Args` |
+| `landing` | лендинг `/`: секции, стена обложек, «Как это работает» | — |
 
-## Границы
+Слои (стрелка — «импортирует через `index.ts`»): `auth`, `download`, `plans`, `share` →
+`account` → `session` → `guest`, `library`; сверху `admin` (→ `session`) и `landing`
+(→ `download`).
 
+## `shared/`
+
+- `shared/ui/` — примитивы shadcn, `FullscreenLoader`, `ServerUnreachable`.
+- `shared/shell/` — оболочка `/app` без данных: `AppShell`, `Rail`, `BottomTabs`, `Panel`,
+  `UserAvatar`.
+- `shared/brand/` — логотип, `BrandSlot`, `PartnerPlanCards`. `src/brands/` (витрины
+  партнёров) остаётся на месте.
+- `shared/lib/` — мост десктопа (`desktop.ts`), общие хуки (`usePolling`, `useStalled`,
+  `useCanvasLoop`, `usePrefersReducedMotion`) и функции (`plural`, `formatTime`, `utils`,
+  `brandColors`, `retryStream`, `accountDisplay`, `gameHero`).
 - `shared/rpc/` — клиент `Api`, `errorTag`/`resultErrorTag` и ключи реактивности, общие для
   двух фич (`libraryKeys`, `sessionKeys`). Ключ одной фичи живёт в её `rpc.ts`.
-- В `shared/` уходит то, что не знает о фичах: `components/ui/`, бренд (`components/brand/`),
-  оболочка `/app` без данных (`AppShell`, `Rail`, `BottomTabs`, `Panel`), мост десктопа
-  (`lib/desktop.ts`), общие хуки (`usePolling`, `useStalled`, `useCanvasLoop`) и форматтеры
-  (`plural`, `formatTime`, `utils`). `src/brands/` (витрины партнёров) остаётся на месте.
-- Атомы, которые читают несколько фич (`meAtom`, `activeSessionAtom`, `accountPlanAtom`,
-  `libraryAtom`, `epicStatusAtom`), берут из `rpc.ts` фичи-владельца.
-- `index.ts` не реэкспортирует `rpc.ts`: тесты подменяют именно `features/<фича>/rpc`
-  (`mockRpc` в `test/moduleStubs.ts`), а реэкспорт мог бы отдать настоящий модуль.
-- Тесты лежат в `test/` и повторяют раскладку `src/`.
+
+## Правила импортов
+
+Их проверяет `test/features/importRules.test.ts`:
+
+- `shared/` и `brands/` не импортируют фичи и маршруты.
+- Чужую фичу (из другой фичи или маршрута) берут только через её `index.ts` или `rpc.ts`.
+- `rpc.ts` импортирует только `shared/`. Поэтому ребро к чужому `rpc.ts` не может замкнуть
+  цикл, и атомы, которые читают несколько фич (`meAtom`, `activeSessionAtom`,
+  `accountPlanAtom`, `libraryAtom`, `epicStatusAtom`), берут прямо из `rpc.ts`
+  фичи-владельца.
+- Рёбра «фича → чужой `index.ts`» не дают циклов.
+- Фичи не импортируют `routes/`. Исключения — компоненты, которые берут объект маршрута
+  (`Route.useSearch()` и т.п.): `admin/LogsTab` → `routes/admin`, `library/MyGamesPage` и
+  `plans/TimePage` → `routes/app`. Список закреплён в тесте.
+
+`index.ts` не реэкспортирует `rpc.ts`: тесты подменяют именно `features/<фича>/rpc`
+(`mockRpc` в `test/moduleStubs.ts`), а реэкспорт мог бы отдать настоящий модуль.
+
+Тесты лежат в `test/` и повторяют раскладку `src/` (`test/features/<фича>/`,
+`test/shared/…`).

@@ -1,4 +1,4 @@
-// Предложение требований и подсказки о падениях (`src/lib/requirementsSuggest.ts`,
+// Предложение требований и подсказки о падениях (`src/features/admin/requirementsSuggest.ts`,
 // спека §5.2): чистая логика, без сети и React.
 import { describe, expect, it } from "bun:test";
 import type { AdminGameMetricsRow } from "@cg/rpc";

@@ -1,4 +1,4 @@
-// Юнит-тест `retryStreamUnless` (`src/lib/retryStream.ts`) напрямую, без WebSocket-клиента
+// Юнит-тест `retryStreamUnless` (`src/shared/lib/retryStream.ts`) напрямую, без WebSocket-клиента
 // и без заглушек RPC-модулей фич — те подменяются целиком `mockRpc` во всех тестах
 // страниц (`myGamesPage.test.tsx`, `queueWatcher.test.tsx`), так что сам комбинатор там
 // не проверить (ревью задачи 4, раунд 1, пункт 2). Короткая задержка (`DELAY_MS`) вместо

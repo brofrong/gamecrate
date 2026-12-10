@@ -54,7 +54,7 @@ export const appRoute = createRoute({
 });
 
 /**
- * Поля фильтров библиотеки (`lib/libraryFilters.ts`) плюс `focus` (фокус на поле
+ * Поля фильтров библиотеки (`features/library/libraryFilters.ts`) плюс `focus` (фокус на поле
  * поиска — ссылка «Поиск» в полоске разделов) и `error` (ошибка привязки Steam,
  * возвращается в `errorCallbackURL` у `linkSteam("/app")`; старый `/library?error=...`
  * редиректит сюда же, см. `routes/library.tsx`).

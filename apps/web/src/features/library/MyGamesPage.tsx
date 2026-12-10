@@ -135,7 +135,7 @@ export function MyGamesPage() {
   const recent = useAtomValue(recentAtom);
   const reloadRecent = useAtomRefresh(recentAtom);
   // `activeSessionAtom` — живой поток, сам переподписывается после любого сбоя,
-  // кроме `Unauthorized` (`retryStreamUnless`, `lib/retryStream.ts`); перезапрос
+  // кроме `Unauthorized` (`retryStreamUnless`, `shared/lib/retryStream.ts`); перезапрос
   // нужен только здесь, в «Повторить» на `ServerUnreachable` — и для `Unauthorized`
   // (сессия истекла, пока страница была открыта), и как подстраховка для любой
   // другой `Failure`, в которой атом мог оказаться: `reloadActive` форсирует новую
