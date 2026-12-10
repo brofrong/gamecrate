@@ -4,10 +4,15 @@
 // система ругается. Манифеста нет (первый релиз ещё не выложен) — «Скоро» и ссылка в браузер.
 import { createRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Logo } from "@/components/brand/Logo";
-import { type DesktopOs, detectOs } from "@/lib/detectOs";
-import { formatSize, parseRelease, type Release } from "@/lib/desktopRelease";
-import { homePath } from "@/lib/desktop";
+import { Logo } from "@/shared/brand/Logo";
+import {
+  type DesktopOs,
+  detectOs,
+  formatSize,
+  parseRelease,
+  type Release,
+} from "@/features/download";
+import { homePath } from "@/shared/lib/desktop";
 import { rootRoute } from "./__root";
 
 export type DownloadState =

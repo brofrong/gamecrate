@@ -6,14 +6,17 @@ import { AsyncResult } from "effect/reactivity";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { pageProviders, useBrand } from "@/brands";
-import { BrandLogo } from "@/components/brand/BrandLogo";
-import { BrandSlot } from "@/components/brand/BrandSlot";
-import { CubeScene } from "@/components/login/CubeScene";
-import { LoginPanel } from "@/components/login/LoginPanel";
-import { authErrorMessage } from "@/lib/authErrors";
-import type { Level, PROVIDER_TINT } from "@/lib/cubeAssembly";
-import { homePath } from "@/lib/desktop";
-import { safeNext } from "@/lib/safeNext";
+import { BrandLogo } from "@/shared/brand/BrandLogo";
+import { BrandSlot } from "@/shared/brand/BrandSlot";
+import {
+  CubeScene,
+  LoginPanel,
+  authErrorMessage,
+  type Level,
+  type PROVIDER_TINT,
+  safeNext,
+} from "@/features/auth";
+import { homePath } from "@/shared/lib/desktop";
 import { meAtom, providersAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 

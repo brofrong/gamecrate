@@ -9,16 +9,18 @@ import {
   useMatchRoute,
 } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { AppShell } from "@/components/app/AppShell";
-import { CratePage } from "@/components/app/CratePage";
-import { GamePage } from "@/components/app/game/GamePage";
-import { MyGamesPage } from "@/components/app/MyGamesPage";
-import { PlansRouteView } from "@/components/app/PlansRouteView";
-import { TimePage } from "@/components/app/TimePage";
-import { TrendingPage } from "@/components/app/TrendingPage";
-import { ServerUnreachable } from "@/components/ServerUnreachable";
-import { parseSearch, toSearch } from "@/lib/libraryFilters";
-import { useStalled } from "@/lib/useStalled";
+import { AppShell } from "@/shared/shell/AppShell";
+import {
+  CratePage,
+  GamePage,
+  MyGamesPage,
+  TrendingPage,
+  parseSearch,
+  toSearch,
+} from "@/features/library";
+import { PlansRouteView, TimePage } from "@/features/plans";
+import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
+import { useStalled } from "@/shared/lib/useStalled";
 import { authGuard } from "@/features/auth";
 import { meAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
@@ -52,7 +54,7 @@ export const appRoute = createRoute({
 });
 
 /**
- * Поля фильтров библиотеки (`lib/libraryFilters.ts`) плюс `focus` (фокус на поле
+ * Поля фильтров библиотеки (`features/library/libraryFilters.ts`) плюс `focus` (фокус на поле
  * поиска — ссылка «Поиск» в полоске разделов) и `error` (ошибка привязки Steam,
  * возвращается в `errorCallbackURL` у `linkSteam("/app")`; старый `/library?error=...`
  * редиректит сюда же, см. `routes/library.tsx`).

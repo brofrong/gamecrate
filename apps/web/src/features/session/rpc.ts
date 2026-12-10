@@ -3,7 +3,7 @@
 import type { StreamSettings } from "@cg/rpc";
 import { Effect, Stream } from "effect";
 import { Atom } from "effect/reactivity";
-import { retryStreamUnless } from "@/lib/retryStream";
+import { retryStreamUnless } from "@/shared/lib/retryStream";
 import { Api, sessionKeys } from "@/shared/rpc";
 
 /**
@@ -13,7 +13,7 @@ import { Api, sessionKeys } from "@/shared/rpc";
  * без ручных перезапросов атома. `Unauthorized` (гость или истёкшая сессия) не
  * повторяется — сразу `Failure`; любая другая причина сбоя, включая обрыв сокета,
  * временный сбой сервера, и `Interrupt`/defect (сервер шлёт `Exit` при штатном
- * деплое/перезапуске — `retryStreamUnless`, `lib/retryStream.ts`) — переподписка
+ * деплое/перезапуске — `retryStreamUnless`, `shared/lib/retryStream.ts`) — переподписка
  * через 3 с. `keepAlive`: подписка держится, даже когда карточку сессии никто не
  * рисует (её компонент размонтирован), чтобы `QueueWatcher` в `__root.tsx` не терял
  * обновления сессии, запущенной на другом устройстве.

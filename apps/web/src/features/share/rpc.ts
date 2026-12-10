@@ -2,7 +2,7 @@
 // (`guest/GuestApi.ts`).
 import { Effect, Stream } from "effect";
 import { Atom } from "effect/reactivity";
-import { retryStreamUnless } from "@/lib/retryStream";
+import { retryStreamUnless } from "@/shared/lib/retryStream";
 import { Api } from "@/shared/rpc";
 
 /**
