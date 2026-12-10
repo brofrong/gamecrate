@@ -158,8 +158,9 @@ export function focusStreamOnClick(frame: HTMLIFrameElement): () => void {
 
 /**
  * Мышь захватываем до полного экрана, в том же жесте: Chrome тратит жест на
- * `requestFullscreen`, и захват после него получает отказ «нужен жест». Отказы захвата мыши и
- * клавиш — не ошибка; отказ `requestFullscreen` пробрасывается, мышь при этом отпускается.
+ * `requestFullscreen`, и захват после него получает отказ «нужен жест» (Яндекс Браузер
+ * принимает любой порядок). Отказы захвата мыши и клавиш — не ошибка; отказ
+ * `requestFullscreen` пробрасывается, мышь при этом отпускается.
  */
 export async function enterFullscreen(
   root: HTMLElement,

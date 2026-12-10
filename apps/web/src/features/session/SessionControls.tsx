@@ -215,6 +215,7 @@ export function SessionControls({
   const goFullscreen = () => {
     const root = rootRef.current;
     if (root === null) return;
+    // Отказ браузера (нет жеста, политика) — остаёмся в окне.
     enterFullscreen(root, frameRef.current).catch(() => {});
   };
 
@@ -222,6 +223,7 @@ export function SessionControls({
     ? null
     : (esc ?? (tutorialStep2 ? { mode: "tutorial" } : null));
 
+  // Вышли из полного экрана — мышь отпускаем.
   useEffect(() => {
     const frame = frameRef.current;
     if (!fullscreen || frame === null) return;
