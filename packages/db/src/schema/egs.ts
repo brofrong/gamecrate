@@ -73,7 +73,8 @@ export type EpicAccountState = (typeof epicAccountStates)[number];
  * Аккаунт Epic: один на пользователя и один пользователь на аккаунт. `sealed` —
  * refresh-токен в формате `steamLoginSeeds.sealed`, в открытом виде не хранится.
  * `refreshExpiresAt` — токен протухнет у Epic сам. `relink` — обновление токена
- * не удалось, библиотека Epic недоступна до повторной привязки.
+ * не удалось, библиотека Epic недоступна до повторной привязки. `syncedAt` —
+ * последняя успешная синхронизация, `syncError` — причина последней неудачи.
  */
 export const epicAccounts = pgTable(
   "epic_accounts",
