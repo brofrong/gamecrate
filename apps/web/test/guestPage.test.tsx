@@ -2,8 +2,8 @@
 // (`POST /api/share/<код>/join` ставит cookie `cg_guest`), затем стрим зрителя по потоку
 // `share.watchGuest`, плашки, экраны без стрима и heartbeat.
 //
-// `../src/rpc` (основной сокет сайта) подменяется целиком `rpcStub()` — его читает корневой
-// `QueueWatcher`. `../src/guest/GuestApi` — свой сокет гостя: подмена считает чтения атома
+// RPC-модули фич (основной сокет сайта) подменяются целиком через `mockRpc` — их читает
+// корневой `QueueWatcher`. `../src/guest/GuestApi` — свой сокет гостя: подмена считает чтения атома
 // `share.watchGuest` — так проверяется, что гостевой клиент не трогают до успешного входа
 // (Review Focus 2: сокет должен открыться уже с cookie). HTTP — подменённый `fetch`.
 import {
@@ -28,7 +28,7 @@ import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as selkiesBridge from "../src/lib/selkiesBridge";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 const code = "k3f9qa";
 const sessionId = "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b";
@@ -54,8 +54,7 @@ const guestHeartbeatAtom = Atom.fn(
   },
 );
 
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   meAtom: Atom.make(
     AsyncResult.failure(Cause.fail({ _tag: "Unauthorized" as const })),
   ),

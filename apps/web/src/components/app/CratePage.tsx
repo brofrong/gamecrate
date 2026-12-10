@@ -8,7 +8,7 @@ import { AsyncResult } from "effect/reactivity";
 import { GameTile } from "@/components/app/GameTile";
 import { ServerUnreachable } from "@/components/ServerUnreachable";
 import { Skeleton } from "@/components/ui/skeleton";
-import { libraryAtom } from "@/rpc";
+import { libraryAtom } from "@/features/library/rpc";
 
 const GRID_CLASS_NAME =
   "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 wide:grid-cols-5";

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { reportEpicFailure } from "@/lib/epicErrors";
 import { formatRelativeDate } from "@/lib/formatTime";
 import { epicCounts } from "@/lib/libraryFilters";
-import { refreshEpicArgs, refreshEpicAtom } from "@/rpc";
+import { refreshEpicArgs, refreshEpicAtom } from "@/features/account/rpc";
 
 export function EpicPanel({
   status,

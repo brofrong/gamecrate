@@ -35,12 +35,12 @@ import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef } from "react";
 import { desktopNotify, isDesktop } from "@/lib/desktop";
 import { useDesktopStatusMirror } from "@/lib/desktopStatus";
+import { meAtom } from "@/features/auth/rpc";
 import {
   activeSessionAtom,
   heartbeatAtom,
-  meAtom,
   sessionWatchAtom,
-} from "@/rpc";
+} from "@/features/session/rpc";
 
 /** Период heartbeat очереди (сервер учитывает его только пока сессия `queued`). */
 const QUEUE_HEARTBEAT_MS = 5_000;

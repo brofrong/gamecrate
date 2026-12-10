@@ -4,8 +4,9 @@
 // `SteamQrLoginView` принимает `start`/`status` как простые функции — фейковый
 // RPC-клиент, как и остальные тесты сайта подменяют сетевые вызовы (см. `spyOn`
 // в login.test.tsx/profile.test.tsx), а не настоящий сокет. `SteamQrLogin` (экспорт,
-// которым пользуется приложение) просто подключает сюда настоящие атомы `@/rpc`
-// и поэтому отдельно не тестируется — проверяется через DI-пропы `QrLogin` в
+// которым пользуется приложение) просто подключает сюда настоящие атомы
+// `@/features/account/rpc` и поэтому отдельно не тестируется — проверяется через
+// DI-пропы `QrLogin` в
 // library.test.tsx/profile.test.tsx/session.test.tsx.
 import { describe, expect, it, mock } from "bun:test";
 import type { SteamLoginView } from "@cg/rpc";

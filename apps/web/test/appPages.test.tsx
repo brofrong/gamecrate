@@ -2,8 +2,8 @@
 // секции тренда с подписями числа игроков, свои игры в «Из ящика», сводка месяца
 // с переключателем, долями по играм и лентой сессий (с «показать ещё N»).
 //
-// `../src/rpc` открывает реальный WebSocket, поэтому он подменяется целиком через
-// `mock.module` — как в `myGamesPage.test.tsx` (см. его комментарий к `mock.module`
+// Клиент RPC открывает реальный WebSocket, поэтому RPC-модули фич подменяются целиком
+// через `mockRpc` — как в `myGamesPage.test.tsx` (см. его комментарий к `mock.module`
 // про то, что подмена общая на весь прогон `bun test`, но каждый файл всё равно
 // получает свой собственный граф модулей при собственном динамическом `import()`,
 // так что атомы `myGamesPage.test.tsx` и этого файла не пересекаются).
@@ -21,7 +21,7 @@
 // компоненте без атомов — баг самой связки, не этого кода), так что фейковый
 // таймер здесь не нужен — важно, с каким `timeout` вызван `setInterval` и что
 // `clearInterval` снимает ровно этот `id` при размонтировании.
-import { describe, expect, it, mock, spyOn } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import type {
   CurrentUserShape,
   LibraryEntry,
@@ -36,11 +36,11 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { Cause, Effect, Option } from "effect";
+import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider } from "@effect/atom-react";
 import { currentMonth, formatMonth, monthShift } from "../src/lib/formatTime";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 /** Элемент `initialValues` у `RegistryProvider` — без своего `any` в этом файле. */
 type InitialValue =
@@ -112,16 +112,7 @@ const updateSessionSettingsAtom = Atom.fn((_arg: unknown) =>
   Effect.succeed(undefined),
 );
 
-const errorTag = (cause: Cause.Cause<{ readonly _tag: string }>) =>
-  Option.getOrUndefined(
-    Option.map(Cause.findErrorOption(cause), (error) => error._tag),
-  );
-const resultErrorTag = <A, E extends { readonly _tag: string }>(
-  result: AsyncResult.AsyncResult<A, E>,
-) => (AsyncResult.isFailure(result) ? errorTag(result.cause) : undefined);
-
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   meAtom,
   providersAtom,
   libraryAtom,
@@ -146,8 +137,6 @@ mock.module("../src/rpc", () => ({
     payload,
     reactivityKeys: ["settings"],
   }),
-  errorTag,
-  resultErrorTag,
 }));
 
 const {

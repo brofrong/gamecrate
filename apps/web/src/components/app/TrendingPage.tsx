@@ -9,7 +9,7 @@ import { useEffect } from "react";
 import { GameSection } from "@/components/app/GameSection";
 import { GameTile } from "@/components/app/GameTile";
 import { pluralize } from "@/lib/plural";
-import { trendingAtom } from "@/rpc";
+import { trendingAtom } from "@/features/library/rpc";
 
 /** Раз в 30 с, пока компонент смонтирован, — см. спеку §4.2 и Task 12. */
 const TRENDING_REFRESH_MS = 30_000;

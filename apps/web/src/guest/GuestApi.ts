@@ -2,7 +2,8 @@
 // `/rpc` с группой `ShareGuestRpcs`. Сервер узнаёт гостя по cookie `cg_guest` из заголовков
 // WebSocket-апгрейда, а её ставит только `POST /api/share/<код>/join` — поэтому атомы этого
 // модуля читает лишь компонент, смонтированный после успешного входа (`GuestStream`), и сокет
-// открывается уже с cookie. Основной сокет сайта (`Api` в `src/rpc.ts`) открыт раньше и без неё.
+// открывается уже с cookie. Основной сокет сайта (`Api` в `src/shared/rpc/client.ts`)
+// открыт раньше и без неё.
 import { ShareGuestRpcs } from "@cg/rpc";
 import { BrowserSocket } from "@effect/platform-browser";
 import { Effect, Layer, Stream } from "effect";

@@ -2,7 +2,7 @@
 // автомасштабирования, статус последней проверки Selectel, список облачных серверов и
 // оценка расхода. Тестируем `CloudPanel` напрямую (приём как в `adminTariffs.test.tsx`),
 // без похода через весь маршрут `/admin`.
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import type {
   AdminCloudServer,
   AdminCloudView,
@@ -15,7 +15,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 import { testRouter } from "./router";
 
 type InitialValue =
@@ -55,8 +55,7 @@ const adminDeleteCloudServerAtom = Atom.fn((arg: unknown) => {
   return Effect.succeed(deleteResult);
 });
 
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   adminCloudAtom,
   adminUpdateCloudSettingsAtom,
   adminUpdateCloudSettingsArgs: (settings: unknown) => ({

@@ -25,7 +25,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cloudServerStateLabel, formatDuration } from "@/lib/adminFormat";
 import { cn } from "@/lib/utils";
-import { adminDeleteCloudServerArgs, adminDeleteCloudServerAtom } from "@/rpc";
+import {
+  adminDeleteCloudServerArgs,
+  adminDeleteCloudServerAtom,
+} from "@/features/admin/rpc";
 
 /**
  * «Удалить сейчас» с подтверждением: `server` — какой сервер спрашиваем, `null` — диалог

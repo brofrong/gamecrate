@@ -1,8 +1,9 @@
 // Заглушки `moduleStubs.ts` несут ровно те имена, что экспортируют настоящие модули:
 // новый экспорт без заглушки снова уронил бы `--randomize` (см. комментарий там).
-// Имена — из исходника: импорт настоящего `src/rpc.ts` открыл бы WebSocket.
+// Имена — из исходника: тест не грузит настоящие модули (атомы фич строят клиент `Api`).
 import { describe, expect, it } from "bun:test";
-import { authStub, rpcStub } from "./moduleStubs";
+import { fileURLToPath } from "node:url";
+import { authStub, rpcModules } from "./moduleStubs";
 
 const exportedNames = async (path: string) =>
   [
@@ -14,10 +15,15 @@ const exportedNames = async (path: string) =>
     .sort();
 
 describe("module stubs", () => {
-  it("rpcStub has every export of src/rpc.ts", async () => {
-    expect(Object.keys(rpcStub()).sort()).toEqual(
-      await exportedNames("../src/rpc.ts"),
+  it("rpcStubs have every export of src/features/*/rpc.ts", async () => {
+    const features = fileURLToPath(new URL("../src/features/", import.meta.url));
+    const files = [...new Bun.Glob("*/rpc.ts").scanSync(features)].map(
+      (file) => `../src/features/${file}`,
     );
+    expect(rpcModules.map(({ file }) => file).sort()).toEqual(files.sort());
+    for (const { file, stub } of rpcModules) {
+      expect(Object.keys(stub()).sort()).toEqual(await exportedNames(file));
+    }
   });
 
   it("authStub has every export of src/auth.ts", async () => {

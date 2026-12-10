@@ -4,7 +4,7 @@
 // `EpicLoginScreen` принимает `start`/`status`/`cancel` как простые функции — фейковый
 // RPC-клиент, как `SteamQrLoginView` в `steamQrLogin.test.tsx` — поэтому тестируется
 // прямо, без настоящего сокета. `EpicLoginDialog` (подключает сюда реальные атомы
-// `@/rpc`) отдельно не тестируется — в `LoginMethods` он подменяется DI-пропом
+// `@/features/account/rpc`) отдельно не тестируется — в `LoginMethods` он подменяется DI-пропом
 // `EpicLogin`, как `QrLogin` в `profile.test.tsx`.
 import { describe, expect, it, mock } from "bun:test";
 import type { AuthProviders, CurrentUserShape, EpicLoginView } from "@cg/rpc";

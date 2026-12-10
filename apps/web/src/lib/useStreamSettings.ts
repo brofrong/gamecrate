@@ -10,7 +10,7 @@ import {
   saveStreamSettingsArgs,
   saveStreamSettingsAtom,
   streamSettingsAtom,
-} from "@/rpc";
+} from "@/features/session/rpc";
 
 /** Сколько ждать после последней правки, прежде чем отправить сохранение. */
 export const SAVE_DEBOUNCE_MS = 500;

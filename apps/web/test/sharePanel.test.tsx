@@ -2,8 +2,8 @@
 // не показан), гости с правами (смотреть / геймпад / клавиатура и мышь), выгнать, спиннер до применения,
 // тост о новом госте и плашка «Вернуть себе» поверх стрима.
 //
-// `../src/rpc` открывает реальный WebSocket, поэтому подменяется целиком через `mock.module`
-// (приём `queueWatcher.test.tsx`): `rpcStub()` — все имена модуля, поверх — атомы `share.*`.
+// Клиент RPC открывает реальный WebSocket, поэтому RPC-модули фич подменяются целиком через
+// `mockRpc` (приём `queueWatcher.test.tsx`): `rpcStubs` — все имена, поверх — атомы `share.*`.
 // Компоненты подключаются через настоящий `useShare` — проверяется и проводка до RPC.
 import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import {
@@ -23,7 +23,7 @@ import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { toast } from "sonner";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 const sessionId = "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b";
 
@@ -51,8 +51,7 @@ const mutation = (rpc: string) =>
 /** Код, который «заводит» `share.create` в тестах. */
 const createdCode = "m4n8pz";
 
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   shareWatchAtom,
   shareCreateAtom: mutation("share.create"),
   shareSetGuestAtom: mutation("share.setGuest"),

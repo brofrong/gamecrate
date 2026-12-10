@@ -26,7 +26,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cardAction } from "@/lib/cardAction";
 import { usePlaySession } from "@/lib/usePlaySession";
 import { useStalled } from "@/lib/useStalled";
-import { gameAtom, resultErrorTag } from "@/rpc";
+import { gameAtom } from "@/features/library/rpc";
+import { resultErrorTag } from "@/shared/rpc";
 
 function GameSkeleton() {
   return (

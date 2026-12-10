@@ -24,7 +24,7 @@ import {
 } from "@/components/admin/logsSearch";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { adminLogsListAtom } from "@/rpc";
+import { adminLogsListAtom } from "@/features/admin/rpc";
 import { adminRoute } from "@/routes/admin";
 
 /** Как близко к низу/верху списка считать «пользователь там», в пикселях. */

@@ -1,7 +1,7 @@
 // `/profile`: способы входа, смена почты, выход — для вошедшего пользователя.
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { LoginProviderId } from "@cg/rpc";
-import { createRoute, Navigate } from "@tanstack/react-router";
+import { createRoute } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -22,14 +22,13 @@ import { isDesktop } from "@/lib/desktop";
 import { useStalled } from "@/lib/useStalled";
 import {
   epicStatusAtom,
-  meAtom,
-  providersAtom,
   refreshEpicArgs,
   refreshEpicAtom,
-  resultErrorTag,
   unlinkEpicArgs,
   unlinkEpicAtom,
-} from "@/rpc";
+} from "@/features/account/rpc";
+import { authGuard } from "@/features/auth";
+import { meAtom, providersAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 
 /**
@@ -83,9 +82,8 @@ function ProfilePage() {
     if (error) toast.error(authErrorMessage(error));
   }, [error]);
 
-  if (resultErrorTag(me) === "Unauthorized") {
-    return <Navigate to="/login" search={{ next: "/profile" }} />;
-  }
+  const guard = authGuard(me, { login: "/profile" });
+  if (guard) return guard;
 
   const user = AsyncResult.isSuccess(me) ? me.value : undefined;
   const providers = AsyncResult.isSuccess(providersResult)

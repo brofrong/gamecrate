@@ -13,7 +13,7 @@ import { ServerUnreachable } from "@/components/ServerUnreachable";
 import { formatMinutes, tariffPriorityLabel } from "@/lib/planFormat";
 import { useStalled } from "@/lib/useStalled";
 import { cn } from "@/lib/utils";
-import { accountPlanAtom } from "@/rpc";
+import { accountPlanAtom } from "@/features/plans/rpc";
 
 /** Цена тарифа — помесячно. */
 const priceLabel = (priceRub: number | null) =>

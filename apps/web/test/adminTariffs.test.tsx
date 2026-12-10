@@ -3,14 +3,14 @@
 // напрямую (приём как в `regionsCard.test.tsx`/`addWorkerDialog.test.tsx`), без
 // похода через весь маршрут `/admin` — им не нужна проверка роли, которую уже
 // покрывают `adminUsers.test.tsx`/`adminSessions.test.tsx`.
-import { describe, expect, it, mock, spyOn } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import type { AdminUserPlan, HourPack, Tariff } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider } from "@effect/atom-react";
 import { toast } from "sonner";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 type InitialValue =
   NonNullable<
@@ -79,8 +79,7 @@ const adminAddMinutesAtom = Atom.fn((arg: unknown) => {
   return Effect.succeed("ok" as const);
 });
 
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   adminTariffsAtom,
   adminCreateTariffAtom,
   adminCreateTariffArgs: (input: unknown) => ({

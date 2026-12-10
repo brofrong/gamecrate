@@ -18,7 +18,11 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { adminEgsAtom, adminUpdateEgsArgs, adminUpdateEgsAtom } from "@/rpc";
+import {
+  adminEgsAtom,
+  adminUpdateEgsArgs,
+  adminUpdateEgsAtom,
+} from "@/features/admin/rpc";
 
 export function EgsSettingsCard() {
   const settings = useAtomValue(adminEgsAtom);

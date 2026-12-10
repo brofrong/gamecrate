@@ -2,7 +2,6 @@
 // карточки воркера плюс «Воркер» и «Остановить»); «История за 7 дней» — завершённые и
 // упавшие сессии с переключателем «Только сбои»; у `failed` — причина красным бейджем.
 import type { AdminSession } from "@cg/rpc";
-import { useAtomValue } from "@effect/atom-react";
 import * as React from "react";
 import { AdminSessionsTable } from "@/components/admin/AdminSessionsTable";
 import { Polled } from "@/components/admin/Polled";
@@ -16,9 +15,9 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatShortDate, sessionStageLabel } from "@/lib/adminFormat";
-import { usePolling } from "@/lib/usePolling";
+import { usePolledValue } from "@/shared/usePolling";
 import { cn } from "@/lib/utils";
-import { adminSessionsAtom } from "@/rpc";
+import { adminSessionsAtom } from "@/features/admin/rpc";
 
 /** Статус строки истории: `failed` — причина красным бейджем, иначе — этап нейтральным. */
 function HistoryStatus({ session }: { session: AdminSession }) {
@@ -81,16 +80,14 @@ export function SessionsTab({
   // «Сейчас идут» всегда без фильтра; «История» — с тем, что выбрал тумблер (при
   // `false` это тот же запрос/атом, что у «Сейчас идут» — `Atom.family` отдаёт один и
   // тот же объект на одинаковый аргумент). Опрашиваем его только одним интервалом —
-  // второй `usePolling` ниже на этот же атом выключен, иначе опрос шёл бы вдвое чаще.
+  // опрос второго `usePolledValue` ниже на этот же атом выключен, иначе шёл бы вдвое чаще.
   const [failedOnly, setFailedOnly] = React.useState(false);
 
   const activeAtom = adminSessionsAtom(false);
-  const active = useAtomValue(activeAtom);
-  usePolling(activeAtom);
+  const active = usePolledValue(activeAtom);
 
   const historyAtom = adminSessionsAtom(failedOnly);
-  const history = useAtomValue(historyAtom);
-  usePolling(historyAtom, 5000, historyAtom !== activeAtom);
+  const history = usePolledValue(historyAtom, 5000, historyAtom !== activeAtom);
 
   // Опрос перерисовывает вкладку раз в 5 с — «Идёт» и «Ввод» в таблице считаются от этого.
   const now = Date.now();

@@ -2,7 +2,7 @@
 // сверху), добавить, переименовать, поднять/опустить, удалить (сервер отказывает,
 // если у класса есть воркеры — `"inUse"`).
 import type { AdminWorkerClass } from "@cg/rpc";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
 import * as React from "react";
 import { toast } from "sonner";
@@ -10,7 +10,7 @@ import { Polled } from "@/components/admin/Polled";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { usePolling } from "@/lib/usePolling";
+import { usePolledValue } from "@/shared/usePolling";
 import { pluralize } from "@/lib/plural";
 import {
   adminClassesAtom,
@@ -22,7 +22,7 @@ import {
   adminMoveClassAtom,
   adminRenameClassArgs,
   adminRenameClassAtom,
-} from "@/rpc";
+} from "@/features/admin/rpc";
 
 const inputClass =
   "h-8 rounded-md border bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";
@@ -158,8 +158,7 @@ function ClassRow({
 }
 
 export function ClassesCard() {
-  const classes = useAtomValue(adminClassesAtom);
-  usePolling(adminClassesAtom);
+  const classes = usePolledValue(adminClassesAtom);
 
   const [editingId, setEditingId] = React.useState<string | null>(null);
   // Меняет key формы добавления после успеха — ремоунт очищает поле ввода

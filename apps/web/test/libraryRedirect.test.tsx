@@ -2,11 +2,11 @@
 // сохраняя `?error=` (Better Auth возвращает ошибку привязки Steam как
 // `/library?error=...`, старые ссылки/закладки не должны ломаться).
 //
-// `appRoute` (`AppLayout`) читает `meAtom`/`activeSessionAtom` из `../src/rpc`,
-// который без подмены открывает настоящий WebSocket — подменяем модуль заглушками
-// (`rpcStub()`, атомы в initial, не success/failure), этого достаточно, чтобы
+// `appRoute` (`AppLayout`) читает `meAtom`/`activeSessionAtom` из RPC-модулей фич,
+// которые без подмены открывают настоящий WebSocket — подменяем их заглушками
+// (`mockRpc`, атомы в initial, не success/failure), этого достаточно, чтобы
 // `AppLayout` отрисовал `null` и не упал.
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import type { CurrentUserShape, SessionView } from "@cg/rpc";
 import { render, waitFor } from "@testing-library/react";
 import {
@@ -14,10 +14,9 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { Cause, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider } from "@effect/atom-react";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 const meAtom = Atom.make(
   AsyncResult.initial<CurrentUserShape, { readonly _tag: string }>(),
@@ -25,20 +24,10 @@ const meAtom = Atom.make(
 const activeSessionAtom = Atom.make(
   AsyncResult.initial<SessionView | null, { readonly _tag: string }>(),
 );
-const resultErrorTag = <A, E extends { readonly _tag: string }>(
-  result: AsyncResult.AsyncResult<A, E>,
-) =>
-  AsyncResult.isFailure(result)
-    ? Option.getOrUndefined(
-        Option.map(Cause.findErrorOption(result.cause), (error) => error._tag),
-      )
-    : undefined;
 
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   meAtom,
   activeSessionAtom,
-  resultErrorTag,
 }));
 
 const { libraryRoute } = await import("../src/routes/library");

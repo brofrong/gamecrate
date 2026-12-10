@@ -5,7 +5,7 @@
 // по правилу задачи (> ~300 строк — делить); здесь — настройки, статус и расход.
 import type { AdminRegion, AdminWorkerClass, CloudProviderStatus } from "@cg/rpc";
 import { CloudSettings } from "@cg/rpc";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomSet } from "@effect/atom-react";
 import { Exit, Schema } from "effect";
 import { LoaderCircle } from "lucide-react";
 import * as React from "react";
@@ -17,7 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { formatMoscowTime } from "@/lib/adminFormat";
-import { usePolling } from "@/lib/usePolling";
+import { usePolledValue } from "@/shared/usePolling";
 import { cn } from "@/lib/utils";
 import {
   adminAddCloudServerArgs,
@@ -25,7 +25,7 @@ import {
   adminCloudAtom,
   adminUpdateCloudSettingsArgs,
   adminUpdateCloudSettingsAtom,
-} from "@/rpc";
+} from "@/features/admin/rpc";
 
 const inputClass =
   "h-9 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";
@@ -459,8 +459,7 @@ export function CloudPanel({
   /** Регионы для выбора «Регион для новых серверов», порядок задаёт вызывающая сторона. */
   regions: ReadonlyArray<AdminRegion>;
 }) {
-  const view = useAtomValue(adminCloudAtom);
-  usePolling(adminCloudAtom);
+  const view = usePolledValue(adminCloudAtom);
 
   return (
     <Card>

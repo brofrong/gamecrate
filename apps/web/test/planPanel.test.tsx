@@ -1,8 +1,8 @@
 // Тариф игрока (дизайн §8, спека §2/§7): панель на `/app` (`PlanPanel`, по образцу
 // `TimePanel` в `appPanels.test.tsx` — пропы, без своих атомов) и страница тарифов
 // `/app/plans` (`PlansPage`, по образцу страниц `/app/*` в `appPages.test.tsx` —
-// атом читается внутри компонента, подмена `../src/rpc` через `mock.module`).
-import { describe, expect, it, mock } from "bun:test";
+// атом читается внутри компонента, подмена RPC-модулей фич через `mockRpc`).
+import { describe, expect, it } from "bun:test";
 import type { HourPack, PlayerPlan, PublicTariff } from "@cg/rpc";
 import { render, screen } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
@@ -10,7 +10,7 @@ import { RegistryProvider } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { PlanPanel } from "../src/components/app/PlanPanel";
 import { formatMinutes, formatPlanDate, tariffPriorityLabel } from "../src/lib/planFormat";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 import { testRouter } from "./router";
 
 const tariff = (
@@ -141,7 +141,7 @@ describe("PlansPage", () => {
         }),
       ),
     );
-    mock.module("../src/rpc", () => ({ ...rpcStub(), accountPlanAtom }));
+    mockRpc(() => ({ accountPlanAtom }));
     const { PlansPage } = await import("../src/components/app/PlansPage");
 
     render(
@@ -181,7 +181,7 @@ describe("PlansPage", () => {
     const accountPlanAtom = Atom.make(
       AsyncResult.initial<PlayerPlan, { readonly _tag: string }>(),
     );
-    mock.module("../src/rpc", () => ({ ...rpcStub(), accountPlanAtom }));
+    mockRpc(() => ({ accountPlanAtom }));
     const { PlansPage } = await import("../src/components/app/PlansPage");
 
     render(

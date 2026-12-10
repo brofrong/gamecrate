@@ -2,7 +2,7 @@
 // сессия активна — heartbeat каждые 5 с с `inputAgeMs` (мс с последнего ввода).
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { isTerminalSessionState, maxInputAgeMs } from "@cg/rpc";
-import { createRoute, Navigate, useNavigate } from "@tanstack/react-router";
+import { createRoute, useNavigate } from "@tanstack/react-router";
 import { Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useCallback, useEffect, useState } from "react";
@@ -21,16 +21,16 @@ import { showHigherTariffHint } from "@/lib/planFormat";
 import { reportStartError } from "@/lib/usePlaySession";
 import { useStalled } from "@/lib/useStalled";
 import { useStreamSettings } from "@/lib/useStreamSettings";
+import { authGuard, isUnauthorized } from "@/features/auth";
+import { accountPlanAtom } from "@/features/plans/rpc";
 import {
-  accountPlanAtom,
-  errorTag,
   heartbeatAtom,
-  resultErrorTag,
   sessionWatchAtom,
   startSessionArgs,
   startSessionAtom,
   stopSessionAtom,
-} from "@/rpc";
+} from "@/features/session/rpc";
+import { errorTag, resultErrorTag } from "@/shared/rpc";
 import { rootRoute } from "./__root";
 
 /** Период heartbeat (сервер ждёт не реже чем раз в 30 с). */
@@ -41,7 +41,7 @@ export const HEARTBEAT_MS = 5_000;
  * «Готово» на экране QR после пропавшего входа) и переходит на новую сессию.
  * Выделено в чистую функцию — зависимости (`start`/`navigate`) подаются явно,
  * так тест может подставить фейковый RPC-клиент и фейковую навигацию без рендера
- * всего маршрута (которому для этого нужен настоящий сокет `@/rpc`).
+ * всего маршрута (которому для этого нужен настоящий сокет `@/shared/rpc`).
  */
 export const playAgain = async (
   appId: number,
@@ -159,7 +159,7 @@ function SessionPage() {
   const view = Option.getOrUndefined(AsyncResult.value(watch));
   const tag = resultErrorTag(watch);
   const notFound = tag === "SessionNotFound";
-  const unauthorized = tag === "Unauthorized";
+  const unauthorized = isUnauthorized(watch);
   const terminal = view !== undefined && isTerminalSessionState(view.state);
   // Поток жив (или завершился после терминального состояния) — связь в порядке.
   const connected = AsyncResult.isSuccess(watch);
@@ -217,7 +217,8 @@ function SessionPage() {
     resubscribe();
   };
 
-  if (unauthorized) return <Navigate to={homePath()} />;
+  const guard = authGuard(watch, { home: homePath() });
+  if (guard) return guard;
   if (notFound) return <SessionMissing onLibrary={toLibrary} />;
   if (view === undefined) {
     return stalled ? (

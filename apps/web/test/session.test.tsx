@@ -30,7 +30,7 @@ import {
   useInputActivity,
 } from "../src/lib/inputActivity";
 import { exitSession, playAgain } from "../src/routes/session.$id";
-import { startSessionArgs } from "../src/rpc";
+import { startSessionArgs } from "../src/features/session/rpc";
 
 const sessionId = "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b";
 

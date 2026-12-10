@@ -6,7 +6,7 @@ import type {
   AdminGameRequirements,
   Requirements,
 } from "@cg/rpc";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
 import * as React from "react";
 import { toast } from "sonner";
@@ -20,13 +20,13 @@ import {
 } from "@/components/ui/tooltip";
 import { formatBytes } from "@/lib/adminFormat";
 import { crashHints, suggestRequirements } from "@/lib/requirementsSuggest";
-import { usePolling } from "@/lib/usePolling";
+import { usePolledValue } from "@/shared/usePolling";
 import { cn } from "@/lib/utils";
 import {
   adminGameRequirementsAtom,
   adminSetGameRequirementsArgs,
   adminSetGameRequirementsAtom,
-} from "@/rpc";
+} from "@/features/admin/rpc";
 
 const GiB = 1024 ** 3;
 
@@ -307,8 +307,7 @@ function RequirementsContent({
 }
 
 export function GameRequirementsPanel({ appId }: { appId: number }) {
-  const result = useAtomValue(adminGameRequirementsAtom(appId));
-  usePolling(adminGameRequirementsAtom(appId));
+  const result = usePolledValue(adminGameRequirementsAtom(appId));
 
   return (
     <Polled
