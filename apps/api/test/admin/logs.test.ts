@@ -1,6 +1,4 @@
-// RPC `admin.logs.list`: вкладка «Логи» в админке (спека 2026-12-07
-// «Логи в админке», задача 10) — читает `logs` через `queryLogs` (@cg/db,
-// задача 2). По образцу cloud.test.ts.
+// RPC `admin.logs.list` (вкладка «Логи»): читает таблицу `logs` через `queryLogs` из @cg/db.
 import { describe, expect, it } from "bun:test";
 import { Db, insertLogs, logs } from "@cg/db";
 import { DbTest } from "@cg/db/test";

@@ -1,7 +1,5 @@
-// RPC `admin.tariffs.*`/`admin.hourPacks.*` (вкладка «Тарифы», спека §1, §8):
-// CRUD тарифов и пакетов часов, перестановка тарифа по умолчанию одной
-// транзакцией, запрет архивировать тариф по умолчанию. По образцу
-// `regions.test.ts`.
+// RPC `admin.tariffs.*`/`admin.hourPacks.*` (вкладка «Тарифы»): тариф по умолчанию переставляется
+// одной транзакцией, архивировать его нельзя.
 import { describe, expect, it } from "bun:test";
 import { DbTest } from "@cg/db/test";
 import { type CurrentUserShape, AdminRpcs, type TariffInput } from "@cg/rpc";
@@ -152,10 +150,9 @@ describe("admin.tariffs", () => {
         const list = yield* rpc["admin.tariffs.list"]();
         const a = list.find((t) => t.name === "А")!;
         const b = list.find((t) => t.name === "Б")!;
-        // Два конкурентных setDefault на разные тарифы, пока третий (seed
-        // «Базовый») — текущий дефолт: без лока на старый дефолт внутри
-        // `setDefaultTariff` второй вызов падает нарушением частичного
-        // уникального индекса `tariffs_default_idx`.
+        // Два конкурентных setDefault на разные тарифы при дефолте «Базовый» (seed): без лока на
+        // старый дефолт в `setDefaultTariff` второй вызов нарушает частичный уникальный индекс
+        // `tariffs_default_idx`.
         const [setA, setB] = yield* Effect.all(
           [
             rpc["admin.tariffs.setDefault"]({ id: a.id }),

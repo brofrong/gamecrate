@@ -1,7 +1,5 @@
-// RPC `admin.users.plan`/`grantTariff`/`revokeTariff`/`addMinutes` (карточка
-// пользователя, спека §2, §3, §8) + `AdminSession.queuePosition`
-// (`sessions.queue_position`) — по образцу `tariffs.test.ts`/
-// `users.test.ts`.
+// RPC `admin.users.plan`/`grantTariff`/`revokeTariff`/`addMinutes` (карточка пользователя)
+// и `AdminSession.queuePosition` (`sessions.queue_position`).
 import { describe, expect, it } from "bun:test";
 import {
   Db,
@@ -226,9 +224,8 @@ describe("admin.users.grantTariff", () => {
         const a = list.find((t) => t.name === "А")!;
         const b = list.find((t) => t.name === "Б")!;
 
-        // Без лока на строку пользователя внутри `grantTariff` оба вызова
-        // видят "нет действующей выдачи" и оба её открывают — остаются две
-        // открытые выдачи одновременно.
+        // Без лока на строку пользователя в `grantTariff` оба вызова видят «нет действующей
+        // выдачи» и оба её открывают — остаются две открытые выдачи.
         const [resultA, resultB] = yield* Effect.all(
           [
             rpc["admin.users.grantTariff"]({

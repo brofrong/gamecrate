@@ -1,5 +1,3 @@
-// RPC `admin.classes.*`/`admin.workers.setClass`: CRUD классов воркеров,
-// порядок по силе, запрет удаления занятого класса (по образцу workers.test.ts).
 import { describe, expect, it } from "bun:test";
 import { Db, workerClasses, workers } from "@cg/db";
 import { DbTest } from "@cg/db/test";
@@ -43,10 +41,7 @@ const run = <A, E>(
 
 const client = RpcTest.makeClient(AdminRpcs);
 
-/**
- * Миграция сидирует класс «Стандарт» (`rank 1`) — тесты строят свой набор
- * классов с нуля, как `setupClasses` в `packages/db/test/placement.test.ts`.
- */
+/** Миграция сидирует класс «Стандарт» (`rank 1`), а тесты строят свой набор классов с нуля. */
 const clearSeededClass = (db: Db["Service"]) => db.delete(workerClasses);
 
 /** Класс с настоящим `uuid` (`id` — колонка `uuid`, не произвольная строка). */
@@ -284,14 +279,10 @@ describe("admin.workers.setClass", () => {
   });
 });
 
-// Гонки round 1 code review: create/rename с тем же именем и delete занятого
-// класса раньше проверяли через отдельный `select`, который конкурентный
-// второй запрос проходил тоже — и падал дефектом (500) на уникальном индексе
-// или FK `on delete restrict` вместо документированного `"duplicate"`/`"inUse"`.
-// Теперь ответ строится по самому Postgres-нарушению (`violatedConstraint` в
-// `classes.ts`) — ниже тесты бьют именно по этому: два одновременных запроса
-// на один ресурс никогда не должны дать дефект, а должны дать ровно одно
-// `"ok"` и одно `"duplicate"`/`"inUse"`.
+// Гонки: предварительный `select` конкурентный запрос проходит тоже и падает дефектом (500) на
+// уникальном индексе или FK `on delete restrict`. Ответ строится по самому нарушению Postgres
+// (`violatedConstraint` из `src/dbErrors.ts`): два одновременных запроса дают ровно одно `"ok"`
+// и одно `"duplicate"`/`"inUse"`, без дефекта.
 describe("admin.classes races (round 1 review)", () => {
   it("concurrent create with the same name: no defect, exactly one ok and one duplicate", async () => {
     const result = await run(
@@ -340,8 +331,7 @@ describe("admin.classes races (round 1 review)", () => {
         yield* insertWorker(db, { id: "w1" });
         const rpc = yield* client;
 
-        // Воспроизводит порядок из ревью: `admin.workers.setClass` назначает
-        // воркера классу до того, как админ успевает его удалить.
+        // `admin.workers.setClass` назначает воркера классу до того, как админ успевает его удалить.
         const setOk = yield* rpc["admin.workers.setClass"]({
           workerId: "w1",
           classId,

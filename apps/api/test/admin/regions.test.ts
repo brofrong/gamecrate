@@ -1,5 +1,3 @@
-// RPC `admin.regions.*`: CRUD регионов, порядок по позиции, запрет удаления
-// занятого региона (по образцу classes.test.ts).
 import { describe, expect, it } from "bun:test";
 import { Db, regions, workers } from "@cg/db";
 import { DbTest } from "@cg/db/test";

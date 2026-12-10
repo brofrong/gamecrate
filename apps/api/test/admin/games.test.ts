@@ -1,5 +1,3 @@
-// RPC `admin.games.*`/`admin.installs.*`: игры библиотек серверов (список,
-// удаление с сервера) и задачи установки (список, отмена), по образцу workers.test.ts.
 import { describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import {
@@ -129,10 +127,7 @@ const insertOwnGame = (
 ) => db.insert(ownGames).values(values);
 
 describe("admin.games", () => {
-  /**
-   * Библиотека своя у каждого сервера (спека 2026-11-09 §5): на w1 (роль
-   * gamestore) стоят Balatro и Peglin, w2 — второй сервер без игр.
-   */
+  /** Библиотека своя у каждого сервера: на w1 (роль gamestore) Balatro и Peglin, w2 без игр. */
   const seedGames = (db: Db["Service"]) =>
     Effect.gen(function* () {
       yield* insertUser(db, "u1", "Alice");
@@ -261,7 +256,7 @@ describe("admin.games", () => {
         return yield* rpc["admin.games.list"]();
       }),
     );
-    // По размеру убыв.
+    // По убыванию размера.
     expect(result.games.map((g) => [g.workerId, g.appId])).toEqual([
       ["w1", 200],
       ["w2", 200],

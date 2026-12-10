@@ -1,4 +1,3 @@
-// RPC `admin.settings.*`: настройки сессий в таблице `settings`.
 import { describe, expect, it } from "bun:test";
 import { Db, settings } from "@cg/db";
 import { DbTest } from "@cg/db/test";
