@@ -1,0 +1,166 @@
+# Архитектура GameCrate
+
+Правила кода — `CLAUDE.md`, серверы и релизы — `deploy/README.md`, образ сессии —
+`images/session/README.md`. Кто какие колонки `sessions` и `install_jobs` пишет —
+`docs/architecture/state-writers.md`.
+
+## Процессы
+
+На главном сервере (без GPU) работают api, оркестратор, Postgres и S3-хранилище профилей
+(RustFS); на каждом игровом сервере с GPU — только агент. Все серверные процессы — Bun +
+Effect, запускаются из исходников (`src/main.ts` пакета).
+
+- **`apps/web`** — SPA: витрина, вход, библиотека, запуск, плеер, админка. Говорит только с
+  api: RPC по WebSocket `/rpc`, Better Auth `/api/auth/*`, стрим `/stream/<id>/`. В разработке
+  её отдаёт `apps/web/dev.ts`, в проде — api из `apps/web/dist`, результата `bun run build`
+  (`apps/api/src/brand/route.ts`).
+- **`apps/api`** — порт `PORT` (3000): обработчики `AppRpcs`, вход, прокси стрима, SPA с
+  витриной по домену. Пишет в Postgres: создаёт сессии в `queued`, слушает их изменения через
+  `LISTEN session_changed`. Стрим проксирует в relay оркестратора.
+- **`apps/orchestrator`** — порт `ORCHESTRATOR_PORT` (3001): WebSocket `/agent` для агентов
+  (`AgentRpcs`), тоннели `/agent/tunnel/<id>`, обмен кода подключения на токен сервера
+  `/agent/enroll`, файлы установки сервера. Порт `RELAY_PORT` (3002): relay стрима для api.
+  Внутри — планировщик очереди, диспетчер установок, автомат сессий, автомасштаб Selectel,
+  Epic, вход Steam, приём логов.
+- **`apps/agent`** — исходящее соединение с оркестратором и Docker API хоста: контейнеры
+  сессий `cg-session-<id>` из образа `images/session`, установки игр (роль `gamestore`),
+  профили в S3, тоннели до Selkies.
+- **`apps/desktop`** — оболочка Tauri 2 без своего фронтенда: окно открывает сайт
+  (`apps/desktop/README.md`).
+
+Агент в базу не ходит: всё, что он знает о сессиях и установках, приходит командами
+оркестратора (`AgentCommand` в `packages/rpc/src/agent.ts`), а обратно идут отчёты
+(`AgentReport` там же).
+
+## Запуск сессии: от клика до контейнера
+
+1. Страница `/launch/$appId` (`apps/web/src/routes/launch.$appId.tsx`) вызывает `session.start`
+   (`startSessionAtom` в `apps/web/src/features/session/rpc.ts`) и при успехе уходит на
+   `/session/$id`.
+2. api: `apps/api/src/session/rpc.ts` → `startSession` в
+   `apps/api/src/session/SessionCommands.ts`. Проверки по порядку: блокировка, уже идущая сессия
+   (её и возвращают), доступность EGS, владение игрой, минуты, есть ли подходящий сервер. Затем
+   вставка строки `sessions` в состоянии `queued` с `queuePriority` тарифа. Дальше SPA следит за
+   сессией через `session.watch`: триггер БД шлёт `session_changed`, api раздаёт его подписчикам
+   (`apps/api/src/session/SessionEvents.ts`).
+3. Оркестратор: планировщик раз в 2 с (`SCHEDULER_INTERVAL` в
+   `apps/orchestrator/src/sessions/queueConditions.ts`) вызывает `tick` из
+   `apps/orchestrator/src/scheduler/Scheduler.ts`. `placeOne` берёт голову очереди
+   (`FOR UPDATE SKIP LOCKED`), выбирает подключённый агент с ролью `worker` и свободный слот.
+   Игры нет в библиотеке ни одного годного сервера — `startInstall` ставит задачу установки,
+   сессия переходит в `installing` (см. следующий раздел). Иначе сессия становится `starting`, и
+   после коммита `AgentHub.send` (`apps/orchestrator/src/agents/AgentHub.ts`) отправляет агенту
+   `StartSession`: слот и UDP-порт, профиль, посеянный вход Steam или код обмена Epic, размер
+   экрана, потолок битрейта тарифа.
+4. Агент: `OrchestratorLink` (`apps/agent/src/OrchestratorLink.ts`) передаёт команду
+   `SessionSupervisor` (`apps/agent/src/SessionSupervisor.ts`), запуск — в
+   `apps/agent/src/supervisor/launch.ts`: overlay-тома дома Steam (`apps/agent/src/Overlay.ts`),
+   профиль игрока из S3 (`apps/agent/src/profile/`), спецификация контейнера
+   (`apps/agent/src/supervisor/specs.ts`), `docker.create` и `docker.start` через
+   `apps/agent/src/DockerClient.ts`. Этапы запуска уходят отчётами `SessionStage`, готовность
+   стрима — `StreamReady`.
+5. Оркестратор: `SessionRunner` (`apps/orchestrator/src/sessions/SessionRunner.ts`) превращает
+   отчёты агента и таймеры в события автомата `decide` (`apps/orchestrator/src/lifecycle.ts`) и
+   пишет решения в БД (`apps/orchestrator/src/sessions/SessionRepo.ts`).
+6. Стрим: плеер открывает iframe `/stream/<id>/`
+   (`apps/web/src/features/session/Player.tsx`) → прокси api
+   (`apps/api/src/session/streamProxy.ts`) → relay оркестратора
+   (`apps/orchestrator/src/agents/relay.ts`) → канал тоннеля
+   (`apps/orchestrator/src/agents/Tunnels.ts`) → агент (`apps/agent/src/TunnelClient.ts`) →
+   Selkies в `cg-session-<id>:8080`. Видео WebRTC идёт напрямую на UDP-порт сессии на игровом
+   сервере.
+
+## Установка игры
+
+Задачу установки ставит только планировщик, когда сессии нужна игра, которой нет на годных
+серверах; админка может её только отменить (`apps/api/src/admin/installs.ts` ставит отметку
+отмены).
+
+1. `startInstall` в `apps/orchestrator/src/scheduler/Scheduler.ts` присоединяет сессию к уже
+   идущей задаче этой игры или создаёт новую строку `install_jobs` на сервере с ролью
+   `gamestore` (`apps/orchestrator/src/installs/InstallRepo.ts`).
+2. Диспетчер установок раз в 2 с (`apps/orchestrator/src/installs/InstallDispatcher.ts`) выдаёт
+   задачи агентам их серверов командой `InstallGame` (для Epic — с кодом обмена), отменяет
+   брошенные и валит потерянные.
+3. Агент: `apps/agent/src/Installer.ts` (одна установка за раз) → общий конвейер
+   `apps/agent/src/installer/pipeline.ts` → Steam (`apps/agent/src/installer/steam.ts`: контейнер
+   с `CG_MODE=install`, `steam -silent` ставит игру в upper-слой общей библиотеки) или Epic
+   (`apps/agent/src/installer/egs.ts`, Legendary). Ход установки уходит отчётами
+   `InstallStage`/`InstallProgress`, итог — `InstallFinished` или `InstallFailed`.
+4. `InstallRepo.finish`: игра записывается в библиотеку сервера (`gamestore_apps`), задача —
+   `done`, ждавшие её сессии снова `queued`, и планировщик размещает их как в шаге 3 запуска.
+
+## Контракты и база
+
+- `packages/rpc/src/` — контракты RPC на Effect Schema. `AppRpcs` (SPA ↔ api) собирается в
+  `packages/rpc/src/index.ts` из групп по фичам (`session.ts`, `library.ts`, `share.ts`,
+  `admin/` …). `AgentRpcs`, команды и отчёты агента — `packages/rpc/src/agent.ts`, протокол
+  тоннеля стрима — `packages/rpc/src/tunnel.ts`. Общий рантайм для клиентов и серверов —
+  `packages/rpc/src/runtime/`.
+- `packages/db/src/schema/` — схема drizzle по областям (`auth.ts`, `sessions.ts`,
+  `gamestore.ts`, `library.ts`, `tariffs.ts`, `egs.ts`, `logs.ts`). Миграции —
+  `packages/db/migrations/` (генерирует drizzle-kit по `packages/db/drizzle.config.ts`),
+  применяет `runMigrations` (`packages/db/src/migrate.ts`) при старте api и оркестратора.
+- Запросы, общие для api и оркестратора, лежат в `packages/db/src/` (`conditions.ts`,
+  `placement.ts`, `tariffs.ts`, `cloudGate.ts` …), тестовая база — `packages/db/test/testDb.ts`.
+
+## Карта папок
+
+### `apps/web/src`
+
+- `features/` — `account`, `admin`, `auth`, `download`, `guest`, `landing`, `library`,
+  `plans`, `session`, `share`. Что в какой фиче и правила импортов —
+  `apps/web/src/features/README.md`.
+- `shared/` — `ui/` (примитивы), `shell/` (оболочка `/app`), `brand/` (логотип, слоты витрин),
+  `lib/` (хуки и функции), `rpc/` (клиент RPC и общие ключи реактивности).
+- `routes/` — маршруты TanStack Router, собирают страницы из фич.
+- `brands/` — файлы партнёрских витрин, `assets/` — картинки.
+
+### `apps/api/src`
+
+- `account/`, `auth/` (Better Auth, провайдеры входа), `brand/` (витрина по домену, SPA),
+  `download/` (релизы десктопа), `epic/`, `library/` (библиотека, «В тренде», свои игры, Epic,
+  облачная доступность), `mail/`, `session/` (команды, представления, события, прокси стрима),
+  `share/` (ссылка на сессию, гости), `steam/` (клиенты Steam API, Store, ProtonDB),
+  `steamLogin/`, `streamSettings/`, `time/`, `admin/` (обработчики всех вкладок админки).
+- Корень: `main.ts`, `http.ts` (маршруты и RPC), `config.ts`, `dbErrors.ts`, `bodyLimit.ts`.
+- Фичи api местами импортируют модули друг друга напрямую, включая циклы; правило для нового
+  кода — в `CLAUDE.md`.
+
+### `apps/orchestrator/src`
+
+- `agents/` — хаб соединений агентов, авторизация серверов, тоннели и relay стрима.
+- `sessions/` — репозиторий и ведение сессий, метрики, доступ к стриму, условия очереди.
+- `scheduler/` — планировщик и снимок очереди.
+- `installs/` — диспетчер, репозиторий задач установки, удаление игр.
+- `cloud/` — автомасштаб облачных серверов Selectel.
+- `epic/` — клиент Epic, токены, библиотека.
+- `steamLogin/` — вход Steam по QR и посеянные входы.
+- `logs/` — приём логов агентов, запись в БД, очистка.
+- Корень: `main.ts`, `http.ts`, `config.ts`, `lifecycle.ts` (автомат сессии), `Sealed.ts`,
+  `logFailure.ts`. Слои между папками — в `CLAUDE.md`.
+
+### `apps/agent/src`
+
+- Корень: сервисы верхнего уровня — `OrchestratorLink.ts`, `SessionSupervisor.ts`,
+  `Installer.ts`, `WorkerMonitor.ts`, `TunnelClient.ts`, `DockerClient.ts`, `Overlay.ts`,
+  `config.ts`, `RemoteConfig.ts`, `main.ts` и др.
+- `supervisor/` — запуск, подхват, наблюдение и уборка контейнеров сессий.
+- `installer/` — конвейер установки, Steam, Epic, диск, удаление, уборка установок прошлого запуска.
+- `profile/` — профиль игрока: упаковка, шифрование, хранение в S3.
+- `steam/` — посев входа Steam, VDF, лог соединения.
+- `egs/` — игры Epic на сервере.
+- `logs/` — отправка логов в оркестратор.
+
+### `apps/desktop`
+
+`src-tauri/` — Rust (окно, трей, обновление, deep link), `offline/` — заглушка без сети,
+`scripts/`, `test/`. Подробно — `apps/desktop/README.md`.
+
+### Пакеты
+
+- `packages/rpc/src` — контракты (см. выше); `admin/` — группы RPC админки.
+- `packages/db/src` — `Db.ts` (сервис базы), `schema/`, `migrate.ts`, общие запросы.
+- `packages/brands/src/index.ts` — список витрин и разбор доменов.
+
+Тесты каждого пакета — в его `test/`, раскладка повторяет `src/`.
