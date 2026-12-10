@@ -1,15 +1,7 @@
-// OrchestratorLink: исходящее WebSocket-соединение агента с оркестратором
-// (`agent.connect` + `agent.report`, NDJSON, Bearer WORKER_TOKEN — токен
-// этого сервера, задача 4). Команды сессий передаёт SessionSupervisor,
-// команды установки и удаления игр — Installer; их отчёты и снимки загрузки
-// WorkerMonitor отправляет по одному, по порядку (каждого источника); на
-// время соединения через него идут `agent.profileCommit` (ProfileCommitter).
-// `OpenTunnel` (канал тоннеля стрима) уходит TunnelClient в фоне: поток команд
-// он не держит, а каналы переживают переподключение к оркестратору.
-// `agent.connect` несёт железо и версии воркера (WorkerMonitor).
-// Обрыв, отказ в отчёте (AgentNotConnected), чужой токен (AgentUnauthorized —
-// WORKER_TOKEN отозван или не принадлежит WORKER_ID) или замена соединения
-// более новым — переподключение с паузой 1 → 30 с.
+// Отчёты уходят по одному, порядок сохраняется внутри каждого источника.
+// `OpenTunnel` уходит TunnelClient в фоне: поток команд он не держит, а каналы
+// переживают переподключение. Любой разрыв, в том числе замена соединения
+// более новым, — переподключение с паузой.
 import {
   type AgentCommand,
   type AgentConnect,
@@ -49,8 +41,8 @@ export const RECONNECT_MAX = Duration.seconds(30);
 export const HEALTHY_CONNECTION = Duration.seconds(60);
 
 /**
- * Итоговые отчёты: их не заменяет снимок `running`/`installs` при
- * переподключении (итог удаления игры — тем более: его нет ни в каком снимке).
+ * Итог не заменяет снимок `running`/`installs` при переподключении, а итога
+ * удаления игры нет ни в каком снимке.
  */
 export const isTerminal = (report: AgentReport) =>
   report._tag === "Stopped" ||
@@ -60,14 +52,12 @@ export const isTerminal = (report: AgentReport) =>
   report._tag === "GameDeleted" ||
   report._tag === "GameDeleteFailed";
 
-/** Следующая пауза: удвоение до RECONNECT_MAX. */
 export const nextDelay = (delay: Duration.Duration) =>
   Duration.min(Duration.times(delay, 2), RECONNECT_MAX);
 
 /**
- * `exit` — отказ `connection`, и среди его ошибок есть `AgentUnauthorized`
- * (чужой или отозванный `WORKER_TOKEN`, спека §3): своя причина, не сетевая —
- * быстрый повтор не поможет, в отличие от обрыва связи.
+ * Чужой или отозванный `WORKER_TOKEN`: быстрый повтор не поможет, в отличие от
+ * обрыва связи.
  */
 export const isUnauthorized = (exit: Exit.Exit<unknown, unknown>): boolean =>
   Exit.isFailure(exit) &&
@@ -78,10 +68,8 @@ export const isUnauthorized = (exit: Exit.Exit<unknown, unknown>): boolean =>
   );
 
 /**
- * Старый оркестратор не знает RPC `agent.logs` — его `RpcServer` падает
- * дефектом с этим текстом (неизвестный тег запроса), а не типизированной
- * ошибкой `AgentNotConnected`: отличить «агент логи не умеет слать» от
- * «отвалилась связь» можно только по тексту причины.
+ * Старый оркестратор не знает `agent.logs`, и его `RpcServer` падает дефектом,
+ * а не типизированной ошибкой: отличить это от обрыва связи можно только по тексту.
  */
 export const isUnknownRpc = (cause: Cause.Cause<unknown>): boolean =>
   Cause.pretty(cause).includes("Unknown request tag");
@@ -94,10 +82,7 @@ export const run = Effect.gen(function* () {
   const monitor = yield* WorkerMonitor;
   const tunnels = yield* TunnelClient;
   const sink = yield* LogSink;
-  /**
-   * Каналы тоннелей — в scope слоя, а не соединения: WebSocket стрима живёт
-   * всю игру и не должен рваться из-за переподключения команд.
-   */
+  /** В scope слоя: WebSocket стрима живёт всю игру и не рвётся при переподключении команд. */
   const tunnelFibers = yield* FiberSet.make();
   const protocol = RpcClient.layerProtocolSocket().pipe(
     Layer.provide(
@@ -111,16 +96,12 @@ export const run = Effect.gen(function* () {
   );
 
   /**
-   * Итоговые отчёты, не дошедшие до оркестратора: уходят первыми на следующем
-   * соединении. Прочие отчёты без связи теряют смысл — их заменяет `running`.
+   * Недоставленные итоговые отчёты уходят первыми на следующем соединении.
+   * Прочие без связи теряют смысл — их заменяет `running`.
    */
   const carry: Array<AgentReport> = [];
 
-  /**
-   * Отчёты сессий, установок и снимки загрузки в одной очереди (порядок внутри
-   * источника сохраняется); перекачка идёт всё время жизни агента, и со связью,
-   * и без.
-   */
+  /** Перекачка идёт всё время жизни агента, и со связью, и без. */
   const outbox = yield* Queue.unbounded<AgentReport>();
   for (const source of [supervisor.reports, installer.reports, monitor.reports])
     yield* Queue.take(source).pipe(
@@ -141,8 +122,7 @@ export const run = Effect.gen(function* () {
     carry.push(...buffered.filter(isTerminal));
     const { hardware, versions } = yield* monitor.snapshot;
     const payload: AgentConnect = {
-      // Тот же токен сервера, что на апгрейде `GET /agent` — оркестратор
-      // сверяет, что он принадлежит именно `workerId` (AgentUnauthorized).
+      // Оркестратор сверяет, что токен принадлежит именно `workerId`.
       token: config.workerToken,
       workerId: config.workerId,
       publicIp: config.publicIp,
@@ -163,42 +143,27 @@ export const run = Effect.gen(function* () {
     });
 
     /**
-     * Отправка логов (`agent.logs`) — отдельный RPC от отчётов (спека:
-     * пачки строк не должны стоять в одной очереди с отчётами и задерживать
-     * их). `sendLock` не даёт фоновому циклу `shipLogs` и команде `FlushLogs`
-     * слать пачки одновременно — иначе они могли бы перемешаться на одном
-     * WebSocket, и последняя пачка с `flushed` перестала бы быть последней.
+     * Логи — отдельный RPC, чтобы пачки не задерживали отчёты. Без замка
+     * `shipLogs` и `FlushLogs` перемешали бы пачки, и пачка с `flushed`
+     * перестала бы быть последней.
      */
     const sendLock = yield* Semaphore.make(1);
-    /** Старый оркестратор не умеет `agent.logs` — отправка выключена до переподключения. */
+    /** До переподключения. */
     let logsDisabled = false;
 
     /**
-     * `"disabled"` — оркестратор не знает `agent.logs` (отправка выключена
-     * этим самым вызовом, предупреждение надо залогировать один раз);
-     * `"skip"` — отправка уже была выключена раньше, этот вызов ничего не
-     * брал из `sink` и не слал (чтобы не терять строки без предупреждения
-     * на каждом тике); `"retry"` — отказ не по причине незнакомого RPC,
-     * строки возвращены в `sink`, стоит подождать перед следующей попыткой.
+     * `"disabled"` — выключено этим вызовом, предупредить один раз; `"skip"` —
+     * выключено раньше, из `sink` ничего не взято; `"retry"` — строки
+     * возвращены в `sink`, перед попыткой подождать.
      */
     type SendOutcome = "ok" | "disabled" | "retry" | "skip";
 
     /**
-     * Взять из `sink` очередную пачку (не больше `max`) и отправить одним
-     * RPC-вызовом. Взятие, вызов и, при отказе, возврат строк в `sink` —
-     * одна непрерываемая операция: `Effect.exit(...).pipe(Effect.flatMap(...))`
-     * (как было раньше) не гарантирует, что `putBack` выполнится при
-     * прерывании (обрыв соединения, пока `agent.logs` висит без ответа) —
-     * continuation после `flatMap` сам является точкой, которую можно
-     * прервать, и может не запуститься вовсе, унеся пачку безвозвратно
-     * (ревью round 1, finding #1). `sink.take()` — первая синхронная
-     * инструкция внутри маски, без зазора перед ней, где взятые строки уже
-     * нельзя потерять. Прерываемый — только сам RPC-вызов (`restore`),
-     * иначе переподключение ждало бы ответа оркестратора до 5 с.
-     *
-     * Пустую пачку не шлём вовсе — кроме самого последнего вызова
-     * `FlushLogs` (`flushId` задан и строк больше не осталось): туда нужно
-     * доставить метку `flushed`, даже если новых строк с прошлой пачки нет.
+     * Взятие, вызов и возврат строк при отказе — одна непрерываемая операция:
+     * continuation после `flatMap` сам точка прерывания и при обрыве может не
+     * запуститься, унеся пачку. Прерываем только сам RPC, иначе переподключение
+     * ждало бы ответа оркестратора до 5 с. Пустая пачка уходит лишь последней
+     * в `FlushLogs` — ради метки `flushed`.
      */
     const takeAndSend = (
       max: number,
@@ -239,16 +204,11 @@ export const run = Effect.gen(function* () {
         );
       });
 
-    /** Один тик: пачка не больше `LOG_BATCH_MAX_LINES`. */
     const shipTick = takeAndSend(LOG_BATCH_MAX_LINES).pipe(sendLock.withPermit);
 
     /**
-     * Раз в 1 с или сразу же, если накопилась целая пачка. Предупреждение о
-     * выключении — только на самом переходе (outcome `"disabled"`, не
-     * `"skip"`), иначе оно бы повторялось на каждом тике. Ошибки тика
-     * поглощаются (не только трезво обработанные в `takeAndSend`, но и
-     * любой неожиданный дефект) — доставка логов не должна прерывать
-     * соединение.
+     * Раз в 1 с или сразу, если накопилась целая пачка. Любые ошибки тика, даже
+     * дефекты, поглощаются: доставка логов не должна прерывать соединение.
      */
     const shipLogs = Effect.gen(function* () {
       while (true) {
@@ -269,7 +229,7 @@ export const run = Effect.gen(function* () {
       }
     });
 
-    /** `FlushLogs`: досылает всё накопленное, последняя (возможно пустая) пачка — с `flushed`. */
+    /** Последняя пачка, возможно пустая, — с `flushed`. */
     const flushLogs = (flushId: string) =>
       Effect.gen(function* () {
         while (!logsDisabled) {
@@ -326,19 +286,17 @@ export const run = Effect.gen(function* () {
       ),
     );
 
-    // Доставка логов живёт весь скоуп соединения, но не входит в raceFirst —
-    // ошибка или зависание отправки не должно рвать соединение с командами.
+    // Не в raceFirst: ошибка или зависание отправки логов не должны рвать
+    // соединение с командами.
     yield* Effect.forkScoped(shipLogs);
 
     /**
-     * Первый принятый отчёт соединения — признак, что оркестратор принял
-     * `agent.connect` (без него `agent.report` отклоняется): строка
-     * «Connected to orchestrator» в логе, её ждёт deploy/worker/install.sh.
-     * Снимок загрузки уходит раз в STATS_INTERVAL, так что строка появляется
-     * в первые секунды.
+     * Первый принятый отчёт значит, что оркестратор принял `agent.connect`.
+     * Строку «Connected to orchestrator» ждёт deploy/worker/install.sh; снимок
+     * загрузки уходит раз в STATS_INTERVAL, так что она появляется в первые секунды.
      */
     let confirmed = false;
-    /** Один отчёт; не дошедший итоговый возвращается в `carry`. */
+    /** Не дошедший итоговый отчёт возвращается в `carry`. */
     const sendNext = Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const report = carry.shift() ?? (yield* restore(Queue.take(outbox)));
@@ -386,7 +344,6 @@ export const run = Effect.gen(function* () {
   }
 });
 
-/** Фоновое соединение с оркестратором на всё время жизни слоя. */
 export const layer: Layer.Layer<
   never,
   never,
