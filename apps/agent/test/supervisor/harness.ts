@@ -58,7 +58,7 @@ export const fixture = (name: string) =>
     "utf8",
   );
 
-/** Строка принятого входа (спека §5.4, проба на brofrong). */
+/** Строка принятого входа (снято с живого клиента на brofrong). */
 export const LOGGED_ON = fixture("connection_log_logged_on.txt");
 /** Клиент попытался войти, но сервер вход не принял. */
 export const WAITING_FOR_CREDENTIALS = fixture("connection_log_waiting.txt");
@@ -164,7 +164,7 @@ export const makeFake = () => {
     logged: [] as Array<string>,
     /** Число любых обращений к DockerClient. */
     dockerCalls: 0,
-    /** `logLines(follow: false)` отдаёт это (Task 6: дочитывание хвоста контейнера). */
+    /** `logLines(follow: false)` отдаёт это (дочитывание хвоста контейнера). */
     containerLogLines: [] as DockerLogLine[],
     /** Тома, которые есть в dockerd (`volumeExists`). */
     volumes: [] as string[],
@@ -318,7 +318,7 @@ export const makeFake = () => {
         record(`listVolumes ${label}`);
         return state.labelledVolumes;
       }),
-    // Task 6: хвосты контейнера. Записывается синхронно в момент вызова —
+    // Хвосты контейнера. Записывается синхронно в момент вызова —
     // так тест видит точный порядок относительно `stop`/`remove`.
     logLines: (name, opts) => {
       record(`logLines ${name} follow=${opts.follow}`);
@@ -606,16 +606,16 @@ export const run = (
   options: {
     readonly templates?: boolean;
     readonly config?: Partial<AgentConfigValues>;
-    /** `LogSink` (Task 6): нет — хвосты Steam/контейнера ничего не делают (как в проде без центральных логов). */
+    /** `LogSink`: нет — хвосты Steam/контейнера ничего не делают (как в проде без центральных логов). */
     readonly logSink?: LogSinkShape;
     /**
      * Минимальный уровень лога, попадающего в `fake.state.logged`. По
-     * умолчанию `"Warn"` (как было); тестам новых `Effect.logInfo` (этапы,
-     * «Session stopped») нужен `"All"`.
+     * умолчанию `"Warn"`; тестам `Effect.logInfo` (этапы, «Session stopped»)
+     * нужен `"All"`.
      */
     readonly minLogLevel?: "Warn" | "All";
     /**
-     * Адрес Selkies для `postTokens` (задача 4). По умолчанию —
+     * Адрес Selkies для `postTokens`. По умолчанию —
      * `TunnelUpstream`-умолчание (`http://cg-session-<id>:8080`, недостижим
      * из теста); тесты защищённого стрима подставляют фейковый `Bun.serve`.
      */
@@ -651,11 +651,10 @@ export const run = (
     const tick = (duration: Duration.Input) =>
       Effect.gen(function* () {
         yield* TestClock.adjust(duration);
-        // 300, не 20: форкнутые fiber хвостов (Task 6, `startTails`) соперничают
-        // за ход планировщика с другими fiber на `Effect.sleep`/`Clock` — при
-        // малом бюджете `yieldNow` опрос/детекция сбоя иногда не успевает
-        // долиться до ассерта теста (воспроизводится и без новых тестов, если
-        // включить `LogSink` у уже существующего теста — см. installer.test.ts).
+        // 300, не 20: форкнутые fiber хвостов (`startTails`) соперничают за ход
+        // планировщика с fiber на `Effect.sleep`/`Clock` — при малом бюджете `yieldNow`
+        // опрос/детекция сбоя иногда не доходит до ассерта (воспроизводится и на уже
+        // существующем тесте, если включить ему `LogSink`).
         for (let i = 0; i < 300; i++) yield* Effect.yieldNow;
       });
     yield* tick("0 seconds");
@@ -782,7 +781,7 @@ export const protectedStart: typeof start = {
 
 /**
  * Ждёт, пока `predicate` станет истинным, тикая по чуть-чуть (до 50 раз).
- * Нужен там, где `finish` хвостов (Task 6) читает настоящие файлы через
+ * Нужен там, где `finish` хвостов читает настоящие файлы через
  * `node:fs/promises`: это реальный ввод-вывод, а не сон на `TestClock`, и
  * конечное число `yieldNow` внутри одного `tick` не гарантирует, что чтение
  * успеет завершиться — особенно под нагрузкой (весь набор тестов агента
@@ -797,7 +796,7 @@ export const until = (h: Harness, predicate: () => boolean) =>
 /**
  * Старт сессии и ожидание StreamReady (Selkies уже отвечает). Тикает до 50 раз, как
  * `until`: с `LogSink` хвосты читают настоящие файлы, и под нагрузкой CI одного
- * тика не хватало, чтобы StreamReady успел дойти.
+ * тика не хватает, чтобы StreamReady успел дойти.
  */
 export const startReady = (h: Harness) =>
   Effect.gen(function* () {

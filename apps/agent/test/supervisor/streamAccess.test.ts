@@ -19,9 +19,9 @@ import {
 } from "./harness";
 
 /**
- * Защищённый стрим Selkies (задача 4): `StartSession.streamToken` →
+ * Защищённый стрим Selkies: `StartSession.streamToken` →
  * `SELKIES_MASTER_TOKEN` у агента, таблица «только владелец» уходит в
- * фейковый Selkies (`Bun.serve`, как `streamAccess.test.ts`) до `StreamReady`.
+ * фейковый Selkies (`Bun.serve`, как в test/streamAccess.test.ts) до `StreamReady`.
  */
 describe("protected stream", () => {
   let server: ReturnType<typeof Bun.serve>;
@@ -32,8 +32,8 @@ describe("protected stream", () => {
   }> = [];
   let status = 200;
   /**
-   * Задержать ответ на самый следующий POST (ревью задачи 5, тесты гонки
-   * Important #1/#2): запрос уже попал в `posts` (сериализация POST'ов по
+   * Задержать ответ на самый следующий POST (тесты гонок замка сессии и
+   * форкнутого применения): запрос уже попал в `posts` (сериализация POST'ов по
    * сессии проверяется по их порядку там), но ответ Selkies не уйдёт, пока
    * тест не позовёт {@link releaseHeldPost}. Срабатывает один раз — сам
    * сбрасывается в `false` на сработавшем запросе.
@@ -102,7 +102,7 @@ describe("protected stream", () => {
    * Копит отчёты через повторные `h.drain`, пока не придёт отчёт по
    * `predicate` или не истечёт `maxMs` — POST до фейкового Selkies отвечает
    * серверу раньше, чем клиентский `fetch` получает ответ и форкнутый fiber
-   * лайфсайкла успевает дойти до эмита; один `flushIO` перед один `h.drain`
+   * лайфсайкла успевает дойти до эмита; один `flushIO` перед одним `h.drain`
    * этого не гарантирует.
    */
   const drainUntil = (
@@ -465,8 +465,8 @@ describe("protected stream", () => {
       (h) =>
         Effect.gen(function* () {
           // Усыновление (сессия "a"): ключ уже в секретах к моменту, когда
-          // тело теста получает управление — тем же путём, что и пароль
-          // (ревью Important I3, «registered in LogSink before tails start»).
+          // тело теста получает управление — тем же путём, что и пароль:
+          // в LogSink до старта хвостов.
           expect(sink.secrets()).toContain("key-a");
           yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "a" });
           yield* until(h, () =>
@@ -529,8 +529,8 @@ describe("protected stream", () => {
             setAccess(1, [entry(guestToken, "viewer")]),
           );
           yield* h.tick("0 seconds");
-          // Применение теперь форкнуто (ревью задачи 5, Important #2) —
-          // `handle` возвращается до того, как POST дошёл до Selkies.
+          // Применение форкнуто — `handle` возвращается до того, как POST
+          // дошёл до Selkies.
           const applied = yield* drainUntil(
             h,
             (r) => r._tag === "StreamAccessApplied",
@@ -873,8 +873,8 @@ describe("protected stream", () => {
 
           // Следующий повтор postOwnerTable (тот же замок сессии) должен
           // отдать Selkies уже таблицу гостя, а не таблицу «только владелец»,
-          // захваченную до цикла повторов (ревью задачи 5, Important #1) —
-          // иначе он затёр бы применённых гостей назад.
+          // захваченную до цикла повторов, — иначе он затёр бы применённых
+          // гостей назад.
           posts = [];
           yield* h.tick("2 seconds");
           yield* flushIO(() => posts.length > 0);
@@ -915,7 +915,7 @@ describe("protected stream", () => {
           yield* h.tick("0 seconds");
           yield* flushIO(() => posts.length > 0);
           // POST версии 1 дошёл до Selkies и завис в ответе — замок сессии
-          // занят, пока он не отпущен (ревью задачи 5, Important #1).
+          // занят, пока он не отпущен.
           expect(posts.length).toBe(1);
           expect(posts[0]?.body).toEqual({
             g1: {
@@ -997,7 +997,7 @@ describe("protected stream", () => {
 
           posts = [];
           holdNext = true; // Selkies никогда не отвечает на этот POST.
-          // Если бы применение шло инлайн (до ревью, Important #2), этот
+          // Если бы применение шло инлайн, этот
           // `yield*` не вернулся бы без настоящих `POST_TOKENS_TIMEOUT` (5 с)
           // или освобождения зависшего POST — ни того, ни другого здесь нет.
           yield* h.supervisor.handle(setAccess(1, [entry("g1", "viewer")]));

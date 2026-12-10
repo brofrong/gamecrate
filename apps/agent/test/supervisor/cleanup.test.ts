@@ -352,9 +352,8 @@ describe("SessionSupervisor", () => {
           yield* h.drain;
 
           // Профиль не сохранён (commit отклонён) — settle идёт в режиме
-          // "stop", не "remove". До фикса cleanupOnce только останавливал
-          // контейнер в этом режиме, не дожидаясь хвостов: вызова `logLines`
-          // (дочитка вывода контейнера перед остановкой) не было вовсе.
+          // "stop", не "remove". Ловит cleanupOnce, который в этом режиме только
+          // останавливает контейнер без `logLines` (дочитки вывода перед остановкой).
           const calls = h.fake.state.calls;
           const stopAt = calls.indexOf("stop cg-session-s1 15");
           const logLinesAt = calls.indexOf(
