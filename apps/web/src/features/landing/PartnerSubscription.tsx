@@ -1,7 +1,5 @@
-// Секция лендинга у партнёрской витрины (билайн) вместо тарифов — «сцена» в цветах бренда:
-// свечение и большой знак на фоне, текст про подписку у партнёра, карточки его подписок
-// (выгодная выделена, в каждой своя кнопка) и полоса «В любой подписке» — только то, что
-// сервис уже даёт. Ссылка на партнёра — если адрес известен.
+// Вместо тарифов у партнёрской витрины. В полосе «В любой подписке» — только то, что сервис уже
+// даёт. Ссылка на партнёра — если адрес известен.
 import { useBrand } from "@/brands";
 import { PartnerPlanCards } from "@/shared/brand/PartnerPlanCards";
 import { partnerPerks } from "./data";
@@ -18,7 +16,6 @@ export function PartnerSubscription() {
     <section id="plans" className="relative py-[110px]">
       <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
         <div className="relative isolate overflow-hidden rounded-[32px] border border-brand-cyan/25 bg-[radial-gradient(120%_90%_at_100%_0%,rgb(var(--brand-glow-rgb)/0.22),transparent_55%),radial-gradient(80%_70%_at_0%_100%,rgb(var(--brand-glow-rgb)/0.10),transparent_60%),var(--brand-card)] px-5 py-10 sm:p-12 lg:p-14">
-          {/* Знак бренда на фоне — декор, без подписи. */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-20 -right-24 -z-10 opacity-20 sm:-top-16 sm:-right-16 sm:opacity-35 lg:-top-32 lg:-right-32 lg:opacity-45 [filter:drop-shadow(0_0_80px_rgb(var(--brand-glow-rgb)/0.6))]"

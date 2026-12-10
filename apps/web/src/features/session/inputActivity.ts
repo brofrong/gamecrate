@@ -1,12 +1,8 @@
-// Время последнего ввода пользователя на странице сессии — для `inputAgeMs` в heartbeat.
-// Источники: клавиатура/мышь в документе страницы и в документе iframe стрима (тот же
-// origin через /stream/<id>/) и изменения состояния геймпадов (опрос navigator.getGamepads()
-// страницы и окна iframe: браузер отдаёт свежие данные геймпада только окну с фокусом,
-// а во время игры фокус в iframe).
+// Для `inputAgeMs` в heartbeat. Геймпады опрашиваем и в окне iframe: свежие данные браузер
+// отдаёт только окну с фокусом, а во время игры фокус в iframe.
 // Часы монотонные (`performance.now()`): часам клиента сервер не доверяет.
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
-/** События, которые считаются вводом. */
 export const inputEvents = [
   "keydown",
   "pointermove",
@@ -14,7 +10,6 @@ export const inputEvents = [
   "wheel",
 ] as const;
 
-/** Как часто опрашивать геймпады. */
 export const GAMEPAD_POLL_MS = 250;
 
 /** Мёртвая зона стиков: дрожание ближе этого к прошлому положению — не ввод. */
@@ -50,10 +45,7 @@ const moved = (
 ) =>
   after.some((value, i) => Math.abs(value - (before[i] ?? value)) > deadZone);
 
-/**
- * Был ли ввод с геймпада между снимками: стик сдвинулся дальше мёртвой зоны или
- * кнопка нажата/отпущена. Подключение и отключение геймпада вводом не считаются.
- */
+/** Подключение и отключение геймпада вводом не считаются. */
 export const gamepadsChanged = (
   before: ReadonlyArray<PadSnapshot>,
   after: ReadonlyArray<PadSnapshot>,
@@ -68,7 +60,6 @@ export const gamepadsChanged = (
     );
   });
 
-/** Слушать ввод в документе; возвращает отписку. */
 export function listenForInput(target: Document, onInput: () => void) {
   const options = { capture: true, passive: true } as const;
   for (const type of inputEvents) {
@@ -81,7 +72,6 @@ export function listenForInput(target: Document, onInput: () => void) {
   };
 }
 
-/** Окно, у которого спрашиваем геймпады: страница или окно iframe стрима. */
 export type GamepadWindow = {
   readonly navigator: Pick<Navigator, "getGamepads">;
 };
@@ -98,11 +88,7 @@ const readGamepads = (
   }
 };
 
-/**
- * Опрос геймпадов в нескольких окнах. У каждого окна свой снимок, с которым
- * сравнивается следующий опрос; первый опрос окна (например, после перезагрузки
- * iframe) только запоминает положение. Окна, которых больше нет в списке, забываются.
- */
+/** Первый опрос окна (например, после перезагрузки iframe) только запоминает положение. */
 export function createGamepadWatcher(onInput: () => void) {
   const baselines = new Map<GamepadWindow, ReadonlyArray<PadSnapshot>>();
   return {
@@ -144,18 +130,13 @@ export type InputActivity = {
   readonly ageMs: () => number;
   /** Отметить ввод сейчас (например, «Я здесь»). */
   readonly touch: () => void;
-  /**
-   * Подписаться на документ загруженного iframe и опрашивать геймпады его окна
-   * (вызывать на каждый `load`).
-   */
+  /** Вызывать на каждый `load` iframe. */
   readonly attachFrame: (frame: HTMLIFrameElement) => void;
 };
 
-/** Отслеживание последнего ввода, пока смонтирован компонент. */
 export function useInputActivity(): InputActivity {
   const lastInput = useRef(performance.now());
   const detachFrame = useRef<(() => void) | undefined>(undefined);
-  /** Окно iframe стрима: его геймпады опрашиваются вместе с геймпадами страницы. */
   const frameWindow = useRef<GamepadWindow | null>(null);
 
   const touch = useCallback(() => {

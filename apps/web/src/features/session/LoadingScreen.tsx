@@ -1,5 +1,3 @@
-// Экран загрузки до появления игры (спека 2026-10-27-loading-screen §2, макет B): размытый
-// арт игры на фоне, слева обложка, справа название, группы этапов и общая полоска.
 // Лежит поверх трансляции в `Player` — та подключается под ним и не пересоздаётся.
 import { isEgsAppId, isOwnAppId, type SessionView } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
@@ -89,11 +87,7 @@ function StepDot({ status }: { status: LoadingStep["status"] }) {
   );
 }
 
-/**
- * Группа экрана загрузки: у текущей — спиннер, подпись жирным, метка «сейчас» и
- * раскрытые подэтапы; у сделанной — галочка, у будущей — пустой кружок и `›`, обе
- * свёрнуты.
- */
+/** Подэтапы раскрыты только у текущей группы. */
 function GroupItem({ group }: { group: LoadingGroup }) {
   return (
     <li className="flex flex-col gap-3">
@@ -145,11 +139,8 @@ function GroupItem({ group }: { group: LoadingGroup }) {
 }
 
 /**
- * Кнопка «Сообщить, когда подойдёт очередь» (спека §5 просит сайт самому спросить
- * разрешение при входе в очередь — отступление записано в итоге плана задачи 11:
- * Safari и другие браузеры разрешают запрос `Notification` только по нажатию, не
- * автоматически). Видна только пока разрешение `"default"`; без поддержки
- * `Notification` или при уже решённом разрешении — ничего.
+ * Разрешение спрашиваем кнопкой, а не сами при входе в очередь: Safari и другие браузеры
+ * разрешают запрос `Notification` только по нажатию. Видна, пока разрешение `"default"`.
  */
 function NotifyWhenReady() {
   const [permission, setPermission] = useState<NotificationPermission | null>(
@@ -185,35 +176,21 @@ export function LoadingScreen({
   waitingPrevious = false,
 }: {
   view: SessionView;
-  /** Сколько мс клиент видит текущий этап — для полоски, если у этапа нет отметки в `timing`. */
+  /** Для полоски, если у этапа нет отметки в `timing`. */
   msInStage: number;
-  /**
-   * «Сейчас» сервера, мс (часы браузера с поправкой по `timing.serverNow`) — для
-   * таймеров и полоски внутри отмеченного этапа.
-   */
+  /** Часы браузера с поправкой по `timing.serverNow`. */
   nowServerMs: number;
-  /** «Отменить» (после подтверждения) — тот же `session.stop`, что и выход из игры. */
+  /** Тот же `session.stop`, что и выход из игры. */
   onCancel: () => void;
-  /**
-   * «Показать экран»; нет — трансляции ещё нет или её пока рано предлагать
-   * (`revealDue`), и кнопки тоже.
-   */
+  /** Нет — трансляции ещё нет или рано предлагать (`revealDue`): кнопки нет. */
   onReveal: (() => void) | undefined;
-  /**
-   * В каталоге тарифа игрока есть открытый тариф с приоритетом очереди выше текущего
-   * (`hasHigherTariff`, спека §5/§7) — подсказка «В тарифе выше очередь короче» со
-   * ссылкой на страницу тарифов, пока сессия `queued`.
-   */
+  /** Есть открытый тариф с приоритетом очереди выше (`hasHigherTariff`); подсказка только в `queued`. */
   higherTariffExists?: boolean;
-  /**
-   * Ждём, пока закончится прошлая сессия игрока (`view` — синтетическая `queued`):
-   * первый подэтап «Сервера» — «Завершаем прошлую сессию…».
-   */
+  /** Ждём конца прошлой сессии игрока; `view` тогда синтетическая `queued`. */
   waitingPrevious?: boolean;
 }) {
-  // Картинки нет (или CDN не ответил) — остаётся тёмный фон бренда, без значка битой картинки.
-  // У EGS (искусственный appId) своей картинки нет вовсе — `heroUrl`/`coverUrl`
-  // возвращают `null`, и фон/обложку эти блоки просто не рисуют.
+  // CDN не ответил — тёмный фон бренда без значка битой картинки. У EGS (искусственный appId)
+  // картинки нет вовсе: `heroUrl`/`coverUrl` — `null`.
   const [backdropOk, setBackdropOk] = useState(true);
   const [coverOk, setCoverOk] = useState(true);
   const backdrop = heroUrl(view.appId);
@@ -223,16 +200,14 @@ export function LoadingScreen({
   const progress = loadingProgress(view, msInStage, nowServerMs, {
     waitingPrevious,
   });
-  // На «Входим в аккаунт» — подсказка про QR (без `timing` — как раньше, весь
-  // `starting`; у своей игры входа в Steam нет — и подсказки); на остальных — если
-  // этап идёт дольше 2× нормы.
+  // Без `timing` этапа не знаем — подсказка про QR весь `starting`. У своей игры и EGS входа в Steam нет.
   const qrHint =
     !isOwnAppId(view.appId) &&
     !isEgsAppId(view.appId) &&
     view.state === "starting" &&
     (view.stage === "login" || view.timing === null);
   const slowHint = view.stage !== "login" && stageOverdue(view, nowServerMs);
-  // Открытое окно Steam внутри сессии — заменяет обычные подсказки своей.
+  // Открытое окно Steam заменяет обычные подсказки своей.
   const steamDialog = view.steamDialog;
 
   return (
@@ -284,11 +259,8 @@ export function LoadingScreen({
                   {steamDialogHint(steamDialog.title)}
                 </p>
               )}
-              {/* На «Входим в аккаунт» подсказка про QR не пропадает даже с
-                  открытым окном Steam (Review F5): это обычно и есть то самое
-                  окно, а сканировать его можно независимо от того, что Steam
-                  показывает на экране. slowHint и qrHint по условиям выше не
-                  пересекаются, так что `!steamDialog` тут не нужен. */}
+              {/* Подсказка про QR остаётся и при открытом окне Steam: обычно это и есть окно
+                  входа. slowHint и qrHint не пересекаются — `!steamDialog` у QR не нужен. */}
               {!steamDialog && slowHint && (
                 <p className="text-sm font-medium text-brand-cyan">
                   Дольше обычного — загляните на экран
@@ -304,7 +276,6 @@ export function LoadingScreen({
           )}
         </header>
 
-        {/* Узкий экран — обложка над списком, широкий — слева от него. */}
         <div className="flex flex-1 flex-col items-center justify-center gap-6 px-6 pt-2 pb-10 sm:flex-row sm:gap-10 sm:px-10">
           {coverOk && cover !== null && (
             <img

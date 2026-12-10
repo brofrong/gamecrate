@@ -1,6 +1,4 @@
-// Системная настройка «уменьшить движение»: анимации лендинга отключаются или
-// сводятся к мгновенным переходам. matchMedia читаем при вызове, а не при импорте —
-// тесты подменяют его после загрузки модуля.
+// matchMedia читаем при вызове, а не при импорте: тесты подменяют его после загрузки модуля.
 import { useEffect, useState } from "react";
 
 const QUERY = "(prefers-reduced-motion: reduce)";
@@ -10,7 +8,7 @@ const query = () =>
     ? window.matchMedia(QUERY)
     : undefined;
 
-/** Текущее значение `prefers-reduced-motion`; без `matchMedia` — `false`. */
+/** Без `matchMedia` — `false`. */
 export function prefersReducedMotion(): boolean {
   return query()?.matches ?? false;
 }

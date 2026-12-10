@@ -1,13 +1,10 @@
-// Сбор статистики стрима для отладочной плашки (спека §3, бриф задачи 5). Пока отладка не
-// «Выкл»: раз в секунду — выборка Selkies из окна iframe (`readSelkiesStats`) и снимок окна в
-// минуту; время каждого показанного кадра — `requestVideoFrameCallback` на `<video>` Selkies
-// (тот же origin). «Выкл» — ни таймеров, ни колбэков кадров, сбор у Selkies выключен.
+// Время кадра — `requestVideoFrameCallback` на `<video>` Selkies в iframe (тот же origin).
+// Отладка «Выкл» — ни таймеров, ни колбэков кадров, сбор у Selkies выключен.
 import type { DebugMode } from "@cg/rpc";
 import { useEffect, useState } from "react";
 import { readSelkiesStats, type SelkiesBridge } from "./selkiesBridge";
 import { createStatsWindow, type StatsSnapshot } from "./streamStats";
 
-/** Как часто брать выборку Selkies и обновлять плашку. */
 export const STATS_TICK_MS = 1_000;
 
 /** `<video>` Selkies в документе iframe; нет окна/документа или доступ запрещён — `null`. */
@@ -20,11 +17,9 @@ function findVideo(bridge: SelkiesBridge): HTMLVideoElement | null {
 }
 
 /**
- * Снимок статистики стрима или `null` («Выкл», ещё нет первой выборки, новый документ стрима).
- * Время кадра — разность `now` соседних колбэков кадра (часы iframe), метка точки —
- * `performance.now()` страницы (часы окна статистики). Смена `frameGeneration` (новый документ
- * стрима — новые глобалы и новый `<video>`) — окно очищается, колбэк регистрируется заново.
- * Без `requestVideoFrameCallback` кадров нет, FPS — из выборки Selkies.
+ * `null` — «Выкл», ещё нет первой выборки или новый документ стрима. Время кадра — по часам
+ * iframe, метка точки — по `performance.now()` страницы. Без `requestVideoFrameCallback` FPS
+ * берётся из выборки Selkies.
  */
 export function useStreamStats(
   bridge: SelkiesBridge,

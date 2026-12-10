@@ -1,20 +1,11 @@
-// Сетка главной `/app`: полоска (Rail) + контент + правая колонка (aside) на десктопе
-// (обе закреплены: полоска — на весь экран, правая колонка — `xl:sticky` с прокруткой
-// внутри себя, если панелей больше, чем влезает; на планшете колонка под контентом и
-// не закрепляется — спека 2026-10-27 §3.1–3.2)
-// (`xl`: 84px/minmax(0,1fr)/330px — `minmax(0,1fr)`, а не просто `1fr`, иначе средняя
-// колонка не сжимается ниже min-content содержимого (FilterBar) и сетка вылезает за
-// экран на 1280 px), без правой колонки в сетке на планшете (aside — под контентом),
-// без полоски и с нижней панелью (BottomTabs) и `sticky`-слотом над ней на телефоне.
+// Правая колонка на `xl` — `sticky` с прокруткой внутри себя; на планшете она под контентом
+// и не закрепляется. Средняя колонка — `minmax(0,1fr)`, а не `1fr`: иначе она не сжимается
+// ниже min-content (FilterBar), и сетка вылезает за экран на 1280 px.
 //
 // Страницы под `/app/*` рендерятся через `Outlet` и не могут передать `aside`/`sticky`
-// как пропсы AppShell (их рендерит маршрут-предок `AppLayout`). `AsideSlot`/`StickySlot`
-// решают это порталом: `AppShell` держит контейнеры правой колонки и sticky-зоны в
-// контексте, а страница (`MyGamesPage` и т.д.) рисует туда содержимое через
-// `createPortal`, из любого места в дереве. Пропсы `aside`/`sticky` остаются рабочими
-// (используются в `appShell.test.tsx`) — их содержимое просто попадает в те же контейнеры.
-// `wide` — без правой колонки вовсе (страница игры: владелец не хотел пустого места
-// справа, 2026-10-27); контент занимает всё от полоски до края.
+// пропсами (AppShell рендерит предок `AppLayout`), поэтому `AsideSlot`/`StickySlot` рисуют
+// порталом в контейнеры из контекста. Пропсы тоже работают (`appShell.test.tsx`).
+// `wide` — без правой колонки: владелец не хотел пустого места справа на странице игры.
 import type { CurrentUserShape } from "@cg/rpc";
 import { createContext, useContext, useState } from "react";
 import { createPortal } from "react-dom";
@@ -30,7 +21,7 @@ type Slots = {
 
 const SlotContext = createContext<Slots>({ aside: null, sticky: null });
 
-/** Правая колонка на десктопе/планшете — содержимое собирает страница, не AppShell. */
+/** Содержимое собирает страница, не AppShell. */
 export function AsideSlot({ children }: { children: React.ReactNode }) {
   const { aside } = useContext(SlotContext);
   if (!aside) return null;
@@ -44,11 +35,7 @@ export function StickySlot({ children }: { children: React.ReactNode }) {
   return createPortal(children, sticky);
 }
 
-/**
- * `user` идёт в полоску и нижнюю панель (аватар); `AppLayout` передаёт его только после
- * проверки `meAtom`, поэтому сам тип гарантирует, что AppShell не смонтируют для
- * неавторизованного.
- */
+/** `AppLayout` передаёт `user` только после проверки `meAtom`: тип гарантирует вход. */
 export function AppShell(props: {
   user: CurrentUserShape;
   children: React.ReactNode;

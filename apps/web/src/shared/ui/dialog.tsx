@@ -1,5 +1,4 @@
-// Обычный диалог (в отличие от `alert-dialog.tsx` — для форм и прочего контента, не
-// только подтверждений): крестик закрытия в углу, закрывается кликом по оверлею/Esc.
+// В отличие от `alert-dialog.tsx` — для форм и прочего контента, не только подтверждений.
 import { X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type * as React from "react";

@@ -1,12 +1,9 @@
-// Что показать вместо страницы, если сервер ответил «не вошёл» (`Unauthorized`).
-// Страницы различаются только целью и тем, что видно, пока ответа нет, — это параметры;
-// остальные ошибки и пустые состояния каждая страница разбирает сама.
+// Остальные ошибки и пустые состояния каждая страница разбирает сама.
 import { Navigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactElement } from "react";
 import { resultErrorTag } from "@/shared/rpc";
 
-/** Запрос упал с `Unauthorized` — сессии нет или она истекла. */
 export const isUnauthorized = <A, E extends { readonly _tag: string }>(
   result: AsyncResult.AsyncResult<A, E>,
 ): boolean => resultErrorTag(result) === "Unauthorized";
@@ -19,10 +16,7 @@ export type AuthGuardTarget =
   /** Остаться на месте и показать это (админка входит через свой Pocket ID). */
   | { readonly show: ReactElement };
 
-/**
- * Элемент вместо страницы или `null`, если страницу можно рисовать дальше:
- * `loading`, пока ответа ещё нет (если задан), и цель `target` на `Unauthorized`.
- */
+/** `null` — страницу можно рисовать дальше. */
 export function authGuard<A, E extends { readonly _tag: string }>(
   result: AsyncResult.AsyncResult<A, E>,
   target: AuthGuardTarget,

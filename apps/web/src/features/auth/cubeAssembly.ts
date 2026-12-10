@@ -1,6 +1,4 @@
-// Чистая модель сборки изометрического куба 3×3×3 для сцены на странице входа: без
-// DOM/canvas — только уровень сборки по состоянию формы, 27 кубиков с детерминированным
-// порядком и их целевые позиции (дома или в дрейфе).
+// Модель куба для сцены входа без DOM/canvas — чтобы тестировалась отдельно от отрисовки.
 import {
   type BrandPalette,
   readBrandPalette,
@@ -23,7 +21,6 @@ export const assemblyLevel = (s: FormState): Level => {
   return 0;
 };
 
-/** Сколько кубиков стоят «дома» на каждом уровне сборки. */
 export const HOME_COUNT: Record<Level, number> = { 0: 9, 1: 18, 2: 27 };
 
 export interface Cube {
@@ -48,7 +45,7 @@ export const cubePalette = (
   p.mixRgb[0],
 ];
 
-/** 27 кубиков 3×3×3, порядок — по возрастанию `i+j+k` (нижний слой первым). */
+/** Порядок — по возрастанию `i+j+k`, нижний слой первым. */
 export const makeCubes = (
   random: () => number,
   palette: BrandPalette = readBrandPalette(),
@@ -78,7 +75,6 @@ export const makeCubes = (
   );
 };
 
-/** Позиция «дома» — изометрическая проекция (i,j,k) вокруг центра (cx,cy). */
 export const homePosition = (
   c: Cube,
   cx: number,
@@ -89,11 +85,7 @@ export const homePosition = (
   y: cy + (c.i + c.j) * (s / 2) - c.k * s,
 });
 
-/**
- * Целевая позиция кубика `index` (в отсортированном порядке `makeCubes`) на уровне
- * `level`: «дома» по `homePosition`, иначе — в дрейфующем облаке (±fx/±fy от центра,
- * со смещением по синусоиде, если `drift`).
- */
+/** `index` — в порядке `makeCubes`. Не «дома» — в дрейфующем облаке ±fx/±fy от центра. */
 export const targetPosition = (
   c: Cube,
   index: number,
@@ -114,7 +106,6 @@ export const targetPosition = (
   return { x, y, home };
 };
 
-/** Шаг плавного приближения `cur` к `target` на долю `k` (по умолчанию 6%). */
 export const approach = (cur: number, target: number, k = 0.06): number =>
   cur + (target - cur) * k;
 

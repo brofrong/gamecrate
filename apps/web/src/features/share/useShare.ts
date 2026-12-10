@@ -1,7 +1,5 @@
-// «Поделиться» владельца (спека «Ссылка на сессию» §7): представление из потока `share.watch`,
-// действия `share.*` и тост «Вася подключился» по разнице id гостей между значениями потока.
-// Раздел меню (`SharePanel`) и плашка над стримом (`InputTakenBar`) получают готовый
-// `ShareController` и в RPC не ходят — их можно рисовать в тестах без атомов.
+// `SharePanel` и `InputTakenBar` получают готовый `ShareController` и в RPC не ходят — их
+// можно рисовать в тестах без атомов.
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { ShareOwnerView } from "@cg/rpc";
 import { Exit, Option } from "effect";
@@ -22,11 +20,7 @@ export type ShareController = {
   readonly view: ShareOwnerView | null;
   /** Завести (или получить уже заведённый) код ссылки; отказ — тост и `null`. */
   readonly create: () => Promise<string | null>;
-  /**
-   * Права гостя целиком: геймпад (`gamepad`), клавиатура (`keyboard`, может быть
-   * у нескольких гостей сразу) и мышь (`mouse`, не больше одного — заберёт её у
-   * прежнего держателя).
-   */
+  /** Права целиком. Клавиатура — у нескольких гостей сразу; мышь — у одного, заберёт у прежнего. */
   readonly setGuest: (
     guestId: string,
     gamepad: boolean,
@@ -48,10 +42,7 @@ const reportFailure = (exit: Exit.Exit<unknown, { readonly _tag: string }>) => {
   );
 };
 
-/**
- * Тост «<имя> подключился» на каждого гостя, которого не было в прошлом значении потока.
- * Первое значение — без тоста (это уже бывшие гости, а не вход на глазах владельца).
- */
+/** Первое значение потока — без тоста: это уже бывшие гости, а не вход на глазах владельца. */
 function useJoinToasts(view: ShareOwnerView | null) {
   const seen = useRef<ReadonlySet<string> | null>(null);
   useEffect(() => {

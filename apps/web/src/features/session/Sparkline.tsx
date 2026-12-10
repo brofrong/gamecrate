@@ -1,6 +1,4 @@
-// График за последнюю минуту для отладочной плашки (спека §3): тонкая голубая линия, пунктир на
-// p95, жёлтые точки над порогом; наведение — вертикальная черта у ближайшей точки и подпись
-// «значение · N с назад». Ось x — время в окне `STATS_WINDOW_MS`, y — от 0 до максимума ряда.
+// Ось x — время в окне `STATS_WINDOW_MS`, y — от 0 до максимума ряда; пунктир — p95.
 import { type PointerEvent, useState } from "react";
 import {
   percentiles,
@@ -21,18 +19,14 @@ const HEIGHT = 32;
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
-/** x точки: левый край — `now − STATS_WINDOW_MS`, правый — `now`. */
 const xAt = (at: number, now: number, width: number): number =>
   round2(((at - (now - STATS_WINDOW_MS)) / STATS_WINDOW_MS) * width);
 
-/** y значения: низ — 0, верх — максимум ряда (ряд из нулей — по низу). */
+/** Ряд из нулей — по низу. */
 const yAt = (value: number, max: number, height: number): number =>
   max > 0 ? round2(height - (value / max) * height) : height;
 
-/**
- * Геометрия графика: ломаная по точкам ряда, высота пунктира p95 и точки строго выше `threshold`
- * (без порога — без точек). Пустой ряд — без линии и пунктира.
- */
+/** Точки — строго выше `threshold`, без порога их нет. Пустой ряд — без линии и пунктира. */
 export function sparklineGeometry(
   points: ReadonlyArray<Point>,
   now: number,
@@ -68,7 +62,7 @@ export function sparklineGeometry(
   return { path, p95Y: yOf(stats.p95), dots };
 }
 
-/** Ближайшая по времени к `at` точка ряда (ряд не пуст). */
+/** Ряд не пуст. */
 const nearest = (points: ReadonlyArray<Point>, at: number): Point =>
   points.reduce((best, point) =>
     Math.abs(point.at - at) < Math.abs(best.at - at) ? point : best,

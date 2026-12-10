@@ -1,4 +1,3 @@
-// Корневой маршрут: страница + тосты.
 import { createRootRoute, Link, Outlet } from "@tanstack/react-router";
 import { QueueWatcher } from "@/features/session";
 import { Button } from "@/shared/ui/button";
@@ -8,9 +7,8 @@ import { homePath } from "@/shared/lib/desktop";
 function RootLayout() {
   return (
     <>
-      {/* Хук очереди (спека §5): heartbeat `queueOnly` и уведомление «сервер
-          готов» с любой страницы сайта, не только `/session/$id`. Ничего не
-          рендерит; гостю и без активной сессии ничего не делает. */}
+      {/* Heartbeat очереди и «сервер готов» — с любой страницы, не только `/session/$id`.
+          Гостю и без активной сессии ничего не делает. */}
       <QueueWatcher />
       <Outlet />
       <Toaster position="bottom-right" richColors />

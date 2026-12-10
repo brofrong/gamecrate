@@ -1,4 +1,3 @@
-// Шапка для вошедшего пользователя: название, ссылки, аватар и «Выйти».
 import type { CurrentUserShape } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";

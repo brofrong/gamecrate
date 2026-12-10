@@ -1,5 +1,4 @@
-// Фиксированная шапка лендинга: прозрачная наверху, после 40px скролла — фон с блюром.
-// Логотип сворачивается в GC-куб по прогрессу скролла; якоря скрыты уже < 860px.
+// Якоря скрыты уже < 860px.
 import { useEffect, useState } from "react";
 import { useBrand } from "@/brands";
 import { BrandLogo } from "@/shared/brand/BrandLogo";

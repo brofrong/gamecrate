@@ -1,17 +1,13 @@
-// Полный экран сессии (спека §2.4): `requestFullscreen` на корне экрана (`<main>` — кнопки и
-// статистика остаются поверх стрима) и захват клавиш `navigator.keyboard.lock()` (Chrome/Edge):
-// Esc и системные сочетания уходят в игру, выход — удержанием Esc. Где Keyboard Lock API нет
-// (Safari, Firefox) — просто полный экран. После входа и после закрытия меню фокус — в iframe
-// стрима, чтобы клавиши снова шли в игру. Мышь захватывается сразу при входе (слово владельца
-// 2026-11-03), а отпущенная — снова кликом по игре (`lockPointerOnClick`). Нажатия Esc для
-// подсказки «зажми Esc» — `watchEscape`.
+// `requestFullscreen` — на `<main>`, а не на iframe: кнопки и статистика остаются поверх стрима.
+// `keyboard.lock()` (Chrome/Edge) отдаёт Esc и системные сочетания игре, выход — удержанием Esc;
+// без Keyboard Lock API (Safari, Firefox) — просто полный экран. После входа и закрытия меню фокус
+// возвращаем в iframe, иначе клавиши остаются на странице. Мышь захватываем сразу при входе
+// (решение владельца), отпущенную — кликом по игре.
 //
-// В десктоп-приложении (`isDesktop()`) полный экран — нативный, окна (`enter_game_fullscreen`):
-// на macOS и Linux без HTML Fullscreen API — в WKWebView Esc из него сразу выходит, а в нативном
-// полном экране Esc уходит в игру. На Windows (WebView2, Chromium) — ещё `requestFullscreen` и
-// `keyboard.lock()`, если они есть: так Win и Alt+Tab уходят в игру. Состояние — по событию
-// приложения (`onDesktopGameFullscreen`), выход — удержанием Esc (`escHold`) через
-// `exit_game_fullscreen`.
+// В десктоп-приложении полный экран нативный (окна): в WKWebView (macOS, Linux) Esc из HTML
+// Fullscreen сразу выходит, а из нативного уходит в игру. На Windows (WebView2) — ещё
+// `requestFullscreen` и `keyboard.lock()`, чтобы Win и Alt+Tab уходили в игру. Выход —
+// удержанием Esc (`escHold`).
 import { useEffect, useState } from "react";
 import {
   desktopAppInfo,
@@ -51,10 +47,7 @@ export const ESC_HOLD_MS = 1_500;
 export const escHoldExits = (): boolean =>
   isDesktop() || keyboardLockSupported();
 
-/**
- * Таймер удержания Esc для приложения (в браузере выход по удержанию делает сам Chrome):
- * `down` — нажали, `up` — отпустили, через `ESC_HOLD_MS` без отпускания — `onHold`.
- */
+/** Только для приложения: в браузере выход по удержанию делает сам Chrome. */
 export function escHold(onHold: () => void): {
   readonly down: () => void;
   readonly up: () => void;
@@ -78,7 +71,6 @@ export function escHold(onHold: () => void): {
   };
 }
 
-/** Выход из HTML-полного экрана страницы, если он есть; отказ — не ошибка. */
 const leavePageFullscreen = async (): Promise<void> => {
   if (document.fullscreenElement == null) return;
   try {
@@ -88,7 +80,7 @@ const leavePageFullscreen = async (): Promise<void> => {
   }
 };
 
-/** Выход из игрового полного экрана приложения (и полного экрана страницы на Windows). */
+/** Страничный полный экран бывает и в приложении — на Windows. */
 export async function exitGameFullscreen(): Promise<void> {
   await leavePageFullscreen();
   await desktopExitGameFullscreen();
@@ -111,7 +103,6 @@ const lockKeysInPageFullscreen = async (root: HTMLElement): Promise<void> => {
   }
 };
 
-/** Вход в приложении: нативный полный экран окна (+ на Windows полный экран страницы и захват). */
 const enterDesktopFullscreen = async (root: HTMLElement): Promise<void> => {
   const info = await desktopAppInfo();
   if (info?.os === "windows" && keyboardLockSupported()) {
@@ -120,7 +111,7 @@ const enterDesktopFullscreen = async (root: HTMLElement): Promise<void> => {
   await desktopEnterGameFullscreen();
 };
 
-/** Отдаёт фокус стриму: сам iframe и его окно (иначе клавиши остаются на странице). */
+/** Фокус нужен и iframe, и его окну, иначе клавиши остаются на странице. */
 export function focusStream(frame: HTMLIFrameElement | null): void {
   if (frame === null) return;
   try {
@@ -132,10 +123,8 @@ export function focusStream(frame: HTMLIFrameElement | null): void {
 }
 
 /**
- * Клик по игре отдаёт ей клавиатуру, если фокус остался на странице. В Zen (Firefox) клик по
- * стриму фокус в iframe не переносил: мышь работала, клавиши — нет, до перезагрузки страницы
- * (2026-12-07). Слушает `pointerdown` в документе iframe (тот же origin) и переподписывается на
- * каждую загрузку iframe; когда фокус уже в стриме, его не трогает. Возвращает «стоп».
+ * В Zen (Firefox) клик по стриму не переносит фокус в iframe: мышь работает, клавиши — нет.
+ * Документ iframe того же origin; подписка переставляется на каждую его загрузку.
  */
 export function focusStreamOnClick(frame: HTMLIFrameElement): () => void {
   let detachDocument = () => {};
@@ -168,12 +157,9 @@ export function focusStreamOnClick(frame: HTMLIFrameElement): () => void {
 }
 
 /**
- * Захват мыши (его отказ — не ошибка: мышь захватит первый клик по игре), полный экран на
- * `root`, захват клавиш (отказ — тоже не ошибка: остаётся обычный полный экран) и фокус в стрим.
- * Мышь — до полного экрана, в том же жесте: Chrome тратит жест пользователя на
- * `requestFullscreen`, и захват после него получает отказ «нужен жест» (проверено 2026-11-03:
- * Chrome 156 — только в этом порядке, Яндекс Браузер 26.10 — в любом). Отказ самого
- * `requestFullscreen` пробрасывается, захваченная мышь при этом отпускается.
+ * Мышь захватываем до полного экрана, в том же жесте: Chrome тратит жест на
+ * `requestFullscreen`, и захват после него получает отказ «нужен жест». Отказы захвата мыши и
+ * клавиш — не ошибка; отказ `requestFullscreen` пробрасывается, мышь при этом отпускается.
  */
 export async function enterFullscreen(
   root: HTMLElement,
@@ -209,7 +195,7 @@ type FrameDocument = Pick<
   | "exitPointerLock"
 >;
 
-/** Элемент ввода Selkies (`window.webrtcInput.element` окна iframe) или `null`, пока его нет. */
+/** `window.webrtcInput.element` окна iframe; `null`, пока Selkies его не создал. */
 const selkiesInputElement = (frame: HTMLIFrameElement): Element | null => {
   const input = (
     frame.contentWindow as { webrtcInput?: { element?: unknown } } | null
@@ -220,10 +206,7 @@ const selkiesInputElement = (frame: HTMLIFrameElement): Element | null => {
     : null;
 };
 
-/**
- * Захватывает мышь на элементе ввода Selkies, если она ещё не захвачена. Отказ браузера (нет
- * жеста, окно не в фокусе) — не ошибка: останется обычный курсор.
- */
+/** Отказ браузера (нет жеста, окно не в фокусе) — не ошибка: останется обычный курсор. */
 function lockPointer(frame: HTMLIFrameElement): void {
   try {
     if (frame.contentDocument?.pointerLockElement != null) return;
@@ -235,7 +218,6 @@ function lockPointer(frame: HTMLIFrameElement): void {
   }
 }
 
-/** Отпускает мышь, если она захвачена в документе iframe. */
 function unlockPointer(frame: HTMLIFrameElement): void {
   try {
     const doc = frame.contentDocument;
@@ -246,15 +228,10 @@ function unlockPointer(frame: HTMLIFrameElement): void {
 }
 
 /**
- * Захват мыши в полном экране (слово владельца 2026-10-29): левый клик по игре захватывает мышь
- * на элементе ввода Selkies. Тогда Selkies сам шлёт в игру движение (`m2`), а не положение
- * курсора — без этого камера в играх от первого лица не крутится, а после смены размера окна
- * координаты сбиваются совсем. Сам Selkies захватывает мышь только в своём полном экране
- * (документа iframe) или по Ctrl+Shift+клику; наш полный экран — на `<main>` страницы.
- *
- * Слушает `mousedown` в документе iframe (тот же origin; клик — жест пользователя в этом окне,
- * его хватает для `requestPointerLock`) и переподписывается на каждую загрузку iframe. Возвращает
- * «стоп»: снимает слушатели и отпускает мышь. Выход из захвата в полном экране — удержание Esc.
+ * С захваченной мышью Selkies шлёт движение (`m2`), а не положение курсора: без этого камера в
+ * играх от первого лица не крутится, а после смены размера окна координаты сбиваются. Сам Selkies
+ * захватывает мышь только в полном экране своего документа или по Ctrl+Shift+клику, а наш полный
+ * экран — на `<main>`. Клик в документе iframe — жест, которого хватает для `requestPointerLock`.
  */
 export function lockPointerOnClick(frame: HTMLIFrameElement): () => void {
   let detachDocument = () => {};
@@ -290,9 +267,8 @@ export function lockPointerOnClick(frame: HTMLIFrameElement): () => void {
 }
 
 /**
- * Страница сейчас в полном экране; при выходе из него снимает захват клавиш. В приложении — по
- * событию приложения (игровой полный экран окна), а выход из полного экрана страницы во время
- * игры (Windows) выводит и окно.
+ * В приложении — по событию игрового полного экрана окна; выход из страничного полного экрана
+ * во время игры (Windows) выводит и окно.
  */
 export function useIsFullscreen(): boolean {
   const desktop = isDesktop();
@@ -340,13 +316,9 @@ const isEscape = (event: Event): boolean => {
 };
 
 /**
- * Нажатие и отпускание Esc — в окне iframe стрима (там фокус в полном экране; подписка
- * переставляется на каждую загрузку iframe) и в документе страницы (фокус ушёл на наши кнопки).
- * Автоповтор удержания (`repeat`) — не новое нажатие. Возвращает «стоп».
- *
- * Именно окно iframe, а не его документ: Selkies слушает клавиши на `window` в фазе захвата и
- * в Chrome гасит каждое нажатие и отпускание (`stopPropagation`, `selkies-core.js` образа,
- * проверено 2026-11-05) — до документа они не доходят. Слушателей того же окна это не задевает.
+ * Слушаем окно iframe, а не его документ: Selkies на `window` в фазе захвата делает
+ * `stopPropagation` каждой клавише — до документа они не доходят. Документ страницы — на случай,
+ * когда фокус ушёл на наши кнопки.
  */
 export function watchEscape(
   frame: HTMLIFrameElement,

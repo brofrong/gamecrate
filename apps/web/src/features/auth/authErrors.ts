@@ -1,5 +1,4 @@
-// Словарь кодов ошибок входа/привязки (Better Auth, наши хуки на `/unlink-account`,
-// `sendEmailCode`) → текст тоста для пользователя.
+// Коды — от Better Auth и наших хуков на `/unlink-account` и `sendEmailCode`.
 import { currentBrand } from "@/brands";
 
 const messages = (name: string): Record<string, string> => ({

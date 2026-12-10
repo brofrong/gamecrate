@@ -1,6 +1,4 @@
-// Логотип GameCrate: один SVG на все состояния. progress 0 — полный лок-ап (шестигранное
-// кольцо + «GameCrate» + слоган), 1 — компактный GC-куб: верхняя полоса гнётся в «крышу»,
-// боковые растворяются, буквы G и C перелетают на грани. Геометрия — logo-geometry.ts.
+// Один SVG на все состояния, чтобы лок-ап плавно перетекал в GC-куб. Геометрия — logo-geometry.ts.
 import { useEffect, useId, useRef, useState } from "react";
 import {
   BOX_HEIGHT,
@@ -18,11 +16,8 @@ import {
 export type LogoProps = {
   /** 0 — полный лок-ап, 1 — компактный знак. */
   progress?: number;
-  /** Высота в px. */
   height?: number;
-  /** Только знак, без названия. */
   iconOnly?: boolean;
-  /** На светлом фоне. */
   light?: boolean;
   /** Готовые ширины «ame»/«rate» — пропустить измерение шрифта. */
   metrics?: LogoMetrics;

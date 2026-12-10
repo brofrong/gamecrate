@@ -1,5 +1,3 @@
-// Нижняя панель на телефонах (`/app`, < md): те же пять разделов, что и в Rail,
-// но в виде вкладок с подписями.
 import type { CurrentUserShape } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { BarChart3, Clock, LayoutGrid, Package } from "lucide-react";

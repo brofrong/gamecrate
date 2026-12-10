@@ -1,5 +1,4 @@
-// Подмена страницы витриной по ключу: есть override у текущей витрины — рисуем его
-// (в Suspense), иначе — обычный компонент. Остальные пропсы уходят тому, что выбрано.
+// Override витрины грузится лениво, поэтому в Suspense. Остальные пропсы уходят тому, что выбрано.
 import { type ComponentType, Suspense } from "react";
 import { type OverrideKey, useBrand } from "@/brands";
 

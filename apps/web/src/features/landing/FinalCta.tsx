@@ -1,4 +1,3 @@
-// Финальный призыв перед футером.
 import { PlayButton } from "./PlayButton";
 
 export function FinalCta() {

@@ -1,7 +1,5 @@
-// Общий цикл рисования на canvas: размер по родителю × devicePixelRatio, пересчёт на
-// resize, рисуем только пока видно (IntersectionObserver), при reduced motion — по
-// одному кадру вместо rAF, при размонтировании всё отписывается. `draw` читается из
-// ref, чтобы новый замыкание на каждом рендере не перезапускало цикл.
+// Рисуем только пока видно; при reduced motion — по одному кадру вместо rAF. `draw` читается из
+// ref, чтобы новое замыкание на каждом рендере не перезапускало цикл.
 import { type RefObject, useEffect, useRef } from "react";
 import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
 

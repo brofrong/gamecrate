@@ -1,7 +1,5 @@
-// Подсказка к входу по QR: что нажимать в приложении Steam после сканирования. Четыре
-// мини-экрана в цветах приложения Steam (по снимкам владельца 2026-10-29), нужный вариант
-// обведён и отмечен галочкой. Шаги 2–4 — проверка «Необычная попытка входа»: Steam
-// показывает её, когда игрок далеко от сервера (вход идёт с IP сервера, не игрока).
+// Мини-экраны срисованы со снимков владельца. Шаги 2–4 — проверка «Необычная попытка входа»:
+// Steam показывает её, когда игрок далеко от сервера (вход идёт с IP сервера, не игрока).
 import { Check } from "lucide-react";
 import type * as React from "react";
 import { cn } from "@/shared/lib/utils";
@@ -12,7 +10,6 @@ import { cn } from "@/shared/lib/utils";
  */
 export const STEAM_SERVER_LOCATION = "Tyarlevo, Sankt-Peterburg, RU";
 
-/** Галочка на выбранном варианте — как отметка на снимке, только заметнее. */
 function Tick() {
   return (
     <span className="absolute -top-2 -right-2 grid size-4 place-items-center rounded-full bg-[#3bb54a] text-white">
@@ -21,7 +18,6 @@ function Tick() {
   );
 }
 
-/** Вариант ответа: серая плашка, выбранный — белая рамка, жирный текст и галочка. */
 function Option({
   children,
   picked = false,
@@ -45,7 +41,6 @@ function Option({
   );
 }
 
-/** Синяя кнопка «Войти в Steam» — её нажимают в шагах 1 и 4. */
 function SignInButton() {
   return (
     <div
@@ -62,7 +57,6 @@ function Question({ children }: { children: React.ReactNode }) {
   return <p className="my-0.5 text-center font-bold">{children}</p>;
 }
 
-/** Мини-экран телефона в цветах приложения Steam. */
 function Phone({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-36 flex-col gap-1.5 rounded-2xl border-[3px] border-[#111] bg-[#262a33] p-2.5 text-[10px] leading-tight text-white">

@@ -43,7 +43,6 @@ const parseRgb = (value: string, fallback: Rgb): Rgb => {
   return ok ? [r as number, g as number, b as number] : fallback;
 };
 
-/** Читает токены из `getComputedStyle(document.documentElement)`; без DOM — палитра GameCrate. */
 export const readBrandPalette = (): BrandPalette => {
   if (typeof document === "undefined") return GAMECRATE;
   const style = getComputedStyle(document.documentElement);

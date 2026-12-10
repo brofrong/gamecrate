@@ -1,5 +1,4 @@
-// `/login`: сцена «сборка куба» слева, панель входа справа; вошедшего пользователя
-// уводит на `next`/`/app` полной навигацией (сокет RPC привязан к cookie сессии).
+// Вошедшего уводит на `next` или `/app` полной навигацией: сокет RPC привязан к cookie сессии.
 import { useAtomValue } from "@effect/atom-react";
 import { createRoute, Link } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";

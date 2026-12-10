@@ -1,7 +1,6 @@
-// Шрифты бренда из @fontsource-variable, только нужные подмножества (latin + cyrillic у Inter,
-// latin у моноширинного): `@import` пакета в CSS тянет все подмножества, а url() Bun инлайнит
-// base64 прямо в CSS (~0.5 МБ, блокирует первую отрисовку). Импорт woff2 здесь даёт отдельный
-// файл с хэшем и в dev, и в сборке; регистрируем через FontFace до первого рендера.
+// Только нужные подмножества (Inter — latin + cyrillic, моно — latin). Не `@import` пакета в CSS:
+// он тянет все подмножества, а url() Bun инлайнит base64 в CSS (~0.5 МБ, блокирует первую
+// отрисовку). Импорт woff2 даёт отдельный файл с хэшем и в dev, и в сборке.
 import interCyrillic from "@fontsource-variable/inter/files/inter-cyrillic-wght-normal.woff2";
 import interLatin from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2";
 import monoLatin from "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2";
@@ -37,7 +36,7 @@ export const brandFonts: ReadonlyArray<{
   },
 ];
 
-/** Регистрирует шрифты бренда; без FontFace API (тесты, старые браузеры) — системный шрифт. */
+/** Без FontFace API (тесты, старые браузеры) — системный шрифт. */
 export function loadBrandFonts(): void {
   if (typeof FontFace === "undefined" || typeof document === "undefined")
     return;

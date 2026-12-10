@@ -1,6 +1,5 @@
-// Разбор `latest.json` (манифест updater Tauri, его раздаёт API: `/download/desktop/latest.json`)
-// для страницы «Скачать»: версия и ссылки на установщики по ОС. Установщики лежат в нашем поле
-// `downloads` (у macOS это `.dmg`); нет его — берём ссылки updater из `platforms`.
+// `latest.json` — манифест updater Tauri (`/download/desktop/latest.json`). Установщики лежат в
+// нашем поле `downloads` (у macOS это `.dmg`); нет его — берём ссылки updater из `platforms`.
 import type { DesktopOs } from "./detectOs";
 
 export type DesktopDownload = { readonly url: string; readonly size?: number };
@@ -58,7 +57,7 @@ export const parseRelease = (json: unknown): Release | null => {
   return { version: json.version, downloads: result };
 };
 
-/** «80 МБ», «1,2 ГБ» (двоичные приставки, как показывают файловые менеджеры). */
+/** Двоичные приставки, как показывают файловые менеджеры. */
 export const formatSize = (bytes: number): string => {
   const mb = bytes / (1024 * 1024);
   if (mb < 1) return "меньше 1 МБ";

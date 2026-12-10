@@ -1,6 +1,4 @@
-// Кнопка-ссылка лендинга: `primary` — бренд-градиент («Играть»), `ghost` — полупрозрачная
-// («Войти»). Для невошедшего ведёт на `/login`; для вошедшего (`LandingAuth` из
-// `LandingPage`) — в библиотеку `/app`, и «Войти» становится «В библиотеку».
+// Лендинг открыт и вошедшим: им кнопка ведёт в `/app`, и «Войти» становится «В библиотеку».
 import { Link } from "@tanstack/react-router";
 import { createContext, use } from "react";
 import type * as React from "react";

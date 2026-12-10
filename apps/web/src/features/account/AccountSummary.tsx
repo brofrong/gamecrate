@@ -1,5 +1,4 @@
-// Блок «Аккаунт» профиля (§5.1 спеки): аватар и имя, выше раздела почты
-// (`EmailSection` остаётся единственным владельцем самой почты).
+// Почту не показывает: её единственный владелец — `EmailSection`.
 import type { CurrentUserShape } from "@cg/rpc";
 import { avatarInitial, displayName } from "@/shared/lib/accountDisplay";
 

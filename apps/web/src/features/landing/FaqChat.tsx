@@ -1,6 +1,5 @@
-// FAQ в виде чата: вопрос — пузырь справа («Ты»), ответ — слева со знаком витрины.
-// Сообщения проявляются, когда доезжают до экрана (ответ — с задержкой 250 мс);
-// без IntersectionObserver или при reduced motion видно всё сразу.
+// Сообщения проявляются, когда доезжают до экрана (ответ — с задержкой 250 мс); без
+// IntersectionObserver или при reduced motion видно всё сразу.
 import { useEffect, useRef, useState } from "react";
 import { useBrand } from "@/brands";
 import { BrandLogo } from "@/shared/brand/BrandLogo";

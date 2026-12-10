@@ -1,6 +1,3 @@
-// Клиент Better Auth: вход по коду на email, через соцпровайдеров (Google/Яндекс/Telegram/
-// Pocket ID), одноразовый токен входа в десктоп-приложение, привязка/отвязка способов входа в
-// профиле, выход.
 // Адрес не задаём: клиент ходит на `/api/auth` того же origin (в dev — через прокси dev.ts).
 import { steamOpenIDClient } from "better-auth-steam/client";
 import { createAuthClient } from "better-auth/client";
@@ -11,10 +8,10 @@ export const authClient = createAuthClient({
   plugins: [steamOpenIDClient(), emailOTPClient(), oneTimeTokenClient()],
 });
 
-/** Соцпровайдеры входа/привязки через `signIn.social`/`linkSocial` (без Steam — у него свой поток, и он только привязка). */
+/** Без Steam: у него свой поток, и он только привязка. */
 export type SocialProvider = "google" | "yandex" | "telegram" | "pocket-id";
 
-/** Вход через соцпровайдера; `next` — куда вернуться после успеха (см. `safeNext`). */
+/** `next` — куда вернуться после успеха (см. `safeNext`). */
 export const signInWithProvider = (provider: SocialProvider, next: string) =>
   authClient.signIn.social({
     provider,
@@ -22,10 +19,7 @@ export const signInWithProvider = (provider: SocialProvider, next: string) =>
     errorCallbackURL: "/login",
   });
 
-/**
- * Одноразовый токен входа в десктоп-приложение для того, кто вошёл в этом браузере
- * (`/login/desktop`). Без сессии — `{ error: "UNAUTHORIZED" }`. Токен не логируем.
- */
+/** Для `/login/desktop`. Без сессии — `{ error: "UNAUTHORIZED" }`. Токен не логируем. */
 export const createDesktopToken = async (): Promise<
   { token: string } | { error: string }
 > => {
@@ -38,10 +32,7 @@ export const createDesktopToken = async (): Promise<
   }
 };
 
-/**
- * Кто вошёл в этом браузере (`/login/desktop` спрашивает подтверждение входа в приложение):
- * `label` — почта, а без неё имя. Без сессии — `guest`, сбой запроса — `failed`.
- */
+/** `label` — почта, а без неё имя. Без сессии — `guest`, сбой запроса — `failed`. */
 export const currentAccount = async (): Promise<
   { kind: "signed-in"; label: string } | { kind: "guest" } | { kind: "failed" }
 > => {
@@ -56,10 +47,7 @@ export const currentAccount = async (): Promise<
   }
 };
 
-/**
- * Обмен токена из ссылки `gamecrate://auth` на cookie сессии в окне приложения
- * (`/login/desktop/finish`). Токен уходит в теле POST, не в URL.
- */
+/** Токен из ссылки `gamecrate://auth` → cookie сессии. Токен уходит в теле POST, не в URL. */
 export const exchangeDesktopToken = async (
   token: string,
 ): Promise<{ error: string | null }> => {
@@ -71,7 +59,6 @@ export const exchangeDesktopToken = async (
   }
 };
 
-/** Отправляет код для входа на email (`type: "sign-in"` — тот же код используется в `/login`). */
 export const sendEmailCode = async (
   email: string,
 ): Promise<{ error: string | null }> => {
@@ -88,7 +75,6 @@ export const sendEmailCode = async (
   }
 };
 
-/** Вход по коду, присланному `sendEmailCode`. */
 export const signInWithEmailCode = async (
   email: string,
   otp: string,
@@ -97,7 +83,6 @@ export const signInWithEmailCode = async (
   return { error: error ? (error.code ?? "UNKNOWN") : null };
 };
 
-/** Привязка соцпровайдера к уже вошедшему пользователю из `/profile`. */
 export const linkProvider = (provider: SocialProvider) =>
   authClient.linkSocial({
     provider,
@@ -106,9 +91,8 @@ export const linkProvider = (provider: SocialProvider) =>
   });
 
 /**
- * Отвязка способа входа. `id` — id ряда `account` в нашей БД (Better Auth ищет по
- * нему, хоть поле тела и зовётся `accountId`), не id у провайдера. Правило
- * последнего способа входа сервер проверяет сам.
+ * `id` — id ряда `account` в нашей БД (Better Auth ищет по нему, хоть поле и зовётся
+ * `accountId`), не id у провайдера. Правило последнего способа входа сервер проверяет сам.
  */
 export const unlinkProvider = async (
   id: string,
@@ -117,11 +101,10 @@ export const unlinkProvider = async (
   return { error: error ? (error.code ?? "UNKNOWN") : null };
 };
 
-/** Привязка Steam к уже вошедшему пользователю (вход через Steam отключён — только привязка). */
+/** Вход через Steam отключён — только привязка. */
 export const linkSteam = (callbackURL: string) =>
   authClient.steam.link({ callbackURL, errorCallbackURL: callbackURL });
 
-/** Привязанные способы входа текущего пользователя — для `/profile`. */
 export const listLinkedAccounts = async (): Promise<
   ReadonlyArray<{ id: string; providerId: string; accountId: string }>
 > => {
@@ -129,18 +112,14 @@ export const listLinkedAccounts = async (): Promise<
   return data ?? [];
 };
 
-/** Запрос смены email: код уходит на новый адрес, подтверждается `confirmEmailChange`. */
+/** Код уходит на новый адрес, подтверждается `confirmEmailChange`. */
 export const requestEmailChange = (newEmail: string) =>
   authClient.emailOtp.requestEmailChange({ newEmail });
 
-/** Подтверждение смены email кодом, присланным `requestEmailChange`. */
 export const confirmEmailChange = (newEmail: string, otp: string) =>
   authClient.emailOtp.changeEmail({ newEmail, otp });
 
-/**
- * Выход. Сессия RPC-сокета привязана к cookie апгрейда, поэтому после выхода
- * перезагружаем страницу — новый сокет откроется уже без сессии.
- */
+/** Сессия RPC-сокета привязана к cookie апгрейда: перезагрузка открывает новый сокет без сессии. */
 export const signOut = async () => {
   await authClient.signOut();
   window.location.assign(homePath());

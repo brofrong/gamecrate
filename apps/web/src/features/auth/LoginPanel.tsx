@@ -1,6 +1,3 @@
-// Правая панель страницы входа: кнопки провайдеров, вход по одноразовому коду на почту,
-// скелетон до загрузки списка провайдеров, репортит сцене слева уровень сборки, подсветку
-// провайдера и момент успешного входа («зажигание» куба).
 // В десктоп-приложении OAuth идёт через системный браузер (`/login/desktop`): провайдеры
 // не пускают webview, а чужие хосты окно и так отдаёт браузеру. Код на почту — в окне.
 import { useEffect, useRef, useState } from "react";
@@ -37,7 +34,6 @@ const NO_STORAGE =
 const NO_BROWSER =
   "Не удалось открыть браузер. Попробуйте ещё раз или войдите по почте.";
 
-/** Сколько ждать до повторной отправки письма с кодом. */
 const RESEND_MS = 30_000;
 
 export function LoginPanel({
@@ -99,7 +95,7 @@ export function LoginPanel({
     window.location.assign(next);
   };
 
-  /** Открыть `/login/desktop` в браузере; не открылся — ошибка в панели, без экрана ожидания. */
+  /** Не открылся — ошибка в панели, без экрана ожидания. */
   const openBrowser = async (provider: SocialProvider, state: string) => {
     setBrowserError(null);
     // `desktopOpenExternal` не бросает по контракту; catch — чтобы сбой не стал unhandled rejection
@@ -114,7 +110,7 @@ export function LoginPanel({
     }
   };
 
-  /** Новый вход через браузер: свежий `state` в `sessionStorage`, без хранилища — не начинаем. */
+  /** Без `sessionStorage` вход не начинаем. */
   const startBrowserLogin = (provider: SocialProvider) => {
     let state: string;
     try {
@@ -155,7 +151,6 @@ export function LoginPanel({
     return () => clearInterval(timer);
   }, [step.kind]);
 
-  // Уровень сборки куба — чистая функция от текущего состояния формы.
   useEffect(() => {
     const codeLength = step.kind === "code" ? step.otp.length : 0;
     onLevel(assemblyLevel({ email: step.email, codeLength, submitted }));

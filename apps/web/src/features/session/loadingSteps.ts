@@ -1,10 +1,6 @@
-// Экран загрузки до появления игры (спека 2026-10-27-loading-screen §2, §4.4): группы
-// этапов «Сервер / Установка игры / Запуск игры» (спека 2026-12-07-session-live п. 5),
-// общая полоска и когда экран показывать. Этапы приходят от агента
-// (`SessionView.stage`/`installStage`), сайт их не угадывает — по времени только
-// ползёт полоска внутри текущего этапа. Время этапов, их нормы и когда предложить
-// «Показать экран» — по серверным отметкам `SessionView.timing` (спека
-// 2026-10-29-launch-timers, часть 2).
+// Этапы приходят от агента (`SessionView.stage`/`installStage`), сайт их не угадывает:
+// по времени только ползёт полоска внутри текущего этапа. Время, нормы и «Показать
+// экран» — по серверным отметкам `SessionView.timing`.
 import {
   type InstallStage,
   isEgsAppId,
@@ -38,10 +34,8 @@ const percentInstallStages: ReadonlySet<InstallStage> = new Set([
 ]);
 
 /**
- * Процент установки самой игры для панелей вне экрана загрузки: на этапе
- * `components` `installPercent` — байты компонентов Steam (экран загрузки
- * подписывает его этапом), а голый процент рядом с игрой вводил бы в
- * заблуждение (80 % → 0 % на старте загрузки) — тогда null, как «ещё неизвестен».
+ * Для панелей вне экрана загрузки: на `components` `installPercent` — байты компонентов
+ * Steam, голый процент рядом с игрой скакал бы 80 % → 0 %, поэтому null («неизвестен»).
  */
 export const gameInstallPercent = (session: SessionView): number | null =>
   session.installStage === "components" ? null : session.installPercent;
@@ -50,10 +44,8 @@ export const gameInstallPercent = (session: SessionView): number | null =>
 type TimedInstallStage = Exclude<InstallStage, "components" | "downloading">;
 
 /**
- * Ориентировочные длительности этапов, мс (замеры 2026-10-27: запуск — 20 Minutes
- * Till Dawn, установка — Peglin и Balatro). Для полоски внутри этапа (она ползёт к
- * концу этапа, но не доходит до следующего) и норма этапа, пока сервер своей не
- * набрал (`stageNormMs`).
+ * Ориентировочные длительности этапов, мс (замеры: запуск — 20 Minutes Till Dawn,
+ * установка — Peglin и Balatro). Норма, пока сервер своей не набрал (`stageNormMs`).
  */
 export const STAGE_MS: {
   readonly launch: Readonly<Record<LaunchStage, number>>;
@@ -81,26 +73,19 @@ export const launchSteps: ReadonlyArray<readonly [LaunchStage, string]> = [
   ["loading", "Загружаем игру"],
 ];
 
-/**
- * Этапы запуска своей игры (спека 2026-11-03 «Бесплатные игры» §4.3): Steam нет —
- * агент шлёт только `computer`, `loading` и `visible`.
- */
+/** Своя игра: Steam нет — агент шлёт только `computer`, `loading` и `visible`. */
 export const ownLaunchSteps: ReadonlyArray<readonly [LaunchStage, string]> = [
   ["computer", "Готовим компьютер"],
   ["loading", "Запускаем игру"],
 ];
 
-/**
- * Этапы запуска игры EGS (задача 14 интеграции Epic Games Store): Steam нет, вместо
- * него вход в Epic — агент шлёт `computer`, `prepare` и `loading`.
- */
+/** EGS: Steam нет, вместо него вход в Epic — агент шлёт `computer`, `prepare` и `loading`. */
 export const egsLaunchSteps: ReadonlyArray<readonly [LaunchStage, string]> = [
   ["computer", "Готовим компьютер"],
   ["prepare", "Входим в Epic и готовим игру"],
   ["loading", "Запускаем игру"],
 ];
 
-/** Этапы запуска этой сессии: у своей игры — `ownLaunchSteps`, у EGS — `egsLaunchSteps`. */
 const launchStepsOf = (view: SessionView) =>
   isOwnAppId(view.appId)
     ? ownLaunchSteps
@@ -119,29 +104,20 @@ export const installSteps: ReadonlyArray<readonly [InstallStage, string]> = [
 ];
 
 /**
- * Отрезки общей полоски по группам: «Сервер» — `[0, SERVER_END]`, «Установка игры»
- * (если она в составе) — `[SERVER_END, INSTALL_END]`, «Запуск игры» — остаток до 1.
- * Полоска одна на всю загрузку: после установки запуск продолжает с того места,
- * где она кончилась, — полоска не отъезжает назад.
+ * Отрезки общей полоски: «Сервер» `[0, SERVER_END]`, «Установка» `[SERVER_END, INSTALL_END]`,
+ * «Запуск» — до 1. Полоска одна на всю загрузку и после установки не отъезжает назад.
  */
 const SERVER_END = 0.1;
 const INSTALL_END = 0.55;
 
 export type LoadingGroupKey = "server" | "install" | "launch";
 
-/**
- * Группа экрана загрузки (спека 2026-12-07-session-live п. 5): «Сервер», «Установка
- * игры», «Запуск игры». Состав виден с первой секунды; `steps` — подэтапы группы
- * (их отдаём у всех групп, свёрнутость — дело экрана).
- */
+/** Состав групп виден с первой секунды; `steps` отдаём у всех, свёрнутость — дело экрана. */
 export type LoadingGroup = {
   readonly key: LoadingGroupKey;
   readonly label: string;
   readonly status: StepStatus;
-  /**
-   * Сколько шла сделанная категория («0:12»), только у «Сервера» (см. `serverDuration`) —
-   * `null`, пока статус не `"done"` или нужной отметки нет (не выдумываем время).
-   */
+  /** Только у «Сервера» (`serverDuration`); null, пока не `"done"` или нет отметки — время не выдумываем. */
   readonly duration: string | null;
   readonly steps: ReadonlyArray<LoadingStep>;
 };
@@ -154,10 +130,6 @@ export type LoadingOptions = {
 /** Подэтап группы: подпись и этап для времени (у строк очереди — null). */
 type Row = { readonly label: string; readonly stage: Timed | null };
 
-/**
- * Группа с её отрезком полоски `[from, to]`; у текущей — индекс текущего подэтапа
- * `current` и доля внутри него `fraction(msInStage, nowServerMs)`.
- */
 type GroupPlan = {
   readonly key: LoadingGroupKey;
   readonly label: string;
@@ -172,15 +144,9 @@ type GroupPlan = {
 const still = () => 0;
 
 /**
- * Группы экрана загрузки:
- * - «Сервер» — всегда: строка очереди (`queueLine`, до снимка планировщика —
- *   «Ждём свободный сервер»), при `waitingPrevious` перед ней «Завершаем прошлую
- *   сессию…». Сделана, как только сессия не `queued` или установка уже была.
- * - «Установка игры» — если установка была, есть или ожидается (`installExpected` —
- *   только подсказка: начатая без неё установка тоже появится перед запуском).
- * - «Запуск игры» — всегда; после установки сессия снова ждёт сервер (так устроен
- *   оркестратор) — это её первый подэтап «Ждём свободный сервер», категории назад
- *   не возвращаются.
+ * `installExpected` — только подсказка: начатая без неё установка тоже появится. После
+ * установки оркестратор снова ставит сессию в очередь — это первый подэтап «Запуска»,
+ * а не возврат к «Серверу».
  */
 function groupPlans(
   view: SessionView,
@@ -189,9 +155,8 @@ function groupPlans(
 ): ReadonlyArray<GroupPlan> {
   const creep = (ms: number, stageMs: number) =>
     1 - Math.exp(-Math.max(0, ms) / stageMs);
-  // Есть отметка этапа и «сейчас» сервера — по ним и норме этапа (как у таймера
-  // этапа: перезагрузка страницы полоску не обнуляет); нет — сколько этап видит
-  // клиент, по `STAGE_MS`.
+  // По серверной отметке перезагрузка страницы полоску не обнуляет; без неё — время,
+  // которое этап видит клиент, по `STAGE_MS`.
   const timed =
     (stage: Timed, stageMs: number) =>
     (msInStage: number, nowServerMs?: number) => {
@@ -305,7 +270,6 @@ function groupPlans(
   return withInstall ? [server, install, launch] : [server, launch];
 }
 
-/** Статус подэтапа `i` в группе `group`. */
 const rowStatus = (group: GroupPlan, i: number): StepStatus =>
   group.status !== "now"
     ? group.status
@@ -315,13 +279,7 @@ const rowStatus = (group: GroupPlan, i: number): StepStatus =>
         ? "now"
         : "next";
 
-/**
- * Подэтап со временем: с `nowServerMs` («сейчас» сервера) и `view.timing` у
- * сделанного — сколько занял («Готовим компьютер · 0:08»), у текущего — норма и
- * сколько идёт («Запускаем Steam · обычно ~30 с · 0:12»; у скачивания вместо нормы
- * процент). Этап без отметки (агент его пропустил, ещё не пришёл) и строки
- * очереди — без времени.
- */
+/** Этап без отметки (агент пропустил или ещё не пришёл) и строки очереди — без времени. */
 function stepOf(
   view: SessionView,
   { label, stage }: Row,
@@ -352,17 +310,9 @@ function stepOf(
 }
 
 /**
- * Сколько шла группа «Сервер» (создание сессии → начало следующей категории), когда
- * она сделана. Без установки — до первой отметки запуска: она живёт весь экран (апи
- * чистит `timing.launch` только фильтром `visible`), так что время не пропадает. С
- * установкой — до первой отметки установки, а она живёт только пока `state ===
- * "installing"` (`SessionRepo.timingOf`: `installJobId` после установки остаётся «для
- * истории», отметки — нет) — после установки граница исчезает вместе с ней, и мы
- * просто не показываем время, а не придумываем его по устаревшим данным. По той же
- * причине у «Установки игры» и «Запуска» своего времени нет вовсе: «Установка» кончена
- * ровно там, где апи стирает её отметки (сделанного состояния с живой отметкой не
- * бывает), а «Запуск» никогда не доходит до «сделано» на экране — он пропадает раньше,
- * когда появляется окно игры (`showsLoading`).
+ * От создания сессии до начала следующей группы. Отметки установки api отдаёт только
+ * в `installing`, так что после установки граница пропадает — время не показываем, а не
+ * выдумываем. Поэтому же у «Установки» и «Запуска» (он не доживает до «сделано») времени нет.
  */
 function serverDuration(view: SessionView, status: StepStatus): string | null {
   if (status !== "done") return null;
@@ -375,10 +325,6 @@ function serverDuration(view: SessionView, status: StepStatus): string | null {
   return formatElapsed(Date.parse(end.startedAt) - Date.parse(view.createdAt));
 }
 
-/**
- * Группы экрана загрузки (`groupPlans`) с подэтапами: у текущей группы — сделанные,
- * текущий, будущие; у сделанной — все сделаны, у будущей — все впереди.
- */
 export function loadingGroups(
   view: SessionView,
   nowServerMs?: number,
@@ -395,11 +341,7 @@ export function loadingGroups(
   }));
 }
 
-/**
- * Общий таймер над списком: «Запуск идёт 1:05 · обычно ~1:40» — от первой отметки
- * запуска; норма — `launchNormMs`, без неё — сумма норм этапов. В установке —
- * «Установка идёт 2:10» без нормы. В очереди, без `timing` или без отметок — null.
- */
+/** Норма — `launchNormMs`, без неё — сумма норм этапов; у установки нормы нет. */
 export function loadingTotal(
   view: SessionView,
   nowServerMs: number,
@@ -435,7 +377,6 @@ const markOf = (
 ): StageTiming | undefined =>
   timing[kind].findLast((mark) => mark.stage === stage);
 
-/** Сколько мс этап шёл (законченный) или идёт к `nowServerMs`. */
 const msIn = (mark: StageTiming, nowServerMs: number) =>
   (mark.endedAt === null ? nowServerMs : Date.parse(mark.endedAt)) -
   Date.parse(mark.startedAt);
@@ -465,7 +406,6 @@ export function formatNorm(ms: number): string {
   return seconds < 60 ? `~${seconds} с` : `~${formatClock(seconds)}`;
 }
 
-/** Прошедшее время: «0:12», «1:05» (отрицательное — «0:00»). */
 export function formatElapsed(ms: number): string {
   return formatClock(Math.max(0, ms) / 1000);
 }
@@ -473,10 +413,6 @@ export function formatElapsed(ms: number): string {
 /** Сколько норм текущего этапа нужно пройти, чтобы предложить «Показать экран». */
 const REVEAL_FACTOR = 2;
 
-/**
- * Текущий этап запуска идёт дольше `REVEAL_FACTOR` своих норм (по серверным
- * отметкам). Без `timing`, без этапа или без его отметки — нет.
- */
 export function stageOverdue(view: SessionView, nowServerMs: number): boolean {
   const timing = view.timing;
   const stage = view.stage;
@@ -492,12 +428,9 @@ export function stageOverdue(view: SessionView, nowServerMs: number): boolean {
 }
 
 /**
- * Пора ли предложить «Показать экран» (без «залипания» — его держит `Player`):
- * только при готовом стриме; при открытом окне Steam (`steamDialog`) — сразу,
- * без ожидания нормы; на «Входим в аккаунт» — тоже сразу (окно входа Steam с
- * QR); иначе — когда текущий этап идёт дольше 2× нормы. Без `timing` (старый
- * api) или без отметки текущего этапа мерить нечем — сразу, как было до норм:
- * игрок не должен застрять без выхода к окну на сервере.
+ * «Залипание» держит `Player`. На `login` — сразу: там окно входа Steam с QR. Без
+ * `timing` или отметки мерить нечем — тоже сразу: игрок не должен застрять без выхода
+ * к окну на сервере.
  */
 export function revealDue(view: SessionView, nowServerMs: number): boolean {
   if (!view.streamReady) return false;
@@ -511,14 +444,7 @@ export function revealDue(view: SessionView, nowServerMs: number): boolean {
   return stageOverdue(view, nowServerMs);
 }
 
-/**
- * Общая полоска, 0..1: у текущей группы её отрезок делится поровну между
- * подэтапами — начало текущего подэтапа плюс доля его отрезка, не больше
- * `STAGE_CAP`. Внутри этапа по времени: есть отметка этапа в `view.timing` и
- * `nowServerMs` — `1 − exp(−(nowServerMs − startedAt) / stageNormMs)`, без
- * отметки — `1 − exp(−msInStage / STAGE_MS)`; скачивание — по `installPercent`;
- * в очереди — начало подэтапа. Текущей группы нет (окно игры уже видно) — 1.
- */
+/** Отрезок текущей группы делится между подэтапами поровну. */
 export function loadingProgress(
   view: SessionView,
   msInStage: number,
@@ -544,11 +470,8 @@ const noStream: ReadonlySet<SessionState> = new Set(["queued", "installing"]);
 const gameStarting: ReadonlySet<SessionStage> = new Set(["prepare", "loading"]);
 
 /**
- * Показывать ли экран загрузки. `revealed` — игрок нажал «Показать экран»: тогда
- * трансляция, кроме `queued`/`installing`, где её нет. `playing` — пока игра не
- * видна (`prepare`/`loading`); `stage === null` — старая сессия или агент
- * без этапов: сразу трансляция, как раньше. Этап раньше `prepare` при уже
- * запущенной игре — источник этапов сломан (в образе нет скрипта): тоже трансляция.
+ * `stage === null` (агент без этапов) — сразу трансляция. Этап раньше `prepare` в
+ * `playing` значит, что источник этапов сломан (в образе нет скрипта), — тоже трансляция.
  */
 export function showsLoading(view: SessionView, revealed: boolean): boolean {
   if (noStream.has(view.state)) return true;

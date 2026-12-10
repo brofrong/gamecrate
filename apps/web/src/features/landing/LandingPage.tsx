@@ -1,5 +1,4 @@
-// Лендинг `/`: шапка, секции по порядку, призыв и футер. Открывается и вошедшему
-// (владелец, 2026-10-29) — тогда кнопки ведут в `/app`, а не на `/login`.
+// Решение владельца: лендинг открывается и вошедшему — тогда кнопки ведут в `/app`, а не на `/login`.
 import { useBrand } from "@/brands";
 import { BrandSlot } from "@/shared/brand/BrandSlot";
 import { Achievements } from "./Achievements";

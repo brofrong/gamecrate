@@ -1,7 +1,5 @@
-// «Время» (`/app/time`, Task 12): месяц из адреса (стрелки ‹ ›), итог за месяц,
-// «По играм» с полосками долей и «Сессии» — лента с датой/временем, первые 30 и
-// «показать ещё N». Прототип: `docs/brand/prototypes/app-home-mobile.html` (третий
-// телефон). `month` переживает перезагрузку страницы — живёт в адресе, не в стейте.
+// Прототип: `docs/brand/prototypes/app-home-mobile.html` (третий телефон). `month` живёт
+// в адресе, не в стейте, чтобы пережить перезагрузку страницы.
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useState } from "react";
@@ -16,10 +14,9 @@ import {
 import { timeSummaryAtom } from "@/features/plans/rpc";
 import { appTimeRoute } from "@/routes/app";
 
-/** Сколько сессий видно до клика «показать ещё N». */
 const VISIBLE_SESSIONS = 30;
 
-/** «21:10» — местное время начала сессии, двузначные часы и минуты. */
+/** «21:10» — местное время, двузначные часы и минуты. */
 function formatClock(iso: string): string {
   const date = new Date(iso);
   return `${String(date.getHours()).padStart(2, "0")}:${String(
@@ -37,9 +34,8 @@ export function TimePage() {
   const summary = AsyncResult.isSuccess(result) ? result.value : undefined;
   const [expanded, setExpanded] = useState(false);
 
-  // Переключение месяца держит тот же смонтированный компонент (`month` —
-  // часть адреса, не ключ страницы) — без этого «показать ещё» в новом месяце
-  // осталось бы раскрытым от предыдущего.
+  // Смена месяца не перемонтирует компонент (`month` — часть адреса, не ключ), и без сброса
+  // «показать ещё» осталось бы раскрытым от прошлого месяца.
   useEffect(() => {
     setExpanded(false);
   }, [month]);

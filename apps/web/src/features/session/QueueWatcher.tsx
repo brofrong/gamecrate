@@ -1,29 +1,10 @@
-// Хук очереди в оболочке сайта (спека §5, бриф задачи 11), монтируется один раз в
-// `__root.tsx` для вошедшего пользователя. Пока есть активная сессия
-// (`activeSessionAtom`), раз в 5 с шлёт `session.heartbeat` с `queueOnly: true` — так
-// игрок остаётся в очереди, даже листая другие страницы сайта (сервер учитывает этот
-// heartbeat только пока сессия `queued`; в остальных состояниях — принятый no-op).
-// Подписан на `sessionWatchAtom`: при переходе `queued → starting/playing/idle_warning`
-// (сервер и правда запустил сессию), если вкладка скрыта, играет короткий сигнал
-// (WebAudio, без файлов) и показывает уведомление браузера, если разрешение уже дано
-// (кнопка на экране загрузки, `LoadingScreen.tsx` — спека просит спросить при входе
-// в очередь, но Safari и другие браузеры разрешают запрос только по нажатию,
-// отступление записано в задаче 11). Переход в `ended`/`failed` (вышел из очереди по
-// 2-минутному таймауту клиента, отмена из другой вкладки) и в `installing`
-// (устанавливается и вернётся в очередь) — не «сервер готов», сигнала и уведомления
-// нет (ревью задачи 11, раунд 1: ложное уведомление при `queued → ended`). Ничего не
-// рендерит — чистый побочный эффект.
-//
-// Сессия стала терминальной (вышел из игры, простой, лимит, таймаут очереди, «Закончить
-// игру») — heartbeat прекращается; `activeSessionAtom` — живой поток `session.watchActive`,
-// сервер сам пришлёт по нему `null` или новую сессию, ручной перезапрос не нужен.
-//
-// Только для вошедшего (`meAtom` успешен): гостю `session.watchActive` не нужен.
-//
-// В десктоп-приложении (`isDesktop()`): «Сервер готов» — системное уведомление через
-// приложение (`desktopNotify`, без запроса разрешения), и не только при скрытом окне, но и
-// когда окно видно, а игрок в другой программе; состояние сессии зеркалится в трей
-// (`useDesktopStatusMirror`). Браузер ведёт себя как раньше.
+// Heartbeat `queueOnly` с любой страницы сайта держит игрока в очереди (сервер учитывает его
+// только в `queued`). Сигнал и уведомление — только при `queued → запуск`: `ended`/`failed`
+// (таймаут очереди, отмена в другой вкладке) и `installing` — не «сервер готов». Разрешение на
+// уведомления спрашивает кнопка на экране загрузки: Safari разрешает запрос только по нажатию.
+// `activeSessionAtom` — живой поток: после конца сессии сервер сам пришлёт `null` или новую.
+// В приложении уведомление системное, без запроса разрешения, и не только при скрытом окне, но и
+// когда игрок в другой программе.
 import {
   isTerminalSessionState,
   type SessionState,
@@ -42,13 +23,10 @@ import {
   sessionWatchAtom,
 } from "@/features/session/rpc";
 
-/** Период heartbeat очереди (сервер учитывает его только пока сессия `queued`). */
 const QUEUE_HEARTBEAT_MS = 5_000;
 
-/** Текст уведомления браузера (спека §5, глобальные константы текстов задачи). */
 export const queueReadyNotification = "Сервер готов — возвращайтесь в игру";
 
-/** Короткий сигнал без файлов (спека §5): осциллятор ~0,3 с через WebAudio. */
 export function playQueueChime(): void {
   try {
     const ctor =
@@ -71,7 +49,7 @@ export function playQueueChime(): void {
   }
 }
 
-/** Уведомление браузера «Сервер готов…», только если разрешение уже дано. */
+/** Без уже данного разрешения не спрашивает: запрос возможен только по нажатию. */
 export function notifyQueueReady(): void {
   try {
     if (typeof Notification === "undefined") return;
@@ -82,24 +60,14 @@ export function notifyQueueReady(): void {
   }
 }
 
-/**
- * Состояния, в которые переход из `queued` и правда значит «сервер нашёлся,
- * возвращайтесь» — только вперёд к запуску. `ended`/`failed` (вышел из очереди по
- * таймауту клиента, отмена из другой вкладки) и `installing` (сессия вернётся в
- * очередь после установки, спека §5) сюда не входят.
- */
+/** `installing` не входит: после установки сессия вернётся в очередь. */
 const queueClearedStates: ReadonlySet<SessionState> = new Set([
   "starting",
   "playing",
   "idle_warning",
 ]);
 
-/**
- * `true` ровно на тот рендер, когда предыдущее состояние было `queued`, а текущее —
- * из `queueClearedStates` (однократный «импульс» на переходе; на следующем рендере с
- * тем же состоянием снова `false` — не залипает; переход в терминальное состояние
- * или в `installing` — всегда `false`).
- */
+/** Импульс: `true` ровно на рендер перехода, на следующем с тем же состоянием — снова `false`. */
 export function useLeftQueue(state: SessionState | undefined): boolean {
   const prev = useRef<SessionState | undefined>(undefined);
   const left =
@@ -112,7 +80,6 @@ export function useLeftQueue(state: SessionState | undefined): boolean {
   return left;
 }
 
-/** Heartbeat `queueOnly` каждые 5 с, пока `enabled` (сессия не терминальная). */
 function useQueueHeartbeat(sessionId: string, enabled: boolean): void {
   const send = useAtomSet(heartbeatAtom, { mode: "promiseExit" });
   useEffect(() => {
@@ -152,7 +119,7 @@ function QueueWatcherActive({ sessionId }: { sessionId: string }) {
   return null;
 }
 
-/** Монтируется один раз в `__root.tsx`; гостю и без активной сессии ничего не делает. */
+/** Монтируется в `__root.tsx`; гостю `session.watchActive` не нужен. */
 export function QueueWatcher() {
   const me = useAtomValue(meAtom);
   if (!AsyncResult.isSuccess(me)) return null;
@@ -165,7 +132,6 @@ function QueueWatcherSignedIn() {
     ? active.value
     : null;
   if (session === null) return null;
-  // `key` — чтобы смена сессии (новая игра сразу после прошлой) не унесла с собой
-  // «предыдущее состояние» старой сессии в `useLeftQueue`.
+  // `key`: иначе новая сессия унаследует «предыдущее состояние» старой в `useLeftQueue`.
   return <QueueWatcherActive key={session.id} sessionId={session.id} />;
 }

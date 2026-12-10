@@ -1,11 +1,6 @@
-// Подсказка о выходе из полного экрана вверху по центру (ниже пузыря самого Chrome «Удерживайте
-// Esc», чтобы его не перекрыть). Два вида:
-// - `tutorial` — шаг 2 обучения при первом входе: клавиша Esc на картинке сама нажимается и
-//   держится, шкала заполняется (цикл `gc-esc-press`/`gc-esc-fill` в `styles.css`);
-// - `pressed` — игрок нажал Esc: пока держит, шкала заполняется за `ESC_HOLD_MS` — столько браузер
-//   ждёт до выхода. `press` — номер нажатия: новое нажатие запускает шкалу заново.
-// Без Keyboard Lock API (`holdable === false`) Esc выходит сразу — «нажми», без шкалы. Клики
-// сквозь подсказку уходят в игру. При «уменьшить движение» — без анимации.
+// Ниже пузыря Chrome «Удерживайте Esc», чтобы его не перекрыть. `pressed`: шкала заполняется за
+// `ESC_HOLD_MS` — столько браузер ждёт до выхода. Без Keyboard Lock API (`holdable === false`)
+// Esc выходит сразу, шкалы нет. Анимация обучения — `gc-esc-press`/`gc-esc-fill` в `styles.css`.
 import type { CSSProperties } from "react";
 import { ESC_HOLD_MS } from "@/features/session/fullscreen";
 import { cn } from "@/shared/lib/utils";
@@ -20,10 +15,7 @@ export type EscPromptState =
 
 const TUTORIAL_CYCLE_MS = 2_500;
 
-/**
- * Шкала удержания: в обучении — цикл, у нажатия — заполнение за `ESC_HOLD_MS`, пока держат;
- * без анимации — полная, пока держат, иначе пустая.
- */
+/** При «уменьшить движение» — полная, пока держат, иначе пустая. */
 function progressStyle(
   tutorial: boolean,
   holding: boolean,

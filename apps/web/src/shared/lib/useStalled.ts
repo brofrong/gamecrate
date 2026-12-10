@@ -5,10 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 /** Сколько ждать ответа сервера, прежде чем показать «Не удалось связаться с сервером». */
 export const SERVER_WAIT_MS = 10_000;
 
-/**
- * `stalled` — `pending` держится дольше `ms`. `restart()` сбрасывает флаг и
- * запускает отсчёт заново (после «Повторить»). Когда `pending` снимается — флаг сброшен.
- */
+/** `restart()` — после «Повторить»: сбрасывает флаг и запускает отсчёт заново. */
 export function useStalled(pending: boolean, ms: number = SERVER_WAIT_MS) {
   const [stalled, setStalled] = useState(false);
   const [epoch, setEpoch] = useState(0);

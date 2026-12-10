@@ -1,21 +1,12 @@
-// Кнопки поверх стрима (спека §2.1–2.4): «Меню» в правом верхнем углу и под ним «На весь экран» с
-// подписью (только вне полного экрана), подсказка новичку у меню (клик по ней тоже открывает меню),
-// выпадающая панель настроек и подтверждение выхода. Здесь же — клавиши по физическому месту
-// (`localLayout`). Обучение полному экрану (правка владельца 2026-11-05): шаг 1 — плашка «Играй на
-// весь экран» у кнопки, шаг 2 — при первом входе вверху «Чтобы выйти — зажми Esc» (`EscPrompt`);
-// пройдено — `fullscreenTutorialSeen`. После перерыва в игре (`TUTORIAL_BREAK_MS`, правка владельца
-// 2026-11-05) обучение повторяется — один раз за сессию. В полном экране каждое нажатие Esc
-// показывает ту же полоску со шкалой удержания. Шаг 3 (правка владельца 2026-11-05): когда шаги 1–2
-// позади и игрок вне полного экрана — подсказка у меню, а первое открытие меню — обход его разделов
-// (`menuTour`); пройден — `menuTourSeen`, после перерыва — снова, тоже раз за сессию. В полном
-// экране с мышью «Меню» нет (правка владельца 2026-11-05): после клика по игре мышь захвачена и до
-// кнопки не дотянуться. На сенсорном экране без мыши кнопка остаётся — тап до неё достаёт.
-// Панель и диалог порталятся в корень экрана сессии (`rootRef`): в полном экране браузер
-// показывает только поддерево полноэкранного элемента. Закрылись — фокус обратно в стрим.
-// В десктоп-приложении полный экран — нативный (`enterFullscreen` → `enter_game_fullscreen`),
-// Esc уходит в игру, а удержание Esc (`escHold`) выходит через `exit_game_fullscreen`; уход с
-// экрана сессии в игровом полном экране — тоже выход (иначе на macOS Dock и Cmd+Tab остались бы
-// выключенными).
+// Решения владельца: обучение полному экрану — шаг 1 плашка «Играй на весь экран», шаг 2 при
+// первом входе «Чтобы выйти — зажми Esc» (`fullscreenTutorialSeen`); шаг 3 — подсказка у меню и
+// обход его разделов при первом открытии (`menuTourSeen`). После перерыва (`TUTORIAL_BREAK_MS`)
+// обучение и обход повторяются раз за сессию. В полном экране с мышью «Меню» нет: мышь захвачена
+// кликом по игре и до кнопки не дотянуться; на сенсорном экране без мыши кнопка остаётся.
+// Панель и диалог порталятся в `rootRef`: в полном экране браузер показывает только поддерево
+// полноэкранного элемента. Закрылись — фокус обратно в стрим.
+// В приложении уход с экрана сессии в игровом полном экране — выход из него: иначе на macOS Dock
+// и Cmd+Tab остаются выключенными.
 import { Maximize, Menu, Minimize, X } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import {
@@ -67,20 +58,16 @@ import type { ShareController } from "@/features/share";
 const overlayButton =
   "pointer-events-auto size-[34px] opacity-60 hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
 
-/** Плашка подсказки новичку рядом с кнопкой. */
 const hintClassName =
   "pointer-events-auto rounded-md border border-brand-cyan/40 bg-black/70 text-sm text-brand-text shadow-lg hover:border-brand-cyan";
 
 /** Сколько держится шаг 2 обучения («Чтобы выйти — зажми Esc») после первого входа в полный экран. */
 const TUTORIAL_STEP2_MS = 6_000;
 
-/** Перерыв в игре, после которого обучение полному экрану показывается снова (14 дней). */
+/** 14 дней. */
 export const TUTORIAL_BREAK_MS = 14 * 24 * 60 * 60 * 1000;
 
-/**
- * Игрок вернулся после перерыва: до этой сессии он играл (`SessionView.previousPlayedAt`) дольше
- * `TUTORIAL_BREAK_MS` назад. Не играл совсем — не перерыв: тогда обучение и так не пройдено.
- */
+/** Не играл совсем — не перерыв: обучение тогда и так не пройдено. */
 export const afterBreak = (
   previousPlayedAt: string | null,
   now: number,
@@ -88,13 +75,9 @@ export const afterBreak = (
   previousPlayedAt !== null &&
   now - Date.parse(previousPlayedAt) > TUTORIAL_BREAK_MS;
 
-/** Через сколько после отпускания Esc уходит полоска «Зажми Esc». */
 const ESC_PROMPT_LINGER_MS = 3_000;
 
-/**
- * Только сенсорный экран, без мыши и клавиатуры (телефон, планшет): шаг 2 обучения про Esc там
- * не нужен. matchMedia читаем при вызове — тесты подменяют его.
- */
+/** Сенсорный экран без мыши: шаг 2 про Esc там не нужен. matchMedia читаем при вызове — тесты подменяют его. */
 const touchOnly = (): boolean =>
   typeof window.matchMedia === "function" &&
   window.matchMedia("(pointer: coarse)").matches &&
@@ -114,17 +97,15 @@ export function SessionControls({
   control: StreamSettingsControl;
   gameName: string;
   played: PlayedClock;
-  /** Игрок подтвердил «Закончить игру». */
   onExit: () => void;
   /** Корень экрана сессии: его разворачиваем на весь экран, в него порталим панель и диалог. */
   rootRef: RefObject<HTMLElement | null>;
-  /** Iframe стрима: в него возвращается фокус. */
   frameRef: RefObject<HTMLIFrameElement | null>;
-  /** Игрок вернулся после перерыва (`afterBreak`) — обучение ещё раз, даже пройденное. */
+  /** `afterBreak` — обучение ещё раз, даже пройденное. */
   returning?: boolean;
-  /** Потолок качества тарифа (меню «Качество»); план не загрузился — `noQualityLimits`. */
+  /** План не загрузился — `noQualityLimits`. */
   limits?: QualityLimits;
-  /** «Поделиться» в меню (спека «Ссылка на сессию» §7); нет — раздела нет. */
+  /** Нет — раздела «Поделиться» нет. */
   share?: ShareController;
 }) {
   const { settings, loaded, update } = control;
@@ -140,27 +121,23 @@ export function SessionControls({
   const [tutorialDone, setTutorialDone] = useState(false);
   const tutorial =
     loaded && !tutorialDone && (!settings.fullscreenTutorialSeen || returning);
-  // Признак пишем, только если его ещё нет: после перерыва он уже `true`.
   const finishTutorial = () => {
     setTutorialDone(true);
     if (!settings.fullscreenTutorialSeen)
       update({ fullscreenTutorialSeen: true });
   };
-  // Обход меню в этой сессии уже начинали — второй раз не показываем (как `tutorialDone`). Пока
-  // признак не загрузился — ни подсказки, ни обхода (не мигать у тех, кто его уже прошёл).
+  // Пока признак не загрузился — ни подсказки, ни обхода: не мигать у тех, кто его прошёл.
   const [tourDone, setTourDone] = useState(false);
   const tourPending =
     loaded && !tourDone && (!settings.menuTourSeen || returning);
   const [tourStep, setTourStep] = useState<number | null>(null);
-  // Шаг 3: подсказка у меню — после шагов 1–2 и вне полного экрана.
   const hint = tourPending && !tutorial && !fullscreen;
   const menuHidden = fullscreen && !touchOnly();
   const holdable = escHoldExits();
   const [tutorialStep2, setTutorialStep2] = useState(false);
   const [esc, setEsc] = useState<EscPromptState | null>(null);
 
-  // Первое открытие меню, пока обход не пройден, — обход с первого шага (закрыли посреди — тоже
-  // пройден). Признак пишем при старте и только если его нет: после перерыва он уже `true`.
+  // Закрыли обход посреди — он тоже пройден. Признак пишем только если его нет: после перерыва он уже `true`.
   const onMenuOpenChange = (open: boolean) => {
     setMenuOpen(open);
     if (!open) return;
@@ -170,8 +147,7 @@ export function SessionControls({
     if (!settings.menuTourSeen) update({ menuTourSeen: true });
   };
 
-  // Первый вход в полный экран с обучением — шаг 2, и обучение пройдено. Признак и `update`
-  // читаются через ref: их смена (запись признака) не должна снимать таймер шага.
+  // Признак и `update` — через ref: их смена (запись признака) не должна снимать таймер шага 2.
   const tutorialRef = useRef(tutorial);
   tutorialRef.current = tutorial;
   const finishRef = useRef(finishTutorial);
@@ -189,9 +165,8 @@ export function SessionControls({
     return () => clearTimeout(timer);
   }, [fullscreen]);
 
-  // В полном экране с захватом клавиш нажатый Esc — полоска «Зажми Esc» со шкалой; отпустили —
-  // уходит через `ESC_PROMPT_LINGER_MS`. Без захвата Esc выходит сразу — полоске не успеть. В
-  // приложении выход по удержанию — наш таймер (`escHold`), в браузере его делает сам Chrome.
+  // Без захвата клавиш Esc выходит сразу — полоске не успеть. Выход по удержанию в приложении —
+  // наш `escHold`, в браузере его делает сам Chrome.
   useEffect(() => {
     const frame = frameRef.current;
     if (!fullscreen || !holdable || frame === null) return;
@@ -227,8 +202,7 @@ export function SessionControls({
     };
   }, [fullscreen, holdable, frameRef]);
 
-  // Приложение: ушли с экрана сессии в игровом полном экране — выйти из него. Состояние — через
-  // ref: выход нужен только при размонтировании, не при каждой смене `fullscreen`.
+  // Через ref: выход нужен только при размонтировании, а не при каждой смене `fullscreen`.
   const fullscreenRef = useRef(fullscreen);
   fullscreenRef.current = fullscreen;
   useEffect(
@@ -241,7 +215,6 @@ export function SessionControls({
   const goFullscreen = () => {
     const root = rootRef.current;
     if (root === null) return;
-    // Браузер отказал (нет жеста, запрещено политикой) — остаёмся в окне.
     enterFullscreen(root, frameRef.current).catch(() => {});
   };
 
@@ -249,15 +222,13 @@ export function SessionControls({
     ? null
     : (esc ?? (tutorialStep2 ? { mode: "tutorial" } : null));
 
-  // В полном экране клик по игре захватывает мышь (камера в играх от первого лица); вышли — отпускаем.
   useEffect(() => {
     const frame = frameRef.current;
     if (!fullscreen || frame === null) return;
     return lockPointerOnClick(frame);
   }, [fullscreen, frameRef]);
 
-  // Клавиши по месту, пока не выбрано «печатать на своей раскладке»; переключатель читается на
-  // каждое нажатие — переподписываться на его смену не нужно.
+  // Переключатель читается на каждое нажатие — переподписываться на его смену не нужно.
   const localLayoutRef = useRef(settings.localLayout);
   localLayoutRef.current = settings.localLayout;
   useEffect(() => {
@@ -291,8 +262,7 @@ export function SessionControls({
         игре (иначе клик уводит фокус из стрима и клавиши перестают доходить до игры). */}
       <div className="pointer-events-none absolute top-3 right-3 z-30 flex flex-col items-end gap-2">
         <div data-testid="menu-row" className="flex items-center gap-2">
-          {/* Подсказку тоже нажимают вместо кнопки — она открывает меню. Клик по ней уводит фокус
-          из стрима, но меню и так его забирает, а закрывшись — вернёт. */}
+          {/* Подсказку жмут вместо кнопки — она открывает меню; фокус из стрима меню вернёт, закрывшись. */}
           {hint && (
             <button
               type="button"
@@ -365,7 +335,6 @@ export function SessionControls({
         </div>
         {!fullscreen && (
           <div data-testid="fullscreen-row" className="flex items-center gap-2">
-            {/* Шаг 1 обучения: плашка тоже разворачивает на весь экран, × — обучение не нужно. */}
             {tutorial && (
               <div className={cn(hintClassName, "flex items-center")}>
                 <button
