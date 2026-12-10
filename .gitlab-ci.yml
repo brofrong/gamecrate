@@ -46,7 +46,7 @@ check:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
     - bun install --frozen-lockfile
     - bun run check
-    # Линта здесь нет: в релизных образах oven/bun (1.4 = 1.4.5) нет `bun lint`, он есть только
+    # Линта здесь нет: в релизах Bun до 1.4.5 включительно нет `bun lint`, он есть только
     # в canary. Пока линт — локально: `bun run lint`.
     # Пакеты api/orchestrator/db тестируются на одной базе — параллельно они ждут друг друга
     # на блокировках, поэтому пакеты гоняются по очереди. Общий раннер медленный: тест с базой
