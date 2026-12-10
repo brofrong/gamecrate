@@ -1,12 +1,7 @@
-// Конвейер установки Steam: контейнер образа сессии в режиме установки
-// (`CG_MODE=install`: `steam -silent` без запуска игры) с профилем
-// пользователя и overlay-слоями поверх клиента Steam и библиотеки; в
-// `steamapps` до старта кладётся заготовка манифеста со `StateFlags 1026` —
-// Steam сам ставит игру (и её зависимости) в upper. Прогресс — из манифеста
-// (`exec cat`: агент не читает upper смонтированного overlay изнутри
-// контейнера) и размера каталога `downloading` upper-слоя (его агент читает
-// прямо на хосте). Готово → профиль сохраняется, контейнер и тома удаляются,
-// новые приложения переносятся `rename` из upper в библиотеку.
+// `CG_MODE=install` — `steam -silent` без запуска игры: по заготовке манифеста
+// (`StateFlags 1026`) Steam сам ставит игру и её зависимости в upper. Манифест
+// читается через `exec cat` (смонтированный overlay виден только изнутри
+// контейнера), каталог `downloading` upper-слоя — прямо на хосте.
 import { join } from "node:path";
 import type { AgentReport, ProfileRef, SteamLoginSeed } from "@cg/rpc";
 import {
@@ -73,11 +68,7 @@ import {
   stubManifest,
 } from "./steamSpec";
 
-/**
- * Каталог частично скачанных файлов целевого приложения в upper apps-слоя
- * (внутри `steamapps`, рядом с `common`): `<apps upper>/downloading/<appId>`.
- * Второй, более плавный источник процента вместе с манифестом.
- */
+/** Частично скачанные файлы цели: растут плавнее манифеста, второй источник процента. */
 const downloadingDir = (job: Job) =>
   join(job.overlays.apps.upper, "downloading", String(job.appId));
 
@@ -88,10 +79,7 @@ export interface Job extends InstallJob {
   readonly steamLogin: SteamLoginSeed | null;
   /** Сколько ждать признак входа после старта клиента. */
   readonly steamLoginTimeoutSeconds: number;
-  /**
-   * Момент сброса входа Steam админом (`steamLoginResetAt` команды);
-   * `undefined` — сброса не было, агент его дом не трогает.
-   */
+  /** Момент сброса входа Steam админом; `undefined` — сброса не было, дом не трогаем. */
   readonly steamLoginResetAt: string | undefined;
   readonly overlays: Overlays;
   /** Вход вписан в этот запуск (для `ProfileCommit.steamLoginSeeded` и предупреждения). */
@@ -99,18 +87,15 @@ export interface Job extends InstallJob {
   /** Метка вписанного входа (`SteamLoginSeed.putAt`, для `ProfileCommit.steamLoginPutAt`). */
   seedPutAt: string | undefined;
   /**
-   * Момент сброса входа Steam, эхом которого агент стёр вход перед стартом
-   * (для `ProfileCommit.steamLoginResetAt`); `undefined` — стирания в этом
-   * запуске не было.
+   * Эхо сброса, по которому агент стёр вход перед стартом
+   * (`ProfileCommit.steamLoginResetAt`); `undefined` — стирания в этом запуске не было.
    */
   loginResetAt: string | undefined;
   /** Хвосты журналов Steam контейнера; `undefined` — ещё не начаты. */
   tails: TailHandle | undefined;
   /**
-   * Свой скоуп на эту установку (не общий сервисный `scope`): форкнутые в
-   * нём fiber хвостов (`startTails`) закрываются вместе с установкой на
-   * любом исходе — успех, ошибка, отмена, завершение агента, — а не только
-   * когда сервис `Installer` целиком останавливается.
+   * Свой скоуп, не сервисный: fiber хвостов закрываются вместе с установкой на любом
+   * исходе, а не только при остановке всего `Installer`.
    */
   readonly scope: Scope.Closeable;
 }
@@ -168,9 +153,8 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
     );
 
   /**
-   * Строки байтов и состояния всех `appmanifest_*.acf` в `steamapps` одним
-   * exec: Steam перед целью качает зависимости (Proton, Steam Linux Runtime) в
-   * их собственные манифесты. Не прочиталось — `undefined` (хода нет).
+   * Все манифесты, не только цели: перед целью Steam качает зависимости (Proton,
+   * Steam Linux Runtime) в их собственные манифесты. `undefined` — не прочиталось.
    */
   const readActivity = (job: Job) =>
     docker
@@ -190,21 +174,13 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
       );
 
   /**
-   * Опрос манифеста цели: этап `downloading`, как только у цели появился
-   * размер загрузки, `InstallProgress` при изменении байтов загрузки, итог
-   * — поля манифеста со `StateFlags 4`. Ход установки — любое изменение байтов
-   * загрузки и распаковки (`BytesStaged`: после загрузки Steam распаковывает и
-   * проверяет) или `StateFlags`, а также любое изменение байтов/состояния
-   * других манифестов (зависимости); хода нет STALL_TIMEOUT — `Abort`.
+   * Ходом считается и распаковка (`BytesStaged`: после загрузки Steam распаковывает
+   * и проверяет), и изменения манифестов зависимостей.
    *
-   * Процент: манифест обновляется редко и скачками — вместе с
-   * ним берём размер `downloadingDir` (растёт плавнее) и отдаём максимум из
-   * двух, не меньше уже отданного в этой задаче (временная гонка — файлы ещё
-   * не переехали в манифест/общую библиотеку — не должна дёргать полоску
-   * назад). Ограничение `BytesToDownload` — последним шагом, после «не
-   * меньше»: Steam может пересчитать сам `BytesToDownload` меньше прежнего, и
-   * тогда отчёт должен упасть вместе с ним, а не вылезти за 100%.
-   * `BytesToDownload` пока неизвестен или 0 — прямое значение манифеста.
+   * Процент — максимум из манифеста (обновляется редко и скачками) и `downloadingDir`,
+   * не меньше уже отданного: пока файлы переезжают, полоска не должна прыгать назад.
+   * Потолок `BytesToDownload` — последним: Steam может пересчитать его меньше
+   * прежнего, и отчёт должен упасть вместе с ним, а не вылезти за 100 %.
    */
   const watch = (job: Job) =>
     Effect.gen(function* () {
@@ -213,15 +189,12 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
       let lastActivity: string | undefined;
       let lastReported: number | undefined;
       let downloadStarted = false;
-      // Общие компоненты до загрузки игры (`componentProgress`).
       const components = new Set<number>();
       let componentsStarted = false;
       let lastComponentBytes: string | undefined;
       let changedAt = yield* Clock.currentTimeMillis;
-      // Раз в минуту — «Install progress»; bytesPerMinute считаем от
-      // предыдущего такого лога (а не от каждого опроса манифеста) по большему
-      // из байтов манифеста и каталога загрузки: манифест обновляется редко и
-      // может стоять на месте, пока каталог растёт.
+      // bytesPerMinute — от предыдущего лога «Install progress» по большему из байтов
+      // манифеста и каталога загрузки: манифест может стоять, пока каталог растёт.
       let lastLoggedAt = changedAt;
       let lastLoggedBytes: number | undefined;
       let loggedBaseline = false;
@@ -233,16 +206,14 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         const manifestBytes = count(fields?.BytesDownloaded);
         const bytesTotal = count(fields?.BytesToDownload);
         if (!loggedBaseline) {
-          // Точка отсчёта для bytesPerMinute — байты на старте опроса, а не
-          // на первом логе (иначе первая строка всегда была бы без скорости).
+          // Отсчёт от старта опроса: иначе первая строка лога была бы без скорости.
           loggedBaseline = true;
           lastLoggedBytes = Math.max(
             manifestBytes ?? 0,
             yield* measureDownloading(downloadingDir(job)),
           );
         }
-        // Поля манифеста для «Install progress»/«Install stalled»; манифеста
-        // нет — везде null.
+        // Манифеста нет — в логе везде null.
         const manifestLogFields = () => ({
           bytesDownloaded: manifestBytes ?? null,
           bytesToDownload: bytesTotal ?? null,
@@ -359,10 +330,8 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
     });
 
   /**
-   * Журнал подключения после `offset` байт (журнал дописывается, а не
-   * перезаписывается — старые строки шаблона клиента до этого смещения не
-   * считаются); контейнера нет — `Abort(containerGone)`, иначе сбой — только
-   * лог (следующий опрос попробует снова).
+   * `offset` в байтах: журнал дописывается, а не перезаписывается, и строки шаблона
+   * клиента до смещения не считаются. Сбой чтения — только лог, опрос повторит.
    */
   const readConnectionLog = (job: Job, offset: number) =>
     docker.exec(job.name, connectionLogTail(offset)).pipe(
@@ -379,10 +348,8 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
     );
 
   /**
-   * Ждёт признак входа Steam (`awaitSteamLogon`, фазы и таймауты — там):
-   * журнал так и не пошёл за STALL_TIMEOUT — `Abort(stalled)` (это не отказ
-   * во входе); вход не принят — `Abort(steamLogin)`, и если вход был вписан
-   * этим запуском, предупреждение в лог (владелец узнает о поломке формата).
+   * Журнал так и не пошёл — `stalled`, это не отказ во входе. Не принят вписанный
+   * этим запуском вход — предупреждение: владелец узнает о поломке формата.
    */
   const waitForSteamLogon = (job: Job, offset: number) =>
     Effect.gen(function* () {
@@ -404,11 +371,8 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
     });
 
   /**
-   * Слои → контейнер → профиль (нет профиля и входа — сразу `steamLogin`) →
-   * посев входа (есть что сеять) → заготовка манифеста → смещение журнала →
-   * старт → ждём вход Steam → загрузка. Этапы для экрана загрузки:
-   * `preparing` сразу, `login` перед ожиданием входа, `downloading` —
-   * как только Steam вошёл.
+   * Порядок: слои → контейнер → профиль → посев входа → заготовка манифеста →
+   * смещение журнала → старт → вход Steam → загрузка.
    */
   const download = (job: Job) =>
     Effect.gen(function* () {
@@ -450,12 +414,9 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
             );
             job.loginResetAt = job.steamLoginResetAt;
           }
-          // Пустой дом и нечем войти, или этот запуск сам стёр вход и нового
-          // посева нет, — установщик без входа ждал бы QR, которого никто не
-          // видит. Без этой проверки он держал бы единственный слот установки
-          // gamestore-воркера до STEAM_CLIENT_START_TIMEOUT. Коммита профиля
-          // при Abort не происходит (`fail` его не делает), так что стирание
-          // и его эхо в этой ветке ни на что не влияют — том просто уберут.
+          // Без входа установщик ждал бы невидимый QR и держал единственный слот
+          // до STEAM_CLIENT_START_TIMEOUT. Стирание входа здесь безвредно: `fail`
+          // профиль не коммитит, том просто уберут.
           if (
             job.steamLogin === null &&
             (from === "empty" || job.loginResetAt !== undefined)
@@ -515,19 +476,16 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
       );
       yield* emit({ _tag: "InstallStage", jobId: job.jobId, stage: "login" });
       yield* waitForSteamLogon(job, logOffset);
-      // Вход принят, но до скачивания Steam ещё десятки секунд готовится
-      // (данные библиотеки, общие компоненты Windows): `downloading` — когда у
-      // цели появится размер загрузки (`watch`).
+      // После входа Steam ещё десятки секунд готовится (данные библиотеки, общие
+      // компоненты Windows): `downloading` — когда у цели появится размер загрузки.
       yield* emit({ _tag: "InstallStage", jobId: job.jobId, stage: "library" });
       return yield* watch(job);
     });
 
   /**
-   * Игра скачана: профиль → контейнер и тома (overlay размонтирован) → перенос
-   * новых приложений → шаблон префикса Proton (ждём не дольше
-   * `TEMPLATE_INSTALL_WAIT`, дальше он собирается в фоне) → `InstallFinished` →
-   * scratch. Профиль не сохранён — только лог: следующая сессия возьмёт
-   * предыдущую версию, игра в библиотеке нужнее.
+   * Порядок: профиль → контейнер и тома (overlay размонтирован) → перенос → шаблон
+   * префикса → `InstallFinished` → scratch. Профиль не сохранён — только лог:
+   * следующая сессия возьмёт предыдущую версию, игра в библиотеке нужнее.
    */
   const finish = (job: Job, manifest: Record<string, string>) =>
     Effect.gen(function* () {
@@ -553,8 +511,7 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
           stage: saved.failure.stage,
           error: saved.failure.message,
         });
-      // Хвосты журналов дочитываются до конца раньше остановки контейнера —
-      // иначе последние строки Steam и его stdout/stderr потеряются.
+      // Хвосты дочитываются до остановки: иначе последние строки Steam потеряются.
       yield* job.tails?.finish ?? Effect.void;
       yield* stopAndRemove(job.name);
       yield* removeVolumes(job.overlays).pipe(
@@ -618,7 +575,6 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         reason: abort.reason,
         cause: abort.cause,
       });
-      // До удаления контейнера — дочитать хвосты журналов (best-effort).
       yield* job.tails?.finish ?? Effect.void;
       const removed = yield* removeContainer(
         job,
@@ -632,14 +588,11 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
 
   const lifecycle = (job: Job) =>
     runLifecycle(job, { download, finish, fail }).pipe(
-      // Подстраховка на любой исход, в том числе прямое прерывание этого
-      // fiber при завершении агента: скоуп установки закрывается всегда, и
-      // fiber хвостов не остаются висеть, даже если `fail`/`finish` не
-      // позвали `job.tails.finish` сами.
+      // На случай прерывания fiber при завершении агента, минуя `fail`/`finish`:
+      // fiber хвостов не остаются висеть.
       Effect.ensuring(Scope.close(job.scope, Exit.void)),
     );
 
-  /** Принять `InstallGame` без `egs`: проверка места, задача, фоновая установка. */
   const start = (command: InstallGame) =>
     Effect.gen(function* () {
       // Игра качается в INSTALL_SCRATCH_DIR (та же ФС, что библиотека), клиент

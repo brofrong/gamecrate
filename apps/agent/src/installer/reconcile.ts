@@ -1,4 +1,3 @@
-// Уборка за установками прошлого запуска агента: они не продолжаются.
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Option } from "effect";
@@ -21,22 +20,12 @@ export interface ReconcileDeps {
 }
 
 /**
- * Установки прошлого запуска агента не продолжаются: контейнеры `cg.install`,
- * их тома и каталоги `<INSTALL_SCRATCH_DIR>/<jobId>` (apps) и
- * `<SCRATCH_DIR>/.install/<jobId>` (клиент) удаляются (оркестратор пометит
- * задачи failed по `installs`). Каталоги сессий `<SCRATCH_DIR>/<id>` не
- * читаются и не трогаются.
+ * Установки прошлого запуска не продолжаются: оркестратор пометит их failed по
+ * `installs`. Каталоги сессий `<SCRATCH_DIR>/<id>` не трогаются.
  *
- * EGS (`egsScratchDir`, `<INSTALL_SCRATCH_DIR>/egs-<jobId>`) отдельного
- * кода здесь не требует: `egs-<jobId>` проходит `isValidId` (дефис
- * разрешён), попадает в `ids` тем же циклом `readdirSync` по
- * `installScratchDir`, и `cleanupLogged(installLayers(config, id))` ниже
- * для такого `id` лишь удаляет несуществующие overlay-тома (404 —
- * допустимо) и каталог `<root>/egs-<jobId>` от root — тот самый scratch
- * EGS. Контейнеры-установщики EGS (если остались) убираются общим циклом
- * по метке `cg.install` выше — её значение у EGS то же, что и у Steam:
- * голый `jobId`, без префикса `egs-` (он есть только у имени каталога
- * scratch, не у метки).
+ * Scratch EGS `<INSTALL_SCRATCH_DIR>/egs-<jobId>` убирается тем же путём: имя
+ * проходит `isValidId`, а несуществующие overlay-тома для него дают допустимый 404.
+ * Метка `cg.install` у EGS — голый `jobId`, префикс `egs-` есть только у каталога.
  */
 export const makeReconcile = ({
   config,

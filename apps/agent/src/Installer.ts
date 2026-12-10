@@ -1,9 +1,5 @@
-// Installer (роль gamestore): установка игры в общую библиотеку без участия
-// пользователя и удаление игр из неё. Здесь сервис, проверка команды и выбор
-// конвейера по магазину; сами шаги — в `installer/`: Steam (`steam.ts`), EGS
-// (`egs.ts`), общие шаги обоих (`pipeline.ts`), удаление (`removal.ts`), уборка
-// за прошлым запуском (`reconcile.ts`). Одна установка за раз; установка и
-// удаление одной игры не идут одновременно.
+// Роль gamestore. Одна установка за раз; установка и удаление одной игры не идут
+// одновременно.
 import type { AgentReport } from "@cg/rpc";
 import { Context, Deferred, Effect, Layer, Queue } from "effect";
 import { AgentConfig } from "./config";
@@ -155,8 +151,7 @@ const make = Effect.gen(function* () {
         yield* Deferred.succeed(state.current.cancelRequested, undefined);
         return;
       }
-      // Неизвестная задача (уже закончилась или не начиналась): оркестратору
-      // нужен итог — установки здесь нет.
+      // Неизвестная задача: оркестратору всё равно нужен итог.
       yield* failed(jobId, installReasons.cancelled);
     });
 
@@ -185,10 +180,6 @@ const make = Effect.gen(function* () {
   } satisfies InstallerShape;
 });
 
-/**
- * Агент без роли gamestore: установок и удалений не ведёт, команды — защитный
- * отказ.
- */
 const disabled = Effect.gen(function* () {
   const reports = yield* Queue.unbounded<AgentReport>();
   return {
@@ -230,10 +221,7 @@ const disabled = Effect.gen(function* () {
 export class Installer extends Context.Service<Installer, InstallerShape>()(
   "@cg/agent/Installer",
 ) {
-  /**
-   * С ролью gamestore — убирает установки прошлого запуска (Docker недоступен —
-   * ошибка слоя) и принимает команды; без неё — только отказывает.
-   */
+  /** Docker недоступен при уборке установок прошлого запуска — ошибка слоя. */
   static readonly layer: Layer.Layer<Installer, DockerError, Services> =
     Layer.effect(
       Installer,

@@ -1,5 +1,3 @@
-// Шаги, которые конвейеры Steam и EGS выполняют одинаково: отмена против
-// загрузки, освобождение слота, остановка контейнера, шаблон префикса.
 import type { AgentReport } from "@cg/rpc";
 import { Deferred, Effect } from "effect";
 import type { AgentConfig } from "../config";
@@ -35,7 +33,6 @@ export interface PipelineDeps {
   readonly emit: (report: AgentReport) => Effect.Effect<void>;
 }
 
-/** Фабрика `Abort` с причиной `reason` для `Effect.mapError`/`Effect.try`. */
 export const abortWith = (reason: string) => (cause: unknown) =>
   new Abort({ reason, cause });
 
