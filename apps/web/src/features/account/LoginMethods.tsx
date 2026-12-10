@@ -1,6 +1,4 @@
-// Способы входа в профиле: статус привязки по рядам, привязать/отвязать с правилом «последний способ».
-// Steam не идёт через общий `onLink` (OpenID убран из интерфейса) — свой экран с QR
-// в модальном окне, своя подпись кнопки «Подключить».
+// Steam не идёт через общий `onLink`: OpenID убран из интерфейса, вместо него экран с QR.
 import {
   canUnlink,
   type AuthProviders,
@@ -55,9 +53,8 @@ const ORDER: ReadonlyArray<LoginProviderId> = [
 ];
 
 /**
- * Pocket ID и Steam показываются всегда [решение контроллера]; остальные — если включены на сервере
- * и на этом домене. Привязанный способ показывается в любом случае (только «Отвязать»), чтобы его
- * можно было отвязать и с домена витрины, где этот вход выключен.
+ * Pocket ID и Steam показываются всегда — так решено. Привязанный способ виден в любом случае,
+ * чтобы его можно было отвязать и с домена витрины, где этот вход выключен.
  */
 const isConfigured = (
   providerId: LoginProviderId,
@@ -69,7 +66,7 @@ const isConfigured = (
   return providers.telegram;
 };
 
-/** Статус Epic по умолчанию — магазин выключен, строка «Epic Games» не показывается. */
+/** Магазин выключен — строки «Epic Games» нет. */
 const EPIC_STATUS_DISABLED: EpicStatus = { enabled: false, account: null };
 
 export function LoginMethods({
@@ -97,9 +94,7 @@ export function LoginMethods({
   QrLogin?: SteamQrLoginComponent;
   /** Включён ли магазин Epic Games и привязанный аккаунт игрока (строка «Epic Games»). */
   epicStatus?: EpicStatus | undefined;
-  /** «Отключить» после подтверждения. */
   onEpicUnlink?: () => void;
-  /** «Обновить библиотеку». */
   onEpicRefresh?: () => void;
   EpicLogin?: EpicLoginDialogComponent;
 }) {
