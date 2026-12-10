@@ -23,7 +23,8 @@ const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
  * Игра в библиотеке сервера (`LIBRARY_DIR/steamapps`): общей ФС между серверами
  * нет, строка есть ⇔ игра стоит на этом сервере. `deletingAt` — идёт удаление:
  * игра здесь не запускается и не ставится, строка живёт до итога агента
- * (`GameDeleted` удаляет, `GameDeleteFailed` снимает пометку и пишет `deleteError`).
+ * (`GameDeleted` удаляет, `GameDeleteFailed` снимает пометку и пишет `deleteError`;
+ * новый запрос удаления очищает `deleteError` тем же `update`).
  * `egsCatalogBuild` (только EGS) — версия каталога, под которую ставилась копия:
  * Legendary ставит последнюю сборку Epic, она бывает новее каталога, поэтому
  * свежесть копии сверяется по этому полю, а не по `buildId`.
@@ -57,7 +58,8 @@ export type InstallStage = (typeof installStages)[number];
 
 /**
  * Задача установки. `userId` — чьим Steam-клиентом качаем (нужен владелец игры).
- * `workerId` выбирает планировщик, задача выдаётся только агенту этого сервера;
+ * `workerId` (сервер с ролью `gamestore`) выбирает планировщик, задача выдаётся только
+ * агенту этого сервера;
  * `null` — старые задачи без сервера, не выдаются. Одна активная задача на
  * `(workerId, appId)`: сессии, ждущие ту же игру, присоединяются к ней.
  * `egsCatalogBuild` (только EGS) переносится в `gamestore_apps` итогом установки.
@@ -116,7 +118,8 @@ export const installStageMarks = pgTable(
 
 /**
  * Облачный профиль (сохранения и настройки Steam) в `S3_BUCKET`, ключ
- * `profiles/<userId>/<uuid>.cgp`. `version` растёт на каждую принятую выгрузку;
+ * `profiles/<userId>/<uuid>.cgp`. `version` растёт на каждую принятую выгрузку
+ * (`agent.profileCommit`);
  * выгрузка с устаревшей базовой версией отклоняется.
  */
 export const profiles = pgTable("profiles", {

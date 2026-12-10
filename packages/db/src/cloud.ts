@@ -88,7 +88,10 @@ export const retireWorker = (
     );
   }).pipe(Effect.orDie);
 
-/** Например, чтобы автомасштабирование не считало сервер в `deleting` свободным местом. */
+/**
+ * `workerId` живых облачных серверов (`LIVE_CLOUD_STATES`) — чтобы автомасштабирование не
+ * считало сервер в `deleting` свободным местом. Записи без `workerId` не входят.
+ */
 export const cloudWorkerIds = (): Effect.Effect<
   ReadonlySet<string>,
   never,

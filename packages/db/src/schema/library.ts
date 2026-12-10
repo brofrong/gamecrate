@@ -48,6 +48,7 @@ export const userGames = pgTable(
 /**
  * Кэш Steam Store `appdetails`, 7 суток от `fetchedAt`. `found = false` (Steam не
  * знает игру) тоже кэшируется, чтобы не спрашивать Steam на каждом открытии.
+ * `achievementsFetchedAt: null` — схему достижений ещё не брали.
  */
 export const gameDetails = pgTable("game_details", {
   appId: integer("app_id")

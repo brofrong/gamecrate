@@ -195,7 +195,8 @@ export const sessions = pgTable(
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     endedAt: timestamptz("ended_at"),
     // `null` — слот может быть занят даже при `ended`/`failed`: агент ещё не
-    // отчитался о выгрузке контейнера.
+    // отчитался о выгрузке контейнера. Пишут `SessionRepo.releaseSlot` (отчёт
+    // `Stopped`/`Failed`) и `releaseStaleSlots` (сверка при переподключении агента).
     slotReleasedAt: timestamptz("slot_released_at"),
     // Снимок тарифа при постановке в очередь, позже не пересчитывается.
     // `queuePosition`/`queueTotal`/`queueEtaMinutes`: `null` — не в очереди или
@@ -204,8 +205,9 @@ export const sessions = pgTable(
     queuePosition: integer("queue_position"),
     queueTotal: integer("queue_total"),
     queueEtaMinutes: integer("queue_eta_minutes"),
-    // Самый ранний `createdAt` поднимающегося облачного сервера, пока сессия ждёт
-    // Steam-игру; на экране загрузки — своя строка вместо оценки очереди.
+    // Самый ранний `createdAt` поднимающегося облачного сервера, пока облако включено
+    // и сессия ждёт Steam-игру (пишет `QueueSnapshot.refreshQueue`); на экране
+    // загрузки — своя строка вместо оценки очереди.
     queueCloudSince: timestamptz("queue_cloud_since"),
     // Окно предупреждения перед остановкой по лимиту: при первом остатке < 2 мин
     // ставится `now + max(остаток, 2 мин)`, раньше сессия не останавливается, даже
@@ -224,8 +226,8 @@ export const sessions = pgTable(
     // Пишет оркестратор по отчёту агента, не api; решает `canShare` и прокси.
     streamProtected: boolean("stream_protected").notNull().default(false),
     // Окно клиента Steam: `Title`/`Since` — текущее (`null` — нет). `Last` не
-    // очищается при уходе окна: им подписывается таймаут запуска, даже если агент
-    // последним отчитался об уходе окна.
+    // очищается при уходе окна: он поднимает таймаут запуска до потолка и
+    // подписывает лог таймаута, даже если агент последним отчитался об уходе окна.
     steamDialogTitle: text("steam_dialog_title"),
     steamDialogSince: timestamptz("steam_dialog_since"),
     steamDialogLast: text("steam_dialog_last"),
@@ -261,7 +263,9 @@ export const sessions = pgTable(
  * sha256 секрета оттуда же. `slot` 2–4 или `null` (только смотрит); индексы не
  * считают выгнанных, их место можно отдать. `mkControl` (клавиатура и мышь) —
  * не больше одного на сессию; `kbControl` (только клавиатура) — у скольких
- * угодно. `mkControl` подразумевает клавиатуру и без `kbControl`.
+ * угодно. `mkControl` подразумевает клавиатуру и без `kbControl`. `streamToken` —
+ * токен Selkies гостя (роль `viewer`). `lastSeenAt` — heartbeat
+ * (`share.guestHeartbeat`, раз в 5 с), `null` — ещё не было.
  */
 export const sessionGuests = pgTable(
   "session_guests",
@@ -342,7 +346,7 @@ export const playSegments = pgTable(
     uniqueIndex("play_segments_open_session_idx")
       .on(t.sessionId)
       .where(sql`${t.open} = true`),
-    // `previousPlayedAt` перечитывается каждым `session.watch`.
+    // Индекс для `previousPlayedAt`, который перечитывается каждым `session.watch`.
     index("play_segments_user_ended_idx").on(t.userId, t.endedAt),
   ],
 );

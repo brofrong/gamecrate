@@ -73,8 +73,9 @@ export type EpicAccountState = (typeof epicAccountStates)[number];
  * Аккаунт Epic: один на пользователя и один пользователь на аккаунт. `sealed` —
  * refresh-токен в формате `steamLoginSeeds.sealed`, в открытом виде не хранится.
  * `refreshExpiresAt` — токен протухнет у Epic сам. `relink` — обновление токена
- * не удалось, библиотека Epic недоступна до повторной привязки. `syncedAt` —
- * последняя успешная синхронизация, `syncError` — причина последней неудачи.
+ * не удалось, библиотека Epic недоступна до повторной привязки.
+ * `syncRequestedAt` — синхронизация запрошена (`epic.refresh` или фоновый цикл),
+ * `syncedAt` — последняя успешная, `syncError` — причина последней неудачи.
  */
 export const epicAccounts = pgTable(
   "epic_accounts",
@@ -105,7 +106,8 @@ export type EpicLoginState = (typeof epicLoginStates)[number];
 
 /**
  * Попытка привязки Epic (device code flow). `userCode`/`verifyUrl` — `null`, пока
- * код не выдан (`pending`). Прежние попытки не удаляются — берётся последняя.
+ * код не выдан (`pending`); `expiresAt` — срок кода у Epic, `reason` — причина
+ * `failed`. Прежние попытки не удаляются — берётся последняя.
  */
 export const epicLogins = pgTable(
   "epic_logins",

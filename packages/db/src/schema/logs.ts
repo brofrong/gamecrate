@@ -16,7 +16,8 @@ const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
  * `at` — время на источнике, `receivedAt` — вставки (задержка доставки). `stream`
  * — файл/поток у `steam`/`container`. `fields` маскируются (`safeFields`) до
  * вставки. Привязки без FK намеренно: строка переживает удалённый сервер,
- * сессию или установку, чтобы сбой можно было разобрать.
+ * сессию или установку, чтобы сбой можно было разобрать. `cloudServer` — имя
+ * облачного сервера (`cloud_servers.name`), не id; у строк `boot` в `workerId` то же имя.
  */
 export const logs = pgTable(
   "logs",

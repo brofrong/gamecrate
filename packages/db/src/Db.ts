@@ -12,7 +12,7 @@ export type Database = EffectPgDatabase & {
 };
 
 export class Db extends Context.Service<Db, Database>()("@cg/db/Db") {
-  /** Например, поверх временной тестовой БД. */
+  /** Db поверх уже предоставленного PgClient, например временной тестовой БД. */
   static readonly layerFromPgClient: Layer.Layer<Db, never, PgClient.PgClient> =
     Layer.effect(Db, makeWithDefaults());
 

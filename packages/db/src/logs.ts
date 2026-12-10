@@ -47,7 +47,8 @@ export const LOG_SIZE_LIMIT_BYTES = 20 * 1024 ** 3;
 const LOG_PRUNE_BATCH = 50_000;
 
 /**
- * Удалённые строки считает БД (`count(*)` по CTE), а не JS. `batchSize` — только
+ * Удалённые строки считает БД (`count(*)` по CTE), а не JS. `where` — только по
+ * `logs`: имя таблицы в сыром SQL внутри — буквальный текст. `batchSize` — только
  * для теста, чтобы прогнать несколько итераций без десятков тысяч строк.
  */
 export const deleteInBatches = (
