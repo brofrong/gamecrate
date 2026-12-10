@@ -19,7 +19,7 @@ import { AGENT_TIMEOUT_MS } from "./lifecycle";
 import { logFailure } from "./logFailure";
 import * as SessionRepo from "./SessionRepo";
 import { RECONCILE_GRACE_MS } from "./SessionRunner";
-import { SteamLoginSeeds } from "./SteamLoginSeeds";
+import { SteamLoginSeeds } from "./steamLogin/SteamLoginSeeds";
 
 /** Период диспетчера установок. */
 export const DISPATCH_INTERVAL = "2 seconds";

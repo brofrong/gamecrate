@@ -18,8 +18,8 @@ import { Db, steamLoginSeeds } from "@cg/db";
 import type { SteamLoginSeed } from "@cg/rpc";
 import { and, eq, lt, lte, sql } from "drizzle-orm";
 import { Clock, Context, Duration, Effect, Layer, Redacted } from "effect";
-import { OrchestratorConfig } from "./config";
-import { open, seal } from "./Sealed";
+import { OrchestratorConfig } from "../config";
+import { open, seal } from "../Sealed";
 
 /** Срок жизни посеянного входа без использования (спека §4). */
 export const SEED_TTL = Duration.hours(24);

@@ -25,7 +25,7 @@ import { RpcClient, RpcSerialization } from "effect/rpc";
 import { AgentHub, type AgentHubEvent } from "../../src/agents/AgentHub";
 import { agentWebsocketUrl, orchestratorConfig } from "../../src/config";
 import { HttpApp } from "../../src/http";
-import { SteamLoginSeeds } from "../../src/SteamLoginSeeds";
+import { SteamLoginSeeds } from "../../src/steamLogin/SteamLoginSeeds";
 import { Tunnels } from "../../src/agents/Tunnels";
 import { WorkerAuth } from "../../src/agents/WorkerAuth";
 import { testSeedKey } from "../seedKey";

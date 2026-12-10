@@ -49,7 +49,7 @@ import {
 import { OrchestratorConfig } from "../src/config";
 import { EpicTokens } from "../src/epic/EpicTokens";
 import { SessionRunner, type SessionRunnerOptions } from "../src/SessionRunner";
-import type { SteamLoginSeeds } from "../src/SteamLoginSeeds";
+import type { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
 import { SteamLoginSeedsTest, testSeedKey } from "./seedKey";
 
 /** Тестовый `PROFILE_KEY`: 32 байта 0x02 в base64. */

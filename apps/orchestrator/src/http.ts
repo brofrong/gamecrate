@@ -18,7 +18,7 @@ import { AgentHub } from "./agents/AgentHub";
 import { agentWebsocketUrl, OrchestratorConfig } from "./config";
 import { ingestAgentLogs } from "./logs/ingest";
 import * as SessionRepo from "./SessionRepo";
-import { SteamLoginSeeds } from "./SteamLoginSeeds";
+import { SteamLoginSeeds } from "./steamLogin/SteamLoginSeeds";
 import { TunnelRoute } from "./agents/Tunnels";
 import { bearerToken, WorkerAuth, type WorkerAuthShape } from "./agents/WorkerAuth";
 

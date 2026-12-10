@@ -1,7 +1,7 @@
 // Ключ `SEED_KEY` для тестов (base64 ровно 32 байт) и слой `SteamLoginSeeds` на нём.
 import type { AgentCommand } from "@cg/rpc";
 import { Redacted } from "effect";
-import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
+import { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
 
 /** Тестовый `SEED_KEY`: 32 байта 0x01 в base64. */
 export const testSeedKey = Redacted.make(

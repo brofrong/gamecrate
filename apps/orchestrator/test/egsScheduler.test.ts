@@ -32,7 +32,7 @@ import { InstallDispatcher } from "../src/InstallDispatcher";
 import * as InstallRepo from "../src/InstallRepo";
 import * as Scheduler from "../src/Scheduler";
 import { SessionRunner } from "../src/SessionRunner";
-import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
+import { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
 import { SteamLoginSeedsTest } from "./seedKey";
 import {
   at,

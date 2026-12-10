@@ -21,16 +21,16 @@ import {
   type Scope,
   Stream,
 } from "effect";
-import * as SteamLoginRepo from "../src/SteamLoginRepo";
+import * as SteamLoginRepo from "../../src/steamLogin/SteamLoginRepo";
 import {
   type QrEvent,
   SteamLoginRunner,
   SteamQr,
   SteamQrError,
   type SteamQrShape,
-} from "../src/SteamLoginRunner";
-import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
-import { SteamLoginSeedsTest } from "./seedKey";
+} from "../../src/steamLogin/SteamLoginRunner";
+import { SteamLoginSeeds } from "../../src/steamLogin/SteamLoginSeeds";
+import { SteamLoginSeedsTest } from "../seedKey";
 
 /** Одна попытка входа у фейкового Steam: события подаёт тест. */
 interface FakeLogin {

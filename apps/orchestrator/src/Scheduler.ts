@@ -58,7 +58,7 @@ import {
   userBlocked,
   waitingInQueue,
 } from "./sessions/queueConditions";
-import { SteamLoginSeeds } from "./SteamLoginSeeds";
+import { SteamLoginSeeds } from "./steamLogin/SteamLoginSeeds";
 
 export {
   ownerFree,

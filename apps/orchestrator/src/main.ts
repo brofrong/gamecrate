@@ -22,8 +22,8 @@ import { RelayServer } from "./agents/relay";
 import * as Scheduler from "./Scheduler";
 import { SessionRunner } from "./SessionRunner";
 import { StreamAccessListener } from "./StreamAccess";
-import { SteamLoginRunner, SteamQr } from "./SteamLoginRunner";
-import { SteamLoginSeeds } from "./SteamLoginSeeds";
+import { SteamLoginRunner, SteamQr } from "./steamLogin/SteamLoginRunner";
+import { SteamLoginSeeds } from "./steamLogin/SteamLoginSeeds";
 import { Tunnels } from "./agents/Tunnels";
 import { WorkerAuth } from "./agents/WorkerAuth";
 

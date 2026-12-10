@@ -31,7 +31,7 @@ import { Effect, Redacted } from "effect";
 import * as InstallRepo from "../src/InstallRepo";
 import * as Scheduler from "../src/Scheduler";
 import { SessionRunner } from "../src/SessionRunner";
-import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
+import { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
 import {
   at,
   connectWorker,

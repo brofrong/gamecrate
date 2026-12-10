@@ -25,7 +25,7 @@ import {
   Stream,
 } from "effect";
 import { EAuthTokenPlatformType, EResult, LoginSession } from "steam-session";
-import { logFailure } from "./logFailure";
+import { logFailure } from "../logFailure";
 import * as SteamLoginRepo from "./SteamLoginRepo";
 import { SteamLoginSeeds } from "./SteamLoginSeeds";
 

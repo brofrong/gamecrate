@@ -39,7 +39,7 @@ import {
   lostOnRestartReason,
 } from "../src/SessionRunner";
 import * as StreamAccess from "../src/StreamAccess";
-import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
+import { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
 import { sentToken } from "./seedKey";
 import {
   at,
