@@ -1,31 +1,17 @@
 #!/bin/bash
-# cg-session-exec <команда> [аргументы…] — выполнить команду в окружении процесса сессии:
-# `docker exec` сам его не знает, и без DISPLAY/XAUTHORITY/… графические программы (Steam,
-# xdotool) не находят дисплей. Зовут его cg-steam-shutdown (окружение для `steam -shutdown`) и
-# build-steam-client.sh (повторный `steam -silent` во втором цикле сборки шаблона).
+# cg-session-exec <команда> [аргументы…] — команда в окружении процесса сессии: у `docker exec`
+# нет DISPLAY/XAUTHORITY, графические программы (Steam, xdotool) не находят дисплей.
 #
 # Источник окружения — первый найденный процесс:
-#   1. клиент Steam (…/ubuntu12_32/steam или 64-битный …/steamrt64/steam, не steam-runtime/
-#      steamwebhelper; у 64-битного первым идёт внешний процесс, вне pressure-vessel) — его
-#      окружение и нужно в большинстве случаев (steam -shutdown, повторный steam -silent);
-#   2. композитор сессии labwc (образ kiosk, план 4) — когда клиента ещё нет. В его
-#      /proc/<pid>/environ WAYLAND_DISPLAY — сокет внешнего композитора захвата Selkies
-#      (wayland-1): свой сокет сессии (wayland-0) labwc выставляет себе через setenv, а /proc
-#      показывает только начальный блок. Поэтому для labwc WAYLAND_DISPLAY=wayland-0 — тот же,
-#      что у клиента Steam в этой сессии (проба киоска, план 4, Task 2). Сессионной шины в его
-#      окружении тоже нет: её поднимает автостарт labwc (/etc/xdg/labwc/autostart) по
-#      фиксированному адресу unix:path=${XDG_RUNTIME_DIR}/bus — он и ставится (XDG_RUNTIME_DIR —
-#      из окружения labwc);
-#   3. plasmashell — старый образ KDE: откат на него и сборка шаблона со старым образом
-#      продолжают работать без доработок.
-# Нет ни одного — стдерр `[cg-session-exec] no session process` и код 1.
+#   1. клиент Steam (ubuntu12_32/steam или внешний процесс steamrt64/steam, вне pressure-vessel);
+#   2. labwc, когда клиента ещё нет. В его /proc/<pid>/environ WAYLAND_DISPLAY — сокет Selkies
+#      (wayland-1): свой wayland-0 labwc ставит через setenv, а /proc видит только начальный блок.
+#      Поэтому WAYLAND_DISPLAY=wayland-0, а шина — фиксированный ${XDG_RUNTIME_DIR}/bus автостарта;
+#   3. plasmashell — старый образ KDE, чтобы откат на него работал.
+# Нет ни одного — код 1.
 #
-# В окружение команды переносятся не все переменные процесса (там могут быть секреты агента,
-# например PASSWD), а только нужные графическим программам: DISPLAY WAYLAND_DISPLAY
-# XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS HOME USER LD_PRELOAD XAUTHORITY XDG_SESSION_TYPE —
-# из /proc/<pid>/environ (NUL-разделитель, без eval: значения могут содержать пробелы и «=»).
-# PATH — текущий PATH контейнера (`docker exec`), а не процесса-источника. Само окружение никуда
-# не печатается.
+# Переносится только белый список переменных: в окружении процесса есть секреты агента (PASSWD).
+# Чтение environ — по NUL, без eval: в значениях бывают пробелы и «=». PATH — от `docker exec`.
 #
 # CG_PROC_DIR — другой корень вместо /proc (тесты).
 set -u
@@ -37,10 +23,8 @@ if [ "$#" -eq 0 ]; then
   exit 1
 fi
 
-# Первый найденный — порядок важен (см. выше). pgrep -f нашёл бы и сам этот скрипт, если бы его
-# командная строка совпала с шаблоном, но «ubuntu12_32/steam» и «steamrt64/steam» в её аргументах
-# не встречаются.
-# Печатает «pid источник».
+# Печатает «pid источник». Порядок важен (см. выше). pgrep -f видит и этот скрипт: шаблоны не
+# должны совпасть с его аргументами.
 session_pid() {
   local pid
   pid="$(pgrep -f '(ubuntu12_32|steamrt64)/steam( |$)' | head -1)"

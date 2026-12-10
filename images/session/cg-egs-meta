@@ -1,42 +1,19 @@
 #!/usr/bin/env python3
-# Мост между собственным хранением игры (<игра>/.cg-egs/{installed.json,metadata.json,
-# manifests/<app>*.manifest} — одна флет-запись + файлы манифеста на игру, переживает контейнер в
-# overlay-томе steamapps) и форматом каталога настроек Legendary (LEGENDARY_CONFIG_PATH/
-# installed.json — словарь по app_name, LEGENDARY_CONFIG_PATH/metadata/<app>.json,
-# LEGENDARY_CONFIG_PATH/manifests/<app>*.manifest): контейнер сессии и установщика каждый раз
-# стартует с пустым tmpfs-каталогом настроек (его даёт агент), и без переноса Legendary считал бы
-# игру неустановленной и лез бы в каталог Epic за метаданными на каждый запуск/обновление, а
-# `update` без манифеста в LEGENDARY_CONFIG_PATH/manifests перекачивал бы игру с нуля вместо
-# докачки разницы.
+# Мост между хранением игры в <игра>/.cg-egs (переживает контейнер в томе steamapps) и каталогом
+# настроек Legendary. Каталог настроек — пустой tmpfs при каждом старте: без переноса Legendary
+# считал бы игру неустановленной, а `update` без манифеста перекачал бы её с нуля.
 #
-#   launch-config <gameDir> <configDir>  — перед запуском (cg-egs-launch) и перед обновлением
-#     (cg-egs-install, режим update): переносит сохранённые <gameDir>/.cg-egs/{installed.json,
-#     metadata.json, manifests/<app>*.manifest} в каталог настроек Legendary, подставляя актуальный
-#     install_path (игра могла переехать после установки — агент переносит её каталог в
-#     библиотеку). Нет сохранённых файлов (первая установка ещё не прошла) — минимальная запись по
-#     имени каталога игры, этого достаточно Legendary, чтобы не считать игру неустановленной.
-#   save <configDir> <app> <destDir>     — после успешной установки/обновления (cg-egs-install):
-#     обратное преобразование (включая манифесты), плюс печатает в stdout "version=<…> size=<…>" —
-#     из них вызывающий скрипт собирает строку CG-EGS-DONE.
-#   logout <configDir>                   — отзывает сессию Epic (cg-egs-launch и cg-egs-install по
-#     trap EXIT): берёт access_token из user.json Legendary и убивает его на сервере Epic, чтобы
-#     токен одноразового кода не висел активным после выхода/отказа, и в любом случае удаляет
-#     user.json (вход по коду — одноразовый, не должен переживать это обращение). Нет user.json
-#     (входа не было) или сетевая ошибка — тихо выходит 0: это не критично для контейнера, который
-#     сейчас всё равно останавливается, и trap EXIT не должен сам становиться причиной ненулевого
-#     выхода.
-#   installed-version <configDir> <app> — Legendary 0.21.1 почти всегда выходит 0 (проверено по
-#     исходнику legendary/cli.py: неуспешная загрузка/обновление, включая обрыв по SIGINT от
-#     watchdog-а агента, тоже дают exit 0), поэтому вызывающий скрипт не может судить об успехе по
-#     коду выхода — судит по наблюдаемому состоянию: печатает версию из installed.json и выходит 0,
-#     если запись есть и нет файла возобновления tmp/<app>.resume (признак прерванной докачки);
-#     иначе выходит 1 и ничего не печатает.
-#   launch-plan <jsonPath> <protonBin> <planDir> — `legendary launch <app> --json` тоже не ждёт игру
-#     (сам Popen'ит и выходит 0) — только печатает план запуска. Разбирает этот JSON и кладёт в
-#     planDir: argv (NUL-разделённый: сам Proton, "waitforexitandrun", исполняемый файл игры,
-#     game_parameters, egl_parameters), env (NUL-разделённые "KEY=VALUE" из environment) и cwd
-#     (working_directory) — так вызывающий bash-скрипт запускает Proton сам, в foreground, без
-#     eval и риска командной инъекции из параметров игры.
+#   launch-config <gameDir> <configDir>  — перед запуском и update: переносит .cg-egs в настройки,
+#     подставляя актуальный install_path (агент переносит игру в библиотеку). Файлов нет —
+#     минимальная запись по имени каталога, Legendary этого хватает.
+#   save <configDir> <app> <destDir>     — после установки: обратно, плюс печатает
+#     "version=<…> size=<…>" для строки CG-EGS-DONE.
+#   logout <configDir>                   — отзывает access_token на сервере Epic и удаляет
+#     user.json. Ошибки — тихий выход 0: зовётся из trap EXIT останавливающегося контейнера.
+#   installed-version <configDir> <app> — Legendary выходит 0 и при сбое загрузки, поэтому успех —
+#     запись в installed.json без tmp/<app>.resume: печатает версию и 0, иначе 1.
+#   launch-plan <jsonPath> <protonBin> <planDir> — разбирает `legendary launch --json` в
+#     NUL-разделённые argv/env и cwd: bash запускает Proton сам, без eval и инъекции из параметров.
 import json
 import sys
 import urllib.error

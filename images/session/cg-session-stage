@@ -1,89 +1,56 @@
 #!/bin/bash
 # Этап запуска игры в сессии. Печатает одно слово и выходит с 0:
 #   $1 — число (appid)  — Steam-игра: steam | login | prepare | loading | visible
-#   $1 = --own          — своя игра (план «свои игры»): computer | loading | visible
-#   $1 = --egs          — EGS-игра (план «Epic Games Store»): computer | prepare | loading | visible
+#   $1 = --own          — своя игра: computer | loading | visible
+#   $1 = --egs          — EGS-игра: computer | prepare | loading | visible
 # $1 не число и не --own — exit 2. Агент зовёт `docker exec <container> cg-session-stage <appid>`
-# (или `cg-session-stage --own`) раз в 2 с (план «экран загрузки», §4.1) и показывает этап на сайте.
+# раз в 2 с и показывает этап на сайте.
 #
-# Без root и без KDE-сессии (ни plasmashell, ни KWin/qdbus — нужно работать и на композиторе без
-# рабочего стола, план 4): окружение X11 для xdotool берём из /proc/<pid клиента Steam>/environ
-# (своя игра — из /proc/<pid обёртки cg-game-exit>/environ), как cg-steam-shutdown берёт его из
-# /proc/<plasmashell>/environ.
+# Без root и без KDE: окружение X11 для xdotool — из /proc/<pid клиента Steam или cg-game-exit>/environ.
 #
 # Steam-игра — проверки от последнего этапа к первому, первое совпадение и есть ответ:
-#   visible  — у reaper с AppId=<appid> есть видимое окно ≥ 64×64: класс steam_app_<appid>
-#              (так Proton называет окно игры) или окно потомка reaper (нативная игра, у неё
-#              свой класс);
-#   loading  — есть процесс, чья командная строка начинается с «<буква>:\common\»: так Proton
-#              запускает exe игры (например, S:\common\1966900\Game.exe). Служебные exe самого
-#              Proton (\\?\S:\common\Proton…) и Windows (C:\windows\…) так не начинаются;
-#   prepare  — Steam запустил игру: есть reaper с AppId=<appid>, а exe игры ещё не стартовал;
-#   login    — в логе клиента есть хоть одна строка SetLoginState (вход начался или прошёл);
-#   steam    — иначе: контейнер и клиент Steam только стартуют.
+#   visible  — у reaper с AppId=<appid> видимое окно ≥ 64×64: класс steam_app_<appid> (Proton) или
+#              окно потомка reaper (нативная игра);
+#   loading  — командная строка начинается с «<буква>:\common\» — так Proton запускает exe игры;
+#              служебные exe Proton (\\?\S:\common\Proton…) и Windows так не начинаются;
+#   prepare  — reaper с AppId=<appid> есть, exe игры ещё нет;
+#   login    — в логе клиента есть SetLoginState;
+#   steam    — иначе.
 #
-# `AppId=<appid>` собирается внутри скрипта из $1: свой argv (и значит, свою командную строку,
-# которую тоже видит pgrep -f) скрипт никогда не содержит буквально, иначе рисковал бы совпасть
-# с проверкой агента `pgrep -f "AppId=<id>( |$)"` (SessionSupervisor.ts).
+# `AppId=<appid>` и шаблон обёртки собираются внутри скрипта: argv скрипта не должен буквально
+# совпасть с `pgrep -f "AppId=<id>( |$)"` агента.
 #
-# Своя игра — без Steam и reaper, запускается `cg-launch` через обёртку `cg-game-exit`
-# (`exec /usr/local/bin/cg-game-exit "${CG_GAME}"`, CG_GAME = /opt/cg-game/run, только для чтения):
-#   visible  — у потомка обёртки есть видимое окно ≥ 64×64 (игра — прямой потомок обёртки: `run`
-#              делает `exec`); класса steam_app_<appid> у своих игр нет, поэтому поиск только по
-#              потомкам;
-#   loading  — обёртка жива, окна ещё нет;
-#   computer — иначе: обёртки нет (контейнер только стартует).
-# Шаблон обёртки, как AppId=<appid> выше, собирается внутри скрипта (как reaper_pattern), чтобы
-# argv скрипта (`--own`) с ним не совпал буквально.
+# Своя игра (cg-launch → cg-game-exit → run, `run` делает exec):
+#   visible  — видимое окно ≥ 64×64 у потомка обёртки (класса steam_app_ у своих игр нет);
+#   loading  — обёртка жива, окна нет;
+#   computer — обёртки нет.
 #
-# EGS-игра — тоже без Steam и reaper, но запускается `cg-launch` через ту же обёртку `cg-game-exit`,
-# что своя игра, другим путём — `cg-game-exit /usr/local/bin/cg-egs-launch` (CG_GAME=cg-egs-launch,
-# план «Epic Games Store»): у неё, в отличие от своей игры, есть промежуточный этап `prepare`
-# (вход Legendary и виртуальный рабочий стол Wine до запуска самой игры), узнать про него по
-# процессам нечем, поэтому источник — файл этапа `cg-egs-launch` (CG_EGS_STAGE_FILE, по умолчанию
-# /tmp/cg-egs-stage; его пишет сам cg-egs-launch):
-#   visible  — у потомка обёртки есть видимое окно ≥ 64×64 (как у своей игры) ИЛИ у любого процесса
-#              из ${proc_root} (не обязательно потомка обёртки — живая проверка на brofrong
-#              показала, что процессы Wine/Proton переподвешиваются к pid 1, не висят под обёрткой)
-#              есть такое окно, а STEAM_COMPAT_DATA_PATH в его environ оканчивается ровно на
-#              /compatdata/<CG_APP_ID> (точное совпадение суффикса, не по префиксу номера — иначе
-#              …/compatdata/18000000011 ошибочно подошёл бы под CG_APP_ID=1800000001), и его comm —
-#              не explorer.exe (окно «Wine Desktop» виртуального стола принадлежит explorer.exe,
-#              занимает весь экран и появляется раньше, чем игра что-то нарисовала). CG_APP_ID пуст
-#              или не число — эта проверка по /proc пропускается, остаётся только поиск по
-#              потомкам;
-#   prepare | loading — обёртка жива, окна ещё нет: содержимое файла этапа, если это одно из этих
-#              двух слов, иначе (файла нет, он пуст или устарел) — prepare;
-#   computer — иначе: обёртки нет (контейнер только стартует, Legendary ещё не запущен).
+# EGS-игра — через ту же обёртку (CG_GAME=cg-egs-launch). Этап prepare по процессам не узнать,
+# источник — файл CG_EGS_STAGE_FILE (по умолчанию /tmp/cg-egs-stage), его пишет cg-egs-launch:
+#   visible  — окно у потомка обёртки ИЛИ у любого процесса ${proc_root}: Wine/Proton
+#              переподвешиваются к pid 1. Такой процесс узнаём по STEAM_COMPAT_DATA_PATH с точным
+#              суффиксом /compatdata/<CG_APP_ID> (по префиксу 18000000011 подошёл бы под 1800000001)
+#              и comm не explorer.exe: «Wine Desktop» на весь экран появляется раньше игры.
+#              CG_APP_ID не число — только поиск по потомкам;
+#   prepare | loading — обёртка жива, окна нет: слово из файла этапа, иначе prepare;
+#   computer — обёртки нет.
 #
-# CG_STAGE_PROC — другой корень вместо /proc (тесты). HOME — из окружения (его задаёт агент/тест).
+# CG_STAGE_PROC — другой корень вместо /proc (тесты). HOME — из окружения.
 #
-# Агент опрашивает скрипт раз в 2 с — зависший или не отвечающий X11 (`xdotool`/`xwininfo`) не
-# должен подвесить опрос: каждый такой вызов обёрнут в `timeout` (coreutils, есть в образе);
-# истёк срок — окно считаем не найденным, а не ждём и не падаем.
+# Зависший X11 не должен подвесить опрос: каждый xdotool/xwininfo — под `timeout`, истёк — окна нет.
 #
-# Ветка Steam дополнительно печатает необязательную вторую строку `dialog <заголовок>`: видимое
-# окно ≥ 64×64 клиента Steam или его потомков (например, steamwebhelper) с заголовком, которого
-# нет в списке игнора — пустой заголовок; `Steam`, `steam`, `steamwebhelper`, `Chromium clipboard`,
-# `Untitled`, `Friends List`; окна самой игры (потомки reaper). Так агент/сайт могут сказать
-# игроку, что Steam ждёт ответа (план «Окна Steam при запуске»). Проверяется только когда этап не
-# `visible` — если игра уже видна, это не диалог и искать его незачем (а любое большое окно под
-# reaper и так уже сделало бы этап visible — см. `is_visible`). Заголовок — без `\n`/`\r`, не
-# длиннее 120 символов. Первая строка (этап) и коды выхода не меняются.
+# Steam-ветка может напечатать вторую строку `dialog <заголовок>`: видимое окно клиента Steam или
+# его потомков вне списка игнора и вне поддерева reaper — Steam ждёт ответа игрока. Только пока
+# этап не visible. Заголовок без `\n`/`\r`, ≤ 120 символов. Первая строка и коды выхода не меняются.
 set -u
 
 proc_root="${CG_STAGE_PROC:-/proc}"
 x11_timeout_sec=1
-# Общий лимит на весь поиск диалога Steam (steam_dialog_title), не на отдельные xdotool/xwininfo:
-# каждый вызов и так ограничен x11_timeout_sec, но потомков клиента Steam и их окон может быть
-# много, и кумулятивное время (по ≤1 с на вызов) может растянуться дальше 10 с, которые агент
-# готов ждать ответ скрипта целиком (STAGE_CHECK_TIMEOUT, SessionSupervisor.ts) — опрос раз в 2 с
-# тогда начал бы отставать. Истёк срок — строку `dialog` просто не печатаем (как и «не нашли»),
-# первая строка (этап) уже напечатана до вызова steam_dialog_title и не страдает.
+# Лимит на весь поиск диалога: окон у потомков Steam много, и сумма таймаутов вышла бы за 10 с,
+# которые агент ждёт скрипт (STAGE_CHECK_TIMEOUT). Истёк — строку `dialog` не печатаем.
 dialog_deadline_sec=4
 
-# Все потомки pid, не только прямые дети: окно игры может принадлежать процессу через несколько
-# уровней (reaper → Steam Linux Runtime → … → Proton/Wine; для своей игры — обёртка → run → игра).
+# Все потомки, не только дети: reaper → Steam Linux Runtime → … → Proton/Wine.
 descendants() {
   local parent="$1" children child
   children=$(pgrep -P "${parent}" 2>/dev/null) || return 0
@@ -93,8 +60,6 @@ descendants() {
   done
 }
 
-# DISPLAY/XAUTHORITY графической сессии: берём из окружения клиента Steam или обёртки своей игры,
-# другого способа без KDE нет.
 load_x11_env() {
   local pid="$1" var
   while IFS= read -r -d '' var; do
@@ -104,7 +69,6 @@ load_x11_env() {
   done <"${proc_root}/${pid}/environ"
 }
 
-# Width:/Height: из `xwininfo -id <win>` (строки с отступом). Нет такого окна — xwininfo падает.
 window_big_enough() {
   local win="$1" info width height
   info=$(timeout "${x11_timeout_sec}" xwininfo -id "${win}" 2>/dev/null) || return 1
@@ -113,17 +77,13 @@ window_big_enough() {
   [ -n "${width}" ] && [ -n "${height}" ] && [ "${width}" -ge 64 ] && [ "${height}" -ge 64 ]
 }
 
-# Окружение X11 процесса pid — до любого вызова xdotool/xwininfo: у `docker exec` нет DISPLAY,
-# без него каждый поиск окна пуст. Нет процесса или не прочитать его окружение — 1, проверку окон
-# пропускаем.
+# У `docker exec` нет DISPLAY — без окружения процесса сессии поиск окна всегда пуст.
 use_x11_env_of() {
   local pid="$1"
   [ -n "${pid}" ] && [ -r "${proc_root}/${pid}/environ" ] || return 1
   load_x11_env "${pid}"
 }
 
-# Видимое окно ≥ 64×64 у любого потомка tree_pid (Steam — reaper, своя игра — обёртка). Окружение
-# X11 уже загружено (use_x11_env_of).
 descendant_window_visible() {
   local tree_pid="$1"
   [ -n "${tree_pid}" ] || return 1
@@ -138,9 +98,7 @@ descendant_window_visible() {
   return 1
 }
 
-# Значение STEAM_COMPAT_DATA_PATH из environ процесса pid, пустая строка — нет такой переменной
-# или окружение не прочитать (процесс уже умер между сканированием каталога и чтением файла —
-# пропускаем молча, не падаем).
+# Процесс может умереть между сканированием и чтением environ — тогда пустая строка, без падения.
 compat_data_path_of() {
   local pid="$1" var value=""
   [ -r "${proc_root}/${pid}/environ" ] || { printf ''; return 0; }
@@ -152,10 +110,7 @@ compat_data_path_of() {
   printf '%s' "${value}"
 }
 
-# Видимое окно ≥ 64×64 у процесса из ${proc_root}, который не обязательно потомок обёртки (см.
-# комментарий к контракту --egs выше): ищем по STEAM_COMPAT_DATA_PATH в его environ, точный суффикс
-# /compatdata/<app_id>, и по comm — explorer.exe (окно «Wine Desktop») не считается игрой. app_id
-# пуст или не число — поиск пропускаем, не отличить префикс этой игры от чужого.
+# См. контракт --egs: процессы Wine вне поддерева обёртки.
 prefix_window_visible() {
   local app_id="$1"
   case "${app_id}" in
@@ -239,11 +194,9 @@ case "${app_id}" in
     ;;
 esac
 
-# Шаблон reaper — как gamePattern в SessionSupervisor.ts: якорь `( |$)`, чтобы AppId=10 не
-# совпадал с AppId=105. Плюс начало строки `^<путь>/reaper `: 64-битный клиент (steamrt64)
-# запускает игру через steam-runtime-launch-client, чья командная строка содержит всю строку
-# запуска (`… reaper SteamLaunch AppId=<appid> …`) внутри `sh -c`, а pid у него меньше. Детей у
-# него нет (игра — под службой запуска), и окно игры по потомкам не находилось бы никогда.
+# Как gamePattern в SessionSupervisor.ts: `( |$)` — чтобы AppId=10 не совпал с AppId=105.
+# `^<путь>/reaper `: у steam-runtime-launch-client (steamrt64) вся строка запуска внутри `sh -c` и
+# меньший pid, а детей нет — окно игры по его потомкам не нашлось бы.
 reaper_pattern="^[^ ]*/reaper .*AppId=${app_id}( |\$)"
 reaper_pid=$(pgrep -f "${reaper_pattern}" | head -1)
 
@@ -273,8 +226,6 @@ is_login() {
   [ -r "${log}" ] && grep -q 'SetLoginState' "${log}"
 }
 
-# Заголовок без `\n`/`\r`, схлопнутых пробелов по краям и длиннее 120 символов — ограничения на
-# `dialog`-строку (план «Окна Steam при запуске»).
 sanitize_dialog_title() {
   local raw="$1" clean
   clean=$(printf '%s' "${raw}" | tr -d '\r\n')
@@ -283,8 +234,7 @@ sanitize_dialog_title() {
   printf '%s' "${clean:0:120}"
 }
 
-# Заголовки, которые не являются диалогом Steam, ждущим ответа игрока: пустой, служебные окна
-# самого клиента/оверлея (список по живому снятию, задача 6 плана «Окна Steam при запуске»).
+# Служебные окна клиента и оверлея — список по живому снятию.
 is_dialog_title_ignored() {
   case "$1" in
     '' | Steam | steam | steamwebhelper | 'Chromium clipboard' | Untitled | 'Friends List')
@@ -294,15 +244,10 @@ is_dialog_title_ignored() {
   esac
 }
 
-# Первый подходящий заголовок видимого окна ≥ 64×64 клиента Steam или его потомков (steamwebhelper
-# и т. п.), не входящий в список игнора. $1 — reaper_pid (может быть пустым): его поддерево явно
-# исключено из поиска — это окна самой игры, а не Steam. Ничего не найдено/ошибка — пустая строка,
-# не падение (как и остальные проверки окон в этом скрипте).
+# $1 — reaper_pid (может быть пустым): его поддерево — окна игры, не Steam.
 steam_dialog_title() {
   local reaper="$1" client exclude pid win title clean
-  # `SECONDS` — секундный builtin bash, считает с момента старта интерпретатора (запускаем
-  # скрипт заново при каждом опросе, так что отсчёт всегда от 0); точности меньше секунды нет,
-  # но дедлайн в 4 с — грубая защита от кумулятивных таймаутов, а не точный таймер.
+  # SECONDS считает от старта скрипта; точность в секунду для грубого дедлайна достаточна.
   local deadline_hit=0
 
   client="$(client_pid)"

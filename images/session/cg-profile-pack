@@ -1,7 +1,6 @@
 #!/bin/bash
-# Профиль пользователя из дома ($HOME, по умолчанию /home/ubuntu) → /tmp/cg-profile.tar (GNU tar,
-# владелец записей uid/gid 1000). Агент зовёт его `docker exec` в контейнере сессии перед остановкой
-# и как entrypoint помощника импорта старого тома cg-home-<userId> (том read-only на /home/ubuntu).
+# Профиль из $HOME → /tmp/cg-profile.tar (GNU tar, владелец 1000). Зовёт агент перед остановкой
+# сессии и как entrypoint импорта старого тома cg-home-<userId>.
 #
 # Состав (whitelist, несуществующие пути пропускаются):
 #   .local/share/Steam/config (без htmlcache, avatarcache), .local/share/Steam/local.vdf,
@@ -17,10 +16,7 @@
 # молча выходит (`bin_steam.sh: ln: Permission denied`).
 #
 # --list — только напечатать записи архива по порядку (по одной на строку), архив не писать.
-# --top — по уже упакованному ${out}: топ-5 каталогов (глубина пути до 5, суммируются размеры
-#   записей под ним) по убыванию размера, строка на каталог — `<MiB><TAB><путь>` (МиБ целым,
-#   округление вверх). Для сообщения об ошибке лимита профиля (`checkPackedSize`), когда архив
-#   больше `PROFILE_MAX_BYTES` (agent/src/profile/HomeProfile.ts).
+# --top — топ-5 каталогов упакованного ${out} (`<MiB вверх><TAB><путь>`) для ошибки лимита профиля.
 set -euo pipefail
 shopt -s nullglob dotglob
 
@@ -29,7 +25,6 @@ steam=.local/share/Steam
 
 cd "${HOME:-/home/ubuntu}"
 
-# Каталоги-родители пути, от верхнего вниз: a/b/c → a, a/b.
 emit_parents() {
   local rest=$1 acc=""
   while [[ ${rest} == */* ]]; do
@@ -49,8 +44,7 @@ emit() {
     -prune -o -print
 }
 
-# Дом пользователя Proton (сохранения игр): родители, сам каталог и всё под ним, кроме мусора —
-# логов и дампов падений Unreal и кешей браузера/шейдеров (бывают в сотни мегабайт).
+# Без логов и дампов Unreal и кешей браузера/шейдеров — бывают в сотни мегабайт.
 emit_proton_user() {
   local path=$1
   [ -e "${path}" ] || [ -L "${path}" ] || return 0
@@ -78,7 +72,6 @@ entries() {
   emit "${steam}/steamapps/common/Steam Controller Configs"
 }
 
-# Каждая запись один раз (общие родители), порядок первого появления.
 unique() { awk '!seen[$0]++'; }
 
 if [ "${1:-}" = "--list" ]; then
@@ -87,10 +80,8 @@ if [ "${1:-}" = "--list" ]; then
 fi
 
 if [ "${1:-}" = "--top" ]; then
-  # Формат `-tv` у GNU tar (контейнер сессии): perm owner/group size date time путь — owner/group
-  # одним полем с «/». У bsdtar (libarchive, здесь только для теста на macOS): perm linkcount owner
-  # group size month day time путь — без «/» во 2-м поле. Отличаем по этому и берём size/путь с
-  # нужных полей в обоих форматах.
+  # GNU tar -tv: owner/group одним полем с «/»; bsdtar (тест на macOS) — linkcount, owner, group
+  # отдельно. Отличаем по «/» во 2-м поле.
   tar --numeric-owner -tvf "${out}" 2>/dev/null | awk '
     {
       if (index($2, "/") > 0) { size = $3; nameStart = 6 } else { size = $5; nameStart = 9 }

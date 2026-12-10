@@ -1,8 +1,6 @@
 #!/bin/bash
-# Штатно закрыть Wine EGS-игры перед снятием профиля (агент: `docker exec`, параллель
-# cg-steam-shutdown для Steam-игр): `wineserver -k` в префиксе компата этой игры. Без аргумента —
-# закрывает все процессы в префиксе разом, в отличие от Steam тут нет одного клиента, которому
-# можно послать `-shutdown` и подождать его собственного выхода.
+# Штатно закрыть Wine EGS-игры перед снятием профиля (как cg-steam-shutdown): `wineserver -k` в
+# префиксе — у Wine нет одного клиента, которому можно послать `-shutdown`.
 set -u
 
 steamapps="${CG_EGS_STEAMAPPS:-${HOME}/.local/share/Steam/steamapps}"
