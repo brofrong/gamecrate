@@ -1,9 +1,6 @@
-// Снимок места в очереди (спека 2026-11-10 §5): раз в 5 с пересчитывает для
-// каждой ждущей сессии место и «всего» среди тех, кто претендует на те же
-// серверы, и оценку ожидания по тому, как часто там освобождаются слоты.
-// Пишет `queue_position/queue_total/queue_eta_minutes`, api отдаёт их в
-// `SessionView.queue`. Триггер `session_changed` эти колонки не слушает:
-// `session.watch` и так перечитывает сессию каждые 5 с.
+// Снимок места в очереди: место и «всего» среди претендентов на те же серверы и оценка
+// ожидания по частоте освобождения слотов. Триггер `session_changed` колонки
+// `queue_*` не слушает: `session.watch` в api и так перечитывает сессию каждые 5 с.
 import {
   cloudServers,
   type Database,
@@ -35,7 +32,6 @@ import {
   waitingInQueue,
 } from "./Scheduler";
 
-/** Период пересчёта снимка. */
 export const QUEUE_REFRESH_INTERVAL = "5 seconds";
 
 /** Окно, за которое считаются освобождения слотов. */
@@ -129,7 +125,7 @@ export const rankQueue = (
 /**
  * Самый ранний `createdAt` среди облачных серверов, которые ещё не доехали до
  * `ready` (`requested`/`creating`/`booting`) — момент, с которого считается
- * «запускаем для вас сервер» (задача 10). `null` — таких серверов нет.
+ * «запускаем для вас сервер». `null` — таких серверов нет.
  */
 const earliestCloudSince = (db: Database) =>
   Effect.gen(function* () {
@@ -157,7 +153,7 @@ const sameInstant = (a: Date | null, b: Date | null): boolean =>
  *   поставят на один из них);
  * - освобождения — сессии, выпустившие слот на сервере из `targets` за
  *   последний час (`slot_released_at`);
- * - `queueCloudSince` (задача 10 «Запускаем для вас сервер») — одно и то же
+ * - `queueCloudSince` («Запускаем для вас сервер») — одно и то же
  *   значение для всех ждущих Steam-игру (`!isOwnAppId`): самый ранний
  *   `createdAt` ещё не готового облачного сервера, если облако включено, —
  *   не зависит от `targets`, потому что игрока в любом случае посадят на
@@ -254,8 +250,8 @@ export const refreshQueue = (
     const places = rankQueue(entries, releasesPerHour);
     for (const session of waiting) {
       const place = places.get(session.id)!;
-      // Своя игра — облако под неё не поднимают (ruling задачи 10), ждущему
-      // Steam-игры — общий момент начала поднятия сервера, если он есть.
+      // Под свою игру облако не поднимают; ждущему Steam-игры — общий момент начала
+      // поднятия сервера, если он есть.
       const cloudSinceFor = isOwnAppId(session.appId) ? null : cloudSince;
       if (
         session.queuePosition === place.position &&
