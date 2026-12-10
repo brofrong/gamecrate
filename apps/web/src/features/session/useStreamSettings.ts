@@ -94,7 +94,6 @@ export function useStreamSettingsState(
 }
 
 /** Ошибка загрузки — умолчания. */
-
 export function useStreamSettings(): StreamSettingsControl {
   const result = useAtomValue(streamSettingsAtom);
   const save = useAtomSet(saveStreamSettingsAtom, { mode: "promise" });

@@ -133,6 +133,5 @@ function QueueWatcherSignedIn() {
     : null;
   if (session === null) return null;
   // `key`: иначе новая сессия унаследует «предыдущее состояние» старой в `useLeftQueue`.
-
   return <QueueWatcherActive key={session.id} sessionId={session.id} />;
 }

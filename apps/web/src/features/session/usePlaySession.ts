@@ -25,7 +25,6 @@ import { errorTag } from "@/shared/rpc";
  * Роутера под рукой нет (зовётся и из `playAgain`), поэтому «Докупить» у `NoMinutes` —
  * прямой переход, как у `Unauthorized`.
  */
-
 export function reportStartError(tag: string | undefined): void {
   if (tag === "GameNotOwned") {
     toast.error("Эта игра не найдена в вашей библиотеке Steam");

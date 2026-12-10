@@ -16,7 +16,6 @@ export type EscPromptState =
 const TUTORIAL_CYCLE_MS = 2_500;
 
 /** При «уменьшить движение» — полная, пока держат, иначе пустая. */
-
 function progressStyle(
   tutorial: boolean,
   holding: boolean,

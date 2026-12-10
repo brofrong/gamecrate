@@ -146,7 +146,6 @@ export function SessionStatus({
       const played = view.playedSeconds > 0;
       // Установщик не дождался входа в Steam внутри контейнера: тот же экран с QR, что при
       // первом подключении, вместо общей ошибки запуска.
-
       if (!played && view.failReason === steamLoginRequiredReason) {
         return (
           <main className="flex min-h-dvh items-center justify-center px-6">

@@ -63,7 +63,6 @@ export function sparklineGeometry(
 }
 
 /** Ряд не пуст. */
-
 const nearest = (points: ReadonlyArray<Point>, at: number): Point =>
   points.reduce((best, point) =>
     Math.abs(point.at - at) < Math.abs(best.at - at) ? point : best,

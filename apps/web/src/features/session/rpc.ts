@@ -57,7 +57,6 @@ export const streamSettingsAtom = Api.query("streamSettings.get", undefined, {
 });
 
 /** Debounce — в `useStreamSettings`. */
-
 export const saveStreamSettingsAtom = Api.mutation("streamSettings.save");
 export const saveStreamSettingsArgs = (settings: StreamSettings) =>
   ({ payload: settings, reactivityKeys: streamSettingsKeys }) as const;

@@ -344,7 +344,6 @@ export function SessionMenu({
       </section>
 
       {/* В окне мышь захватывается только сочетанием Selkies, в полном экране — кликом. */}
-
       <section
         className={cn("grid gap-2", spot("mouse"))}
         aria-labelledby={`${ids}-mouse`}

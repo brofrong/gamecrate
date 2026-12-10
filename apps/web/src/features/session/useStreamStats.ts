@@ -21,7 +21,6 @@ function findVideo(bridge: SelkiesBridge): HTMLVideoElement | null {
  * iframe, метка точки — по `performance.now()` страницы. Без `requestVideoFrameCallback` FPS
  * берётся из выборки Selkies.
  */
-
 export function useStreamStats(
   bridge: SelkiesBridge,
   frameGeneration: number,

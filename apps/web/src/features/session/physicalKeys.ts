@@ -55,7 +55,6 @@ type FrameWindow = { KeyboardEvent?: { prototype: KeyboardEvent } };
  * `enabled()` читается на каждое нажатие — переключатель меню действует сразу. Вызывать на
  * каждую загрузку iframe: новое окно — новый прототип. «Стоп» возвращает исходный геттер.
  */
-
 export function physicalKeysInFrame(
   frame: HTMLIFrameElement,
   enabled: () => boolean,

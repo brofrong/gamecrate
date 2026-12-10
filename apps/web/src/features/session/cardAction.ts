@@ -34,7 +34,6 @@ export type LibraryPlay = {
  * где-то идёт. Завершающаяся сессия (`isFinishing`) для кнопки как не активная: вернуться
  * в неё незачем, и другие игры она не блокирует.
  */
-
 export function cardAction(
   game: { appId: number; available: boolean },
   play: LibraryPlay,

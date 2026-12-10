@@ -320,7 +320,6 @@ const isEscape = (event: Event): boolean => {
  * `stopPropagation` каждой клавише — до документа они не доходят. Документ страницы — на случай,
  * когда фокус ушёл на наши кнопки.
  */
-
 export function watchEscape(
   frame: HTMLIFrameElement,
   handlers: { readonly onDown: () => void; readonly onUp: () => void },

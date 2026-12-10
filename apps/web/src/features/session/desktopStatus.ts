@@ -11,7 +11,6 @@ import { type DesktopStatus, desktopSetStatus } from "../../shared/lib/desktop";
 const idle: DesktopStatus = { kind: "idle" };
 
 /** Место 0 — сервер ещё не посчитал очередь. */
-
 export const desktopStatusOf = (view: SessionView): DesktopStatus => {
   switch (view.state) {
     case "queued":

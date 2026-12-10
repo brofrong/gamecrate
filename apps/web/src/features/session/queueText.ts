@@ -54,7 +54,6 @@ function cloudLine(since: Date, stage: CloudStage | null, now: Date): string {
  * `position` считает самого игрока. `now` — «сейчас» экрана загрузки, общее с его таймерами
  * (`loadingSteps.ts`).
  */
-
 export function queueLine(queue: SessionQueue, now: Date): string {
   const { position, total, etaMinutes, cloudStartingSince, cloudStage } = queue;
   if (cloudStartingSince !== null) {

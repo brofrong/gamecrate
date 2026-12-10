@@ -272,7 +272,6 @@ export function Player({
   );
   const nowServerMs = useServerNow(view);
   // Раз предложенная, кнопка остаётся до конца загрузки — даже если новый этап ещё в норме.
-
   const offeredId = useRef<string | null>(null);
   if (stream && loading && revealDue(view, nowServerMs)) {
     offeredId.current = view.id;
