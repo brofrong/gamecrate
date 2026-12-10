@@ -1,5 +1,3 @@
-// Клиент Steam Web API: библиотека игр пользователя (`IPlayerService/GetOwnedGames`),
-// схема достижений игры и достижения игрока (`ISteamUserStats`, спека 2026-10-27 §4.2).
 import { SteamUnavailable } from "@cg/rpc";
 import { Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -80,7 +78,6 @@ const PlayerAchievementsResponse = Schema.Struct({
   }),
 });
 
-/** Достижение из схемы игры (`GetSchemaForGame`). */
 export type AchievementSchemaEntry = {
   readonly apiName: string;
   readonly name: string;
