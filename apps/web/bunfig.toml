@@ -1,5 +1,5 @@
 [install]
-# Версии зависимостей пинуются точно (без ^/~) — см. Global Constraints.
+# Версии зависимостей пинуются точно (без ^/~).
 exact = true
 
 # Tailwind для dev-сервера (`dev.ts`, HTML-импорт Bun.serve).

@@ -18,9 +18,10 @@
 | `admin`    | `/admin` и все вкладки, `adminFormat`, `requirementsSuggest`                                                                                  | `adminPingAtom`, `sessionSettingsAtom`, `updateSessionSettingsAtom`/`Args`, `adminLogsListAtom`, остальные `admin*Atom`/`admin*Args`                                                   |
 | `landing`  | лендинг `/`: секции, стена обложек, «Как это работает»                                                                                        | —                                                                                                                                                                                      |
 
-Слои (стрелка — «импортирует через `index.ts`»): `auth`, `download`, `plans`, `share` →
-`account` → `session` → `guest`, `library`; сверху `admin` (→ `session`) и `landing`
-(→ `download`).
+Слои снизу вверх: `auth`, `download`, `plans`, `share`; `account`; `session`; `guest`, `library`;
+сверху `admin` и `landing`. Фича импортирует (через `index.ts`) только слои ниже своего:
+`account` → `auth`; `session` → `share`, `account`; `library` → `account`, `session`, `plans`,
+`auth`; `guest` → `session`; `admin` → `session`; `landing` → `download`.
 
 ## `shared/`
 

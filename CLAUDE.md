@@ -41,9 +41,9 @@ drizzle-kit грузит их без резолва TS-пакетов монор
 
 - **api**: папки фич в `apps/api/src/`, общее (`config.ts`, `http.ts`, `dbErrors.ts`,
   `bodyLimit.ts`) — в корне. Фичи api импортируют отдельные модули друг друга, среди них есть
-  циклы (`auth` ↔ `share` ↔ `session`, `admin` ↔ `session`) — это не образец, новых не добавляем.
-  Входной файл есть только у сессий: `session/SessionRepo.ts` реэкспортирует представления и
-  команды; у остальных фич api его нет.
+  циклы (`auth` ↔ `share` ↔ `session`, `admin` ↔ `session`, `auth` ↔ `brand`) — это не образец,
+  новых не добавляем. Входные файлы из одних реэкспортов есть у двух фич: `session/SessionRepo.ts`
+  и `share/ShareRepo.ts`; у остальных фич api их нет.
 - **agent**: подсистемы в `apps/agent/src/{installer,supervisor,profile,steam,logs,egs}/`,
   сервисы верхнего уровня (`SessionSupervisor.ts`, `Installer.ts`, `OrchestratorLink.ts`, …) — в
   корне `src/`.

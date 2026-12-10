@@ -27,8 +27,8 @@
   `worker/build-steam-client.sh` — сборка шаблона клиента Steam на самом сервере. Оба отдаёт
   оркестратор: `GET /agent/install.sh`, `/agent/build-steam-client.sh`, а также
   `/agent/session-isolation.sh` и `/agent/compose.worker.yaml`.
-- `build-steam-client.sh [ssh-хост=brofrong]` — обёртка: `worker/build-steam-client.sh` на стенде
-  по ssh.
+- `build-steam-client.sh [ssh-хост=brofrong]` — обёртка: `worker/build-steam-client.sh` на сервере
+  по ssh (пока рассчитана на стенд: читает `~/cloud-gaming/.env`).
 - `session-isolation.sh` — правила iptables для сети `cg-sessions` (`apply-local` на сервере,
   `detect`/`print` с машины разработчика); `check-session-isolation.sh` — проверка без sudo.
 - `ci/build-session-images.sh` — сборка образов сессии в CI (по версиям из
@@ -826,8 +826,8 @@ lower overlay `~/.local/share/Steam` каждой сессии и установ
 сотни МБ (клиент обновился — шаблон устарел). Только когда нет сессий и установок (скрипт сам
 отказывается и проверяет это ещё раз перед заменой каталога), и **сервис на всё время сборки
 должен простаивать**: никто не нажимает «Играть» (новая сессия или установка займёт ту же GPU, а
-если появится к концу — скрипт откажется заменять каталог, сборку придётся повторить). Спайк
-`cg-spike` должен быть остановлен (одна GPU). Занимает ~5–15 мин; шаблон — ~2,5 ГБ.
+если появится к концу — скрипт откажется заменять каталог, сборку придётся повторить). Занимает
+~5–15 мин; шаблон — ~2,5 ГБ.
 
 Что делает: контейнер `cg-steam-client-build` (метка `cg.template=steam-client`) из
 `SESSION_IMAGE` с пустым домом и `CG_MODE=install` (GPU, `shm` 2g, `no-new-privileges`,
