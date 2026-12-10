@@ -1,11 +1,8 @@
-// Игры библиотек серверов для админки (библиотека своя у каждого сервера,
-// спека 2026-11-09 §5): список пар (сервер, игра) с размером/запуском/
-// занятостью по серверу и пометка на удаление с одного сервера. Само удаление
-// (агент сервера удаляет файлы, строку убирает `GameDeleted`) выполняет
-// оркестратор по `deleting_at` (`GameDeleter.ts`).
-// Плюс свои сборки вне Steam (раздел «Свои сборки», спека 2026-11-03 «Свои
-// игры»): у них нет размера/установки/удаления — только где раскатан пакет и
-// переключатель «Открыта игрокам» (`setPublished`).
+// Библиотека своя у каждого сервера, поэтому строка — пара (сервер, игра).
+// Api только ставит `deleting_at`; файлы удаляет агент, строку убирает
+// оркестратор (`GameDeleter.ts`, событие `GameDeleted`).
+// У своих сборок нет размера, установки и удаления: только где раскатан пакет
+// и флаг «Открыта игрокам».
 import {
   Db,
   egsGames,
@@ -13,6 +10,7 @@ import {
   gamestoreApps,
   hasPackage,
   installJobs,
+  isActiveInstallJob,
   ownGames,
   sessions,
   workers,
@@ -32,22 +30,14 @@ import {
   asc,
   desc,
   eq,
-  inArray,
   or,
   sql,
 } from "drizzle-orm";
 import { Effect } from "effect";
 import { OwnGameCatalog } from "../library/OwnGameCatalog";
 import { holdsSlot, isActive } from "../session/SessionRepo";
-import { activeInstallStates } from "./installs";
 
-/**
- * Сессии игры `appId`, дошедшие до размещения на воркере (`worker_id is not
- * null`; с `workerId` — именно на этом сервере) — «запуски» по спеке; общая
- * для Steam-игр (`gamestoreApps.appId`, по серверу строки) и своих сборок
- * (`ownGames.appId`, по всем серверам) — колонки просто подставляются
- * параметрами.
- */
+/** «Запуск» — сессия, дошедшая до размещения на воркере (`worker_id is not null`). */
 const placedOn = (workerId: AnyColumn | undefined) =>
   workerId === undefined
     ? sql`${sessions.workerId} is not null`
@@ -60,34 +50,23 @@ const launchesSqlFor = (appId: AnyColumn, workerId?: AnyColumn) =>
 const lastLaunchAtSqlFor = (appId: AnyColumn, workerId?: AnyColumn) =>
   sql<Date | null>`(select max(${sessions.createdAt}) from ${sessions} where ${sessions.appId} = ${appId} and ${placedOn(workerId)})`;
 
-/**
- * Активные (не `ended`/`failed`, `isActive`) сессии игры `appId`: без
- * `workerId` — все, ещё не размещённые тоже (свои сборки); с `workerId` —
- * только размещённые на этом сервере.
- */
+/** Без `workerId` считаются и ещё не размещённые сессии (свои сборки). */
 const activeSessionsSqlFor = (appId: AnyColumn, workerId?: AnyColumn) =>
   workerId === undefined
     ? sql<number>`(select count(*)::int from ${sessions} where ${sessions.appId} = ${appId} and ${isActive})`
     : sql<number>`(select count(*)::int from ${sessions} where ${sessions.appId} = ${appId} and ${sessions.workerId} = ${workerId} and ${isActive})`;
 
-/** Активная (`queued`/`running`) задача установки этой игры на сервер строки. */
 const installingSql = sql<boolean>`exists (select 1 from ${installJobs} where ${installJobs.appId} = ${gamestoreApps.appId} and ${installJobs.workerId} = ${gamestoreApps.workerId} and ${installJobs.state} in ('queued', 'running'))`;
 
-/** Строка `appId` в диапазоне EGS (та же проверка, что в библиотеке игрока и `EpicLoginRepo`). */
+/** Та же проверка, что в библиотеке игрока и `EpicLoginRepo`. */
 const isEgsAppId = (appId: number): boolean =>
   appId >= EGS_APP_ID_MIN && appId <= EGS_APP_ID_MAX;
 
 /**
- * Столбцы `AdminGame` одним select'ом (без N+1 по играм) + столбцы EGS
- * (`appName`/`blockedReason`/`thirdParty`/`latestVersion`, `null` — строка
- * Steam или каталог EGS уже не знает об этой игре) через `leftJoin` на
- * `egs_games` (задача 12, план «Epic Games Store»): `listGames` делит
- * результат на `games` (Steam) и `egs` по диапазону `appId`
- * (`EGS_APP_ID_MIN..EGS_APP_ID_MAX`, `isEgsAppId`), не по `appName` — строка
- * EGS остаётся в разделе `egs`, даже если каталог её временно не вернул
- * (правка «fix round 1», M6). `buildId` — установленная на этом сервере
- * версия (у Steam-строк это Steam buildid, у EGS — версия сборки Legendary,
- * см. `GetAppVersions`/manifest оркестратора, задача 9).
+ * Столбцы EGS `null`, если строка Steam или каталог EGS уже не знает игру.
+ * Steam и EGS делятся по диапазону `appId`, а не по `appName`: иначе строка EGS
+ * выпадала бы из раздела, пока каталог её временно не возвращает.
+ * `buildId` — версия на этом сервере: у Steam buildid, у EGS версия сборки Legendary.
  */
 const gameColumns = {
   workerId: gamestoreApps.workerId,
@@ -111,7 +90,6 @@ const gameColumns = {
   latestVersion: egsGames.buildVersion,
 };
 
-/** Строка `gameColumns`. */
 type GameRow = {
   readonly workerId: string;
   readonly appId: number;
@@ -131,7 +109,6 @@ type GameRow = {
   readonly latestVersion: string | null;
 };
 
-/** `GameRow` → `AdminGame`. */
 const toAdminGame = (row: GameRow): AdminGame => ({
   workerId: row.workerId,
   appId: row.appId,
@@ -146,14 +123,7 @@ const toAdminGame = (row: GameRow): AdminGame => ({
   deleteError: row.deleteError,
 });
 
-/**
- * `GameRow` (строка EGS, `isEgsAppId(appId)`) → `AdminEgsGame`.
- * `installedVersion` — `buildId` этой пары сервер–игра (версия сборки
- * Legendary на диске); `latestVersion` — `egs_games.buildVersion` (версия
- * `Live` по каталогу), `appName`/`blockedReason`/`thirdParty` — `null`,
- * когда каталог уже не знает про эту игру (`leftJoin` не нашёл строку, но
- * `appId` всё равно в диапазоне EGS).
- */
+/** `latestVersion` — версия `Live` по каталогу EGS. */
 const toAdminEgsGame = (row: GameRow): AdminEgsGame => ({
   ...toAdminGame(row),
   installedVersion: row.buildId,
@@ -163,7 +133,6 @@ const toAdminEgsGame = (row: GameRow): AdminEgsGame => ({
   thirdParty: row.thirdParty,
 });
 
-/** Столбцы строки «Свои сборки» одним select'ом (без N+1 по играм). */
 const ownGameColumns = {
   appId: ownGames.appId,
   name: games.name,
@@ -175,7 +144,6 @@ const ownGameColumns = {
   activeSessions: activeSessionsSqlFor(ownGames.appId),
 };
 
-/** Строка `ownGameColumns`. */
 type OwnGameRow = {
   readonly appId: number;
   readonly name: string;
@@ -187,7 +155,6 @@ type OwnGameRow = {
   readonly activeSessions: number;
 };
 
-/** `OwnGameRow` + воркеры с раскатанным именно этим пакетом → `AdminOwnGame`. */
 const toAdminOwnGame = (
   row: OwnGameRow,
   workerIds: ReadonlyArray<string>,
@@ -204,11 +171,8 @@ const toAdminOwnGame = (
 });
 
 /**
- * Свои сборки (раздел «Свои сборки», спека 2026-11-03 «Свои игры»), по
- * имени. `workers` каждой строки — id воркеров с ролью `worker`, у которых
- * раскатан именно её пакет (`hasPackage`, точное совпадение `slug`/`version`
- * в `WorkerStats.ownGames`); считается в памяти — своих игр и воркеров мало,
- * ни одной своей игры нет вовсе не стоит отдельного запроса к `workers`.
+ * `workers` — воркеры, где раскатан именно этот пакет (точное совпадение
+ * `slug`/`version`). Считается в памяти: своих игр и воркеров мало.
  */
 const listOwnGames = (): Effect.Effect<
   ReadonlyArray<AdminOwnGame>,
@@ -243,18 +207,9 @@ const listOwnGames = (): Effect.Effect<
   }).pipe(Effect.orDie);
 
 /**
- * Игры библиотек серверов — по строке на пару (сервер, игра), по размеру
- * убыв., при равном — по серверу и appid — + служебные пакеты + свои сборки
- * (`own`, по имени) + игры EGS (`egs`, задача 12, `leftJoin` на `egs_games`
- * обогащает общий запрос `gamestore_apps`/`install_jobs`, а деление на
- * Steam-строки (`games`) и EGS-строки (`egs`) идёт по диапазону `appId`
- * (`isEgsAppId`, правка «fix round 1», M6) — так EGS-строка остаётся в
- * `egs`, даже если каталог временно не вернул её `appName` через `leftJoin`,
- * без отдельного запроса на EGS). `service` — часть библиотеки первого по
- * `id` воркера с ролью `gamestore`, которой нет в его строках
- * `gamestore_apps` (Proton, Steam Linux Runtime и т. п.); нет снимка его
- * библиотеки (или такого воркера вовсе нет) — `null`. Полный обзор по
- * серверам — задача 9.
+ * `service` — служебные пакеты (Proton, Steam Linux Runtime и т. п.): часть
+ * библиотеки первого по `id` воркера `gamestore`, которой нет в его строках
+ * `gamestore_apps`. `null` — нет такого воркера или снимка его библиотеки.
  */
 export const listGames = (): Effect.Effect<AdminGames, never, Db> =>
   Effect.gen(function* () {
@@ -306,12 +261,8 @@ export const listGames = (): Effect.Effect<AdminGames, never, Db> =>
   }).pipe(Effect.orDie);
 
 /**
- * Скрывает/открывает игру EGS в библиотеках игроков (пометка видна только
- * админке, задача 12): `blockedReason = null` — снова видна (установленным
- * игрокам), непустая строка — `egsNotRunnable` в клиентской библиотеке
- * (`library/rpc.ts`) показывает её как «недоступна» с этой причиной. Строки
- * `egs_games` без соответствующей — не ошибка, просто `0` обновлённых строк
- * (игра исчезла из каталога раньше, чем админ успел её скрыть).
+ * `reason` не `null` — игроки видят игру «недоступной» с этой причиной
+ * (`library/rpc.ts`). Нет строки `egs_games` — не ошибка: игра ушла из каталога.
  */
 export const setEgsBlocked = (
   appId: number,
@@ -326,17 +277,10 @@ export const setEgsBlocked = (
   }).pipe(Effect.orDie);
 
 /**
- * Удаление игры `appId` с сервера `workerId`: строка `gamestore_apps` этой
- * пары под `FOR UPDATE` (нет — `notFound`); активная сессия этой игры на этом
- * сервере (или сессия, ещё держащая там слот, — контейнер мог пережить
- * `ended`/`failed`, `holdsSlot`), либо активная задача установки этой игры на
- * этот сервер — `inUse`; сессии и задачи других серверов не мешают. Иначе
- * `deleting_at = coalesce(deleting_at, now)` — `started` (первый запрос не
- * перезаписывается, как `adminStop`); тот же `update` сразу сбрасывает
- * `delete_error`, не дожидаясь итога агента. `Scheduler.placeOne` читает
- * строки библиотеки под `FOR SHARE` перед размещением сессии
- * (`InstallRepo.installedOn`) — либо он видит эту пометку, либо мы здесь
- * увидим его сессию на этом сервере.
+ * Строка `gamestore_apps` берётся `FOR UPDATE`, а `Scheduler.placeOne` читает её
+ * `FOR SHARE` перед размещением (`InstallRepo.installedOn`): либо он видит
+ * пометку, либо мы видим его сессию. Сессии и установки других серверов не мешают.
+ * `coalesce` сохраняет время первого запроса.
  */
 export const deleteGame = (
   workerId: string,
@@ -358,8 +302,7 @@ export const deleteGame = (
           .for("update");
         if (app === undefined) return "notFound" as const;
 
-        // Активна (не ended/failed) ИЛИ ещё держит слот воркера — строка
-        // уже терминальная, но контейнер на GPU жив и агент его не отпустил.
+        // `holdsSlot`: строка уже терминальная, но контейнер на GPU ещё жив.
         const [activeSession] = yield* db
           .select({ id: sessions.id })
           .from(sessions)
@@ -380,7 +323,7 @@ export const deleteGame = (
             and(
               eq(installJobs.appId, appId),
               eq(installJobs.workerId, workerId),
-              inArray(installJobs.state, activeInstallStates),
+              isActiveInstallJob,
             ),
           )
           .limit(1);
@@ -390,8 +333,7 @@ export const deleteGame = (
           .update(gamestoreApps)
           .set({
             deletingAt: sql`coalesce(${gamestoreApps.deletingAt}, ${now.toISOString()}::timestamptz)`,
-            // Новый запрос (или повтор) сразу прячет прежнюю причину отказа —
-            // не ждём итога агента, чтобы строка не мигала старой ошибкой.
+            // Не ждём итога агента, чтобы строка не мигала старой ошибкой.
             deleteError: null,
           })
           .where(entry);
@@ -401,12 +343,9 @@ export const deleteGame = (
   }).pipe(Effect.orDie);
 
 /**
- * Открыть/закрыть свою сборку игрокам («Открыта игрокам», раздел «Свои
- * сборки»): `update` строки `own_games` по `appId`, нет такой строки —
- * `"notFound"` (0 обновлённых строк), иначе `"ok"`. Игры нет в каталоге api
- * (`OwnGameCatalog`: её `game.json` убрали из репозитория) — тоже
- * `"notFound"`: открытая, она вела бы с плитки на «игра не найдена» до
- * перезапуска api (тот её и закроет, `syncOwnGames`).
+ * Игры нет в `OwnGameCatalog` (её `game.json` убрали из репозитория) — тоже
+ * `notFound`: открытая, она вела бы на «игра не найдена» до перезапуска api,
+ * а при старте `syncOwnGames` её всё равно закроет.
  */
 export const setPublished = (
   appId: number,

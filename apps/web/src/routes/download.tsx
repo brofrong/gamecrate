@@ -1,13 +1,17 @@
-// `/download`: скачать десктоп-приложение. Манифест `latest.json` отдаёт API (в нём версия и
-// ссылки), страница под ОС посетителя показывает большую кнопку, остальные системы — ниже.
-// Приложение пока без подписи разработчика, поэтому здесь же объяснено, что нажать, когда
-// система ругается. Манифеста нет (первый релиз ещё не выложен) — «Скоро» и ссылка в браузер.
+// Манифест `latest.json` отдаёт API. Приложение пока без подписи разработчика, поэтому здесь
+// же объяснено, что нажать, когда система ругается. Манифеста нет (первый релиз ещё не выложен) —
+// «Скоро» и ссылка в браузер.
 import { createRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Logo } from "@/components/brand/Logo";
-import { type DesktopOs, detectOs } from "@/lib/detectOs";
-import { formatSize, parseRelease, type Release } from "@/lib/desktopRelease";
-import { homePath } from "@/lib/desktop";
+import { Logo } from "@/shared/brand/Logo";
+import {
+  type DesktopOs,
+  detectOs,
+  formatSize,
+  parseRelease,
+  type Release,
+} from "@/features/download";
+import { homePath } from "@/shared/lib/desktop";
 import { rootRoute } from "./__root";
 
 export type DownloadState =
@@ -67,7 +71,13 @@ function DownloadButton({
     >
       <span>Скачать для {osNames[os]}</span>
       {size !== null && (
-        <span className={big ? "text-sm font-normal text-white/80" : "text-xs text-brand-muted"}>
+        <span
+          className={
+            big
+              ? "text-sm font-normal text-white/80"
+              : "text-xs text-brand-muted"
+          }
+        >
           {size}
         </span>
       )}
@@ -89,8 +99,8 @@ function UnsignedHelp() {
       <ul className="grid gap-2">
         <li>
           <b className="text-brand-text">Windows.</b> Появилось окно «Windows
-          защитила ваш компьютер»: нажмите «Подробнее», затем «Выполнить в
-          любом случае».
+          защитила ваш компьютер»: нажмите «Подробнее», затем «Выполнить в любом
+          случае».
         </li>
         <li>
           <b className="text-brand-text">macOS.</b> Если система не открывает
@@ -139,7 +149,12 @@ function ReadyContent({
       {os === null ? (
         <div className="flex flex-wrap gap-3">
           {osOrder.map((name) => (
-            <DownloadButton key={name} os={name} release={release} big={false} />
+            <DownloadButton
+              key={name}
+              os={name}
+              release={release}
+              big={false}
+            />
           ))}
         </div>
       ) : (
@@ -147,7 +162,12 @@ function ReadyContent({
           <span className="text-sm text-brand-muted">Другие системы</span>
           <div className="flex flex-wrap gap-3">
             {others.map((name) => (
-              <DownloadButton key={name} os={name} release={release} big={false} />
+              <DownloadButton
+                key={name}
+                os={name}
+                release={release}
+                big={false}
+              />
             ))}
           </div>
         </div>
@@ -189,7 +209,9 @@ export function DownloadContent({
         <p className="text-brand-muted">Загружаем сведения о приложении…</p>
       )}
       {state.kind === "missing" && <SoonContent />}
-      {state.kind === "ready" && <ReadyContent release={state.release} os={os} />}
+      {state.kind === "ready" && (
+        <ReadyContent release={state.release} os={os} />
+      )}
     </div>
   );
 }

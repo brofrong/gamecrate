@@ -1,6 +1,4 @@
-// Свои игры в БД для библиотеки и страницы игры (спека 2026-11-03 «Свои
-// игры»): какие открыты игрокам и сколько пользователь в них наиграл — Steam
-// этого не знает, время считается по отрезкам игры наших сессий.
+// Время в своих играх Steam не знает — считаем по отрезкам игры наших сессий.
 import { Db, games, ownGames, playSegments } from "@cg/db";
 import { EGS_APP_ID_MAX, EGS_APP_ID_MIN } from "@cg/rpc";
 import {
@@ -14,10 +12,7 @@ import {
 } from "drizzle-orm";
 import { Effect } from "effect";
 
-/**
- * Свои игры, открытые игрокам (`own_games.published`), с именем из `games`;
- * по имени, затем по `appId`. Они есть в библиотеке у каждого пользователя.
- */
+/** Открытые свои игры есть в библиотеке у каждого пользователя. */
 export const publishedOwnGames = (): Effect.Effect<
   ReadonlyArray<{ readonly appId: number; readonly name: string }>,
   never,
@@ -34,12 +29,8 @@ export const publishedOwnGames = (): Effect.Effect<
   }).pipe(Effect.orDie);
 
 /**
- * Условие «игра видна игрокам» для колонки `appId` (например,
- * `sessions.app_id`): Steam-игра — всегда, игра EGS (план «Epic Games
- * Store») — только когда магазин включён (`egsEnabled`, выключенный скрывает
- * EGS целиком — спека), своя — только открытая (`own_games.published`). Для
- * «Недавних» и «В тренде»: скрытая своя игра или EGS при выключенном
- * магазине там не показывается, даже если в неё уже играли.
+ * Выключенный магазин EGS скрывает игры EGS целиком, скрытая своя игра тоже
+ * не видна — даже в «Недавних» и «В тренде», если в неё уже играли.
  */
 export const shownToPlayers = (appId: AnyColumn, egsEnabled: boolean): SQL => {
   const egsVisible = egsEnabled
@@ -48,11 +39,7 @@ export const shownToPlayers = (appId: AnyColumn, egsEnabled: boolean): SQL => {
   return sql`(${appId} < ${EGS_APP_ID_MIN} or ${egsVisible} or exists (select 1 from ${ownGames} where ${ownGames.appId} = ${appId} and ${ownGames.published}))`;
 };
 
-/**
- * Время пользователя в каждой из `appIds`: сумма закрытых (`open = false`)
- * отрезков `play_segments` его сессий, целые минуты вниз от общей суммы.
- * Игры без отрезков в карту не попадают; пустой список — без запроса к БД.
- */
+/** Вниз округляется общая сумма отрезков; игры без отрезков в карту не попадают. */
 export const ownPlaytimeMinutes = (
   userId: string,
   appIds: ReadonlyArray<number>,

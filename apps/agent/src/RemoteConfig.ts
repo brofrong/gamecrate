@@ -1,17 +1,14 @@
-// RemoteConfig: S3 профилей и PROFILE_KEY, которые агент получает с главного
-// (`GET /agent/config`, задача 3 — спека §3 «Конфиг с главного»). Раньше эти
-// секреты читались из окружения агента; теперь их хранит только оркестратор,
-// у агента — только WORKER_TOKEN.
+// S3 профилей и PROFILE_KEY хранит только оркестратор, агент получает их по
+// `GET /agent/config`.
 import { Duration, Effect, Redacted, Schema } from "effect";
 
 /**
- * base64 ровно 32 байт (AES-256), как генерирует `openssl rand -base64 32`:
- * 43 символа и один `=` — та же проверка, что у `PROFILE_KEY` оркестратора
- * (`apps/orchestrator/src/config.ts`).
+ * base64 ровно 32 байт (AES-256), как `openssl rand -base64 32`; та же
+ * проверка, что у `PROFILE_KEY` оркестратора (`apps/orchestrator/src/config.ts`).
  */
 const base64Key32Pattern = /^[A-Za-z0-9+/]{43}=$/;
 
-/** Тело ответа `GET /agent/config` (оркестратор, `apps/orchestrator/src/http.ts`). */
+/** Отдаёт `apps/orchestrator/src/http.ts`. */
 const RemoteConfigResponse = Schema.Struct({
   s3: Schema.Struct({
     endpoint: Schema.String,
@@ -22,7 +19,6 @@ const RemoteConfigResponse = Schema.Struct({
   profileKey: Schema.String,
 });
 
-/** S3 профилей и ключ шифрования, полученные от оркестратора. */
 export interface RemoteConfigValues {
   readonly s3Endpoint: string;
   readonly s3Bucket: string;
@@ -31,30 +27,19 @@ export interface RemoteConfigValues {
   readonly profileKey: Redacted.Redacted<string>;
 }
 
-/**
- * Сеть недоступна, нет ответа или HTTP-статус не 200/401 (в т.ч. 5xx) —
- * `fetchRemoteConfig` повторяет запрос сам (оркестратор может быть временно
- * недоступен, например во время своего деплоя).
- */
+/** Повторяется: оркестратор может быть недоступен, например во время своего деплоя. */
 export class RemoteConfigUnreachable extends Schema.TaggedError<RemoteConfigUnreachable>()(
   "RemoteConfigUnreachable",
   { reason: Schema.String },
 ) {}
 
-/**
- * HTTP 401: `WORKER_TOKEN` не действует. Может быть выдан заново (обмен кода
- * подключения повторили) — тоже повторяется, а не фатально.
- */
+/** Повторяется: токен могут выдать заново повторным обменом кода подключения. */
 export class RemoteConfigUnauthorized extends Schema.TaggedError<RemoteConfigUnauthorized>()(
   "RemoteConfigUnauthorized",
   {},
 ) {}
 
-/**
- * Ответ 200, но данные не той формы — например `profileKey` не base64 ровно
- * 32 байт. Повтор того же запроса даст тот же неверный ответ, поэтому это
- * фатальная ошибка конфигурации — `fetchRemoteConfig` её не повторяет.
- */
+/** Не повторяется: тот же запрос даст тот же неверный ответ. */
 export class RemoteConfigInvalid extends Schema.TaggedError<RemoteConfigInvalid>()(
   "RemoteConfigInvalid",
   { reason: Schema.String },
@@ -63,11 +48,7 @@ export class RemoteConfigInvalid extends Schema.TaggedError<RemoteConfigInvalid>
 export type RemoteConfigError =
   RemoteConfigUnreachable | RemoteConfigUnauthorized | RemoteConfigInvalid;
 
-/**
- * Один запрос `GET url` с `Authorization: Bearer <token>`, без повтора.
- * Секреты ответа никогда не попадают в ошибку — только текст причины сбоя
- * сети/разбора.
- */
+/** Секреты ответа в ошибку не попадают — только текст причины сбоя сети или разбора. */
 const attempt = (
   url: string,
   token: Redacted.Redacted<string>,
@@ -118,19 +99,11 @@ const attempt = (
     } satisfies RemoteConfigValues;
   });
 
-/** Задержки повтора: от 1 с, удвоение до потолка 30 с. */
+/** Задержка повтора удваивается от `RETRY_MIN` до `RETRY_MAX`. */
 export const RETRY_MIN = Duration.seconds(1);
 export const RETRY_MAX = Duration.seconds(30);
 
-/**
- * `GET url` (с `Authorization: Bearer <token>`) с повтором без предела по
- * числу попыток: сеть, 5xx или 401 (токен могли выпустить заново обменом
- * кода) — лог раз в попытку и пауза (экспоненциально 1 с → 30 с);
- * `RemoteConfigInvalid` (данные ответа не той формы, например неверный
- * `profileKey`) не повторяется — тот же запрос даст тот же неверный ответ,
- * это фатальная ошибка конфигурации. Секреты (ключи S3, `profileKey`) в лог
- * не попадают — причина сбоя не несёт тела ответа.
- */
+/** Без предела попыток. Причина сбоя в логе не несёт тела ответа, поэтому секретов там нет. */
 export const fetchRemoteConfig = (
   url: string,
   token: Redacted.Redacted<string>,

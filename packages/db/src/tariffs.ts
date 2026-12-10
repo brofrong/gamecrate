@@ -1,7 +1,5 @@
-// Загрузка действующего тарифа пользователя, остатка минут и лимита длины
-// сессии (спека 2026-11-10 §2–§3) — обвязка над чистым расчётом
-// `computeBalance` (`minutes.ts`, Task 2): здесь только сбор входных данных
-// из БД, сама арифметика остатка — там.
+// Тариф, остаток минут и лимит сессии из БД; арифметика — в `computeBalance`
+// (`minutes.ts`).
 import { and, desc, eq, gt, isNull, lte, or } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "./Db";
@@ -23,7 +21,6 @@ import {
   type TariffRow,
 } from "./schema";
 
-/** Строка `tariffs` → лимиты, которые нужны расчёту остатка и сессии. */
 export const toLimits = (row: TariffRow): TariffLimits => ({
   id: row.id,
   name: row.name,
@@ -36,10 +33,8 @@ export const toLimits = (row: TariffRow): TariffLimits => ({
 });
 
 /**
- * Тариф по умолчанию (`is_default = true`, спека §2); если такой строки нет
- * (не должно случаться — ровно одна сидируется миграцией, но админка может
- * удалить её без замены), действует встроенный `FALLBACK_TARIFF` — анти-цель
- * спеки «никогда не запрещать игру» не допускает здесь ошибку.
+ * Строки может не быть (админка удаляет её без замены) — тогда `FALLBACK_TARIFF`,
+ * а не ошибка: игру никогда не запрещаем.
  */
 export const defaultTariff = (): Effect.Effect<TariffLimits, never, Db> =>
   Effect.gen(function* () {
@@ -52,11 +47,6 @@ export const defaultTariff = (): Effect.Effect<TariffLimits, never, Db> =>
     return row ? toLimits(row) : FALLBACK_TARIFF;
   }).pipe(Effect.orDie);
 
-/**
- * Действующий тариф пользователя на момент `now`: самая свежая по `startsAt`
- * выдача с `startsAt <= now` и (`endsAt` пуст или `endsAt > now`); если такой
- * выдачи нет — тариф по умолчанию (`defaultTariff`).
- */
 export const currentTariff = (
   userId: string,
   now: Date,
@@ -80,13 +70,8 @@ export const currentTariff = (
   }).pipe(Effect.orDie);
 
 /**
- * Остаток минут пользователя на момент `now` (`computeBalance`, Task 2):
- * грузит все его выдачи и начисления, `user.createdAt` и billable-отрезки
- * `play_segments`. У открытого отрезка конец берётся как сохранён —
- * `max(endedAt, startedAt)` (продлевается heartbeat'ом, не обрезается по
- * `now` здесь — это делает сам `computeBalance`). Пользователь не найден —
- * не должно случаться (сессия требует существующего `user_id`), но на этот
- * случай якорь полос — само `now`, чтобы не упасть.
+ * Конец открытого отрезка не обрезается по `now` — это делает `computeBalance`.
+ * Пользователя нет (не должно случаться) — якорь полос `now`, чтобы не упасть.
  */
 export const loadBalance = (
   userId: string,
@@ -147,7 +132,6 @@ export const loadBalance = (
     });
   }).pipe(Effect.orDie);
 
-/** Почему сессию пора останавливать: кончились минуты или длина сессии. */
 export type LimitReason = "minutes" | "session_length";
 
 export type SessionLimit = {
@@ -156,10 +140,8 @@ export type SessionLimit = {
 };
 
 /**
- * Меньший из остатков: минуты пользователя (`loadBalance`) и длина сессии
- * (billable-время сессии `sessionId` против `maxSessionMinutes` действующего
- * тарифа); `null` — ограничений нет вовсе (оба безлимитны). При равенстве
- * остатков возвращает `"minutes"`.
+ * Меньший из остатков минут и длины сессии; `null` — оба безлимитны. При
+ * равенстве — `"minutes"`.
  */
 export const sessionLimit = (
   userId: string,
@@ -167,11 +149,9 @@ export const sessionLimit = (
   now: Date,
 ): Effect.Effect<SessionLimit | null, never, Db> =>
   Effect.gen(function* () {
-    // Горячий путь (каждый тик оркестратора и каждое чтение `session.watch`):
-    // у безлимитного тарифа без лимита длины сессии ограничений нет — без
-    // загрузки выдач, начислений и всей истории игры. Выдачи не пересекаются
-    // (новая закрывает действующую), так что `currentTariff` — тот же тариф,
-    // что выбрал бы `computeBalance`.
+    // Горячий путь (каждый тик оркестратора и `session.watch`): безлимит
+    // отсекается без загрузки истории. Выдачи не пересекаются, поэтому
+    // `currentTariff` — тот же тариф, что выбрал бы `computeBalance`.
     const tariff = yield* currentTariff(userId, now);
     if (tariff.monthlyMinutes === null && tariff.maxSessionMinutes === null) {
       return null;
@@ -180,8 +160,6 @@ export const sessionLimit = (
     const balance = yield* loadBalance(userId, now);
     const maxSessionMinutes = balance.tariff.maxSessionMinutes;
 
-    // Без лимита длины сессии запрос отрезков этой сессии не нужен вовсе —
-    // `sessionLimit` зовётся на каждый тик оркестратора и `session.watch`.
     if (maxSessionMinutes === null) {
       return balance.remainingMs === null
         ? null
@@ -211,7 +189,10 @@ export const sessionLimit = (
     const sessionRemainingMs = maxSessionMinutes * 60_000 - usedMs;
 
     if (balance.remainingMs === null) {
-      return { remainingMs: sessionRemainingMs, reason: "session_length" as const };
+      return {
+        remainingMs: sessionRemainingMs,
+        reason: "session_length" as const,
+      };
     }
     return sessionRemainingMs < balance.remainingMs
       ? { remainingMs: sessionRemainingMs, reason: "session_length" as const }

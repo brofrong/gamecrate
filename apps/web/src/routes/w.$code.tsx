@@ -1,15 +1,12 @@
-// `/w/$code`: страница гостя по ссылке на сессию (спека «Ссылка на сессию» §4, §8). Публичная,
-// без входа на сайт. Сначала `GET /api/share/<код>` — состояние ссылки и игра; гость вводит имя,
-// «Смотреть» → `POST /api/share/<код>/join {name}` (ответ ставит cookie `cg_guest`). Вошёл (или
-// уже входил — `joined`) — `GuestStream` со своим сокетом `GuestApi`: он монтируется только
-// теперь, поэтому сокет открывается уже с cookie. Владелец, открывший свою ссылку, уходит на
-// `/session/<id>`.
+// Публичная, без входа на сайт. `POST /join` ставит cookie `cg_guest`; `GuestStream` со своим
+// сокетом монтируется только после входа, чтобы сокет открылся уже с cookie. Владелец, открывший
+// свою ссылку, уходит на `/session/<id>`.
 import { GUEST_NAME_MAX } from "@cg/rpc";
 import { createRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { FullscreenLoader } from "@/components/FullscreenLoader";
-import { Button } from "@/components/ui/button";
-import { GuestNotice, GuestStream } from "@/guest/GuestStream";
+import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
+import { Button } from "@/shared/ui/button";
+import { GuestNotice, GuestStream } from "@/features/guest";
 import { rootRoute } from "./__root";
 
 /** Ответ `GET /api/share/:code` (`apps/api/src/share/routes.ts`). */
@@ -20,11 +17,7 @@ type ShareInfo = {
   readonly ownerSessionId?: string;
 };
 
-/**
- * Отказ во входе по ссылке (`state` ответов `GET` и `POST /join`). `busy` —
- * только у `POST /join` (429, F1): адрес исчерпал лимит новых гостей за
- * окно, в `ShareInfo.state` (`GET`) такого значения не бывает.
- */
+/** `busy` — только у `POST /join` (429): адрес исчерпал лимит новых гостей за окно. */
 type Refusal = Exclude<ShareInfo["state"], "ok"> | "busy";
 
 const refusalText: Readonly<Record<Refusal, string>> = {
@@ -50,7 +43,6 @@ const FAILED_TEXT = "Не удалось открыть ссылку. Попро
 
 const shareUrl = (code: string) => `/api/share/${encodeURIComponent(code)}`;
 
-/** Шаг страницы по ответу `GET /api/share/:code`. */
 const stepFor = (info: ShareInfo): Step => {
   if (info.ownerSessionId !== undefined)
     return { kind: "owner", sessionId: info.ownerSessionId };

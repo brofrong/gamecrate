@@ -1,18 +1,8 @@
-// Блок «В тренде» на главной /app: сейчас играют и за неделю — по числу
-// сессий (now) и разных пользователей (week) на игру.
-import { Db, games, loadEgsSettings, sessions } from "@cg/db";
+// Блок «В тренде» на главной /app: `now` считает активные сессии, `week` —
+// разных пользователей за 7 суток; игра может попасть в оба списка.
+import { Db, games, isActive, loadEgsSettings, sessions } from "@cg/db";
 import { isEgsAppId, type TrendingEntry, type TrendingView } from "@cg/rpc";
-import {
-  and,
-  asc,
-  count,
-  countDistinct,
-  desc,
-  eq,
-  gte,
-  ne,
-  notInArray,
-} from "drizzle-orm";
+import { and, asc, count, countDistinct, desc, eq, gte, ne } from "drizzle-orm";
 import { Effect } from "effect";
 import * as CloudRepo from "./CloudRepo";
 import * as EgsRepo from "./EgsRepo";
@@ -20,10 +10,8 @@ import * as LibraryRepo from "./LibraryRepo";
 import { coverUrl } from "./LibraryService";
 import * as OwnGamesRepo from "./OwnGamesRepo";
 
-/** Не больше стольких игр в каждом из списков «сейчас»/«за неделю». */
 const maxEntries = 12;
 
-/** Окно «за неделю» — последние 7 суток от `now`. */
 const weekMillis = 7 * 24 * 60 * 60 * 1000;
 
 interface RankedGame {
@@ -41,26 +29,15 @@ const toEntries = (
   ranked.map((game) => ({
     appId: game.appId,
     name: game.name,
-    // Обложка EGS — из каталога Epic (не Steam CDN, гарантированный 404 для
-    // appId EGS: `coverUrl` в `LibraryService` рассчитан на Steam/свои игры,
-    // см. I2 code review); нет обложки в каталоге — пустая строка.
+    // `coverUrl` ведёт на Steam CDN — для appId EGS там гарантированный 404.
     coverUrl: isEgsAppId(game.appId)
-      ? egsCovers.get(game.appId) ?? ""
+      ? (egsCovers.get(game.appId) ?? "")
       : coverUrl(game.appId),
     cloud: CloudRepo.cloudStatusOf(cloudStatuses, game.appId),
     players: game.players,
     inLibrary: ownedAppIds.has(game.appId),
   }));
 
-/**
- * «В тренде» для текущего пользователя: `now` — игры с сессиями в состояниях,
- * отличных от `ended`/`failed` (`players` — число таких сессий); `week` —
- * игры с сессиями за последние 7 суток от `now` в любом состоянии кроме
- * `failed` (`players` — число разных `user_id`). Оба списка — по убыванию
- * `players`, затем по имени, не больше 12; игра может быть в обоих.
- * Скрытые свои игры не попадают ни в один (`shownToPlayers`), открытые —
- * `inLibrary` у всех.
- */
 export const trending = (
   userId: string,
   now: Date,
@@ -81,7 +58,7 @@ export const trending = (
         .innerJoin(games, eq(sessions.appId, games.appId))
         .where(
           and(
-            notInArray(sessions.state, ["ended", "failed"]),
+            isActive,
             OwnGamesRepo.shownToPlayers(sessions.appId, egsSettings.enabled),
           ),
         )

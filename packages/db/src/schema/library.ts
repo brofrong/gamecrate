@@ -46,11 +46,9 @@ export const userGames = pgTable(
 );
 
 /**
- * Кэш Steam Store (`appdetails`) для страницы игры (спека 2026-10-27 §4.1): строка
- * живёт 7 суток от `fetchedAt`. `found = false` — Steam игру не знает (инструмент,
- * удалённая), тоже кэшируется, чтобы не спрашивать Steam при каждом открытии.
- * `achievementsFetchedAt` — когда брали схему достижений (`game_achievements`),
- * null — ещё не брали.
+ * Кэш Steam Store `appdetails`, 7 суток от `fetchedAt`. `found = false` (Steam не
+ * знает игру) тоже кэшируется, чтобы не спрашивать Steam на каждом открытии.
+ * `achievementsFetchedAt: null` — схему достижений ещё не брали.
  */
 export const gameDetails = pgTable("game_details", {
   appId: integer("app_id")
@@ -71,30 +69,23 @@ export const gameDetails = pgTable("game_details", {
   achievementsTotal: integer("achievements_total").notNull().default(0),
   screenshots:
     jsonb("screenshots").$type<Array<{ thumb: string; full: string }>>(),
-  movies:
-    jsonb("movies").$type<
-      Array<{
-        name: string;
-        thumbnail: string;
-        hls: string;
-        highlight: boolean;
-      }>
-    >(),
+  movies: jsonb("movies").$type<
+    Array<{
+      name: string;
+      thumbnail: string;
+      hls: string;
+      highlight: boolean;
+    }>
+  >(),
   achievementsFetchedAt: timestamptz("achievements_fetched_at"),
 });
 
 /**
- * Своя сборка игры вне Steam («Свои игры», спека 2026-11-03): `appId` —
- * строка есть только для игр из диапазона своих appId (`OWN_APP_ID_MIN` в
- * `@cg/rpc`, проверка `own_games_app_id_range` дублирует её в БД).
- * `slug`/`version` — текущий пакет на воркерах (`syncOwnGames` их
- * обновляет из манифеста при каждом запуске api);
- * `GAMES_DIR/<slug>/<version>/` — путь на диске, `WorkerStats.ownGames` —
- * что фактически раскатано на воркере (может отставать от этой строки).
- * `published` — админ открыл игру игрокам («Открыта игрокам»);
- * `syncOwnGames` его не включает (только выключает у игр, которых больше
- * нет в репозитории), по умолчанию `false` — новая игра выходит скрытой,
- * пока её не включат явно.
+ * Своя сборка вне Steam; check дублирует `OWN_APP_ID_MIN` из `@cg/rpc`.
+ * `slug`/`version` из манифеста обновляет `syncOwnGames` при запуске api; путь
+ * на диске — `GAMES_DIR/<slug>/<version>/`, фактическое на воркере —
+ * `WorkerStats.ownGames` (может отставать). `published` включает только админ:
+ * новая игра выходит скрытой, `syncOwnGames` лишь выключает пропавшие.
  */
 export const ownGames = pgTable(
   "own_games",
@@ -113,7 +104,7 @@ export const ownGames = pgTable(
   (_t) => [check("own_games_app_id_range", sql`app_id >= 1900000000`)],
 );
 
-/** Схема достижений игры из Steam (`GetSchemaForGame`), срок жизни — как у `game_details`. */
+/** Steam `GetSchemaForGame`; срок жизни — как у `game_details`. */
 export const gameAchievements = pgTable(
   "game_achievements",
   {

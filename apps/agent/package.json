@@ -7,7 +7,7 @@
     "dev": "bun --env-file=../../.env --watch src/main.ts",
     "start": "bun src/main.ts",
     "check": "bun check",
-    "lint": "bun lint src",
+    "lint": "bun lint --no-script .",
     "test": "bun test"
   },
   "dependencies": {

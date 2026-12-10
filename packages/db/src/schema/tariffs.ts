@@ -1,13 +1,7 @@
-// Тарифы, пакеты часов, выдачи тарифов и начисления минут (спека §2): тариф
-// определяет приоритет очереди, лимит/перенос минут в месяц, потолок
-// разрешения/битрейта стрима и максимальную длину сессии. Назначение тарифа
-// пользователю — отдельная таблица `tariffGrants` (несколько выдач могут
-// действовать параллельно, бизнес-логика «какая выигрывает» — вне этого
-// пакета). Ровно один тариф — тариф по умолчанию (частичный уникальный
-// индекс `tariffs_default_idx`); на него падает пользователь без активной
-// выдачи. Миграция сеет тариф «Базовый» (`is_default = true`); если такого
-// тарифа всё же не нашлось, действует встроенный `FALLBACK_TARIFF` с теми же
-// значениями (анти-цель спеки — никогда не запрещать игру).
+// Тарифы, пакеты часов, выдачи тарифов и начисления минут. Непересечение
+// выдач схема не проверяет. Ровно один тариф по умолчанию — для пользователя без
+// активной выдачи; если его нет, действует `FALLBACK_TARIFF`, чтобы никогда не
+// запрещать игру.
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -19,21 +13,10 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { StreamResolution } from "@cg/rpc";
+import { streamResolutions } from "@cg/rpc/literals";
 import { user } from "./auth";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
-
-// Те же значения, что `StreamResolution` в @cg/rpc (streamSettings.ts):
-// drizzle-kit транспилирует файлы схемы без алиасов монорепы, рантайм-импорт
-// из другого пакета сюда не резолвится — как `gameEnds`/`sessionStates` в
-// `sessions.ts`, значения просто повторяются локальной константой.
-// `satisfies` на компиляции подтверждает, что список не расходится с rpc.
-const maxResolutions = [
-  "720p",
-  "1080p",
-  "1440p",
-] as const satisfies readonly StreamResolution[];
 
 export const tariffs = pgTable(
   "tariffs",
@@ -45,7 +28,7 @@ export const tariffs = pgTable(
     // `null` — безлимит (без переноса остатка, см. `rollover`).
     monthlyMinutes: integer("monthly_minutes"),
     rollover: boolean("rollover").notNull().default(false),
-    maxResolution: text("max_resolution", { enum: maxResolutions })
+    maxResolution: text("max_resolution", { enum: streamResolutions })
       .notNull()
       .default("1440p"),
     maxBitrateMbps: integer("max_bitrate_mbps").notNull().default(40),
@@ -67,7 +50,7 @@ export const tariffs = pgTable(
 );
 export type TariffRow = typeof tariffs.$inferSelect;
 
-/** Разовый пакет часов (докупка сверх тарифа) — каталог админки, продажа отдельная задача. */
+/** Разовый пакет часов сверх тарифа; здесь только каталог, продажа — отдельно. */
 export const hourPacks = pgTable("hour_packs", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -78,9 +61,8 @@ export const hourPacks = pgTable("hour_packs", {
 });
 
 /**
- * Выдача тарифа пользователю (покупка/подарок админа/акция). `endsAt` —
- * `null` — бессрочно (до следующей выдачи/отмены). `grantedBy` — админ,
- * выдавший вручную; `null` — покупка самим пользователем или системная выдача.
+ * Выдача тарифа. `endsAt = null` — бессрочно (до следующей выдачи или отмены).
+ * `grantedBy = null` — покупка или системная выдача.
  */
 export const tariffGrants = pgTable(
   "tariff_grants",
@@ -105,10 +87,8 @@ export const tariffGrants = pgTable(
 );
 
 /**
- * Начисление минут сверх тарифа (докупка пакета часов, компенсация админа).
- * `minutes` — всегда положительное число (CHECK); списание минут — отдельный
- * учёт (вне этой таблицы), эта таблица — только пополнения. `grantedBy` —
- * админ, начисливший вручную; `null` — автоматическое начисление (покупка).
+ * Начисление минут сверх тарифа; только пополнения, списание считается отдельно.
+ * `grantedBy = null` — автоматическое начисление (покупка).
  */
 export const minuteCredits = pgTable(
   "minute_credits",

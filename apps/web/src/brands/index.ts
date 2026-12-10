@@ -1,5 +1,4 @@
-// Реестр витрин фронта: название, логотип, способ монетизации и подмены страниц по
-// домену. Витрину выбирает api (`<html data-brand>`), здесь она только читается.
+// Витрину выбирает api (`<html data-brand>`), здесь она только читается.
 import { BRANDS, type BrandId, type BrandMeta, isBrandId } from "@cg/brands";
 import type { AuthProviders } from "@cg/rpc";
 import type * as React from "react";
@@ -7,7 +6,7 @@ import { createContext, createElement, useContext } from "react";
 import { beeline } from "./beeline";
 import { gamecrate } from "./gamecrate";
 
-/** Подписка партнёра — карточка на витрине (оформляется у партнёра, не у нас). */
+/** Оформляется у партнёра, не у нас. */
 export type PartnerPlan = {
   readonly name: string;
   /** Цена как на сайте партнёра, например «75 ₽». */
@@ -19,7 +18,6 @@ export type PartnerPlan = {
   readonly highlight?: string;
 };
 
-/** Как витрина зарабатывает: свои тарифы или подписка у партнёра. */
 export type Monetization =
   /** GameCrate: тарифы, цены, «Докупить». */
   | { readonly kind: "own" }
@@ -33,7 +31,6 @@ export type Monetization =
       readonly plans: readonly PartnerPlan[];
     };
 
-/** Страницы, которые витрина может подменить целиком. */
 export type OverrideKey =
   "landing" | "loginPanel" | "landingPlans" | "plansPage";
 
@@ -109,6 +106,5 @@ export const providersForPage = (
   };
 };
 
-/** `providersForPage` с `data-oauth` текущей страницы. */
 export const pageProviders = (providers: AuthProviders): AuthProviders =>
   providersForPage(providers, document.documentElement.dataset.oauth);

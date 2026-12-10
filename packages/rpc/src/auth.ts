@@ -1,6 +1,6 @@
-// Авторизация RPC: ошибки, текущий пользователь, мидлвары и группа `auth.*`.
 import { Context, Schema } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
+import { roles } from "./literals";
 
 /** Нет сессии Better Auth (не вошёл или сессия истекла). */
 export class Unauthorized extends Schema.TaggedError<Unauthorized>()(
@@ -14,7 +14,7 @@ export class Forbidden extends Schema.TaggedError<Forbidden>()(
   {},
 ) {}
 
-export const Role = Schema.Literals(["player", "admin"]);
+export const Role = Schema.Literals(roles);
 export type Role = typeof Role.Type;
 
 /** Пользователь текущей сессии — то, что отдаёт `auth.me`. */

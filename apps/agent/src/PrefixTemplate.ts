@@ -1,38 +1,29 @@
-// Шаблон префикса Proton на игру (план 4, Task 8.1). Proton при создании
-// префикса дважды зовёт глобальный `sync()` (`setup_prefix`: после `copy_pfx` и
-// `MachineGuid` и после `creation_sync_guard`), а он ждёт запись всех грязных
-// страниц хоста: на свободном хосте ~6 с, на занятом — минуты, процесс в
-// состоянии D не убить (пробы 2026-10-28, спека «Пробы ускорения»). С готовым
-// префиксом своей версии Proton его не создаёт и `sync()` не зовёт.
+// Proton при создании префикса дважды зовёт глобальный `sync()`, а тот ждёт
+// запись всех грязных страниц хоста: на свободном хосте ~6 с, на занятом —
+// минуты, процесс в состоянии D не убить. С готовым префиксом своей версии
+// Proton его не создаёт и `sync()` не зовёт.
 //
-// Где лежит: `<LIBRARY_DIR>/steamapps/compatdata/<appid>` — внутри lower тома
-// `apps` каждой сессии, поэтому сессия видит шаблон без единой правки запуска и
-// пишет только в свой upper (copy-up), файлы игрока из профиля ложатся сверху.
+// Шаблон лежит в `compatdata/<appid>` библиотеки — в lower тома `apps` каждой
+// сессии: сессия видит его без правки запуска и пишет только в свой upper.
 // Копия в upper сессии (375 МБ на каждый старт — те же грязные страницы) и
-// отдельный overlay-том на шаблон отвергнуты. Цена: менять lower под живым
-// overlay той же игры нельзя — перенос только без контейнеров `cg.app=<appid>`
-// (иначе `deferred`, повтор при следующем поводе; проверка и до сборки, чтобы не
-// собирать впустую, и перед переносом). Метка `cg-template` — сборка
-// Proton (первая строка его `version`); другая — шаблон `stale`, его
-// пересобирают, а до того сессии видят старый (Proton обновляет его в своём
-// upper без создания префикса и без `sync()`).
+// отдельный overlay-том отвергнуты. Цена: lower под живым overlay той же игры
+// менять нельзя, поэтому перенос только без контейнеров `cg.app=<appid>`
+// (иначе `deferred` — повтор при следующем поводе). `appInUse` проверяется и до
+// сборки, чтобы не собирать впустую, и перед переносом. Устаревший (`stale`)
+// шаблон сессии видят до пересборки: Proton обновляет его в своём upper без
+// создания префикса и без `sync()`.
 //
-// Как собирается: помощник из образа сессии без сети, GPU, входа в Steam и
-// профиля (uid 1000) — те же слои, что у установщика (`installLayers`,
-// `pfx-<appid>`), по тем же путям, что в сессии: пути Proton в `config_info`,
-// ссылки на его dll и шрифты и диск `s:` совпадают с тем, что увидит сессия.
-// Proton идёт через Steam Linux Runtime, как его зовёт Steam. Сам префикс —
-// не в upper overlay (там просвечивал бы старый шаблон из lower), а в каталоге
-// `build` рядом со слоями, смонтированном поверх `compatdata/<appid>`; оттуда он
-// переносится в библиотеку `rename` (одна ФС). Сессия в библиотеку не пишет.
+// Помощник собирает по тем же путям, что в сессии: пути Proton в `config_info`,
+// ссылки на dll и шрифты и диск `s:` должны совпасть. Префикс пишется не в upper
+// (там просвечивал бы старый шаблон из lower), а в `build` поверх
+// `compatdata/<appid>` и переносится в библиотеку `rename` (одна ФС).
 //
-// Что внутри: весь префикс, который создал Proton, включая умолчания
-// `pfx/user.reg` и `pfx/drive_c/users/steamuser` из `default_pfx`: игрока в
-// помощнике нет, а без них новый игрок получил бы префикс без HKCU и
-// `%USERPROFILE%` (при готовом `creation_sync_guard` Proton их не создаёт).
-// Файлы игрока из профиля перекрывают умолчания. Найден `steam_autocloud.vdf` —
-// шаблон не переносится. `MachineGuid` (`system.reg`) общий у всех игроков игры
-// до пересборки (сегодня он новый на каждую сессию; с аккаунтом не связан).
+// Умолчания `pfx/user.reg` и `drive_c/users/steamuser` остаются в шаблоне: при
+// готовом `creation_sync_guard` Proton их не создаёт, и новый игрок остался бы
+// без HKCU и `%USERPROFILE%`; файлы игрока из профиля ложатся сверху и
+// перекрывают эти умолчания. Найден `steam_autocloud.vdf` — шаблон не
+// переносится. `MachineGuid` общий у всех игроков игры до пересборки (без
+// шаблона он новый на каждую сессию; с аккаунтом не связан).
 import {
   lstatSync,
   mkdirSync,
@@ -69,39 +60,30 @@ import {
 } from "./Overlay";
 import { getPath, isInstallDir, parseAppManifest, parseVdf } from "./steam/vdf";
 
-/** Каким Proton собирается шаблон (им шли обе игры проб). */
 export const TEMPLATE_PROTON_DIR = "Proton - Experimental";
-/**
- * Сборка GE-Proton для шаблона префикса EGS-игры (план «Epic Games Store»):
- * совпадает с `ARG GE_PROTON` в `images/session/Dockerfile` (образ сессии
- * содержит именно эту сборку в `/opt/ge-proton`).
- */
+/** Должна совпадать с `ARG GE_PROTON` в `images/session/Dockerfile`. */
 export const EGS_PROTON_BUILD = "GE-Proton11-17";
-/** Метка шаблона: сборка Proton, из которой он сделан. */
+/** Содержит сборку Proton, из которой сделан шаблон. */
 export const TEMPLATE_MARKER = "cg-template";
-/** Сколько установка ждёт шаблон до `InstallFinished`; дольше — сборка идёт в фоне. */
+/** Дольше установка не ждёт: сборка продолжается в фоне. */
 export const TEMPLATE_INSTALL_WAIT = Duration.minutes(2);
 /**
- * Код выхода помощника, когда префикс создан: Proton после `setup_prefix`
- * запускает команду через `steam.exe`, а тот без клиента Steam падает на
- * `steamclient_init` (`abort()` — 3). Готовность проверяется по файлам.
+ * Proton после создания префикса запускает команду через `steam.exe`, а тот без
+ * клиента Steam падает (`abort()` — 3). Готовность проверяется по файлам.
  */
 const PROTON_WITHOUT_STEAM_EXIT = 3;
 /**
- * Копия рантайма pressure-vessel (~609 МБ) — в tmpfs помощника: не грязные
- * страницы на диске хоста перед `sync()` Proton. `exec` — оттуда запускается
- * `pv-adverb`.
+ * Копия рантайма pressure-vessel (~609 МБ) в tmpfs — не грязные страницы хоста
+ * перед `sync()` Proton. `exec`: оттуда запускается `pv-adverb`.
  */
 const RUNTIME_COPY_DIR = "/tmp/cg-pv";
-/** Глубина поиска `.exe` в каталоге игры. */
 const EXE_DEPTH = 4;
 
 export interface ProtonTool {
-  /** Каталог Proton в `common/`. */
   readonly dirName: string;
   /** Первая строка его `version`, напр. `1791989105 experimental-11.0-20261014`. */
   readonly build: string;
-  /** Каталог Steam Linux Runtime в `common/` (`require_tool_appid`). */
+  /** Из `require_tool_appid`. */
   readonly runtimeDirName: string;
 }
 
@@ -123,7 +105,6 @@ const readText = (path: string) => {
 const firstLine = (text: string | undefined) =>
   text?.split("\n")[0]?.trim() || undefined;
 
-/** `installdir` приложения из манифеста библиотеки; нет или не имя — `undefined`. */
 const installDirOf = (steamapps: string, appId: number) => {
   const fields = parseAppManifest(
     readText(join(steamapps, `appmanifest_${appId}.acf`)) ?? "",
@@ -132,12 +113,6 @@ const installDirOf = (steamapps: string, appId: number) => {
   return isInstallDir(dir) ? dir : undefined;
 };
 
-/**
- * Proton библиотеки `steamapps`: сборка — первая строка
- * `common/<TEMPLATE_PROTON_DIR>/version`, рантайм — `installdir` манифеста его
- * `require_tool_appid` (`toolmanifest.vdf`) с `_v2-entry-point`. Чего-то нет —
- * `undefined`.
- */
 export const readProtonTool = (steamapps: string): ProtonTool | undefined => {
   const proton = join(steamapps, "common", TEMPLATE_PROTON_DIR);
   const build = firstLine(readText(join(proton, "version")));
@@ -160,15 +135,10 @@ export const readProtonTool = (steamapps: string): ProtonTool | undefined => {
   return { dirName: TEMPLATE_PROTON_DIR, build, runtimeDirName };
 };
 
-/** Шаблон игры в библиотеке: `<LIBRARY_DIR>/steamapps/compatdata/<appId>`. */
 export const templateDir = (config: AgentConfigValues, appId: number) =>
   join(config.libraryDir, "steamapps", "compatdata", String(appId));
 
-/**
- * Нет каталога или метки — `missing`; метка другой сборки — `stale`. Принимает
- * `Pick<ProtonTool, "build">` — у EGS-игры (план «Epic Games Store») настоящего
- * `ProtonTool` нет, только сборка `EGS_PROTON_BUILD`.
- */
+/** `Pick`: у EGS-игры настоящего `ProtonTool` нет, только `EGS_PROTON_BUILD`. */
 export const templateState = (
   dir: string,
   tool: Pick<ProtonTool, "build">,
@@ -178,7 +148,7 @@ export const templateState = (
   return firstLine(marker) === tool.build ? "fresh" : "stale";
 };
 
-/** Каталоги `dir` до глубины `depth` (ссылки не разыменовываются); не читается — пусто. */
+/** Ссылки не разыменовываются. */
 const walk = (
   dir: string,
   depth: number,
@@ -199,11 +169,11 @@ const walk = (
   return false;
 };
 
-/** Есть ли `*.exe` в `dir` на глубине до `depth`: нативным Linux-играм Proton не нужен. */
+/** Нативным Linux-играм Proton не нужен. */
 export const hasWindowsExe = (dir: string, depth = EXE_DEPTH) =>
   walk(dir, depth, (_path, name) => name.toLowerCase().endsWith(".exe"));
 
-/** Относительные пути `steam_autocloud.vdf` (файлы игрока) под `dir`. */
+/** `steam_autocloud.vdf` — признак файлов игрока. */
 export const playerDataIn = (dir: string): ReadonlyArray<string> => {
   const found: Array<string> = [];
   walk(dir, Number.POSITIVE_INFINITY, (path, name) => {
@@ -214,14 +184,11 @@ export const playerDataIn = (dir: string): ReadonlyArray<string> => {
   return found.sort();
 };
 
-/**
- * Слои сборки: как у установщика (`cg.install=pfx-<appId>`, остатки после
- * падения агента убирает `Installer.reconcile`).
- */
+/** Как у установщика: остатки после падения агента убирает `Installer.reconcile`. */
 export const templateLayers = (config: AgentConfigValues, appId: number) =>
   installLayers(config, `pfx-${appId}`);
 
-/** Корень scratch сборки на ФС библиотеки: `<INSTALL_SCRATCH_DIR>/pfx-<appId>`. */
+/** На ФС библиотеки, ради `rename`. */
 const scratchOf = (config: AgentConfigValues, appId: number) =>
   join(
     Option.getOrThrowWith(
@@ -231,15 +198,12 @@ const scratchOf = (config: AgentConfigValues, appId: number) =>
     `pfx-${appId}`,
   );
 
-/** Куда помощник пишет префикс (смонтирован на `compatdata/<appId>`). */
 const buildDirOf = (config: AgentConfigValues, appId: number) =>
   join(scratchOf(config, appId), "build");
 
 /**
- * Помощник сборки: Proton через Steam Linux Runtime, как его запускает Steam
- * (`waitforexitandrun`), с командой, которой нужен только префикс.
- * `BWRAP` — `proot-bwrap` (в контейнере нет user namespaces, как у
- * `/usr/bin/steam` образа); `DBUS_SYSTEM_BUS_ADDRESS` пуст — системной шины в
+ * Proton через Steam Linux Runtime, как его запускает Steam. `proot-bwrap`: в
+ * контейнере нет user namespaces. `DBUS_SYSTEM_BUS_ADDRESS` пуст: шины в
  * помощнике нет, а адрес из образа pressure-vessel пробросил бы как bind.
  */
 export const templateBuildSpec = (
@@ -288,11 +252,8 @@ export const templateBuildSpec = (
 };
 
 /**
- * Помощник сборки шаблона EGS-игры (план «Epic Games Store»): GE-Proton из
- * образа сессии (`/opt/ge-proton`, не Steam Linux Runtime — GE-Proton
- * запускается напрямую, как `cg-egs-launch`), `GAMEID=umu-0`/`STORE=egs` — так
- * protonfixes внутри GE-Proton подбирает фиксы по базе umu, тот же путь
- * компата, что у сессии (`cg-egs-launch`): `steamapps/compatdata/<appId>`.
+ * GE-Proton запускается напрямую, как в `cg-egs-launch`. `GAMEID=umu-0` и
+ * `STORE=egs` — чтобы protonfixes подобрал фиксы по базе umu, как в сессии.
  */
 export const egsTemplateBuildSpec = (
   config: AgentConfigValues,
@@ -323,10 +284,7 @@ export const egsTemplateBuildSpec = (
   });
 };
 
-/**
- * Перенос готового шаблона `built` в `target` (одна ФС): родитель создаётся,
- * прежний шаблон уходит в `trash`, затем `rename(built, target)`.
- */
+/** `built` и `target` — на одной ФС. */
 export const promoteTemplate = (
   built: string,
   target: string,
@@ -338,16 +296,13 @@ export const promoteTemplate = (
 };
 
 export interface PrefixTemplatesShape {
-  /** Шаблон игры `appId` на месте и свежий; никогда не падает (сбой — `failed` и лог). */
+  /** Никогда не падает: сбой — `failed` и лог. */
   readonly ensure: (appId: number) => Effect.Effect<TemplateOutcome>;
-  /**
-   * Для `appId` сейчас идёт `ensure` (сборка или ожидание чужой сборки —
-   * запись в `inFlight`): удалять шаблон, в который пишет Proton, нельзя.
-   */
+  /** Удалять шаблон, в который пишет Proton, нельзя. */
   readonly building: (appId: number) => boolean;
 }
 
-/** Шаблоны префикса (по умолчанию — ничего не делает: тесты и агент без слоя). */
+/** По умолчанию ничего не делает: тесты и агент без слоя. */
 export const PrefixTemplates = Context.Reference<PrefixTemplatesShape>(
   "@cg/agent/PrefixTemplates",
   {
@@ -358,7 +313,6 @@ export const PrefixTemplates = Context.Reference<PrefixTemplatesShape>(
   },
 );
 
-/** Сборка не удалась: причина для лога. */
 class BuildFailed extends Data.TaggedError("PrefixTemplateBuildFailed")<{
   readonly error: string;
 }> {}
@@ -384,7 +338,7 @@ const make = Effect.gen(function* () {
       catch: (cause) => new BuildFailed({ error: `${what}: ${String(cause)}` }),
     });
 
-  /** Слои сборки убрать; не вышло — только лог (уберёт старт агента). */
+  /** Не вышло — только лог: уберёт старт агента. */
   const cleanupLogged = (overlays: Overlays, appId: number) =>
     cleanup(overlays).pipe(
       Effect.provideContext(services),
@@ -397,7 +351,7 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  /** Есть контейнер `cg.app=<appId>` (сессия, установщик): lower игры менять нельзя. */
+  /** Пока есть контейнер игры, её lower менять нельзя. */
   const appInUse = (appId: number) =>
     docker.listByLabel("cg.app").pipe(
       Effect.map((containers) =>
@@ -413,13 +367,7 @@ const make = Effect.gen(function* () {
       Effect.as("deferred" as const),
     );
 
-  /**
-   * Шаги 3–7: собрать, проверить, пометить, перенести. Слои убирает
-   * вызывающий. `build` — сборка Proton/GE-Proton для метки шаблона, `spec` —
-   * уже готовая спека помощника (Steam-игра — `templateBuildSpec`, EGS-игра —
-   * `egsTemplateBuildSpec`), `stillPresent` — игру не удалили, пока шла
-   * сборка (у Steam-игры — манифест, у EGS-игры — `findEgsGame`).
-   */
+  /** Слои убирает вызывающий. `stillPresent` — игру не удалили, пока шла сборка. */
   const buildAndPromote = (
     appId: number,
     overlays: Overlays,
@@ -471,13 +419,9 @@ const make = Effect.gen(function* () {
       );
       // Ещё раз: сессия игры могла стартовать, пока шла сборка.
       if (yield* appInUse(appId)) return yield* deferredInUse(appId);
-      // И ещё раз: игру могли удалить, пока шла сборка — `GameRemoval` увёл
-      // её `appmanifest_<appId>.acf` в trash, а `building(appId)` админское
-      // удаление не видит вовсе (CLI — отдельный процесс) или видит только
-      // частично (гонка `ensure`/`moveToTrash` в одном процессе). Переносить
-      // шаблон в библиотеку удалённой игры незачем — это осиротевший каталог,
-      // который никто не уберёт; собранный каталог убирает вызывающий как
-      // обычно.
+      // Игру могли удалить, пока шла сборка: `building(appId)` этого не
+      // страхует (CLI — отдельный процесс, а в одном процессе есть гонка
+      // `ensure`/`moveToTrash`). Шаблон удалённой игры стал бы сиротой.
       if (!stillPresent())
         return yield* skipped(appId, "game was removed during the build");
       yield* sync("promote", () =>
@@ -491,7 +435,7 @@ const make = Effect.gen(function* () {
       return "built" as const;
     });
 
-  /** `ensure` без single-flight: проверки, сборка, уборка. */
+  /** Без single-flight. */
   const build = (appId: number): Effect.Effect<TemplateOutcome> =>
     Effect.gen(function* () {
       if (Option.isNone(config.installScratchDir))
@@ -502,9 +446,7 @@ const make = Effect.gen(function* () {
       let spec: ContainerSpec;
       let stillPresent: () => boolean;
       if (isEgsAppId(appId)) {
-        // EGS-игра (план «Epic Games Store»): каталог — через `.cg-egs/app.json`
-        // (установка Task 4), всегда GE-Proton образа сессии, а не Proton
-        // библиотеки Steam.
+        // Всегда GE-Proton образа сессии, а не Proton библиотеки Steam.
         if (Option.isNone(findEgsGame(config, appId)))
           return yield* skipped(appId, "app is not in the library");
         buildVersion = EGS_PROTON_BUILD;
@@ -607,9 +549,8 @@ const make = Effect.gen(function* () {
 });
 
 /**
- * Сервис шаблонов агента: сборки идут в scope слоя, по одной на игру.
- * `PrefixTemplates` — `Context.Reference` (у него есть значение по умолчанию),
- * поэтому в типе слоя он не виден (`never`), но в контекст слой его кладёт.
+ * Сборки идут в scope слоя, по одной на игру. `PrefixTemplates` —
+ * `Context.Reference`, поэтому в типе слоя он не виден (`never`), но слой его кладёт.
  */
 export const prefixTemplatesLayer: Layer.Layer<
   never,

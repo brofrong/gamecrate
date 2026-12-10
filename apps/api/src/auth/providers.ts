@@ -1,4 +1,3 @@
-// Доступные способы входа (для публичного `auth.providers`) из конфигурации сервера.
 import type { AuthProviders } from "@cg/rpc";
 import { Option } from "effect";
 import type { AppConfigValues } from "../config";

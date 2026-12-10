@@ -1,4 +1,4 @@
-// Тесты сканирования пакетов своих игр (`GAMES_DIR`, Task 5).
+// Сканирование пакетов своих игр в `GAMES_DIR`.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -76,9 +76,12 @@ describe("scanOwnGames", () => {
 
 describe("ownGameDir", () => {
   it("joins gamesDir, slug and version", () => {
-    expect(ownGameDir("/raid/cloud-gaming/games", { slug: "soh", version: "9.3.1-1" })).toBe(
-      "/raid/cloud-gaming/games/soh/9.3.1-1",
-    );
+    expect(
+      ownGameDir("/raid/cloud-gaming/games", {
+        slug: "soh",
+        version: "9.3.1-1",
+      }),
+    ).toBe("/raid/cloud-gaming/games/soh/9.3.1-1");
   });
 });
 

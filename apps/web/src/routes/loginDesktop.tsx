@@ -1,13 +1,8 @@
-// Вход в десктоп-приложение через системный браузер.
-// - `/login/desktop?provider=…&state=…` (системный браузер): `state` создало окно приложения,
-//   без него входа нет. Гость уходит на OAuth и возвращается на `/login/desktop?done=1&state=…`.
-//   Вошедшему токен не выдаётся сам: экран «Войти в приложение GameCrate как …», и только по
-//   клику — одноразовый токен и ссылка `gamecrate://auth?token=…&state=…` (`done=1` можно
-//   подделать ссылкой, а Chrome может не открыть свою схему без жеста пользователя).
-// - `/login/desktop/finish#token=…&state=…` (только окно приложения): фрагмент (на сервер он не
-//   уходит) сразу убираем, `state` сверяем с `sessionStorage` окна, затем обмен POST-ом на
-//   cookie сессии и домой полной навигацией (сокет RPC привязан к cookie). Ошибка, чужой или
-//   потерянный `state` (холодный старт по ссылке) — `/login?error=DESKTOP_TOKEN` без обмена.
+// `/login/desktop` (системный браузер): вошедшему токен выдаётся только по клику — `done=1`
+// можно подделать ссылкой, а Chrome без жеста может не открыть свою схему.
+// `/login/desktop/finish` (окно приложения): токен во фрагменте, на сервер он не уходит. Домой —
+// полной навигацией, сокет RPC привязан к cookie. Чужой или потерянный `state` (холодный старт
+// по ссылке) — `/login?error=DESKTOP_TOKEN` без обмена.
 import { useAtomValue } from "@effect/atom-react";
 import { createRoute } from "@tanstack/react-router";
 import type { AuthProviders } from "@cg/rpc";
@@ -20,11 +15,6 @@ import {
   exchangeDesktopToken,
   signInWithProvider,
   type SocialProvider,
-} from "@/auth";
-import { pageProviders } from "@/brands";
-import { BrandLogo } from "@/components/brand/BrandLogo";
-import { homePath, isDesktop } from "@/lib/desktop";
-import {
   browserProvider,
   DESKTOP_ERROR_PATH,
   desktopAuthLink,
@@ -32,8 +22,11 @@ import {
   fromHash,
   takeDesktopState,
   validState,
-} from "@/lib/desktopLogin";
-import { providersAtom } from "@/rpc";
+} from "@/features/auth";
+import { pageProviders } from "@/brands";
+import { BrandLogo } from "@/shared/brand/BrandLogo";
+import { homePath, isDesktop } from "@/shared/lib/desktop";
+import { providersAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 
 const NO_PROVIDER =
@@ -60,9 +53,8 @@ function Screen({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Страница системного браузера. `state` — из адреса, его создало окно приложения;
- * `providers` — включённые способы входа (`undefined`, пока список грузится); `done` — вернулись
- * с OAuth, провайдер уже не нужен.
+ * `providers` — `undefined`, пока список грузится; `done` — вернулись с OAuth, провайдер
+ * уже не нужен.
  */
 export function DesktopBrowserLogin({
   provider,
@@ -113,7 +105,7 @@ export function DesktopBrowserLogin({
     })();
   }, [done, provider, providers, state]);
 
-  /** Только по клику: токен и ссылка в приложение (клик — ещё и жест для Chrome). */
+  /** Клик — ещё и жест для Chrome. */
   const confirm = async (label: string) => {
     if (state === null) return;
     setView({ kind: "confirm", label, pending: true });
@@ -185,7 +177,6 @@ export function DesktopBrowserLogin({
   );
 }
 
-/** Окно приложения: обмен токена из фрагмента на сессию — только при совпавшем `state`. */
 export function DesktopLoginFinish() {
   const started = useRef(false);
 

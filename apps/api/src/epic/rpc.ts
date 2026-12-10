@@ -1,9 +1,5 @@
-// Обработчики группы `epic.*` (привязка и статус аккаунта Epic Games, экран
-// настроек аккаунта, план «Epic Games Store», задача 12): по образцу
-// `steamLogin/rpc.ts`, но без `attemptId` — у пользователя не больше одной
-// попытки одновременно (`EpicLoginRepo`). API никогда не ходит в Epic по
-// сети напрямую — это делает только оркестратор (задача 9); здесь только
-// состояние в БД.
+// В отличие от `steamLogin`, без `attemptId`: у пользователя не больше одной
+// попытки. Api в Epic по сети не ходит — только оркестратор; здесь только БД.
 import { loadEgsSettings } from "@cg/db";
 import {
   CurrentUser,
@@ -17,14 +13,7 @@ import {
 import { DateTime, Effect } from "effect";
 import * as EpicLoginRepo from "./EpicLoginRepo";
 
-/**
- * Строит `EpicLoginView` из строки попытки. Протухший `pending` (оркестратор
- * не ответил кодом устройства) уже переведён в `failed` с
- * `epicLoginRetryReason` самим `EpicLoginRepo.latest` (условный `UPDATE` в
- * БД, M1, «fix round 1») — здесь просто отображение текущей строки, без
- * собственной логики таймаута (раньше таймаут проверялся только здесь, не
- * трогая строку в БД — это и было недостатком, который правит M1).
- */
+/** Таймаут `pending` здесь не нужен: `EpicLoginRepo.latest` уже перевёл строку в `failed`. */
 const toLoginView = (row: EpicLoginRepo.EpicLoginRow): EpicLoginView => ({
   status: row.state,
   userCode: row.userCode,
@@ -91,10 +80,8 @@ export const EpicRpcHandlers = EpicRpcs.toLayer(
           const settings = yield* loadEgsSettings;
           if (!settings.enabled) return yield* new EpicDisabled();
           const existing = yield* EpicLoginRepo.account(current.id);
-          // Нет аккаунта вовсе ИЛИ его нужно подключать заново (`relink`,
-          // refresh-токен уже протух/отозван — синхронизировать нечем) — для
-          // кнопки «Обновить» это то же самое «не привязан» (M5, «fix round
-          // 1»): `EpicNotLinked` уже входит в набор ошибок `epic.refresh`.
+          // `relink` (refresh-токен протух или отозван) для «Обновить» — то же
+          // «не привязан».
           if (existing === undefined || existing.state !== "ok")
             return yield* new EpicNotLinked();
           const now = yield* DateTime.nowAsDate;

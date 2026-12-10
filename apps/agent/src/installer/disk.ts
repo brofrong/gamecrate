@@ -1,0 +1,140 @@
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+} from "node:fs";
+import { lstat as lstatAsync, readdir as readdirAsync } from "node:fs/promises";
+import { join } from "node:path";
+import { Context, Effect } from "effect";
+import { MANIFEST_FILE } from "../GameRemoval";
+import { isInstallDir, parseAppManifest } from "../steam/vdf";
+
+/**
+ * Байты считаются по выделенным блокам (`blocks * 512`), а не по `size`: Steam
+ * заранее растягивает файлы или создаёт разреженные, и процент прыгнул бы к 100 %.
+ * Асинхронно: тот же процесс может держать живые сессии (роли worker+gamestore).
+ * Ссылки не разыменовываются; нечитаемые записи пропускаются.
+ */
+export const downloadingBytes = (dir: string): Effect.Effect<number> =>
+  Effect.promise(async () => {
+    const walk = async (path: string): Promise<number> => {
+      let entries;
+      try {
+        entries = await readdirAsync(path, { withFileTypes: true });
+      } catch {
+        return 0;
+      }
+      let total = 0;
+      for (const entry of entries) {
+        const full = join(path, entry.name);
+        if (entry.isDirectory()) total += await walk(full);
+        else if (entry.isFile()) {
+          try {
+            total += (await lstatAsync(full)).blocks * 512;
+          } catch {
+            // гонка со Steam/права — пропускаем, не валим установку
+          }
+        }
+      }
+      return total;
+    };
+    return walk(dir);
+  });
+
+export type DownloadingBytesShape = (dir: string) => Effect.Effect<number>;
+
+/**
+ * Сервис ради тестов, как `FreeSpace`: настоящий промис в цикле опроса рвёт цепочку
+ * `Effect.sleep`, которую продвигает `TestClock.adjust`, и тест становится
+ * недетерминированным.
+ */
+export const DownloadingBytes = Context.Reference<DownloadingBytesShape>(
+  "@cg/agent/DownloadingBytes",
+  { defaultValue: () => downloadingBytes },
+);
+
+const lstat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+
+/** Ошибка `Effect.try` из-за отсутствующего каталога (`ENOENT`). */
+export const isMissing = (error: unknown) => {
+  const cause = (error as { cause?: unknown } | undefined)?.cause ?? error;
+  return (cause as { code?: unknown } | undefined)?.code === "ENOENT";
+};
+
+export interface Promotion {
+  readonly appId: number;
+  readonly dir: { readonly from: string; readonly to: string };
+  readonly manifest: { readonly from: string; readonly to: string };
+}
+
+export interface PromotionPlan {
+  /** Новые приложения: каталог и манифест из upper в библиотеку. */
+  readonly moves: ReadonlyArray<Promotion>;
+  /** Приложения, чей манифест уже в библиотеке: не трогаются. */
+  readonly existing: ReadonlyArray<number>;
+}
+
+/**
+ * Overlay уже размонтирован. Переносится только обычный `appmanifest_<id>.acf` со
+ * `StateFlags 4` и тем же `appid` вместе с обычным каталогом `common/<installdir>`,
+ * если в библиотеке нет ни того, ни другого. Всё прочее (`compatdata`, `workshop`,
+ * `shadercache`, обновления игр библиотеки, ссылки, whiteout-устройства) остаётся.
+ */
+export const planPromotion = (upper: string, lower: string): PromotionPlan => {
+  const moves: Array<Promotion> = [];
+  const existing: Array<number> = [];
+  const dirs = new Set<string>();
+  const entries = readdirSync(upper, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+  for (const entry of entries) {
+    const match = MANIFEST_FILE.exec(entry.name);
+    if (match === null) continue;
+    const appId = Number(match[1]);
+    if (lstat(join(lower, entry.name)) !== undefined) {
+      existing.push(appId);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    const fields = parseAppManifest(
+      readFileSync(join(upper, entry.name), "utf8"),
+    );
+    if (
+      fields === undefined ||
+      fields.appid !== match[1] ||
+      fields.StateFlags !== "4"
+    )
+      continue;
+    const installDir = fields.installdir;
+    if (!isInstallDir(installDir) || dirs.has(installDir)) continue;
+    const from = join(upper, "common", installDir);
+    const to = join(lower, "common", installDir);
+    if (lstat(from)?.isDirectory() !== true || lstat(to) !== undefined)
+      continue;
+    dirs.add(installDir);
+    moves.push({
+      appId,
+      dir: { from, to },
+      manifest: {
+        from: join(upper, entry.name),
+        to: join(lower, entry.name),
+      },
+    });
+  }
+  return { moves, existing };
+};
+
+/**
+ * Перенос `rename` (upper и библиотека на одной ФС): каталог раньше манифеста —
+ * Steam не увидит в библиотеке «установленную» игру без файлов.
+ */
+export const applyPromotion = (plan: PromotionPlan, lower: string) => {
+  if (plan.moves.length > 0)
+    mkdirSync(join(lower, "common"), { recursive: true });
+  for (const move of plan.moves) {
+    renameSync(move.dir.from, move.dir.to);
+    renameSync(move.manifest.from, move.manifest.to);
+  }
+};

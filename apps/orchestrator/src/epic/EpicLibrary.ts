@@ -1,12 +1,19 @@
-// Синхронизация библиотеки Epic Games Store игрока (план «Epic Games Store», задача 8): список
-// купленных игр (`assets`) → каталог (`catalogItems`, только для новых записей или устаревших
-// каталожных карточек) → каталог сервера (`upsertEgsGames`, задача 2) → владение игрока
-// и отметка об успехе (`replaceUserEgsGames`, задача 2, одной транзакцией). Классификация
-// (что из `assets` вообще считается игрой) и выбор обложки/героя — чистые функции ниже, без
-// эффектов, чтобы их было легко проверить отдельно от HTTP/БД.
-import { Db, type EgsGameUpsert, egsGamesByName, replaceUserEgsGames, upsertEgsGames } from "@cg/db";
+// Синхронизация библиотеки Epic Games Store игрока. Классификация (что из `assets` считается
+// игрой) и выбор обложки/героя — чистые функции, чтобы проверять их отдельно от HTTP/БД.
+import {
+  Db,
+  type EgsGameUpsert,
+  egsGamesByName,
+  replaceUserEgsGames,
+  upsertEgsGames,
+} from "@cg/db";
 import { Duration, Effect } from "effect";
-import { EpicClient, type EpicAsset, type EpicCatalogItem, EpicError } from "./EpicClient";
+import {
+  EpicClient,
+  type EpicAsset,
+  type EpicCatalogItem,
+  EpicError,
+} from "./EpicClient";
 import * as EpicRepo from "./EpicRepo";
 import { EpicTokenError, EpicTokens } from "./EpicTokens";
 
@@ -24,12 +31,19 @@ export const classifyCatalogItem = (
   asset: EpicAsset,
   item: EpicCatalogItem | undefined,
 ):
-  | { readonly kind: "game"; readonly thirdParty: string | null; readonly item: EpicCatalogItem }
+  | {
+      readonly kind: "game";
+      readonly thirdParty: string | null;
+      readonly item: EpicCatalogItem;
+    }
   | { readonly kind: "skip" } => {
   if (asset.namespace === "ue") return { kind: "skip" };
   if (item === undefined) return { kind: "skip" };
   if (item.mainGameItemId !== null) return { kind: "skip" };
-  if (!item.categories.includes("games") && !item.categories.includes("applications"))
+  if (
+    !item.categories.includes("games") &&
+    !item.categories.includes("applications")
+  )
     return { kind: "skip" };
   return { kind: "game", thirdParty: item.thirdParty, item };
 };
@@ -42,10 +56,15 @@ export const classifyCatalogItem = (
 export const pickImages = (
   keyImages: EpicCatalogItem["keyImages"],
 ): { readonly coverUrl: string | null; readonly heroUrl: string | null } => {
-  const urlOf = (type: string) => keyImages.find((image) => image.type === type)?.url;
+  const urlOf = (type: string) =>
+    keyImages.find((image) => image.type === type)?.url;
   return {
     coverUrl: urlOf("DieselGameBoxTall") ?? urlOf("OfferImageTall") ?? null,
-    heroUrl: urlOf("DieselGameBox") ?? urlOf("OfferImageWide") ?? urlOf("DieselStoreFrontWide") ?? null,
+    heroUrl:
+      urlOf("DieselGameBox") ??
+      urlOf("OfferImageWide") ??
+      urlOf("DieselStoreFrontWide") ??
+      null,
   };
 };
 
@@ -53,22 +72,20 @@ export const pickImages = (
 export const CATALOG_TTL = Duration.days(7);
 
 /** Разбивает список на кусочки не больше `size` (запрос каталога — до 50 ID за раз). */
-const chunk = <T>(items: ReadonlyArray<T>, size: number): ReadonlyArray<ReadonlyArray<T>> => {
+const chunk = <T>(
+  items: ReadonlyArray<T>,
+  size: number,
+): ReadonlyArray<ReadonlyArray<T>> => {
   const result: Array<ReadonlyArray<T>> = [];
-  for (let i = 0; i < items.length; i += size) result.push(items.slice(i, i + size));
+  for (let i = 0; i < items.length; i += size)
+    result.push(items.slice(i, i + size));
   return result;
 };
 
 const CATALOG_BATCH_SIZE = 50;
 
 /**
- * Синхронизирует библиотеку Epic игрока: берёт список купленных ассетов,
- * обновляет каталожные карточки только тех, что новые или старше
- * `CATALOG_TTL` (запрос на `namespace`, пачками до `CATALOG_BATCH_SIZE`
- * ID), заводит/обновляет игры каталога сервера и владение игрока,
- * отмечает успех. DLC и прочие записи, не прошедшие `classifyCatalogItem`,
- * в библиотеку не попадают.
- *
+ * Каталожные карточки обновляются только у новых или старше `CATALOG_TTL`.
  * `accountId` привязки читается до первого запроса к Epic: владение пишется,
  * только если к концу синхронизации привязка та же (`replaceUserEgsGames`
  * проверяет под замком строки). Отвязали или перепривязали на другой аккаунт,
@@ -77,7 +94,11 @@ const CATALOG_BATCH_SIZE = 50;
 export const syncLibrary = (
   userId: string,
   now: Date,
-): Effect.Effect<{ readonly games: number }, EpicTokenError | EpicError, EpicTokens | EpicClient | Db> =>
+): Effect.Effect<
+  { readonly games: number },
+  EpicTokenError | EpicError,
+  EpicTokens | EpicClient | Db
+> =>
   Effect.gen(function* () {
     const tokens = yield* EpicTokens;
     const client = yield* EpicClient;
@@ -89,12 +110,18 @@ export const syncLibrary = (
     const known = yield* egsGamesByName(assets.map((asset) => asset.appName));
     const knownByName = new Map(known.map((row) => [row.appName, row]));
 
-    const staleBefore = new Date(now.getTime() - Duration.toMillis(CATALOG_TTL));
+    const staleBefore = new Date(
+      now.getTime() - Duration.toMillis(CATALOG_TTL),
+    );
     const needsCatalog = new Set(
       assets
         .filter((asset) => {
           const row = knownByName.get(asset.appName);
-          return row === undefined || row.catalogFetchedAt === null || row.catalogFetchedAt < staleBefore;
+          return (
+            row === undefined ||
+            row.catalogFetchedAt === null ||
+            row.catalogFetchedAt < staleBefore
+          );
         })
         .map((asset) => asset.appName),
     );
@@ -121,9 +148,8 @@ export const syncLibrary = (
     const entries: Array<EgsGameUpsert> = [];
     for (const asset of assets) {
       if (!needsCatalog.has(asset.appName)) {
-        // Каталог не старше `CATALOG_TTL` — уже был игрой при прошлой
-        // синхронизации (иначе бы не попал в `egs_games`), обновляем только
-        // версию сборки.
+        // Каталог не старше `CATALOG_TTL` — уже был игрой (иначе бы не попал в `egs_games`),
+        // обновляем только версию сборки.
         entries.push({
           appName: asset.appName,
           namespace: asset.namespace,
@@ -134,11 +160,9 @@ export const syncLibrary = (
       }
       const item = itemsById.get(asset.catalogItemId);
       if (item === undefined && knownByName.has(asset.appName)) {
-        // Карточка не пришла в ответе каталога (например, Epic ответил не на
-        // весь список запрошенных id), хотя игра уже есть в библиотеке —
-        // не теряем владение, обновляем только версию сборки; каталожные
-        // поля (и `catalogFetchedAt`) не трогаем, следующая синхронизация
-        // попробует взять карточку снова (она всё ещё "старая"/отсутствует).
+        // Карточка не пришла (Epic ответил не на все id), а игра уже в библиотеке — владение не теряем,
+        // обновляем только версию сборки; `catalogFetchedAt` не трогаем, и следующая синхронизация
+        // попробует взять карточку снова.
         entries.push({
           appName: asset.appName,
           namespace: asset.namespace,
@@ -171,6 +195,11 @@ export const syncLibrary = (
       .map((entry) => upserted.get(entry.appName))
       .filter((appId): appId is number => appId !== undefined);
 
-    const written = yield* replaceUserEgsGames(userId, account.accountId, appIds, now);
+    const written = yield* replaceUserEgsGames(
+      userId,
+      account.accountId,
+      appIds,
+      now,
+    );
     return { games: written ? appIds.length : 0 };
   });

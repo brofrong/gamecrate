@@ -1,7 +1,6 @@
 // HTTP-клиент Epic Games Store: вход по коду устройства (как у официального лаунчера на
 // приставке/ТВ, без пароля в браузере оркестратора), обмен кодов, продление сессии, каталог и
-// список купленных игр. Пути/параметры и клиентские пары — из проверенного спайка
-// `~/.cache/cg-egs-spike/devauth.py` и `legendary/api/egs.py` 0.21.1 (Legendary open-source):
+// список купленных игр. Пути/параметры и клиентские пары — как в `legendary/api/egs.py` 0.21.1:
 // клиент Switch (`SWITCH_*`) — только вход по коду устройства, клиент Launcher (`LAUNCHER_*`) —
 // всё остальное (ровно как в Legendary, который так и переключает `_oauth_basic`).
 // Токены и коды — `Redacted`: нигде, кроме построения запроса (где `Redacted` разворачивается
@@ -11,9 +10,12 @@
 import { Context, Data, Effect, Layer, Redacted, Result, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-const ACC = "https://account-public-service-prod.ol.epicgames.com/account/api/oauth";
-const LAUNCHER_HOST = "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public";
-const CATALOG_HOST = "https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared";
+const ACC =
+  "https://account-public-service-prod.ol.epicgames.com/account/api/oauth";
+const LAUNCHER_HOST =
+  "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public";
+const CATALOG_HOST =
+  "https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared";
 
 /** Вход по коду устройства — только этим клиентом (деталь протокола Epic, не наша). */
 const SWITCH_ID = "98f7e42c2e3a4f86a74eb43fbb41ed39";
@@ -75,7 +77,10 @@ export interface EpicCatalogItem {
   readonly title: string;
   readonly description: string | null;
   readonly developer: string | null;
-  readonly keyImages: ReadonlyArray<{ readonly type: string; readonly url: string }>;
+  readonly keyImages: ReadonlyArray<{
+    readonly type: string;
+    readonly url: string;
+  }>;
   readonly categories: ReadonlyArray<string>;
   readonly mainGameItemId: string | null;
   readonly thirdParty: string | null;
@@ -102,12 +107,20 @@ const safeErrorMessage = (message: string): string =>
  * Код и текст ошибки из тела ответа Epic, если они есть (сама форма тела — без доверия
  * заранее); текст — через `safeErrorMessage`.
  */
-const errorFieldsOf = (text: string): { errorCode: string | null; errorMessage: string | null } => {
+const errorFieldsOf = (
+  text: string,
+): { errorCode: string | null; errorMessage: string | null } => {
   try {
-    const body = JSON.parse(text) as { errorCode?: unknown; errorMessage?: unknown };
+    const body = JSON.parse(text) as {
+      errorCode?: unknown;
+      errorMessage?: unknown;
+    };
     return {
       errorCode: typeof body.errorCode === "string" ? body.errorCode : null,
-      errorMessage: typeof body.errorMessage === "string" ? safeErrorMessage(body.errorMessage) : null,
+      errorMessage:
+        typeof body.errorMessage === "string"
+          ? safeErrorMessage(body.errorMessage)
+          : null,
     };
   } catch {
     return { errorCode: null, errorMessage: null };
@@ -124,18 +137,39 @@ const errorFieldsOf = (text: string): { errorCode: string | null; errorMessage: 
  */
 const classify = (status: number, text: string): EpicError => {
   const { errorCode, errorMessage } = errorFieldsOf(text);
-  if (status === 429) return new EpicError({ kind: "rateLimited", status, errorCode, errorMessage });
+  if (status === 429)
+    return new EpicError({
+      kind: "rateLimited",
+      status,
+      errorCode,
+      errorMessage,
+    });
   if (errorCode !== null) {
     if (errorCode.endsWith("authorization_pending"))
-      return new EpicError({ kind: "pending", status, errorCode, errorMessage });
+      return new EpicError({
+        kind: "pending",
+        status,
+        errorCode,
+        errorMessage,
+      });
     if (errorCode.endsWith("slow_down"))
-      return new EpicError({ kind: "slowDown", status, errorCode, errorMessage });
+      return new EpicError({
+        kind: "slowDown",
+        status,
+        errorCode,
+        errorMessage,
+      });
     if (
       errorCode.endsWith("invalid_grant") ||
       errorCode.endsWith("invalid_refresh_token") ||
       errorCode.endsWith("invalid_token")
     )
-      return new EpicError({ kind: "invalidGrant", status, errorCode, errorMessage });
+      return new EpicError({
+        kind: "invalidGrant",
+        status,
+        errorCode,
+        errorMessage,
+      });
   }
   return new EpicError({ kind: "http", status, errorCode, errorMessage });
 };
@@ -171,10 +205,16 @@ const sendOnce = (
     .execute(HttpClientRequest.setHeader(request, "User-Agent", USER_AGENT))
     .pipe(
       Effect.flatMap((response) =>
-        response.text.pipe(Effect.map((text) => ({ status: response.status, text }))),
+        response.text.pipe(
+          Effect.map((text) => ({ status: response.status, text })),
+        ),
       ),
       Effect.timeout(`${REQUEST_TIMEOUT_SECONDS} seconds`),
-      Effect.catch(() => Effect.fail(new EpicError({ kind: "network", status: null, errorCode: null }))),
+      Effect.catch(() =>
+        Effect.fail(
+          new EpicError({ kind: "network", status: null, errorCode: null }),
+        ),
+      ),
     );
 
 /** Выполнить запрос и сразу разобрать ошибку Epic (статус ≥ 400) через `classify` (или другой
@@ -208,12 +248,16 @@ const decodeBody = <A>(
   try {
     raw = JSON.parse(response.text);
   } catch {
-    return Effect.fail(new EpicError({ kind: "http", status: response.status, errorCode }));
+    return Effect.fail(
+      new EpicError({ kind: "http", status: response.status, errorCode }),
+    );
   }
   const result = decode(raw);
   return Result.isSuccess(result)
     ? Effect.succeed(result.success)
-    : Effect.fail(new EpicError({ kind: "http", status: response.status, errorCode }));
+    : Effect.fail(
+        new EpicError({ kind: "http", status: response.status, errorCode }),
+      );
 };
 
 const tokenUrl = `${ACC}/token`;
@@ -235,7 +279,9 @@ const switchClientToken = (
       HttpClientRequest.bodyUrlParams({ grant_type: "client_credentials" }),
     ),
   ).pipe(
-    Effect.flatMap((response) => decodeBody(decodeSwitchToken, response, "decode_error:switch_token")),
+    Effect.flatMap((response) =>
+      decodeBody(decodeSwitchToken, response, "decode_error:switch_token"),
+    ),
     Effect.map((body) => Redacted.make(body.access_token)),
   );
 
@@ -247,7 +293,9 @@ const DeviceAuthorizationSchema = Schema.Struct({
   expires_in: Schema.Number,
   interval: Schema.Number,
 });
-const decodeDeviceAuthorization = Schema.decodeUnknownResult(DeviceAuthorizationSchema);
+const decodeDeviceAuthorization = Schema.decodeUnknownResult(
+  DeviceAuthorizationSchema,
+);
 
 const deviceAuthorization = (
   client: HttpClient.HttpClient,
@@ -261,7 +309,11 @@ const deviceAuthorization = (
     ),
   ).pipe(
     Effect.flatMap((response) =>
-      decodeBody(decodeDeviceAuthorization, response, "decode_error:device_authorization"),
+      decodeBody(
+        decodeDeviceAuthorization,
+        response,
+        "decode_error:device_authorization",
+      ),
     ),
     Effect.map((body) => ({
       deviceCode: Redacted.make(body.device_code),
@@ -287,7 +339,9 @@ const pollDeviceCode = (
     ),
     classifyPoll,
   ).pipe(
-    Effect.flatMap((response) => decodeBody(decodeSwitchToken, response, "decode_error:switch_token")),
+    Effect.flatMap((response) =>
+      decodeBody(decodeSwitchToken, response, "decode_error:switch_token"),
+    ),
     Effect.map((body) => Redacted.make(body.access_token)),
   );
 
@@ -300,8 +354,15 @@ const exchangeCode = (
   client: HttpClient.HttpClient,
   accessToken: Redacted.Redacted<string>,
 ): Effect.Effect<Redacted.Redacted<string>, EpicError> =>
-  req(client, HttpClientRequest.get(`${ACC}/exchange`).pipe(HttpClientRequest.bearerToken(accessToken))).pipe(
-    Effect.flatMap((response) => decodeBody(decodeExchange, response, "decode_error:exchange")),
+  req(
+    client,
+    HttpClientRequest.get(`${ACC}/exchange`).pipe(
+      HttpClientRequest.bearerToken(accessToken),
+    ),
+  ).pipe(
+    Effect.flatMap((response) =>
+      decodeBody(decodeExchange, response, "decode_error:exchange"),
+    ),
     Effect.map((body) => Redacted.make(body.code)),
   );
 
@@ -324,9 +385,16 @@ const toTokenSet = (
 ): Effect.Effect<EpicTokenSet, EpicError> => {
   const accessExpiresAt = new Date(body.expires_at);
   const refreshExpiresAt = new Date(body.refresh_expires_at);
-  if (Number.isNaN(accessExpiresAt.getTime()) || Number.isNaN(refreshExpiresAt.getTime()))
+  if (
+    Number.isNaN(accessExpiresAt.getTime()) ||
+    Number.isNaN(refreshExpiresAt.getTime())
+  )
     return Effect.fail(
-      new EpicError({ kind: "http", status: response.status, errorCode: "decode_error:launcher_token_dates" }),
+      new EpicError({
+        kind: "http",
+        status: response.status,
+        errorCode: "decode_error:launcher_token_dates",
+      }),
     );
   return Effect.succeed({
     accessToken: Redacted.make(body.access_token),
@@ -351,9 +419,11 @@ const launcherToken = (
     ),
   ).pipe(
     Effect.flatMap((response) =>
-      decodeBody(decodeLauncherToken, response, "decode_error:launcher_token").pipe(
-        Effect.flatMap((body) => toTokenSet(body, response)),
-      ),
+      decodeBody(
+        decodeLauncherToken,
+        response,
+        "decode_error:launcher_token",
+      ).pipe(Effect.flatMap((body) => toTokenSet(body, response))),
     ),
   );
 
@@ -361,13 +431,19 @@ const launcherTokens = (
   client: HttpClient.HttpClient,
   exchangeCodeValue: Redacted.Redacted<string>,
 ): Effect.Effect<EpicTokenSet, EpicError> =>
-  launcherToken(client, { grant_type: "exchange_code", exchange_code: exchangeCodeValue });
+  launcherToken(client, {
+    grant_type: "exchange_code",
+    exchange_code: exchangeCodeValue,
+  });
 
 const refresh = (
   client: HttpClient.HttpClient,
   refreshToken: Redacted.Redacted<string>,
 ): Effect.Effect<EpicTokenSet, EpicError> =>
-  launcherToken(client, { grant_type: "refresh_token", refresh_token: refreshToken });
+  launcherToken(client, {
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+  });
 
 const AssetSchema = Schema.Struct({
   appName: Schema.String,
@@ -388,7 +464,9 @@ const assets = (
       HttpClientRequest.setUrlParams({ label: "Live" }),
     ),
   ).pipe(
-    Effect.flatMap((response) => decodeBody(decodeAssets, response, "decode_error:assets")),
+    Effect.flatMap((response) =>
+      decodeBody(decodeAssets, response, "decode_error:assets"),
+    ),
     Effect.map((list) =>
       list.map((item) => ({
         appName: item.appName,
@@ -409,7 +487,9 @@ const CatalogItemSchema = Schema.Struct({
   keyImages: Schema.optional(
     Schema.Array(Schema.Struct({ type: Schema.String, url: Schema.String })),
   ),
-  categories: Schema.optional(Schema.Array(Schema.Struct({ path: Schema.String }))),
+  categories: Schema.optional(
+    Schema.Array(Schema.Struct({ path: Schema.String })),
+  ),
   mainGameItem: Schema.optional(Schema.Struct({ id: Schema.String })),
   customAttributes: Schema.optional(
     Schema.Struct({
@@ -423,7 +503,9 @@ const decodeCatalogResponse = Schema.decodeUnknownResult(
   Schema.Record(Schema.String, CatalogItemSchema),
 );
 
-const toCatalogItem = (raw: Schema.Schema.Type<typeof CatalogItemSchema>): EpicCatalogItem => ({
+const toCatalogItem = (
+  raw: Schema.Schema.Type<typeof CatalogItemSchema>,
+): EpicCatalogItem => ({
   id: raw.id,
   title: raw.title,
   description: raw.description ?? null,
@@ -442,7 +524,9 @@ const catalogItems = (
 ): Effect.Effect<ReadonlyArray<EpicCatalogItem>, EpicError> =>
   req(
     client,
-    HttpClientRequest.get(`${CATALOG_HOST}/namespace/${encodeURIComponent(namespace)}/bulk/items`).pipe(
+    HttpClientRequest.get(
+      `${CATALOG_HOST}/namespace/${encodeURIComponent(namespace)}/bulk/items`,
+    ).pipe(
       HttpClientRequest.bearerToken(accessToken),
       HttpClientRequest.setUrlParams({
         id: ids,
@@ -453,28 +537,27 @@ const catalogItems = (
       }),
     ),
   ).pipe(
-    Effect.flatMap((response) => decodeBody(decodeCatalogResponse, response, "decode_error:catalog")),
+    Effect.flatMap((response) =>
+      decodeBody(decodeCatalogResponse, response, "decode_error:catalog"),
+    ),
     Effect.map((body) => Object.values(body).map(toCatalogItem)),
   );
 
-/** `DELETE {ACC}/sessions/kill/{token}` — токен самой сессии, которую убираем, идёт и в путь, и
- * в заголовок (так у Legendary); 404 — сессии уже нет, это тоже успех.
- * Токен в пути URL, а не только в заголовке/теле: он попадёт в адрес трассировочного спана
- * HTTP-клиента (`effect/http` пишет туда `request.url` как есть — `UrlParams.redactUrl`
- * редактирует только query-параметры по имени, путь не трогает). В `EpicError` он не попадает
- * (см. `sendOnce`/`classify`), но если когда-нибудь здесь появится трассировка — для этого
- * запроса её нужно выключить/заредактировать явно (`HttpClient.TracerDisabledWhen` — локальный
- * `Context.Reference`, которым сейчас в проекте никто не пользуется; заводить его только под
- * этот один запрос пока не стоит — риск непроверенного поведения дороже, чем сам комментарий). */
+/** `DELETE {ACC}/sessions/kill/{token}` — токен сессии идёт и в путь, и в заголовок (так у
+ * Legendary); 404 — сессии уже нет, это успех.
+ * Токен в пути попал бы в адрес спана трассировки (`effect/http` пишет `request.url` как есть,
+ * `UrlParams.redactUrl` правит только query). Трассировки сейчас нет; появится — для этого
+ * запроса её надо выключить явно (`HttpClient.TracerDisabledWhen`); заранее не заводим: в
+ * проекте им никто не пользуется, непроверенное поведение дороже. */
 const killSession = (
   client: HttpClient.HttpClient,
   accessToken: Redacted.Redacted<string>,
 ): Effect.Effect<void, EpicError> =>
   sendOnce(
     client,
-    HttpClientRequest.delete(`${ACC}/sessions/kill/${Redacted.value(accessToken)}`).pipe(
-      HttpClientRequest.bearerToken(accessToken),
-    ),
+    HttpClientRequest.delete(
+      `${ACC}/sessions/kill/${Redacted.value(accessToken)}`,
+    ).pipe(HttpClientRequest.bearerToken(accessToken)),
   ).pipe(
     Effect.flatMap((response) =>
       response.status === 404 || response.status < 400
@@ -484,7 +567,10 @@ const killSession = (
   );
 
 export interface EpicClientShape {
-  readonly switchClientToken: () => Effect.Effect<Redacted.Redacted<string>, EpicError>;
+  readonly switchClientToken: () => Effect.Effect<
+    Redacted.Redacted<string>,
+    EpicError
+  >;
   readonly deviceAuthorization: (
     clientToken: Redacted.Redacted<string>,
   ) => Effect.Effect<EpicDeviceAuthorization, EpicError>;
@@ -508,20 +594,25 @@ export interface EpicClientShape {
     namespace: string,
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlyArray<EpicCatalogItem>, EpicError>;
-  readonly killSession: (accessToken: Redacted.Redacted<string>) => Effect.Effect<void, EpicError>;
+  readonly killSession: (
+    accessToken: Redacted.Redacted<string>,
+  ) => Effect.Effect<void, EpicError>;
 }
 
 const make = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
   return {
     switchClientToken: () => switchClientToken(client),
-    deviceAuthorization: (clientToken) => deviceAuthorization(client, clientToken),
+    deviceAuthorization: (clientToken) =>
+      deviceAuthorization(client, clientToken),
     pollDeviceCode: (deviceCode) => pollDeviceCode(client, deviceCode),
     exchangeCode: (accessToken) => exchangeCode(client, accessToken),
-    launcherTokens: (exchangeCodeValue) => launcherTokens(client, exchangeCodeValue),
+    launcherTokens: (exchangeCodeValue) =>
+      launcherTokens(client, exchangeCodeValue),
     refresh: (refreshToken) => refresh(client, refreshToken),
     assets: (accessToken) => assets(client, accessToken),
-    catalogItems: (accessToken, namespace, ids) => catalogItems(client, accessToken, namespace, ids),
+    catalogItems: (accessToken, namespace, ids) =>
+      catalogItems(client, accessToken, namespace, ids),
     killSession: (accessToken) => killSession(client, accessToken),
   } satisfies EpicClientShape;
 });
@@ -529,8 +620,6 @@ const make = Effect.gen(function* () {
 export class EpicClient extends Context.Service<EpicClient, EpicClientShape>()(
   "@cg/orchestrator/EpicClient",
 ) {
-  static readonly layer: Layer.Layer<EpicClient, never, HttpClient.HttpClient> = Layer.effect(
-    EpicClient,
-    make,
-  );
+  static readonly layer: Layer.Layer<EpicClient, never, HttpClient.HttpClient> =
+    Layer.effect(EpicClient, make);
 }

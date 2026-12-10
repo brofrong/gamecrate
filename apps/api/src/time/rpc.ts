@@ -1,4 +1,3 @@
-// Хендлер группы `time.*`: сводка игрового времени для главной /app.
 import { CurrentUser, TimeRpcs } from "@cg/rpc";
 import { Effect } from "effect";
 import { monthSummary } from "./TimeRepo";

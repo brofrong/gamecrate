@@ -17,18 +17,19 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { WorkerHardware, WorkerStats, WorkerVersions } from "@cg/rpc";
+import {
+  cloudServerStates,
+  gameEnds,
+  sessionStages,
+  sessionStates,
+} from "@cg/rpc/literals";
 import { games } from "./library";
 import { user } from "./auth";
 import { installJobs } from "./gamestore";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
-/**
- * Класс воркера («Стандарт», «Быстрое», …) — упорядочен по силе (`rank`,
- * больше — сильнее); основа будущих тарифов (спека §1.1, §2.4). Миграция
- * заводит класс «Стандарт» (`rank = 1`) и назначает его всем существующим
- * воркерам.
- */
+/** Класс воркера; `rank` — сила, больше — сильнее. Миграция заводит «Стандарт» (`rank = 1`). */
 export const workerClasses = pgTable("worker_classes", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull().unique(),
@@ -37,10 +38,8 @@ export const workerClasses = pgTable("worker_classes", {
 });
 
 /**
- * Регион игровых серверов («Питер», «Москва») с коротким кодом (`spb`,
- * `msk`) для выбора по пингу (спека §6). `position` — порядок в админке и
- * запасной порядок выбора, когда замер пинга не удался; задаётся админом,
- * БД сама не переставляет.
+ * Регион для выбора по пингу. `position` — порядок в админке и запасной порядок
+ * выбора, когда замер пинга не удался; задаёт админ, БД не переставляет.
  */
 export const regions = pgTable("regions", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -50,46 +49,20 @@ export const regions = pgTable("regions", {
   createdAt: timestamptz("created_at").notNull().defaultNow(),
 });
 
-/** Состояния сессии (точные строки по спеке). Активная сессия — не `ended`/`failed`. */
-export const sessionStates = [
-  "queued",
-  "installing",
-  "starting",
-  "playing",
-  "idle_warning",
-  "disconnected",
-  "stopping",
-  "ended",
-  "failed",
-] as const;
+/** Активная сессия — не `ended`/`failed`. */
+export { sessionStates };
 export type SessionState = (typeof sessionStates)[number];
 
-/**
- * Этапы запуска контейнера сессии до появления игрового окна (экран загрузки),
- * см. `SessionStage` в `@cg/rpc`.
- */
-export const sessionStages = [
-  "computer",
-  "steam",
-  "login",
-  "prepare",
-  "loading",
-  "visible",
-] as const;
+export { sessionStages };
 export type SessionStage = (typeof sessionStages)[number];
 
 /**
- * Воркер (GPU-хост). `id` — имя воркера из конфига агента, не генерируется БД.
- * `roles`/`hardware`/`versions` — снимок из `agent.connect` (хаб пишет при
- * каждом подключении; `hardware`/`versions` — `null`, если агент их не
- * прислал). `stats`/`statsAt` — последний отчёт `WorkerStats` (раз в ~5 с,
- * без истории); `statsAt is null` — отчёта ещё не было. `draining` — воркер
- * не берёт новые сессии/установки (`Scheduler.placeOne`, `InstallRepo.claimNext`),
- * уже идущие не трогает — админка (Task 4/часть 2). `classId` — класс воркера
- * (спека §1.1); `null` — воркер без класса сессий не берёт, как `draining`.
- * `regionId` — регион воркера (спека §6); `null` — воркер ещё не привязан к
- * региону. В первой части размещение регион не учитывает (сессии берёт и
- * сервер без региона); выбор региона и фильтр по нему — вторая часть.
+ * Воркер (GPU-хост). `id` — имя из конфига агента, не генерируется БД.
+ * `roles`/`hardware`/`versions` — снимок из `agent.connect` при каждом подключении
+ * (`null` — агент не прислал). `stats`/`statsAt` — последний `WorkerStats` (~5 с,
+ * без истории). `draining` — не берёт новые сессии/установки, идущие не трогает.
+ * `classId = null` — сессий не берёт, как `draining`. `regionId = null` — без
+ * региона; размещение регион пока не учитывает.
  */
 export const workers = pgTable("workers", {
   id: text("id").primaryKey(),
@@ -112,15 +85,10 @@ export const workers = pgTable("workers", {
 });
 
 /**
- * Учётные данные сервера (спека §3): по одной строке на воркер, заводит
- * админка вместе с записью `workers` (Task 2 — RPC админки). Одноразовый код
- * подключения (`enrollCodeHash`, живёт 24 часа — `enrollExpiresAt`) скрипт
- * установки меняет на постоянный токен (`tokenHash`, `tokenIssuedAt`);
- * оркестратор сверяет `Authorization: Bearer` с хэшем токена и `workerId` —
- * с владельцем (Task 3 — аутентификация агента). `revokedAt` — админ отозвал
- * токен, оркестратор рвёт соединение этого воркера; новый код подключения
- * выпускается отдельно. Хэши — `sha256Hex` (`workerTokens.ts`), секрет в
- * базе не хранится в открытом виде.
+ * Учётные данные воркера. Одноразовый код подключения (`enrollCodeHash`, 24 ч)
+ * скрипт установки меняет на постоянный токен (`tokenHash`). `revokedAt` —
+ * оркестратор рвёт соединение; новый код выпускается отдельно. В базе только
+ * `sha256Hex`-хэши, секрет в открытом виде не хранится.
  */
 export const workerCredentials = pgTable("worker_credentials", {
   workerId: text("worker_id")
@@ -134,33 +102,15 @@ export const workerCredentials = pgTable("worker_credentials", {
 });
 
 /**
- * Состояния облачного сервера Selectel (план «Автомасштабирование»,
- * совпадают с `CloudServerState` в `@cg/rpc`): `requested` (запись создана,
- * Selectel ещё не вызван) → `creating` (сервер заказан) → `booting` (сервер
- * ACTIVE, ждём подключения агента по одноразовому коду) → `ready` (агент
- * подключился, `workerId` привязан) → `draining` (помечен на удаление, новые
- * сессии/установки не берёт) → `deleting` (идёт удаление сервера/диска/IP в
- * Selectel) → `deleted` (удалён, строка остаётся для истории); `failed` —
- * сбой на любом шаге (причина — `error`), дальше тоже удаление.
+ * Облачный сервер Selectel: `requested` (Selectel ещё не вызван) → `creating` →
+ * `booting` (ACTIVE, ждём агента по одноразовому коду) → `ready` → `draining` →
+ * `deleting` → `deleted` (строка остаётся для истории); `failed` — сбой на любом
+ * шаге (`error`), дальше тоже удаление.
  */
-export const cloudServerStates = [
-  "requested",
-  "creating",
-  "booting",
-  "ready",
-  "draining",
-  "deleting",
-  "deleted",
-  "failed",
-] as const;
+export { cloudServerStates };
 export type CloudServerState = (typeof cloudServerStates)[number];
 
-/**
- * «Живые» состояния облачного сервера — считаются в счёте мин/макс облачных
- * серверов цикла автомасштабирования и в множестве занятых воркеров
- * (`cloudWorkerIds`); `deleting`/`deleted`/`failed` — уже не живой (на
- * удалении, удалён или в сбое, в обоих случаях место не считаем).
- */
+/** Считаются в мин/макс автомасштабирования и в занятых воркерах (`cloudWorkerIds`). */
 export const LIVE_CLOUD_STATES: ReadonlyArray<CloudServerState> = [
   "requested",
   "creating",
@@ -170,26 +120,13 @@ export const LIVE_CLOUD_STATES: ReadonlyArray<CloudServerState> = [
 ];
 
 /**
- * Облачный GPU-сервер Selectel (план «Автомасштабирование»): заводит и
- * удаляет цикл автомасштабирования (`CloudScaler`) по настройкам облака
- * (`CloudSettings`, `@cg/rpc`). `workerId` — строка `workers`, с которой
- * связан сервер (`enrollCloudWorker` заводит обе одной операцией); `null` —
- * сервер только запрошен, строки `workers` для него ещё нет. `osServerId`/
- * `volumeId`/`floatingIpId` — id объектов в Selectel (сервер, диск,
- * плавающий IP), появляются по мере создания; `publicIp` — привязанный
- * плавающий IP. `imageId`/`flavorId` — образ и флейвор, с которыми создан
- * (снимок настроек на момент создания — последующая правка настроек не
- * трогает уже созданные серверы). `error` — причина `failed`. Отметки
- * времени по состояниям (`deleteRequestedAt` — запрошено удаление,
- * `drainingAt`/`readyAt`/`deletingAt`/`deletedAt` — вход в состояние,
- * `activeAt` — сервер стал ACTIVE у Selectel, переход в `booting`) — для
- * таймаутов (`activeTimeoutMinutes`/`enrollTimeoutMinutes`) и истории.
- * `consoleReadAt`/`consoleDoneAt` (Task 2 плана «Окна Steam при запуске»):
- * сетевая проба (`netProbe`, `userData.ts`) печатает строки `cg-net …` в
- * консоль уже после того, как агент подключился и сервер стал `ready` —
- * `CloudScaler` дочитывает консоль и после этого состояния, не чаще раза в
- * 30 с и не дольше 10 мин от `readyAt`, пока не увидит финальную строку
- * `cg-net done` (`consoleDoneAt` — когда увидел, дальше не читает).
+ * Облачный GPU-сервер Selectel, ведёт `CloudScaler`. `workerId = null` — сервер
+ * только запрошен, строки `workers` ещё нет. `osServerId`/`volumeId`/`floatingIpId`
+ * появляются по мере создания. `imageId`/`flavorId` — снимок настроек: их правка
+ * не трогает созданные серверы. Отметки `*At` — для таймаутов и истории.
+ * `consoleReadAt`/`consoleDoneAt`: проба сети печатает `cg-net …` уже после
+ * `ready`, поэтому консоль дочитывается (≤ раз в 30 с, ≤ 10 мин от `readyAt`)
+ * до строки `cg-net done`.
  */
 export const cloudServers = pgTable("cloud_servers", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -217,16 +154,13 @@ export const cloudServers = pgTable("cloud_servers", {
 });
 
 /**
- * Игровая сессия. `id` — uuid, генерируется приложением. Частичные уникальные
- * индексы гарантируют: одна активная сессия на пользователя, один удерживаемый
- * слот на воркере (`slot_released_at is null` — слот ещё не выпущен, см.
- * `slotReleasedAt`; не то же самое, что активное состояние строки, — контейнер
- * может работать и после того, как сессия стала `ended`/`failed`). Триггеры на
- * `session_changed_notify` (ручные миграции) шлют `pg_notify('session_changed',
- * NEW.id)` при INSERT и при UPDATE, который меняет
- * state/state_since/stream_url/fail_reason/stop_requested_at/worker_id/
- * slot/ended_at/stage; heartbeat'ы (client_seen_at, last_input_at, agent_seen_at)
- * и slot_released_at — нет (выпуск слота сайту не виден).
+ * Игровая сессия; `id` — uuid от приложения. Частичные уникальные индексы: одна
+ * активная сессия на пользователя и один удерживаемый слот на воркере (по
+ * `slot_released_at is null`, а не по состоянию: контейнер может жить после
+ * `ended`/`failed`). Триггер из ручной миграции шлёт `pg_notify('session_changed',
+ * id)` на INSERT и UPDATE state/state_since/stream_url/fail_reason/
+ * stop_requested_at/worker_id/slot/ended_at/stage; heartbeat'ы и
+ * slot_released_at — нет.
  */
 export const sessions = pgTable(
   "sessions",
@@ -241,19 +175,14 @@ export const sessions = pgTable(
     state: text("state", { enum: sessionStates }).notNull().default("queued"),
     workerId: text("worker_id").references(() => workers.id),
     slot: integer("slot"),
-    // Активная задача установки игры в `installing` (Task 5); id не очищается
-    // после установки — последняя задача сессии остаётся для истории.
+    // Не очищается после установки — последняя задача остаётся для истории.
     installJobId: text("install_job_id").references(() => installJobs.id),
-    // Резерв места под установку (спека 2026-12-02 «Скачивание на свободный
-    // сервер»): слот `reservedSlot` сервера `reservedWorkerId`, где для сессии
-    // качается игра; после установки сессия запускается на нём, другим
-    // сессиям планировщик его не отдаёт. Действует, пока сессия `queued`/
-    // `installing` (`activeReservation` в `cloud.ts`); концом сессии гаснет
-    // сам — колонки не чистятся, размещение на резерве их обнуляет.
+    // Слот, где для сессии качается игра; после установки она запускается на нём.
+    // Действует, пока сессия `queued`/`installing` (`activeReservation`): концом
+    // сессии гаснет сам, колонки обнуляет только размещение на резерве.
     reservedWorkerId: text("reserved_worker_id").references(() => workers.id),
     reservedSlot: integer("reserved_slot"),
-    // Этап запуска до появления игрового окна (экран загрузки, Task 2); null —
-    // агент о нём ещё не отчитался или сессия уже дальше stage'ей.
+    // null — агент ещё не отчитался или сессия уже дальше этапов запуска.
     stage: text("stage", { enum: sessionStages }),
     // Внутренний адрес Selkies в сети cg-sessions, напр. http://cg-session-<id>:8080.
     streamUrl: text("stream_url"),
@@ -265,65 +194,45 @@ export const sessions = pgTable(
     stateSince: timestamptz("state_since").notNull().defaultNow(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     endedAt: timestamptz("ended_at"),
-    // Контейнер на воркере остановлен и слот свободен: `null` — слот
-    // может быть занят, даже если `state` уже `ended`/`failed` (агент мог ещё
-    // не отчитаться о выгрузке контейнера). Выставляется `SessionRepo.releaseSlot`
-    // (отчёт `Stopped`/`Failed` владеющего воркера) и `releaseStaleSlots`
-    // (сверка при переподключении агента).
+    // `null` — слот может быть занят даже при `ended`/`failed`: агент ещё не
+    // отчитался о выгрузке контейнера. Пишут `SessionRepo.releaseSlot` (отчёт
+    // `Stopped`/`Failed`) и `releaseStaleSlots` (сверка при переподключении агента).
     slotReleasedAt: timestamptz("slot_released_at"),
-    // Приоритет очереди (спека §2) — снимок тарифа пользователя на момент
-    // постановки в очередь (тариф мог поменяться позже, сессия приоритет не
-    // пересчитывает). `queuePosition`/`queueTotal`/`queueEtaMinutes` —
-    // последний отчёт планировщика очереди (Task 6+); `null` — сессия не в
-    // очереди или оценка ещё не считалась.
+    // Снимок тарифа при постановке в очередь, позже не пересчитывается.
+    // `queuePosition`/`queueTotal`/`queueEtaMinutes`: `null` — не в очереди или
+    // оценка ещё не считалась.
     queuePriority: integer("queue_priority").notNull().default(0),
     queuePosition: integer("queue_position"),
     queueTotal: integer("queue_total"),
     queueEtaMinutes: integer("queue_eta_minutes"),
-    // Облачный сервер поднимается прямо сейчас (план «Автомасштабирование», задача 10
-    // «Запускаем для вас сервер»): самый ранний `createdAt` строки `cloud_servers` в
-    // `requested`/`creating`/`booting`, если такая есть, облако включено и сессия ждёт
-    // Steam-игру (`QueueSnapshot.refreshQueue`); иначе `null`. Отдельно от `queueEtaMinutes` —
-    // своя строка на экране загрузки вместо обычной оценки очереди.
+    // Самый ранний `createdAt` поднимающегося облачного сервера, пока облако включено
+    // и сессия ждёт Steam-игру (пишет `QueueSnapshot.refreshQueue`); на экране
+    // загрузки — своя строка вместо оценки очереди.
     queueCloudSince: timestamptz("queue_cloud_since"),
-    // Минимальное окно предупреждения перед остановкой по лимиту тарифа (спека §4):
-    // оркестратор ставит `now + max(остаток, 2 мин)`, когда впервые видит остаток
-    // меньше 2 минут, и не останавливает сессию раньше этого момента, даже если
-    // остаток разом ушёл в ноль (истекла выдача тарифа, админ урезал лимит).
-    // Сбрасывается в `null`, когда остаток снова не меньше 2 минут (пополнение).
+    // Окно предупреждения перед остановкой по лимиту: при первом остатке < 2 мин
+    // ставится `now + max(остаток, 2 мин)`, раньше сессия не останавливается, даже
+    // если остаток разом ушёл в ноль. `null`, когда остаток снова ≥ 2 мин.
     limitGraceUntil: timestamptz("limit_grace_until"),
-    // Ссылка на сессию (спека «Ссылка на сессию» §1–2): токен владельца для
-    // защищённого режима Selkies, создаёт api при `session.start`; `null` —
-    // сессии до выкладки (без защищённого режима и кнопки «Поделиться»).
+    // Токен владельца для защищённого режима Selkies; `null` — старые сессии без
+    // защищённого режима и «Поделиться».
     streamToken: text("stream_token"),
-    // Код действующей ссылки `/w/<код>`; `null` — ссылки нет (не создана или
-    // отозвана `share.revoke`).
+    // Код ссылки `/w/<код>`; `null` — ссылки нет.
     shareCode: text("share_code").unique(),
-    // Растёт при любой смене таблицы доступа Selkies (ссылка, гость вошёл/
-    // выгнан, права); слушает оркестратор (`session_access_changed`).
+    // Растёт при любой смене таблицы доступа Selkies; оркестратор слушает
+    // `session_access_changed`.
     accessVersion: integer("access_version").notNull().default(0),
-    // Какую версию `accessVersion` подтвердил агент (`StreamAccessApplied`);
-    // `null` — неизвестно, таблицу нужно отправить.
+    // Подтверждённая агентом версия; `null` — неизвестно, таблицу нужно отправить.
     accessAppliedVersion: integer("access_applied_version"),
-    // Стрим сессии реально в защищённом режиме Selkies — пишет оркестратор по
-    // отчёту агента (`StreamReady.protected`), не api. Решает `canShare` и
-    // правило прокси «Bearer владельцу или как раньше».
+    // Пишет оркестратор по отчёту агента, не api; решает `canShare` и прокси.
     streamProtected: boolean("stream_protected").notNull().default(false),
-    // Окно клиента Steam в контейнере сессии (план «Окна Steam при запуске»,
-    // `SessionRepo.setSteamDialog`): `steamDialogTitle` — текущее окно,
-    // `null` — его сейчас нет; `steamDialogSince` — когда текущее окно
-    // появилось (`null` вместе с `steamDialogTitle`); `steamDialogLast` —
-    // заголовок последнего увиденного за этот запуск окна, не очищается,
-    // когда окно пропадает (поднимает таймаут запуска и подписывает лог
-    // таймаута, даже если агент успел отчитаться об уходе окна последним).
+    // Окно клиента Steam: `Title`/`Since` — текущее (`null` — нет). `Last` не
+    // очищается при уходе окна: он поднимает таймаут запуска до потолка и
+    // подписывает лог таймаута, даже если агент последним отчитался об уходе окна.
     steamDialogTitle: text("steam_dialog_title"),
     steamDialogSince: timestamptz("steam_dialog_since"),
     steamDialogLast: text("steam_dialog_last"),
-    // Контейнер сессии несёт образную метку общей клавиатуры (задача 1
-    // «общая клавиатура», `StreamReady.sharedKeyboard`) — пишет оркестратор
-    // по отчёту агента, не api; `false` по умолчанию и у сессий до выкладки
-    // этой задачи (старый образ без метки, клавиатуру держит только
-    // `mkControl`).
+    // Пишет оркестратор по метке образа, не api; `false` у старых образов —
+    // клавиатуру держит только `mkControl`.
     streamSharedKeyboard: boolean("stream_shared_keyboard")
       .notNull()
       .default(false),
@@ -335,15 +244,12 @@ export const sessions = pgTable(
     uniqueIndex("sessions_held_worker_slot_idx")
       .on(t.workerId, t.slot)
       .where(sql`${t.slotReleasedAt} is null`),
-    // Один активный резерв на слот сервера; условие — то же, что
-    // `activeReservation` (`cloud.ts`).
+    // Условие обязано совпадать с `activeReservation` (`cloud.ts`).
     uniqueIndex("sessions_reserved_worker_slot_idx")
       .on(t.reservedWorkerId, t.reservedSlot)
       .where(
         sql`${t.reservedWorkerId} is not null and ${t.state} in ('queued', 'installing')`,
       ),
-    // Порядок очереди: сначала приоритет тарифа (выше — раньше), затем
-    // время постановки (планировщик очереди, Task 6+).
     index("sessions_queue_idx").on(
       t.state,
       t.queuePriority.desc(),
@@ -353,21 +259,13 @@ export const sessions = pgTable(
 );
 
 /**
- * Гость, вошедший по ссылке на сессию (спека «Ссылка на сессию» §2, §4).
- * `id` — uuid из cookie `cg_guest`. `secretHash` — sha256 секрета из той же
- * cookie (секрет сам в базе не хранится). `streamToken` — токен Selkies
- * этого гостя (роль `viewer`), выдаётся при входе. `slot` — его место 2–4
- * или `null` (только смотрит); частичный уникальный индекс не считает
- * выгнанных (`kickedAt`), так что их место можно отдать следующему. `mkControl`
- * — у него клавиатура и мышь; не больше одного не выгнанного гостя на
- * сессию (частичный уникальный индекс). `kbControl` — доступ к клавиатуре
- * без мыши (задача 1 «общая клавиатура»): в отличие от `mkControl`, его
- * может держать сразу несколько не выгнанных гостей одновременно, своего
- * уникального индекса нет. `mkControl` подразумевает клавиатуру и без этого
- * флага (таблица доступа Selkies, `StreamAccess.accessTable`). `joinedAt` — вход по ссылке,
- * `lastSeenAt` — heartbeat (`share.guestHeartbeat`, раз в 5 с; `null` —
- * ещё не было), `kickedAt` — владелец отключил (`null` — не выгнан).
- * Удаление сессии удаляет её гостей (`onDelete: "cascade"`).
+ * Гость по ссылке на сессию. `id` — uuid из cookie `cg_guest`, `secretHash` —
+ * sha256 секрета оттуда же. `slot` 2–4 или `null` (только смотрит); индексы не
+ * считают выгнанных, их место можно отдать. `mkControl` (клавиатура и мышь) —
+ * не больше одного на сессию; `kbControl` (только клавиатура) — у скольких
+ * угодно. `mkControl` подразумевает клавиатуру и без `kbControl`. `streamToken` —
+ * токен Selkies гостя (роль `viewer`). `lastSeenAt` — heartbeat
+ * (`share.guestHeartbeat`, раз в 5 с), `null` — ещё не было.
  */
 export const sessionGuests = pgTable(
   "session_guests",
@@ -402,13 +300,9 @@ export const sessionGuests = pgTable(
 );
 
 /**
- * Отметка начала каждого этапа запуска сессии (`sessions.stage`,
- * `SessionRepo.setStage`) — для статистики «сколько обычно занимает этап» на
- * экране загрузки (Task 4). Одна отметка на сессию и этап (PK); пишется
- * оркестратором в той же транзакции, что и переход `stage`, и только когда
- * тот реально сменился (`forwardOnly` + `returning` в `setStage`). `at` —
- * момент оркестратора на момент отчёта (`DateTime.nowAsDate`), а не время
- * вставки строки.
+ * Начало этапа запуска — для статистики длительности этапов на экране загрузки.
+ * Пишется в одной транзакции с переходом `stage` и только при реальной смене.
+ * `at` — время оркестратора на момент отчёта, а не вставки строки.
  */
 export const sessionStageMarks = pgTable(
   "session_stage_marks",
@@ -427,9 +321,8 @@ export const sessionStageMarks = pgTable(
 
 /**
  * Отрезок игрового времени для биллинга. `endedAt` при открытии равен
- * `startedAt` и продлевается heartbeat'ом; `billable` — отрезок считается
- * игровым временем (не ожиданием/запуском/простоем без возврата). Не более
- * одного открытого (`open = true`) отрезка на сессию — частичный уникальный индекс.
+ * `startedAt` и продлевается heartbeat'ом; `billable = false` — ожидание, запуск
+ * или простой. Не более одного открытого отрезка на сессию.
  */
 export const playSegments = pgTable(
   "play_segments",
@@ -453,13 +346,11 @@ export const playSegments = pgTable(
     uniqueIndex("play_segments_open_session_idx")
       .on(t.sessionId)
       .where(sql`${t.open} = true`),
-    // Когда игрок играл в последний раз (`SessionView.previousPlayedAt`, перечитывается
-    // каждым `session.watch`) — без полного прохода по отрезкам всех игроков.
+    // Индекс для `previousPlayedAt`, который перечитывается каждым `session.watch`.
     index("play_segments_user_ended_idx").on(t.userId, t.endedAt),
   ],
 );
 
-/** Настройки приложения в виде JSON по ключу (сейчас — только `"session"`). */
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
   value: jsonb("value").notNull(),
@@ -469,11 +360,7 @@ export const settings = pgTable("settings", {
     .$onUpdate(() => new Date()),
 });
 
-/**
- * Настройки стрима каждого пользователя (качество, битрейт, разрешение, отладка,
- * «меню уже открывали» — `StreamSettings` в `@cg/rpc`, спека §4): следующая игра на
- * любом устройстве открывается с ними. Отдельная таблица, не колонки `user`.
- */
+/** `StreamSettings` пользователя, общие для всех его устройств. */
 export const userStreamSettings = pgTable("user_stream_settings", {
   userId: text("user_id")
     .primaryKey()
@@ -485,22 +372,14 @@ export const userStreamSettings = pgTable("user_stream_settings", {
     .$onUpdate(() => new Date()),
 });
 
-/** Чем закончилась игра (спека §4.2); `null` — сессия ещё не закончилась. */
-export const gameEnds = [
-  "quit",
-  "crash",
-  "error",
-  "stopped",
-  "unknown",
-] as const;
+/** `null` в `game_end` — сессия ещё не закончилась. */
+export { gameEnds };
 export type GameEnd = (typeof gameEnds)[number];
 
 /**
- * Замеры сессии (спека §1.3, §4): одна строка на сессию, пишет оркестратор по
- * отчёту агента `SessionMetrics` (upsert). `appId`/`workerId`/`gpuName`/
- * `workerClassId`/`slots` — снимок на момент сессии (копии для выборок и для
- * истории, если воркер/класс/игра поменяются позже). `null` в пиковых
- * ресурсах — замер не удался.
+ * Замеры сессии, upsert оркестратора по `SessionMetrics`. `appId`/`workerId`/
+ * `gpuName`/`workerClassId`/`slots` — копии на момент сессии, без FK: переживают
+ * смену воркера, класса, игры. `null` в пиках — замер не удался.
  */
 export const sessionMetrics = pgTable("session_metrics", {
   sessionId: text("session_id")

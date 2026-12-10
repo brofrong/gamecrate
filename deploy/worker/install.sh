@@ -1,50 +1,11 @@
 #!/usr/bin/env bash
-# Установка игрового сервера одной командой (спека 2026-11-09 §3 «Добавление сервера»). Команду
-# с одноразовым кодом показывает админка («Серверы» → «Добавить сервер»):
-#
 #   curl -fsSL https://<домен>/agent/install.sh | sudo bash -s -- <код> [--public-ip <ip>] \
 #     [--data-dir <путь>] [--sessions-subnet <a.b.c.0/24>] [--dry-run]
-#
-# Скрипт отдаёт оркестратор главного (`GET /agent/install.sh`), подставляя вместо заглушек ниже
-# свой публичный адрес (ORCHESTRATOR_PUBLIC_URL), версию релиза (CG_VERSION) и версии драйвера
-# NVIDIA, для которых в релизе есть образ сессии (CG_DRIVERS, images/session/drivers.txt).
-# Копия из репозитория с заглушками не запускается — скачивать с главного.
-#
-# Шаги (при любой ошибке — выход с кодом 1 и сообщением, что не так):
-# 1. Проверки, ничего не меняя и не тратя код: root, `docker` и `docker compose`, `nvidia-smi`,
-#    NVIDIA runtime в `docker info` (NVIDIA Container Toolkit), `nvidia-drm modeset=1`, драйвер
-#    из списка релиза, `libnvidia-allocator.so.<драйвер>` (Debian — …/nvidia/current/, Ubuntu —
-#    /usr/lib/x86_64-linux-gnu/), группа сокета Docker (DOCKER_GID), публичный IP
-#    (`curl https://api.ipify.org` или `--public-ip`), сеть cg-sessions (если уже есть — с той же
-#    подсетью и ip-range, иначе отказ с инструкцией). SLOTS = число GPU.
-# 2. `POST /agent/enroll` — код меняется на постоянный токен сервера; `docker login` реестра
-#    выданными учётными данными (только чтение; пароль — через stdin); наличие образов релиза в
-#    реестре (`docker manifest inspect`); `docker pull` образа сессии (агент создаёт контейнеры
-#    сессий из локального образа).
-# 3. Каталоги (владелец uid 1000): CG_DATA_DIR (по умолчанию /srv/cloud-gaming: library,
-#    install-scratch, games — одна ФС, перенос игр `rename`), SCRATCH_DIR
-#    /srv/cloud-gaming-scratch, STEAM_CLIENT_PARENT /srv/cloud-gaming-steam; сеть cg-sessions с
-#    фиксированной подсетью (по умолчанию 172.31.240.0/24, `--sessions-subnet`): контейнерам
-#    сессий Docker раздаёт адреса из ip-range .128/25, cg-agent закреплён на .2 вне его;
-#    /opt/cloud-gaming/.env (права 600, root) и compose.yaml, session-isolation.sh,
-#    build-steam-client.sh — с главного.
-# 4. `session-isolation.sh apply-local --agent-ip <адрес агента>` — до старта агента, вместе с
-#    сохранением правил на перезагрузку (не вышло — уже запущенный агент прежней установки
-#    останавливается, выход 1); затем `docker compose pull && up -d` (только cg-agent).
-# 5. Шаблон клиента Steam (`build-steam-client.sh`), если его ещё нет: ~2,5 ГБ, 10–30 минут.
-#    Пока шаблона нет, сервер сессий не берёт; ошибка сборки установку не отменяет.
-# 6. До ~60 с ждёт в логе cg-agent «Connected to orchestrator» (первый принятый оркестратором
-#    отчёт). Есть — «Сервер <id> подключён. Откройте UDP <порты> в файрволе провайдера», нет —
-#    предупреждение и как смотреть лог.
-#
-# `--dry-run` выполняет проверки шага 1 и печатает план; код не тратится, ничего не меняется.
-# Повторный запуск с новым кодом (админка «Перевыпустить код») переустанавливает сервер: старый
-# токен перестаёт действовать, .env перезаписывается.
-#
-# Для тестов (deploy/test/installScript.test.ts): CG_SYSFS — вместо /sys, CG_INSTALL_ROOT —
-# корень, к которому приписываются /opt, /srv, /usr/lib и /var/run (в .env пишутся пути без
-# него), CG_CONNECT_TIMEOUT — сколько секунд ждать подключения агента (60); docker, nvidia-smi,
-# curl, stat, chown, id подменяются через PATH.
+# Оркестратор отдаёт скрипт, подставив заглушки ниже; копия из репозитория не запускается.
+# Все проверки — до обмена кода: код одноразовый, неудачная проверка не должна его тратить.
+# Повторный запуск с новым кодом переустанавливает сервер: старый токен перестаёт действовать.
+# Для тестов: CG_SYSFS вместо /sys, CG_INSTALL_ROOT — префикс к /opt, /srv, /usr/lib, /var/run
+# (в .env пишутся пути без него), CG_CONNECT_TIMEOUT; docker и прочие утилиты подменяются через PATH.
 set -euo pipefail
 
 ORCHESTRATOR_PUBLIC_URL="__ORCHESTRATOR_PUBLIC_URL__"
@@ -52,9 +13,9 @@ CG_VERSION="__CG_VERSION__"
 CG_DRIVERS="__CG_DRIVERS__"
 CG_REGISTRY="registry.imtechnologies.ru/gamecrate/imt-cloud-gaming"
 
-# Всё ниже — внутри main, вызов в последней строке: при `curl … | bash` bash читает скрипт из
-# stdin по кускам, и без этого оборванная загрузка выполнилась бы наполовину, а команда, читающая
-# stdin, съела бы остаток скрипта. Тело main не сдвинуто отступом — так читается как обычный скрипт.
+# Всё внутри main, вызов в последней строке: при `curl … | bash` скрипт читается из stdin
+# кусками — оборванная загрузка выполнилась бы наполовину, а команда, читающая stdin, съела бы
+# остаток скрипта.
 main() {
 
 SYSFS="${CG_SYSFS:-/sys}"
@@ -124,7 +85,7 @@ ORCHESTRATOR_PUBLIC_URL="${ORCHESTRATOR_PUBLIC_URL%/}"
 [[ "${code}" =~ ^[A-Za-z0-9_-]+$ ]] || fail "код подключения — только буквы и цифры, проверьте команду"
 [[ "${data_dir}" =~ ^/[^,:[:space:]]*$ ]] || fail "--data-dir: нужен абсолютный путь без пробелов, «,» и «:»"
 data_dir="${data_dir%/}"
-# Сеть cg-sessions — /24: ip-range контейнеров сессий — верхняя половина (.128/25), cg-agent — .2.
+# ip-range сессий — верхняя половина /24 (.128/25), cg-agent — .2 вне его.
 [[ "${sessions_subnet}" =~ ^([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})\.0/24$ ]] ||
   fail "--sessions-subnet: нужна подсеть вида a.b.c.0/24, например 172.31.240.0/24"
 sessions_ip_range="${BASH_REMATCH[1]}.128/25"
@@ -141,9 +102,7 @@ is_ipv4() {
   done
 }
 
-# ---------------------------------------------------------------------------------------------
-# 1. Проверки
-# ---------------------------------------------------------------------------------------------
+# 1. Проверки: ничего не меняют.
 if [ "${dry_run}" = 0 ] && [ "$(id -u)" != 0 ]; then
   fail "запускать от root: curl -fsSL ${ORCHESTRATOR_PUBLIC_URL}/agent/install.sh | sudo bash -s -- <код>"
 fi
@@ -198,8 +157,8 @@ if [ -z "${public_ip}" ]; then
 fi
 is_ipv4 "${public_ip}" || fail "публичный IP не похож на IPv4: ${public_ip}"
 is_ipv4 "${agent_ip}" || fail "--sessions-subnet: не похоже на IPv4-подсеть: ${sessions_subnet}"
-# Сеть cg-sessions уже есть (прошлая установка или чужая) — только с той же подсетью и ip-range:
-# адрес cg-agent и правила изоляции на них завязаны.
+# Существующая cg-sessions годится только с той же подсетью и ip-range: на них завязаны адрес
+# cg-agent и правила изоляции.
 network_exists=0
 if docker network inspect cg-sessions >/dev/null 2>&1; then
   network_exists=1
@@ -216,7 +175,7 @@ steam_parent=/srv/cloud-gaming-steam
 steam_client="${steam_parent}/client"
 last_port=$((UDP_PORT_BASE + slots - 1))
 if [ "${slots}" = 1 ]; then ports="${UDP_PORT_BASE}"; else ports="${UDP_PORT_BASE}-${last_port}"; fi
-# Каталоги хоста: владелец uid 1000 (агент и сессии), STEAM_CLIENT_DIR создаёт сборка шаблона.
+# STEAM_CLIENT_DIR не создаём: его создаёт сборка шаблона.
 dirs=("${data_dir}" "${data_dir}/library" "${data_dir}/library/steamapps"
   "${data_dir}/install-scratch" "${data_dir}/games" "${scratch_dir}" "${steam_parent}")
 
@@ -242,11 +201,9 @@ PLAN
   exit 0
 fi
 
-# ---------------------------------------------------------------------------------------------
-# 2. Обмен кода, реестр, образы
-# ---------------------------------------------------------------------------------------------
+# 2. Обмен кода, реестр, образы.
 echo "==> обмен кода подключения (${ORCHESTRATOR_PUBLIC_URL})"
-# Код — через stdin (не в аргументах curl); ответ с токеном — в переменную, не в файл и не на экран.
+# Код через stdin, не в аргументах curl; токен — только в переменную.
 response="$(printf '{"code":"%s"}' "${code}" |
   curl -sS --max-time 30 -X POST -H 'content-type: application/json' --data-binary @- \
     -w '\n%{http_code}' "${ORCHESTRATOR_PUBLIC_URL}/agent/enroll")" ||
@@ -259,8 +216,8 @@ case "${status}" in
 *) fail "главный сервер ответил ${status} на обмен кода" ;;
 esac
 
-# Строковое поле `"<ключ>":"<значение>"` ответа (JSON без пробелов, ключи уникальны и во вложенном
-# registry). Без jq: его на сервере может не быть. Значения с экранированием (\) не принимаются.
+# Без jq (на сервере его может не быть): ответ — JSON без пробелов с уникальными ключами,
+# значения с экранированием не принимаются.
 json_str() {
   local v
   v="$(printf '%s' "${body}" | sed -n "s/.*\"$1\":\"\\([^\"\\\\]*\\)\".*/\\1/p")"
@@ -295,22 +252,19 @@ for image in "${app_image}" "${session_image}"; do
   docker manifest inspect "${image}" >/dev/null 2>&1 ||
     fail "в реестре нет ${image} — релиз ${CG_VERSION} собран не для драйвера ${driver}? Код уже использован: создайте новый в админке после исправления"
 done
+# Агент создаёт контейнеры сессий только из локального образа — сам он его не скачивает.
 echo "==> docker pull ${session_image} (несколько ГБ)"
 docker pull "${session_image}" </dev/null || fail "не удалось скачать ${session_image}"
-# Свежий nvidia-container-toolkit (Ubuntu, драйвер 595) сам кладёт в контейнер
-# libnvidia-allocator.so.1 и ссылку gbm/nvidia-drm_gbm.so — наши bind-монтирования поверх них
-# валят хук toolkit («failed to create symlink: device or resource busy»). Тогда GBM_ALLOCATOR_PATH
-# пустой: агент и build-steam-client.sh не монтируют. Старый toolkit (Debian, 550) ссылку не
-# делает — нужны наши монтирования.
+# Свежий nvidia-container-toolkit сам кладёт libnvidia-allocator и gbm/nvidia-drm_gbm.so — наши
+# bind поверх них валят его хук («failed to create symlink: device or resource busy»). Тогда
+# GBM_ALLOCATOR_PATH пустой; старому toolkit (Debian, 550) наши монтирования нужны.
 if docker run --rm --runtime nvidia --gpus all --network none --entrypoint test "${session_image}" \
   -e /usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so </dev/null >/dev/null 2>&1; then
   echo "==> GBM-бэкенд NVIDIA подкладывает nvidia-container-toolkit — без своих монтирований"
   gbm=""
 fi
 
-# ---------------------------------------------------------------------------------------------
-# 3. Каталоги, сеть, .env и файлы с главного
-# ---------------------------------------------------------------------------------------------
+# 3. Каталоги, сеть, .env и файлы с главного.
 echo "==> каталоги (владелец uid 1000)"
 for d in "${dirs[@]}"; do
   mkdir -p "${ROOT}${d}"
@@ -369,14 +323,12 @@ download session-isolation.sh session-isolation.sh
 download build-steam-client.sh build-steam-client.sh
 chmod 755 "${ROOT}${OPT}/session-isolation.sh" "${ROOT}${OPT}/build-steam-client.sh"
 
-# ---------------------------------------------------------------------------------------------
-# 4. Агент и изоляция сессий
-# ---------------------------------------------------------------------------------------------
+# 4. Изоляция и агент.
 compose() {
   docker compose -f "${ROOT}${OPT}/compose.yaml" --env-file "${ROOT}${OPT}/.env" "$@"
 }
-# Изоляция — до старта агента: его адрес закреплён, и сессий без правил не будет ни секунды.
-# Не применилась или не сохранилась — останавливаем агент прежней установки, если он запущен.
+# Изоляция — до старта агента, чтобы сессий без правил не было ни секунды; при сбое
+# останавливаем и агент прежней установки.
 echo "==> изоляция контейнеров сессий"
 if ! bash "${ROOT}${OPT}/session-isolation.sh" apply-local --agent-ip "${agent_ip}" </dev/null; then
   compose stop </dev/null >/dev/null 2>&1 || true
@@ -387,9 +339,7 @@ echo "==> cg-agent ${CG_VERSION}"
 compose pull </dev/null
 compose up -d </dev/null
 
-# ---------------------------------------------------------------------------------------------
-# 5. Шаблон клиента Steam
-# ---------------------------------------------------------------------------------------------
+# 5. Шаблон клиента Steam: сбой сборки установку не отменяет.
 if [ -x "${ROOT}${steam_client}/ubuntu12_32/steam" ]; then
   echo "==> шаблон клиента Steam уже есть (${steam_client})"
 else
@@ -398,15 +348,10 @@ else
     echo "ПРЕДУПРЕЖДЕНИЕ: шаблон клиента Steam не собран — повторить: sudo ${OPT}/build-steam-client.sh" >&2
 fi
 
-# ---------------------------------------------------------------------------------------------
-# 6. Подключился ли агент
-# ---------------------------------------------------------------------------------------------
-# «Connected to orchestrator» агент пишет после первого отчёта, принятого оркестратором (снимок
-# загрузки раз в 5 с) — значит, токен принят и связь есть. Лог — сначала в переменную: с
-# `docker logs | grep -q` grep выходит на первом совпадении, docker logs получает SIGPIPE, и под
-# pipefail конвейер давал 141 — ложное «не подключился». Лог — только с последнего старта
-# контейнера (--since StartedAt): после сборки шаблона build-steam-client.sh перезапускает агент, и
-# «Connected» прошлого запуска не должен засчитаться за подключение нового.
+# 6. Подключился ли агент: «Connected to orchestrator» значит, что оркестратор принял токен.
+# Лог сначала в переменную: `docker logs | grep -q` под pipefail даёт 141 (SIGPIPE) — ложное «не
+# подключился». --since StartedAt: build-steam-client.sh перезапускает агент, и «Connected»
+# прошлого запуска не должен засчитаться.
 connected=0
 deadline=$((SECONDS + ${CG_CONNECT_TIMEOUT:-60}))
 while :; do

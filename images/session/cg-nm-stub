@@ -2,15 +2,9 @@
 # Заглушка org.freedesktop.NetworkManager на системной шине контейнера: «сеть есть» —
 # одно активное ethernet-устройство eth0, активное соединение, полная связность.
 #
-# Зачем: Steam (libnm из steam-runtime) перед входом ждёт от NetworkManager активное устройство.
-# Службы NetworkManager в контейнере нет, и каждый запуск Steam ждал таймаута ровно 20 с
-# («[ WaitingForNetwork ] Timed out waiting for network»). С этой заглушкой ожидание — 0 с
-# (замер: docs/superpowers/specs/2026-10-26-faster-session-start-design.md, «Ожидание сети»).
-# Одних State/Connectivity мало: без устройства Steam ждёт так же 20 с.
-#
-# Ничего не меняет в сети контейнера: только отвечает на вопросы. Сети правда нет — Steam
-# узнает об этом при входе, а не через таймаут. Запускает служба s6 cg-nm-stub от ubuntu; владеть
-# именем на шине разрешает /etc/dbus-1/system.d/cg-nm-stub.conf.
+# Зачем: Steam (libnm) перед входом ждёт от NetworkManager активное устройство; без службы — таймаут
+# 20 с («Timed out waiting for network»). Одних State/Connectivity мало: без устройства ждёт так же.
+# Сеть контейнера не меняет. Имя на шине разрешает /etc/dbus-1/system.d/cg-nm-stub.conf.
 import dbus
 import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop

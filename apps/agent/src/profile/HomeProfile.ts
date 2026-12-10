@@ -1,6 +1,5 @@
-// Профиль пользователя в доме контейнера (сессии, установщика — Task 4):
-// восстановление в созданный, ещё не запущенный контейнер и сохранение при
-// остановке. Состав профиля — whitelist скрипта образа `cg-profile-pack`.
+// Профиль восстанавливается в созданный, ещё не запущенный контейнер и
+// снимается при остановке. Состав — whitelist скрипта образа `cg-profile-pack`.
 import type { ProfileRef } from "@cg/rpc";
 import { Duration, Effect, Schema } from "effect";
 import { AgentConfig } from "../config";
@@ -13,48 +12,32 @@ import { ProfileStore } from "./ProfileStore";
 export const HOME_DIR = "/home/ubuntu";
 /** Куда `cg-profile-pack` пишет архив профиля в контейнере. */
 export const PACK_OUTPUT = "/tmp/cg-profile.tar";
-/** Имя записи в tar, который Docker отдаёт для `PACK_OUTPUT`. */
 const PACK_ENTRY = "cg-profile.tar";
 export const PROFILE_PACK = "/usr/local/bin/cg-profile-pack";
 export const STEAM_SHUTDOWN = "/usr/local/bin/cg-steam-shutdown";
-/**
- * Таймаут упаковки профиля и выгрузки архива из контейнера: большой дом
- * (`.config`, сохранения Proton) не укладывается в обычные 60 с запроса.
- */
+/** Большой дом (`.config`, сохранения Proton) не укладывается в обычные 60 с запроса. */
 export const PACK_TIMEOUT = Duration.minutes(10);
 
 /**
- * Предел упакованного профиля (`/tmp/cg-profile.tar`): sealProfile/openProfile
- * (`profile/codec.ts`) держат его в памяти при gzip/AES-256-GCM — измеренный
- * пик (throwaway-скрипт, 1 ГиБ несжимаемого tar, 2026-12-09) ≈3.0 ГиБ при
- * сохранении и ≈4.0–4.7 ГиБ при восстановлении, поэтому `mem_limit` агента в
- * `deploy/compose.worker.yaml` — 6g. Больше — архив не загружается: сохранение
- * не удалось (контейнер остаётся, `profile-unsaved`), импорт старого тома —
- * сбой запуска.
+ * `sealProfile`/`openProfile` держат архив в памяти: на 1 ГиБ несжимаемого tar пик
+ * ≈3.0 ГиБ при сохранении и ≈4.0–4.7 ГиБ при восстановлении, отсюда `mem_limit: 6g`
+ * агента в `deploy/compose.worker.yaml`. Больше предела архив не выгружается:
+ * сохранение не удаётся (контейнер остаётся, `profile-unsaved`), импорт старого тома — сбой запуска.
  */
 export const PROFILE_MAX_BYTES = 1024 * 1024 * 1024;
 
 const MiB = (bytes: number) => (bytes / (1024 * 1024)).toFixed(0);
 
-/** Строка `cg-profile-pack --top` (`<MiB>\t<путь>`) → `<MiB> MiB <путь>`. */
+/** Строка `cg-profile-pack --top`: `<MiB>\t<путь>`. */
 const formatTopLine = (line: string) => {
   const [mib, path] = line.split("\t");
   return `${mib} MiB ${path}`;
 };
 
-/**
- * До 5 крупнейших каталогов из stdout `cg-profile-pack --top` (пусто — нет
- * строк) для сообщения об ошибке размера: `<MiB> MiB <путь>, ...`.
- */
 const formatTop = (stdout: string) =>
   stdout.split("\n").filter(Boolean).map(formatTopLine).join(", ");
 
-/**
- * Размер `PACK_OUTPUT` в `container` (и в остановленном) до его выгрузки; больше
- * `PROFILE_MAX_BYTES` — `ProfileError` шага `size` с размером в сообщении и (если
- * `cg-profile-pack --top` в том же контейнере ответил) списком крупнейших
- * каталогов через `; largest: `; сбой `--top` базовое сообщение не меняет.
- */
+/** Размер проверяется до выгрузки архива; работает и на остановленном контейнере. */
 const checkPackedSize = (container: string) =>
   Effect.gen(function* () {
     const docker = yield* DockerClient;
@@ -75,13 +58,12 @@ const checkPackedSize = (container: string) =>
     });
   });
 
-/** Старый (MVP-2) том дома: только читается, один раз — для импорта профиля. */
+/** Старый том дома: только читается, один раз — для импорта профиля. */
 export const legacyVolume = (userId: string) => `cg-home-${userId}`;
 
 /**
- * Профиль не восстановлен/не сохранён. `stage` — шаг: `get`, `import`, `restore`
- * (восстановление); `pack`, `export`, `upload`, `commit` (сохранение); `size` —
- * архив больше `PROFILE_MAX_BYTES` (и при импорте, и при сохранении).
+ * `stage`: `get`, `import`, `restore` (восстановление); `pack`, `export`, `upload`,
+ * `commit` (сохранение); `size` — архив больше `PROFILE_MAX_BYTES` (оба случая).
  */
 export class ProfileError extends Schema.TaggedError<ProfileError>()(
   "ProfileError",
@@ -96,7 +78,6 @@ const failed =
   (error: { readonly message: string }): ProfileError =>
     new ProfileError({ stage, message: error.message });
 
-/** Архив профиля из `GET /archive` не тот (`ProfileCorrupt`) — как ошибка Docker. */
 const unpack = (tar: Uint8Array) =>
   extractSingleFile(tar, PACK_ENTRY).pipe(
     Effect.mapError(
@@ -105,15 +86,10 @@ const unpack = (tar: Uint8Array) =>
     ),
   );
 
-/** Откуда взят дом: объект профиля, старый том или пустой (первый вход по QR). */
+/** `empty` — первый вход по QR. */
 export type RestoredFrom = "profile" | "legacy" | "empty";
 
-/**
- * Tar профиля из старого тома `cg-home-<userId>`: помощник образа сессии с этим
- * томом read-only в `/home/ubuntu` запускает `cg-profile-pack` (uid 1000, без
- * GPU и сети), архив забирается после его выхода (больше `PROFILE_MAX_BYTES` —
- * `ProfileError` шага `size`, не загружается). Том не изменяется.
- */
+/** Том монтируется read-only и не изменяется. */
 export const importLegacy = (options: {
   readonly userId: string;
   readonly helperName: string;
@@ -146,11 +122,7 @@ export const importLegacy = (options: {
     ).pipe(Effect.flatMap(unpack));
   });
 
-/**
- * Кладёт профиль в созданный (не запущенный) `container`: объект
- * `profile.objectKey`; профиля нет, но есть старый том — импорт из него; иначе
- * ничего (пустой дом). Помощник импорта — `<container>-import`.
- */
+/** Контейнер создан, но не запущен. Профиля нет — импорт из старого тома, если он есть. */
 export const restoreProfile = (options: {
   readonly container: string;
   readonly userId: string;
@@ -192,41 +164,26 @@ export const restoreProfile = (options: {
   });
 
 /**
- * Снимает профиль с запущенного `container` и фиксирует новую версию: Steam
- * закрывается штатно (`cg-steam-shutdown`; не вышло — только предупреждение;
- * `shutdownSteam: false` — шага нет), `cg-profile-pack` → размер (не больше `PROFILE_MAX_BYTES`) → архив →
- * шифрование и загрузка → `agent.profileCommit` от
- * `baseVersion`. Отклонён (база устарела) — загруженный объект удаляется, и это
- * тоже `ProfileError` (шаг `commit`): прогресс сессии не сохранён, её контейнер
- * нужно оставить, как при любом другом сбое (`profile-unsaved`).
+ * Steam закрывается штатно до упаковки; сбой закрытия — только предупреждение.
+ * Отклонённый коммит (база устарела) — тоже `ProfileError`: прогресс не сохранён,
+ * и контейнер сессии нужно оставить, как при любом сбое (`profile-unsaved`).
  */
 export const saveProfile = (options: {
   readonly container: string;
   readonly userId: string;
   readonly baseVersion: number | null;
-  /** Вход в Steam §4 был вписан в этот запуск (Task 3, `seedSteamLogin`). */
+  /** Вход в Steam вписан в этот запуск (`seedSteamLogin`). */
   readonly steamLoginSeeded: boolean;
   /**
-   * Метка посеянного входа (`SteamLoginSeed.putAt` команды) — в коммит как
-   * `steamLoginPutAt`, чтобы оркестратор снял именно этот вход; нет — посева
-   * не было или вход пришёл без метки, поле в коммит не попадает.
+   * `SteamLoginSeed.putAt`: по нему оркестратор снимает именно этот вход.
+   * Нет — посева не было или вход пришёл без метки.
    */
   readonly steamLoginPutAt?: string;
-  /**
-   * Момент сброса входа Steam админом (`steamLoginResetAt` команды), если
-   * агент стёр вход в этом запуске (`clearSteamLogin`, admin-part3 Task 2);
-   * нет — стирания не было, поле в коммит не попадает.
-   */
+  /** Есть, только если агент стёр вход в этом запуске (`clearSteamLogin`) по сбросу админом. */
   readonly steamLoginResetAt?: string;
-  /**
-   * Шаг между закрытием Steam и упаковкой профиля (сессия: снять обёртку
-   * `cg-game-exit` с параметров запуска игры); его сбои он обрабатывает сам.
-   */
+  /** Между закрытием Steam и упаковкой (снять обёртку `cg-game-exit`); сбои обрабатывает сам. */
   readonly beforePack?: Effect.Effect<void, never, DockerClient>;
-  /**
-   * Закрыть Steam перед упаковкой (по умолчанию `true`); `false` — сессия
-   * своей игры, Steam в ней не запускался, `cg-steam-shutdown` не вызывается.
-   */
+  /** `false` — сессия своей игры: Steam в ней не запускался. */
   readonly shutdownSteam?: boolean;
 }): Effect.Effect<
   void,

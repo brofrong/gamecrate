@@ -1,41 +1,12 @@
 #!/usr/bin/env bash
-# Сборка пакета своей игры (games/<slug>) на воркере (по умолчанию brofrong).
-#
+# Сборка пакета своей игры games/<slug> в <GAMES_DIR>/<slug>/<version>/ на воркере.
 #   ./deploy/add-game.sh <slug> [--host <ssh-хост>] [--input <name>=<путь>]... [--rebuild]
-#
-# Результат — пакет <GAMES_DIR>/<slug>/<version>/ на хосте (GAMES_DIR = <CG_DATA_DIR>/games, как
-# у cg-agent в compose.worker.yaml/compose.stand.yaml): исполняемый run и бинарник игры (поля version и binary из
-# games/<slug>/game.json). Агент видит пакет после деплоя, игрокам игру открывает админка.
-#
-# 1. game.json: version, binary, inputs. Каждый inputs[].name — обязательный --input.
-# 2. Из серверного ~/cloud-gaming/.env читаются только CG_DATA_DIR и SESSION_IMAGE (несекретные).
-# 3. Пакет этой версии уже есть — выход (пересобрать: --rebuild).
-# 4. Свой каталог запуска на хосте ~/cg-games-src/<slug>.XXXXXX (mktemp): src/ — rsync
-#    games/<slug>/, build.sh, build.log, build.rc. У параллельных запусков общих файлов нет, сама
-#    сборка одной игры — по замку ~/cg-games-src/<slug>.lock.
-# 5. Сборка на хосте стартует отдельным процессом (setsid nohup) до передачи входных файлов: она
-#    создаёт временный каталог входных файлов (mktemp -d, на brofrong /tmp — tmpfs), и её ловушка
-#    удаляет его на любом выходе — в том числе если мак пропал посреди передачи (входные файлы не
-#    пришли за час — выход). Входные файлы (для SoH — ROM) идут 8 частями параллельно с докачкой и
-#    сверкой SHA-256. Мак показывает лог и переподключается после обрыва; Ctrl-C на маке
-#    останавливает сборку.
-# 6. Сборщик cg-game-builder-<slug>:<version> из builder.Dockerfile (FROM SESSION_IMAGE).
-# 7. docker run сборщика: /game — исходники (ro), /input — входные файлы (ro), /out — пустой
-#    <slug>/.build-<version> (rw); команда /game/build.sh /input /out. Потом входные файлы
-#    удаляются.
-# 8. Библиотеки, которых нет в образе сессии (ldd в SESSION_IMAGE), — из сборщика в lib/, не
-#    больше 5 проходов.
-# 9-10. В пакете есть run и бинарник, нет ROM (*.z64, *.n64, *.v64) и копий входных файлов (тот же
-#    размер и SHA-256 под любым именем).
-# 11. .build-<version> -> <version> (--rebuild: если на старой версии за время сборки началась
-#    сессия — ошибка, старая версия остаётся).
-# 12. Старые версии удаляются: остаются новая и предыдущая (по mtime). Версия, на которой идёт
-#     сессия (метка cg.own-game), не удаляется и не пересобирается.
-#
-# Файлов Nintendo (ROM, .o2r) нет в репозитории, в образе сборщика и в git (games/README.md):
-# ROM на хосте только во временном каталоге и в /input сборщика (bind, не слой образа).
-# Ничего, кроме своих каталогов (~/cg-games-src, <GAMES_DIR>) и образа сборщика, на хосте не
-# меняет; sudo не нужен.
+# Файлов Nintendo (ROM, .o2r) не должно быть ни в git, ни в слоях образа, ни в пакете: ROM на
+# хосте живёт только во временном каталоге и в /input сборщика (bind) и удаляется на любом выходе.
+# Сборка на хосте стартует (setsid nohup) до передачи входных файлов: каталог входа создаёт и
+# удаляет её ловушка — даже если мак пропал посреди передачи.
+# Умолчания (хост brofrong, ~/cloud-gaming/.env — из него только CG_DATA_DIR и SESSION_IMAGE) —
+# от старого стенда. На хосте меняет только свои каталоги и образ сборщика; sudo не нужен.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,7 +21,7 @@ usage() {
 
 slug=""
 rebuild=""
-# Входные файлы: имена и пути — параллельные массивы (bash 3.2 на маке, без declare -A).
+# Параллельные массивы: на маке bash 3.2, без declare -A.
 input_names=()
 input_paths=()
 while [ "$#" -gt 0 ]; do
@@ -84,7 +55,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "${slug}" ] || usage
 
-# Те же правила, что OwnGameSlug/OwnGameVersion в @cg/rpc: значения идут в пути и bind.
+# Как OwnGameSlug/OwnGameVersion в @cg/rpc: значения идут в пути и bind.
 if ! [[ "${slug}" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]]; then
   echo "ОШИБКА: slug — строчные буквы, цифры и «-», до 32 символов: '${slug}'" >&2
   exit 1
@@ -117,7 +88,6 @@ if [ -z "${binary}" ] || [[ "${binary}" == */* ]]; then
 fi
 echo "    версия ${version}, бинарник ${binary}"
 
-# has_input <name> — передан ли --input с этим именем.
 has_input() {
   local n
   for n in ${input_names[@]+"${input_names[@]}"}; do
@@ -159,8 +129,7 @@ for i in ${input_names[@]+"${!input_names[@]}"}; do
 done
 
 echo "==> ${REMOTE_HOST}: CG_DATA_DIR и SESSION_IMAGE из ~/${REMOTE_DIR}/.env"
-# Только эти два несекретных значения, остальные строки .env не читаются и не выводятся (как
-# каталоги в deploy-stand.sh). Нет .env или ключа — умолчания стенда (compose.stand.yaml).
+# Из .env — только два несекретных значения, остальное не читается и не выводится.
 remote_env="$(ssh "${REMOTE_HOST}" bash -s -- "${REMOTE_DIR}" <<'REMOTE'
 set -euo pipefail
 envval() { local v=""; [ -f ~/"$1"/.env ] && v="$(sed -n "s/^$2=//p" ~/"$1"/.env | tail -n 1)"; printf '%s\n' "${v:-$3}"; }
@@ -178,8 +147,7 @@ if [ -z "${rebuild}" ] &&
   exit 0
 fi
 
-# Размер и SHA-256 каждого входного файла: сверка после передачи и поиск копий входа в пакете
-# (ROM без расширения, /input/rom, расширением не поймать).
+# По размеру и SHA-256 ищутся копии входа в пакете: ROM без расширения расширением не поймать.
 input_specs=()
 for i in ${input_names[@]+"${!input_names[@]}"}; do
   input_specs+=("$(wc -c <"${input_paths[$i]}" | tr -d ' '):$(shasum -a 256 "${input_paths[$i]}" | cut -d ' ' -f 1)")
@@ -189,13 +157,9 @@ run_dir=""
 input_dir=""
 build_pid=""
 local_log=""
-# Ctrl-C или ошибка на маке: остановить свою сборку на хосте (её ловушка удалит входные файлы,
-# контейнер и .build) и удалить временный каталог входных файлов. Не удалось (связь пропала) —
-# сказать, что удалить руками: там может лежать ROM. Обрыв связи сам сборку не останавливает:
-# входные файлы она удалит сама, даже если они так и не пришли (ждёт их не дольше часа).
+# Не удалось остановить сборку на хосте — сказать, что удалить руками: там может лежать ROM.
 cleanup_inputs() {
   local j
-  # Части файла, которые ещё передаются (send_part &), — вместе с их ssh.
   for j in $(jobs -p); do
     pkill -P "${j}" 2>/dev/null || true
     kill "${j}" 2>/dev/null || true
@@ -225,22 +189,19 @@ if ! [[ "${run_dir}" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
   exit 1
 fi
 echo "==> rsync games/${slug} -> ${REMOTE_HOST}:${run_dir}/src"
-# Файлы Nintendo (если лежат в рабочей копии) на хост не едут: в /game сборщика их быть не должно.
+# Файлы Nintendo из рабочей копии на хост не едут: в /game сборщика их быть не должно.
 rsync -az --delete --exclude ".DS_Store" \
   --exclude "*.z64" --exclude "*.n64" --exclude "*.v64" --exclude "*.o2r" --exclude "roms/" \
   "${GAME_DIR}/" "${REMOTE_HOST}:${run_dir}/src/"
 
-# Канал с мака до brofrong бывает 5–20 КиБ/с на одно соединение и рвётся каждые 10–20 минут: scp
-# ROM 32 МиБ падал по таймауту, rsync (openrsync на маке) после обрыва передавал файл заново, а
-# одним потоком с докачкой ROM шёл около двух часов. Поэтому файл идёт 8 частями параллельно
-# (скорость складывается), каждая — с докачкой; на хосте части склеиваются, в конце — сверка
-# SHA-256.
+# Канал мак → brofrong — 5–20 КиБ/с на соединение и рвётся каждые 10–20 минут: scp падал по
+# таймауту, openrsync после обрыва слал файл заново. Поэтому 8 частей параллельно, каждая с
+# докачкой, в конце — сверка SHA-256.
 PARTS=8
-# send_part <файл> <смещение> <длина> <путь части на хосте> — одна часть с докачкой: каждая
-# попытка дописывает хвост части с того размера, что уже на хосте.
+# send_part <файл> <смещение> <длина> <путь части на хосте>
 send_part() {
   local src="$1" off="$2" len="$3" dst="$4" have attempt
-  # head закрывает канал раньше tail — без pipefail код конвейера — код ssh.
+  # head закрывает канал раньше tail — без pipefail код конвейера равен коду ssh.
   set +o pipefail
   for attempt in $(seq 1 30); do
     have="$(ssh "${REMOTE_HOST}" "stat -c %s '${dst}' 2>/dev/null || echo 0")" || have=""
@@ -281,9 +242,7 @@ send_file() {
   fi
 }
 
-# Скрипт сборки на хосте: ждёт входные файлы, сборщик, пакет, библиотеки, проверки, старые
-# версии. Запускается в своей сессии (setsid nohup) — обрыв ssh его не убивает; мак читает лог и
-# переподключается.
+# В своей сессии (setsid nohup): обрыв ssh сборку не убивает, мак переподключается к логу.
 #   build.sh <slug> <version> <binary> <games_dir> <session_image> <input_dir> <run_dir> <размер:sha256>...
 ssh "${REMOTE_HOST}" "cat > '${run_dir}/build.sh'" <<'REMOTE'
 set -euo pipefail
@@ -328,7 +287,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # in_use <version> — на этой версии пакета идёт сессия: контейнер с меткой cg.own-game создан или
-# запущен (как проверка занятости в deploy-stand.sh; остановленные не мешают).
+# запущен (остановленные не мешают).
 in_use() {
   [ -n "$(docker ps -aq --filter "label=cg.own-game=${slug}/$1" --filter status=created \
     --filter status=running --filter status=restarting --filter status=paused)" ]
@@ -471,7 +430,7 @@ for v in $(ls -1t "${pkg_root}"); do
 done
 REMOTE
 
-# Сборка стартует до передачи: каталог входных файлов создаёт и удаляет она (см. шаг 5).
+# Сборка стартует до передачи: каталог входных файлов создаёт и удаляет она.
 ready_timeout="${ADD_GAME_READY_TIMEOUT:-3600}"
 [[ "${ready_timeout}" =~ ^[0-9]+$ ]] || { echo "ОШИБКА: ADD_GAME_READY_TIMEOUT — число секунд" >&2; exit 1; }
 launch="$(ssh "${REMOTE_HOST}" "cd ~ || exit 1; d=\$(mktemp -d) || exit 1; READY_TIMEOUT=${ready_timeout} setsid nohup bash '${run_dir}/build.sh' \
@@ -486,7 +445,6 @@ if ! [[ "${build_pid}" =~ ^[0-9]+$ ]] || ! [[ "${input_dir}" =~ ^/[A-Za-z0-9._/-
   exit 1
 fi
 echo "==> сборка на ${REMOTE_HOST} (pid ${build_pid}, лог ${run_dir}/build.log)"
-# Сборка взяла замок и ждёт входные файлы (waiting) — или уже вышла (build.rc: занято, идёт сессия).
 state="$(ssh "${REMOTE_HOST}" "for i in \$(seq 120); do [ -f '${run_dir}/waiting' ] && { echo waiting; exit; }; [ -f '${run_dir}/build.rc' ] && { echo done; exit; }; sleep 1; done; echo timeout")"
 if [ "${state}" != waiting ]; then
   ssh "${REMOTE_HOST}" "cat '${run_dir}/build.log'" >&2 || true
@@ -507,8 +465,7 @@ for attempt in 1 2 3 4 5; do
 done
 [ -n "${sent}" ] || { echo "ОШИБКА: не удалось сообщить сборке на ${REMOTE_HOST}, что файлы переданы" >&2; exit 1; }
 
-# Лог — с того байта, что уже показан (копия на маке, local_log); tail --pid выходит, когда сборка
-# закончилась.
+# Лог — с уже показанного байта, чтобы после переподключения не повторять.
 followed=""
 for attempt in $(seq 1 60); do
   shown="$(wc -c <"${local_log}" | tr -d ' ')"
@@ -523,7 +480,7 @@ done
 if [ -z "${followed}" ]; then
   echo "ОШИБКА: связь с ${REMOTE_HOST} потеряна, сборка (pid ${build_pid}) продолжается там:" >&2
   echo "  ssh ${REMOTE_HOST} tail -f ${run_dir}/build.log" >&2
-  # Сборку не останавливаем (ловушка не тронет): входные файлы она удалит сама.
+  # Ловушка не должна останавливать сборку: входные файлы она удалит сама.
   build_pid=""
   input_dir=""
   exit 1
@@ -534,8 +491,7 @@ if [ "${rc}" != 0 ]; then
   echo "ОШИБКА: сборка на ${REMOTE_HOST} завершилась с кодом ${rc:-?} (лог: ${run_dir}/build.log)" >&2
   exit 1
 fi
-# Удачный запуск — каталог запуска не нужен (неудачный остаётся с логом, его уберёт следующая сборка
-# через сутки).
+# Неудачный каталог остаётся с логом для разбора; его уберёт следующая сборка через сутки.
 ssh "${REMOTE_HOST}" "rm -rf '${run_dir}'" || true
 
 echo "==> Пакет готов. Дальше: деплой (каталог игр), затем в админке «Открыта игрокам»."

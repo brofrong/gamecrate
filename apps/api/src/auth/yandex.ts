@@ -1,4 +1,3 @@
-// OAuth-вход через Яндекс ID (generic OAuth): профиль, маппинг и конфиг провайдера.
 import type { GenericOAuthConfig } from "better-auth/plugins/generic-oauth";
 import { Schema } from "effect";
 
@@ -14,8 +13,8 @@ export const YandexInfo = Schema.Struct({
 });
 
 /**
- * Локальный профиль из ответа Яндекса; `null`, если почта не выдана (без
- * неё связать аккаунт нельзя). Яндекс считает выданную почту подтверждённой.
+ * `null`, если почта не выдана: без неё связать аккаунт нельзя. Выданную почту
+ * Яндекс считает подтверждённой.
  */
 export const yandexUserInfo = (
   info: typeof YandexInfo.Type,
@@ -39,7 +38,6 @@ export const yandexUserInfo = (
   };
 };
 
-/** generic-oauth конфиг провайдера «yandex». */
 export const yandexProvider = (
   clientId: string,
   clientSecret: string,

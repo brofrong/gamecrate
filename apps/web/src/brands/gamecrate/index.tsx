@@ -1,6 +1,5 @@
-// Витрина GameCrate: анимированный логотип, свои тарифы, без подмен страниц.
 import type { BrandMeta } from "@cg/brands";
-import { Logo } from "@/components/brand/Logo";
+import { Logo } from "@/shared/brand/Logo";
 import type { WebBrand } from "..";
 
 export const gamecrate: Omit<WebBrand, keyof BrandMeta> = {

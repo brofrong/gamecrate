@@ -34,11 +34,7 @@ const run = <A, E>(eff: Effect.Effect<A, E, Db>) =>
 
 const GiB = 1024 ** 3;
 
-/**
- * `workers.versions` с собранным клиентом Steam: без него Steam-игры воркеру
- * не годятся (спека 2026-11-09 §5) — у фикстур ниже он есть, если тест не
- * проверяет именно его отсутствие.
- */
+/** Без собранного клиента Steam Steam-игры воркеру не годятся, поэтому фикстуры его имеют. */
 const steamClientVersions: WorkerVersions = {
   agentCommit: "test",
   sessionImage: "cg-session:test",
@@ -214,7 +210,7 @@ describe("eligibleWorkers", () => {
           },
         ]);
         // Требования с нулями — проверка порядка через `fitsRequirements`,
-        // а не через правило «только сильнейший класс» (§2.3, своя группа тестов).
+        // а не через правило «только сильнейший класс» (у него своя группа тестов).
         yield* db.insert(gameRequirements).values({
           appId: 1,
           minVramBytes: 0,

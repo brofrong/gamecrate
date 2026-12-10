@@ -1,5 +1,5 @@
-// Единая таблица логов: агент, Steam/контейнеры, загрузка облачных серверов
-// и оркестратор — всё в одном месте (спека 2026-12-07 «Логи в админке»).
+// Единая таблица логов: агент, Steam/контейнеры, загрузка облачных серверов и
+// оркестратор.
 import {
   bigserial,
   index,
@@ -8,45 +8,16 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
-import type { LogLevelName, LogSource } from "@cg/rpc";
+import { logLevels, logSources } from "@cg/rpc/literals";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
-// Те же значения, что `LogSource`/`LogLevelName` в @cg/rpc (packages/rpc/src/logs.ts):
-// drizzle-kit транспилирует файлы схемы без алиасов монорепы, рантайм-импорт
-// из другого пакета сюда не резолвится — как `gameEnds`/`sessionStates` в
-// `sessions.ts` и `maxResolutions` в `tariffs.ts`, значения просто повторяются
-// локальной константой. `satisfies` на компиляции подтверждает, что список не
-// расходится с rpc.
-const logSources = [
-  "agent",
-  "steam",
-  "container",
-  "boot",
-  "orchestrator",
-] as const satisfies readonly LogSource[];
-
-const logLevels = [
-  "Info",
-  "Warn",
-  "Error",
-  "Fatal",
-] as const satisfies readonly LogLevelName[];
-
 /**
- * Строка лога (спека §«Хранение»). `at` — время события на источнике (агент,
- * Steam, контейнер, консоль загрузки, оркестратор); `receivedAt` — когда
- * строка попала в базу (для разбора задержки доставки). `source`/`stream` —
- * откуда строка и, у `source: "steam" | "container"`, имя файла/потока
- * (`content_log`, `stdout`…), см. `LogSource` в `@cg/rpc`. `fields` — JSON-поля
- * строки, уже прошедшие маскирование секретов (`safeFields` в
- * `@cg/rpc/logs.ts`) до вставки. `workerId`/`sessionId`/`installJobId`/
- * `cloudServer` (имя облачного сервера) — привязка, где она известна на
- * момент строки; без внешних ключей намеренно — строка должна пережить
- * удалённый сервер/сессию/установку, чтобы разбор сбоя оставался возможным
- * (конкретно из-за этого завели всю задачу — Green Hell 7 декабря). Индексы —
- * под фильтры вкладки «Логи» в админке: по каждому из id вместе со временем,
- * и отдельно по времени для общего поиска без фильтра по объекту.
+ * `at` — время на источнике, `receivedAt` — вставки (задержка доставки). `stream`
+ * — файл/поток у `steam`/`container`. `fields` маскируются (`safeFields`) до
+ * вставки. Привязки без FK намеренно: строка переживает удалённый сервер,
+ * сессию или установку, чтобы сбой можно было разобрать. `cloudServer` — имя
+ * облачного сервера (`cloud_servers.name`), не id; у строк `boot` в `workerId` то же имя.
  */
 export const logs = pgTable(
   "logs",

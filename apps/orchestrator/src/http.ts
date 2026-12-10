@@ -1,8 +1,5 @@
-// HTTP-роутер оркестратора: /healthz, RPC агентов по WebSocket (/agent), обмен
-// кода подключения (/agent/enroll), конфиг агента (/agent/config), файлы
-// установки игрового сервера (/agent/install.sh и др.) и каналы тоннеля стрима
-// (/agent/tunnel/:tunnelId, `Tunnels.ts`). Relay для api — не здесь, а на своём
-// внутреннем порту (`relay.ts`).
+// Публичный HTTP-роутер оркестратора. Relay для api — не здесь, а на своём внутреннем порту
+// (`agents/relay.ts`).
 import { fileURLToPath } from "node:url";
 import { Db } from "@cg/db";
 import { AgentNotConnected, AgentRpcs, type ProfileCommit } from "@cg/rpc";
@@ -14,18 +11,21 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
-import { AgentHub } from "./AgentHub";
+import { AgentHub } from "./agents/AgentHub";
 import { agentWebsocketUrl, OrchestratorConfig } from "./config";
 import { ingestAgentLogs } from "./logs/ingest";
-import * as SessionRepo from "./SessionRepo";
-import { SteamLoginSeeds } from "./SteamLoginSeeds";
-import { TunnelRoute } from "./Tunnels";
-import { bearerToken, WorkerAuth, type WorkerAuthShape } from "./WorkerAuth";
+import * as SessionRepo from "./sessions/SessionRepo";
+import { SteamLoginSeeds } from "./steamLogin/SteamLoginSeeds";
+import { TunnelRoute } from "./agents/Tunnels";
+import {
+  bearerToken,
+  WorkerAuth,
+  type WorkerAuthShape,
+} from "./agents/WorkerAuth";
 
 /**
- * Healthcheck Docker стучится сюда каждые несколько секунд — без строки
- * «Sent HTTP response» на каждый запрос (иначе сотни строк в день в
- * центральных логах).
+ * Healthcheck Docker стучится сюда каждые несколько секунд: без строки «Sent HTTP response»,
+ * иначе сотни строк в день в центральных логах.
  */
 export const HealthRoute = HttpRouter.add(
   "GET",
@@ -88,14 +88,11 @@ const EnrollRequest = Schema.Struct({ code: Schema.String });
 
 /**
  * HTTP-маршруты агента вне RPC:
- * - `POST /agent/enroll` `{ code }` — скрипт установки меняет одноразовый
- *   код на постоянный токен сервера (`WorkerAuth.enroll`) и получает всё,
- *   что нужно для первого запуска: адрес WebSocket оркестратора, версию
- *   релиза и учётные данные реестра (только на чтение; `null` — реестр не
- *   задан). Код не подошёл, истёк или тело не то — 403.
- * - `GET /agent/config` с Bearer-токеном сервера — S3 профилей и
- *   `PROFILE_KEY` (спека §3 «Конфиг с главного»: секреты лежат только на
- *   главном); без действующего токена — 401.
+ * - `POST /agent/enroll` `{ code }` — скрипт установки меняет одноразовый код на постоянный
+ *   токен сервера и получает всё для первого запуска; `registry: null` — реестр не задан.
+ *   Код не подошёл, истёк или тело не то — 403.
+ * - `GET /agent/config` с Bearer-токеном — S3 профилей и `PROFILE_KEY`: секреты лежат только
+ *   на главном. Без действующего токена — 401.
  */
 const AgentHttpRoutes = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -199,14 +196,10 @@ const releaseDrivers = (text: string) =>
     .join(" ");
 
 /**
- * Файлы установки игрового сервера — без авторизации (секретов в них нет,
- * спека §3 «Добавление сервера»): `install.sh` (команду с ним показывает
- * админка), его помощники `build-steam-client.sh` и `session-isolation.sh` и
- * `compose.worker.yaml` (версию образа он берёт из `.env` сервера). Читаются из
- * копии репозитория в образе при каждом запросе. В скриптах заглушки
- * `__ORCHESTRATOR_PUBLIC_URL__` и `__CG_VERSION__` заменяются публичным
- * адресом главного и версией релиза, в `install.sh` ещё `__CG_DRIVERS__` —
- * драйверами релиза. Нет файла — 500 (образ собран без него).
+ * Файлы установки игрового сервера — без авторизации: секретов в них нет. Читаются из копии
+ * репозитория в образе при каждом запросе; заглушки `__ORCHESTRATOR_PUBLIC_URL__`,
+ * `__CG_VERSION__` и (в `install.sh`) `__CG_DRIVERS__` подставляются; `compose.worker.yaml`
+ * версию образа берёт из `.env` сервера. Нет файла — 500 (образ собран без него).
  */
 const WorkerFileRoutes = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -259,11 +252,8 @@ const WorkerFileRoutes = Layer.effectDiscard(
 );
 
 /**
- * `GET /agent/docker-compose` — бинарник плагина compose как есть, без
- * авторизации (это публичный релиз Docker): облачный сервер ставит его до
- * install.sh (`cloud/userData.ts`), потому что download.docker.com из
- * Selectel недоступен. Путь — `dockerComposeBin` (в образе его кладёт
- * deploy/Dockerfile). Нет файла — 500, как у остальных файлов установки.
+ * Бинарник плагина compose без авторизации (публичный релиз Docker): облачный сервер ставит его
+ * до install.sh (`cloud/userData.ts`), потому что download.docker.com из Selectel недоступен.
  */
 const DockerComposeRoute = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -297,22 +287,12 @@ const DockerComposeRoute = Layer.effectDiscard(
 );
 
 /**
- * Коммит профиля (`SessionRepo.commitProfile`), затем — если его как раз
- * приняли и он был посеян (`steamLoginSeeded`) — `SteamLoginSeeds.clear`:
- * профиль пользователя уже хранит вход, сеять его снова незачем. С меткой
- * `steamLoginPutAt` снимается только посеянный вход: положенный игроком
- * заново, пока шла сессия, ждёт следующего запуска. Отклонённый
- * (устаревшая `baseVersion`) или не посеянный коммит вход не трогает — он
- * ждёт следующую попытку или истечёт по `SEED_TTL`. Принятый коммит с эхом
- * `steamLoginResetAt` (агент стёр вход Steam по сбросу админа) снимает пометку
- * сброса, если она не новее эха (`SessionRepo.clearSteamLoginReset`): новый
- * сброс, сделанный во время сессии, ждёт следующего запуска. Итог — в лог
- * (только флаги, без самого входа); `workerId` — агент, приславший коммит.
- * Коммит уже принят, когда снимается пометка: сбой самого снятия (DB-сбой)
- * не должен превращать принятый коммит в сбой для агента — он только
- * логируется предупреждением (M2), а пометка остаётся и снимется следующим
- * коммитом с тем же или более поздним эхом (`clearSteamLoginReset` всё равно
- * её захватит).
+ * Принятый посеянный коммит снимает посев (профиль уже хранит вход); по метке `steamLoginPutAt`
+ * снимается только этот посев — вход, положенный заново во время сессии, ждёт следующего запуска.
+ * Отклонённый или не посеянный коммит посев не трогает (истечёт по `SEED_TTL`). Эхо
+ * `steamLoginResetAt` (агент стёр вход по сбросу админа) снимает пометку сброса, если она не
+ * новее эха. Сбой снятия пометки не делает принятый коммит сбоем для агента: только
+ * предупреждение, пометку снимет следующий коммит. В лог — только флаги, не сам вход.
  */
 export const applyProfileCommit = (commit: ProfileCommit, workerId: string) =>
   Effect.gen(function* () {
@@ -418,7 +398,6 @@ const AgentRpcRoute = RpcServer.layer(AgentRpcs).pipe(
   Layer.provide(RpcSerialization.layerNdjson),
 );
 
-/** Всё приложение оркестратора; запускается через `HttpRouter.serve` (main.ts). */
 export const HttpApp = Layer.mergeAll(
   HealthRoute,
   AgentHttpRoutes,

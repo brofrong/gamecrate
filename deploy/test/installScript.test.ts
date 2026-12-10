@@ -153,7 +153,7 @@ login) cat > "${dir}/login-stdin" ;;
 run) [ -e "${dir}/toolkit-gbm" ] || exit 1 ;;
 network) if [ "$2" = inspect ]; then [ -e "${dir}/network" ] || exit 1; cat "${dir}/network"; fi ;;
 inspect) case "$*" in *StartedAt*) echo "${STARTED_AT}" ;; *) echo true ;; esac ;;
-logs) [ -e "${dir}/no-connect" ] || echo "level=INFO msg=\"Connected to orchestrator\""; i=0; while [ $i -lt 500 ]; do i=$((i + 1)); echo "level=INFO msg=\"Command received\" n=$i"; done ;;
+logs) [ -e "${dir}/no-connect" ] || echo "level=INFO msg="Connected to orchestrator""; i=0; while [ $i -lt 500 ]; do i=$((i + 1)); echo "level=INFO msg="Command received" n=$i"; done ;;
 esac
 exit 0`,
   );

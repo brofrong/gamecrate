@@ -4,9 +4,8 @@ import { Effect, Layer, Logger, ManagedRuntime } from "effect";
 import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
 import { HealthRoute } from "../src/http";
 
-// Healthcheck Docker стучится в /healthz каждые несколько секунд: строка
-// «Sent HTTP response» на каждый — сотни строк в день в центральных логах.
-// Остальные маршруты логгер ответов по-прежнему пишет.
+// Healthcheck Docker стучится в /healthz каждые несколько секунд: строка «Sent HTTP response»
+// на каждый — сотни строк в день в центральных логах. Остальные маршруты логгер пишет.
 const messages: Array<string> = [];
 const capture = Logger.make(({ message }) => {
   messages.push(String(Array.isArray(message) ? message[0] : message));

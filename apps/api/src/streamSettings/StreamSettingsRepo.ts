@@ -1,5 +1,3 @@
-// Настройки стрима пользователя (таблица `user_stream_settings`, спека §4): чтение
-// (с откатом на умолчания по полю, `decodeStreamSettings`) и upsert.
 import { Db, userStreamSettings } from "@cg/db";
 import {
   decodeStreamSettings,
@@ -9,10 +7,7 @@ import {
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
-/**
- * Настройки стрима пользователя. Записи нет — значения по умолчанию; битая запись —
- * умолчания по отдельным полям (`decodeStreamSettings`). Ошибки БД — дефекты.
- */
+/** Битая запись не ломает чтение: умолчания подставляются по отдельным полям. */
 export const loadStreamSettings = (
   userId: string,
 ): Effect.Effect<StreamSettings, never, Db> =>
@@ -27,7 +22,7 @@ export const loadStreamSettings = (
     return decodeStreamSettings(row.value);
   });
 
-/** Сохраняет настройки (значение уже проверено схемой RPC) и возвращает их. */
+/** Значение уже проверено схемой RPC. */
 export const saveStreamSettings = (
   userId: string,
   value: StreamSettings,

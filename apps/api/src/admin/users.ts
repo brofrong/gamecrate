@@ -1,5 +1,5 @@
-// Пользователи для админки: список (без Steam-секретов), роль, блокировка и
-// сброс входа Steam в контейнере (само сброс выполняет оркестратор, Task 3).
+// Список пользователей отдаётся без Steam-секретов. Сброс входа Steam в контейнере
+// выполняет оркестратор, api только ставит метку.
 import {
   account,
   Db,
@@ -19,30 +19,20 @@ import { Effect } from "effect";
 import * as EpicLoginRepo from "../epic/EpicLoginRepo";
 import { isActive, requestStopAt } from "../session/SessionRepo";
 
-/** Алфавитный список способов входа (`account.provider_id`, без дублей). */
 const providersSql = sql<
   Array<string>
 >`(select coalesce(array_agg(distinct ${account.providerId} order by ${account.providerId}), '{}') from ${account} where ${account.userId} = ${user.id})`;
 
-/** Момент последней сессии (любой) этого пользователя, нет — null. */
 const lastSessionAtSql = sql<Date | null>`(select max(${sessions.createdAt}) from ${sessions} where ${sessions.userId} = ${user.id})`;
 
-/**
- * Игровое время пользователя за всё время в секундах: сумма billable и
- * закрытых (`open = false`) отрезков `play_segments` (как `TimeRepo.monthSummary`,
- * только без границ месяца и в секундах, а не минутах).
- */
+/** Секунды за всё время; считает как `TimeRepo.monthSummary`, но без границ месяца. */
 const playedSecondsSql = sql<number>`(select coalesce(floor(extract(epoch from sum(${playSegments.endedAt} - ${playSegments.startedAt})))::int, 0) from ${playSegments} where ${playSegments.userId} = ${user.id} and ${playSegments.billable} = true and ${playSegments.open} = false)`;
 
-/** Есть ли у пользователя активная (не `ended`/`failed`) сессия. */
 const activeSessionSql = sql<boolean>`exists (select 1 from ${sessions} where ${sessions.userId} = ${user.id} and ${isActive})`;
 
 /**
- * Имя действующего тарифа (спека §2, та же логика, что `currentTariff`/
- * `defaultTariff` в `@cg/db`, Task 3, но одним подзапросом, без похода в БД
- * на каждого пользователя): последняя выдача с `startsAt <= now` и (`endsAt`
- * пуст или `endsAt > now`), иначе тариф по умолчанию (`is_default = true`),
- * иначе — встроенный `FALLBACK_TARIFF` («Базовый», нет строки по умолчанию).
+ * Повторяет `currentTariff`/`defaultTariff` из `@cg/db` одним подзапросом, чтобы
+ * не ходить в БД на каждого пользователя. `'Базовый'` — имя `FALLBACK_TARIFF`.
  */
 const tariffNameSql = (now: Date) => sql<string>`coalesce(
   (select ${tariffs.name}
@@ -57,7 +47,6 @@ const tariffNameSql = (now: Date) => sql<string>`coalesce(
   'Базовый'
 )`;
 
-/** Столбцы `AdminUser` одним select'ом (без N+1 по пользователям). */
 const userColumns = (now: Date) => ({
   id: user.id,
   name: user.name,
@@ -79,7 +68,6 @@ const userColumns = (now: Date) => ({
   epicSyncedAt: epicAccounts.syncedAt,
 });
 
-/** Строка `userColumns`. */
 type UserRow = {
   readonly id: string;
   readonly name: string;
@@ -101,7 +89,6 @@ type UserRow = {
   readonly epicSyncedAt: Date | null;
 };
 
-/** Поля `epic*` строки `userColumns` → `AdminUserEpic`, нет привязки — `null`. */
 const epicOf = (row: UserRow): AdminUserEpic | null =>
   row.epicDisplayName === null || row.epicState === null
     ? null
@@ -111,7 +98,7 @@ const epicOf = (row: UserRow): AdminUserEpic | null =>
         syncedAt: row.epicSyncedAt?.toISOString() ?? null,
       };
 
-/** `UserRow` → `AdminUser`; синтетическая почта (Steam/Telegram) → `null`. */
+/** Синтетическая почта (Steam/Telegram) отдаётся как `null`. */
 const toAdminUser = (row: UserRow): AdminUser => ({
   id: row.id,
   name: row.name,
@@ -131,7 +118,6 @@ const toAdminUser = (row: UserRow): AdminUser => ({
   epic: epicOf(row),
 });
 
-/** Все пользователи, новые сверху (`created_at desc`), одним запросом. */
 export const listUsers = (
   now: Date,
 ): Effect.Effect<Array<AdminUser>, never, Db> =>
@@ -146,11 +132,7 @@ export const listUsers = (
     return rows.map(toAdminUser);
   }).pipe(Effect.orDie);
 
-/**
- * Сменить роль пользователя. Себе — `"self"` (роль не меняется, админ не может
- * разжаловать себя не глядя), нет такого пользователя — `"notFound"`, иначе
- * `"ok"`.
- */
+/** Себе — `"self"`: админ не может разжаловать себя не глядя. */
 export const setRole = (
   actorId: string,
   userId: string,
@@ -168,14 +150,9 @@ export const setRole = (
   }).pipe(Effect.orDie);
 
 /**
- * Заблокировать/разблокировать пользователя. Блокировка не запрещает вход на
- * сайт (better-auth не трогаем) — только игровую сессию (`session.start` →
- * `AccessDenied`, проверка в `SessionRepo.startSession`). Блокировка — одна
- * транзакция: строка `user` под `FOR UPDATE` (нет — `notFound`), `blocked_at
- * = coalesce(blocked_at, now)` (первый запрос не перезаписывается) и
- * `stop_requested_at = coalesce(..., now)` (`requestStopAt` из `SessionRepo`,
- * как `stopSession`) для всех активных сессий пользователя. Разблокировка
- * просто очищает `blocked_at`. Себе — `"self"`.
+ * Блокировка не запрещает вход на сайт (Better Auth не трогаем), только игру:
+ * `session.start` → `AccessDenied` (`SessionCommands.startSession`), а активные
+ * сессии получают запрос остановки. `coalesce` сохраняет время первой блокировки.
  */
 export const setBlocked = (
   actorId: string,
@@ -218,9 +195,8 @@ export const setBlocked = (
   }).pipe(Effect.orDie);
 
 /**
- * Попросить сбросить вход Steam в контейнере пользователя: `steam_login_reset_at
- * = now` (точное значение — оркестратор, Task 3, сравнивает его при сбросе).
- * Не трогает `steam_id`/строки `account`. Нет пользователя — `false`.
+ * Оркестратор сравнивает точное значение `steam_login_reset_at` при сбросе.
+ * `steam_id` и строки `account` не трогаются.
  */
 export const resetSteamLogin = (
   userId: string,
@@ -237,12 +213,9 @@ export const resetSteamLogin = (
   }).pipe(Effect.orDie);
 
 /**
- * Сбросить привязку Epic пользователя (админка, `admin.users.resetEpic`,
- * задача 12) — то же самое, что игрок делает сам (`epic.unlink`):
- * `EpicLoginRepo.unlink` одной транзакцией переносит запечатанный
- * refresh-токен в `epic_revocations` (оркестратор отозвать его у Epic позже)
- * и удаляет EGS-строки `userGames` этого пользователя. Нет привязанного
- * аккаунта — не ошибка, просто ничего не делает.
+ * То же, что игрок делает сам (`epic.unlink`): запечатанный refresh-токен уходит
+ * в `epic_revocations` (оркестратор отзовёт его у Epic), EGS-строки `userGames`
+ * удаляются. Нет привязки — не ошибка.
  */
 export const resetEpic = (userId: string): Effect.Effect<void, never, Db> =>
   EpicLoginRepo.unlink(userId);

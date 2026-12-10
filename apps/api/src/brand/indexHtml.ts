@@ -11,10 +11,7 @@ export type OAuthFlags = {
   telegram: boolean;
 };
 
-/**
- * Флаги провайдеров для хоста: провайдер настроен (как `authProviders`) И хост входит в
- * `oauthHosts.<провайдер>`. Без хоста — всё выключено.
- */
+/** Провайдер включён, только если он настроен И хост входит в `oauthHosts.<провайдер>`. */
 export const oauthForHost = (
   config: AppConfigValues,
   host: string | undefined,
@@ -51,7 +48,6 @@ const oauthAttribute = (oauth: OAuthFlags): string =>
     .filter((token) => token !== null)
     .join(" ");
 
-/** Заменяет значение атрибута `content` у `<meta>` с заданным началом (`name="x"`/`property="x"`). */
 const replaceMetaContent = (html: string, key: string, value: string): string =>
   html.replace(
     new RegExp(`(<meta\\s+${key}\\s+content=")[^"]*(")`),
@@ -59,7 +55,6 @@ const replaceMetaContent = (html: string, key: string, value: string): string =>
       `${open}${escapeHtml(value)}${close}`,
   );
 
-/** Заменяет `href` у `<link rel="<rel>" …>`. */
 const replaceLinkHref = (html: string, rel: string, href: string): string =>
   html.replace(
     new RegExp(`(<link\\s+rel="${rel}"[^>]*?\\shref=")[^"]*(")`),
@@ -67,11 +62,6 @@ const replaceLinkHref = (html: string, rel: string, href: string): string =>
       `${open}${escapeHtml(href)}${close}`,
   );
 
-/**
- * Подставляет витрину в собранный `index.html`: `<html … data-brand data-oauth>`, `<title>`,
- * meta description/og:title/og:description/theme-color; при `brand.icons` — `href` у
- * `rel="icon"` и `rel="apple-touch-icon"`. Значения экранируются для HTML.
- */
 export const renderIndexHtml = (
   template: string,
   brand: BrandMeta,

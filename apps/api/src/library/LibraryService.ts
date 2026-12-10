@@ -28,7 +28,6 @@ export const coverUrl = (appId: number) =>
 
 /** Тир ProtonDB перепроверяется не чаще раза в сутки. */
 const tierMaxAgeMillis = 24 * 60 * 60 * 1000;
-/** Одновременных запросов к ProtonDB. */
 const tierConcurrency = 4;
 
 const isProtonTier = Schema.is(ProtonTier);
@@ -51,11 +50,7 @@ const logFailure =
       ),
     );
 
-/**
- * Синхронизирует библиотеку со Steam. `Private` — профиль скрывает игры: ставится
- * `libraryPrivate`, сохранённая библиотека не меняется. `Synced` — библиотека
- * заменена списком из Steam. Ошибки БД — дефекты.
- */
+/** `Private` — профиль скрывает игры: сохранённая библиотека не меняется. */
 export const syncLibrary = (
   userId: string,
   steamId: string,
@@ -74,11 +69,7 @@ export const syncLibrary = (
     return "Synced" as const;
   }).pipe(Effect.withSpan("LibraryService.syncLibrary"));
 
-/**
- * Обновляет тиры ProtonDB для игр, тир которых не проверялся или старше 24 ч.
- * До 4 запросов одновременно. Не падает: сбои логируются (сам ProtonDb уже
- * сводит 404/сеть/таймаут к `pending`).
- */
+/** Не падает: `ProtonDb` сам сводит 404, сеть и таймаут к `pending`, остальное в лог. */
 export const refreshTiers = (
   appIds: ReadonlyArray<number>,
 ): Effect.Effect<void, never, Db | ProtonDb> =>
@@ -107,7 +98,6 @@ export const refreshTiers = (
     Effect.withSpan("LibraryService.refreshTiers"),
   );
 
-/** `refreshTiers` для всех игр пользователя (запускается в фоне после синхронизации). */
 export const refreshUserTiers = (
   userId: string,
 ): Effect.Effect<void, never, Db | ProtonDb> =>
@@ -117,7 +107,7 @@ export const refreshUserTiers = (
     Effect.annotateLogs({ userId }),
   );
 
-/** Пора ли синхронизировать до ответа: у Steam-пользователя ещё не было синхронизации. */
+/** У Steam-пользователя ещё не было синхронизации — синхронизировать до ответа. */
 export const needsInitialSync = (
   userId: string,
 ): Effect.Effect<boolean, never, Db> =>
@@ -129,9 +119,8 @@ export const needsInitialSync = (
   );
 
 /**
- * Свои игры, открытые игрокам, — записи библиотеки любого пользователя (со
- * Steam и без, при закрытом профиле тоже): время в игре — по отрезкам наших
- * сессий, тир ProtonDB не проверяется (`pending`), облако — `Ready`.
+ * Свои игры есть в библиотеке любого пользователя, даже без Steam и с закрытым
+ * профилем. Время в игре — по отрезкам наших сессий.
  */
 const ownEntries = (userId: string) =>
   Effect.gen(function* () {
@@ -152,14 +141,9 @@ const ownEntries = (userId: string) =>
   });
 
 /**
- * Игры EGS в библиотеке пользователя (план «Epic Games Store»): обложка —
- * из каталога Epic (`egs_games.cover_url`), без обложки в каталоге — пустая
- * строка (не угадываем Steam CDN: для appId EGS это гарантированный 404,
- * `coverUrl(appId)` рассчитан на Steam/свои игры — см. I2 code review); тир
- * ProtonDB не проверяется (игры EGS не Steam-приложения, им всегда
- * `"pending"`); `notRunnable` — сторонний лаунчер каталога Epic или
- * блокировка админом (`EgsRepo.unavailableReason` для запуска считает то же
- * иначе — здесь только для подписи вместо кнопки).
+ * Нет обложки в каталоге Epic — пустая строка: `coverUrl` вёл бы на Steam CDN,
+ * а там для appId EGS гарантированный 404. `notRunnable` здесь только для
+ * подписи вместо кнопки; при запуске то же проверяет `EgsRepo.unavailableReason`.
  */
 const egsLibraryEntries = (userId: string) =>
   Effect.gen(function* () {
@@ -167,27 +151,22 @@ const egsLibraryEntries = (userId: string) =>
     const appIds = rows.map((row) => row.appId);
     const cloud = yield* CloudRepo.cloudStatuses(appIds);
     const lastPlayed = yield* CloudRepo.lastPlayedAt(userId, appIds);
-    return rows.map(
-      (row): LibraryEntry => ({
-        appId: row.appId,
-        name: row.name,
-        playtimeMinutes: row.playtimeMinutes,
-        protonTier: "pending",
-        coverUrl: row.coverUrl ?? "",
-        cloud: CloudRepo.cloudStatusOf(cloud, row.appId),
-        lastPlayedAt: lastPlayed.get(row.appId) ?? null,
-        ...(row.notRunnable !== null ? { notRunnable: row.notRunnable } : {}),
-      }),
-    );
+    return rows.map((row): LibraryEntry => ({
+      appId: row.appId,
+      name: row.name,
+      playtimeMinutes: row.playtimeMinutes,
+      protonTier: "pending",
+      coverUrl: row.coverUrl ?? "",
+      cloud: CloudRepo.cloudStatusOf(cloud, row.appId),
+      lastPlayedAt: lastPlayed.get(row.appId) ?? null,
+      ...(row.notRunnable !== null ? { notRunnable: row.notRunnable } : {}),
+    }));
   });
 
 /**
- * Библиотека пользователя из БД: Steam-игры, после них — открытые свои игры
- * (`ownEntries`) и игры EGS (план «Epic Games Store»). Закрытый профиль Steam
- * (`Private`) прячет только Steam-игры, свои и EGS остаются в `entries`.
- * Магазин EGS выключен — ни одной его строки и поля `epic` нет вовсе; включён
- * — `epic` есть только при привязанном аккаунте (`syncing` — запрос
- * синхронизации ещё не снят фоновым циклом).
+ * Закрытый профиль Steam прячет только Steam-игры. Магазин EGS выключен — нет
+ * ни его строк, ни поля `epic`; включён — `epic` есть только при привязанном
+ * аккаунте (`syncing` — запрос синхронизации ещё не снят фоновым циклом).
  */
 export const libraryView = (
   userId: string,
@@ -233,10 +212,6 @@ export const libraryView = (
     } as const;
   }).pipe(Effect.orDie);
 
-/**
- * Фоновая синхронизация при входе: для пользователя со `steamId` — `syncLibrary`,
- * затем `refreshUserTiers`. Не падает: недоступность Steam и прочие сбои логируются.
- */
 export const syncOnLogin = (
   userId: string,
 ): Effect.Effect<void, never, Db | SteamApi | ProtonDb> =>

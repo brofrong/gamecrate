@@ -1,86 +1,17 @@
 #!/usr/bin/env bash
-# Сборка готового образа диска GPU-воркера для автомасштабирования в облаке Selectel (спека
-# docs/superpowers/specs/2026-12-02-selectel-autoscale-design.md, «Образ диска»): временный сервер
-# из базового образа Selectel, в него кладутся образы релиза (cg-app, cg-session) и собирается
-# шаблон клиента Steam — то же самое, что иначе при установке делает deploy/worker/install.sh, но
-# заранее, так что новый облачный сервер из этого образа готов принять игрока за ~1 минуту без
-# скачивания и сборки. Id готового образа вводится в настройки облака в админке («Образ»).
-#
-#   OS_TOKEN=<токен панели> SELECTEL_PROJECT_ID=<id проекта> \
-#     REGISTRY_USER=<логин> REGISTRY_PASS=<пароль> \
+# Образ диска GPU-воркера для облака Selectel: временный сервер, в него — образы релиза, шаблон
+# клиента Steam и рантаймы Steam, затем из тома делается образ. Сервер из него готов за ~1 мин.
+#   OS_TOKEN=<токен> SELECTEL_PROJECT_ID=<id> REGISTRY_USER=<логин> REGISTRY_PASS=<пароль> \
 #     ./deploy/selectel/build-image.sh v0.1.8 [--base-image <id>] [--keep]
-#   ./deploy/selectel/build-image.sh --help
-#   ./deploy/selectel/build-image.sh --cleanup ~/.cache/cg-selectel/cg-image-build-v0.1.8-....state
-#
-# Авторизация Selectel (одно из, как у оркестратора — apps/orchestrator/src/config.ts) — две
-# разные пары переменных, не смешивать в одном вызове (отдельные примеры в deploy/README.md):
-# - OS_TOKEN или SELECTEL_TOKEN — готовый X-Auth-Token/токен проекта (например, из сессии панели
-#   my.selectel.ru: живёт ~24 ч, годится для отладки, не для прода);
-# - SELECTEL_ACCOUNT_ID, SELECTEL_USERNAME, SELECTEL_PASSWORD — сервисный пользователь, токен
-#   получаем в Keystone сами (cloud.api.selcloud.ru/identity/v3), как measure-instance-start.sh.
-# В обоих случаях нужен SELECTEL_PROJECT_ID (та же переменная, что у оркестратора).
-# REGISTRY_USER и REGISTRY_PASS — учётные данные реестра на чтение: вход на временном сервере по
-# ssh, пароль уходит туда через stdin (не в аргументах, не в самом образе) — перед выключением
-# гостя делается docker logout и удаляется ~/.docker/config.json, в образе учётных данных не
-# остаётся.
-#
-# Что делает:
-# 1. Временные сеть/подсеть/роутер/группа безопасности/ssh-ключ с именем
-#    cg-image-build-<тег>-<время> (устройство — как measure-instance-start.sh); загрузочный том
-#    из --base-image создаётся заранее в Cinder с тем же именем (его id в файле состояния ещё до
-#    сервера — уборка не потеряет том), затем сервер с этого тома (delete_on_termination=false —
-#    том переживает удаление сервера, из него и делается образ).
-# 2. По ssh (root или ubuntu + sudo): проверка версии драйвера NVIDIA (должна совпасть с DRIVER
-#    ниже — иначе cg-session для другого драйвера не заработает), плагин docker compose (в
-#    базовом образе его нет, а install.sh без него не ставит), docker login реестра,
-#    docker pull cg-app:<тег> и cg-session:595.91.07-<тег> (переменная DRIVER ниже), docker logout.
-# 3. Каталоги владельца uid 1000 и временный /opt/cloud-gaming/.env с путями install.sh
-#    (deploy/worker/install.sh, /srv/cloud-gaming/...), затем сборка шаблона клиента Steam
-#    (deploy/worker/build-steam-client.sh, копируется по scp).
-# 3a. Рантаймы Steam в библиотеку /srv/cloud-gaming/library — то, что иначе первая установка
-#    игры на свежем облачном сервере качает этапом «Ставим компоненты Steam» (прод 2026-12-08):
-#    Steam Linux Runtime 1.0 scout (1070560), 2.0 soldier (1391110), Proton Experimental
-#    (1493710), ~2,4 ГБ. steamcmd анонимно (lib32gcc-s1 из apt, после — удаляется), каждый в свой
-#    каталог; в библиотеку (steamapps/ и steamapps/common/<installdir>) переносятся только полностью
-#    установленные (StateFlags 4). Не берём: Steam Linux Runtime 4.0 (4183110) — анонимно «No
-#    subscription»; Steamworks Common Redistributables (228980) — анонимно ставится пустой
-#    манифест без депо, клиент с аккаунтом может счесть его установленным. Сбой этого шага не
-#    роняет сборку: каталог steamcmd удаляется, в лог — предупреждение, образ собирается без
-#    рантаймов (их, как раньше, докачает первая установка).
-# 4. Зачистка следов: сеть cg-sessions (build-steam-client.sh создаёт её с подсетью по умолчанию
-#    Docker — на реальном сервере install.sh откажется её переиспользовать с другой подсетью,
-#    поэтому удаляем здесь и проверяем, что сеть действительно исчезла, — иначе падаем сами, не
-#    передавая сломанный образ дальше в install.sh), docker-учётные данные, cloud-init (включая
-#    machine-id), файл sshd для порта $SSH_PORT, ключи ssh хоста, authorized_keys, история shell,
-#    временный .env. --keep останавливается сразу после этого шага (не доходя до выключения/
-#    удаления сервера и сборки образа) — сервер, том, сеть, IP и ssh-ключ остаются как есть, образ
-#    в этом запуске не собирается; путь к файлу состояния для последующего --cleanup печатается в
-#    stderr.
-# 5. Выключение гостя через API Selectel (os-stop — ssh к этому моменту уже недоступен, ключи
-#    зачищены, поэтому не ssh), ожидание SHUTOFF; удаление сервера (том с
-#    delete_on_termination=false переживает это); из тома — образ (os-volume_upload_image),
-#    ожидание active. Пропускается при --keep (см. п. 4).
-# 6. Удаление временного (сеть, диск, ssh-ключ и его локальный файл, IP) — ловушка EXIT,
-#    срабатывает при ошибке (--keep её не ставит — при ошибке ничего не удаляется, как и раньше) и
-#    по успешному завершению без --keep. Образ — не временный, им ловушка не трогает, кроме случая
-#    обрыва до active (см. ниже). Каждое удаление подтверждается (ответ 404), с повторной отправкой
-#    DELETE каждые 30 с, пока объект не подтвердится удалённым или не выйдет время, — переживает
-#    единичный 5xx и состояния вида «ещё in-use/detaching» на самом DELETE. Если что-то всё равно
-#    не подтвердилось, файл состояния не переименовывается в .done, список оставшегося уходит в
-#    лог, выход ненулевой; повторить: --cleanup <файл состояния>. Сигналы INT/TERM во время самой
-#    уборки игнорируются (второй Ctrl-C не прерывает её на половине). В stdout — одна строка, id
-#    образа (кроме --keep — там образа в этом запуске не будет); весь остальной вывод — в stderr.
-#
-# Регион — SELECTEL_REGION (как у оркестратора, по умолчанию ru-6): API https://<регион>.cloud.
-# api.selcloud.ru, зона <регион>a (ZONE переопределяет), тип тома universal2.<зона>. Флейвор
-# FLAVOR по умолчанию — GPU-флейвор пула ru-6; в другом регионе его, возможно, придётся задать.
-#
-# Сервер существует и стоит денег 10–30 минут (время сборки шаблона Steam) плюс несколько минут на
-# рантаймы Steam (п. 3a). Образ после сборки —
-# как обычный образ Selectel, тоже занимает место (тариф за хранение) — старые стоит удалять
-# вручную в панели, когда вышел новый релиз. Долгие удалённые шаги (ожидание cloud-init,
-# docker pull, сборка шаблона Steam) ограничены таймаутом на стороне гостя — зависший шаг роняет
-# скрипт (и запускает уборку), а не держит платный GPU-сервер вечно.
+#   ./deploy/selectel/build-image.sh --cleanup ~/.cache/cg-selectel/<имя>.state
+# Авторизация: OS_TOKEN/SELECTEL_TOKEN или SELECTEL_ACCOUNT_ID+USERNAME+PASSWORD — не смешивать.
+# Токен из сессии панели my.selectel.ru живёт ~24 ч — для отладки, не для прода.
+# Старые образы скрипт не удаляет (хранение платное) — вручную в панели после нового релиза.
+# Пароль реестра идёт на сервер только через stdin; перед выключением — docker logout, в образе
+# учётных данных не остаётся.
+# Платный GPU-сервер: каждый долгий удалённый шаг ограничен timeout на госте, любой сбой
+# запускает уборку. Ловушка удаляет временное с подтверждением (404); не подтвердилось —
+# ненулевой выход и повтор через --cleanup. В stdout — только id образа, остальное в stderr.
 set -euo pipefail
 
 REGION="${SELECTEL_REGION:-ru-6}"
@@ -92,6 +23,7 @@ SSH_PORT="${SSH_PORT:-443}" # как в measure-instance-start.sh: 22 из ча�
 SSH_WAIT="${SSH_WAIT:-900}" # с, всего на ssh (со сменами IP)
 FIP_ROTATE="${FIP_ROTATE:-150}" # с без ssh на одном плавающем IP до его замены (см. new_fip)
 REGISTRY="${CG_REGISTRY:-registry.imtechnologies.ru/gamecrate/imt-cloud-gaming}"
+# GPU-флейвор пула ru-6; в другом регионе задать свой.
 FLAVOR="${FLAVOR:-GL10.8-32768-0-1GPU}"
 ZONE="${ZONE:-${REGION}a}"
 DISK_GB="${BUILD_DISK_GB:-60}" # хватает на базовый образ + cg-app + cg-session + шаблон Steam
@@ -188,10 +120,9 @@ chmod 700 "$STATE_DIR"
 now() { perl -MTime::HiRes=time -e 'printf "%.1f\n", time'; }
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 die() { log "ОШИБКА: $*"; exit 1; }
-# elapsed_over SEC T0 — true, если now() - T0 больше SEC (для: `cmd || die ...` в циклах ожидания).
 elapsed_over() { perl -e "exit(($(now) - $2) > $1 ? 0 : 1)"; }
 
-# --- авторизация (как apps/orchestrator/src/config.ts: SELECTEL_* или готовый токен) -------------
+# --- авторизация (как в оркестраторе) -------------------------------------------------------------
 TOKEN=""
 get_token() {
   if [ -n "${OS_TOKEN:-}" ]; then
@@ -207,9 +138,7 @@ get_token() {
   : "${SELECTEL_ACCOUNT_ID:?нужен OS_TOKEN, SELECTEL_TOKEN или SELECTEL_ACCOUNT_ID/SELECTEL_PROJECT_ID/SELECTEL_USERNAME/SELECTEL_PASSWORD}"
   : "${SELECTEL_PROJECT_ID:?}" "${SELECTEL_USERNAME:?}" "${SELECTEL_PASSWORD:?}"
   local body hdr
-  # SELECTEL_PASSWORD читаем в самой программе jq через env.* , не через --arg: аргументы
-  # процесса jq видны любому локальному пользователю через ps/proc, а переменные окружения —
-  # только через чтение /proc/<pid>/environ этого же пользователя (и то не всем).
+  # Пароль — через env.* внутри jq, не --arg: аргументы процесса видны всем через ps.
   body="$(jq -n --arg a "$SELECTEL_ACCOUNT_ID" --arg u "$SELECTEL_USERNAME" \
     --arg pr "$SELECTEL_PROJECT_ID" '{auth:{identity:{methods:["password"],password:{user:{name:$u,
       domain:{name:$a},password:env.SELECTEL_PASSWORD}}},scope:{project:{id:$pr}}}}')"
@@ -219,12 +148,8 @@ get_token() {
   [ -n "$TOKEN" ] || die "Keystone не выдал токен (проверьте SELECTEL_*)"
 }
 
-# api METHOD PATH [JSON] — печатает тело ответа; при коде >= 400 — ошибка с телом. Пути — без id
-# проекта (volume/v3/volumes, как и compute/network) — см. факты спеки. Nova microversion 2.67,
-# как в measure-instance-start.sh (нужна для volume_type в block_device_mapping_v2); для
-# volume/image API лишний заголовок безвреден. Токен — заголовком из process substitution (-H
-# @файл), не аргументом curl: аргументы процесса видны через ps любому локальному пользователю,
-# а дескриптор процесс-substitution — только путь вида /dev/fd/63, не сам секрет.
+# api METHOD PATH [JSON]. Пути без id проекта. Nova microversion 2.67 нужна для volume_type в
+# block_device_mapping_v2. Токен — через -H @<(…), не аргументом curl: аргументы видны в ps.
 api() {
   local method="$1" path="$2" data="${3:-}" out code
   out="$(mktemp)"
@@ -245,10 +170,7 @@ api() {
   rm -f "$out"
 }
 
-# api_retry ... — как api, но переживает единичный сетевой/5xx сбой при опросе статуса (несколько
-# попыток подряд), чтобы не ронять весь скрипт через set -e внутри `var=$(api_retry GET ...)`
-# из-за одной временной неполадки. После 5 неудач подряд всё равно возвращает ошибку (set -e
-# должен сработать — это уже не единичный сбой, а реальная недоступность API).
+# Единичный сетевой/5xx сбой при опросе статуса не должен ронять скрипт через set -e.
 api_retry() {
   local _
   for _ in $(seq 1 5); do
@@ -258,21 +180,16 @@ api_retry() {
   return 1
 }
 
-# http_code PATH — голый код ответа на GET тем же токеном. Для подтверждения удаления: только 404
-# значит «уже нет»; сетевой сбой/401/5xx — «неизвестно», не считаем за «нет», чтобы не терять след
-# ресурса раньше времени. Не падает под set -e при любом исходе curl.
+# Для подтверждения удаления: «уже нет» — только 404; сбой/401/5xx — «неизвестно», иначе след
+# ресурса потеряется раньше времени.
 http_code() {
   curl -s --http1.1 -o /dev/null -w '%{http_code}' \
     -H @<(printf 'X-Auth-Token: %s\n' "$TOKEN") -H 'X-OpenStack-Nova-API-Version: 2.67' \
     "$API/$1" 2>/dev/null || echo 000
 }
 
-# wait_gone PATH MAX_SEC [DELETE_PATH] — true, когда GET PATH вернул 404 (объекта нет). Ждёт до
-# MAX_SEC, не считая прочие коды (401/5xx/сетевой сбой) за «уже нет» — просто повторяет опрос; раз
-# в 30 с дополнительно повторяет DELETE на DELETE_PATH (по умолчанию тот же PATH) — единичный 5xx
-# на самом DELETE, а не на GET, или состояние вида «ещё in-use/detaching» не должны навечно
-# оставлять ресурс висеть, раз мы и так опрашиваем его в цикле. Ложь, если время вышло, а 404 так
-# и не увидели (объект считается всё ещё существующим).
+# wait_gone PATH MAX_SEC [DELETE_PATH]. DELETE повторяется раз в 30 с: единичный 5xx на самом
+# DELETE или «ещё in-use/detaching» не должны оставить ресурс висеть.
 wait_gone() {
   local path="$1" max="$2" delpath="${3:-$1}" t0 last_retry code
   t0="$(now)"
@@ -295,18 +212,9 @@ remember() { printf '%s=%s\n' "$1" "$2" >>"$STATE"; }
 state_get() { [ -f "$STATE" ] && awk -F= -v k="$1" '$1==k{v=$2} END{print v}' "$STATE"; }
 state_all() { [ -f "$STATE" ] && awk -F= -v k="$1" '$1==k{print $2}' "$STATE" | sort -u; }
 
-# Срабатывает и при ошибке (set -e, trap EXIT), и по успешному завершению, и напрямую из
-# --cleanup — единственный путь удаления временных объектов, кроме --keep. Образ Selectel сюда
-# не входит, если он уже active и это было напечатано (remember image_done) — трогает только
-# недособранный (обрыв до active). Порядок — как в measure-instance-start.sh: сначала IP и сервер
-# (том обычно уже знаем из remember vol), потом сеть. Тома в состоянии нет (файл состояния
-# старого запуска, обрыв между заказом тома и записью) — спрашиваем у сервера, пока он есть
-# (os-extended-volumes:volumes_attached), а если и сервера нет — ищем том по точному имени
-# запуска (имя = файл состояния без .state). Каждое
-# удаление подтверждается (404) — не подтверждённое остаётся в состоянии и в выводе лога: тогда
-# файл состояния не переименовывается в .done, а функция возвращает 1 (вызывающий код превращает
-# это в ненулевой exit, --cleanup тот же файл можно запустить повторно). Сигналы INT/TERM
-# игнорируются на всё время уборки — второй Ctrl-C не должен прерывать её на половине.
+# Единственный путь удаления временного (trap EXIT и --cleanup). Готовый образ не трогает —
+# только недособранный. Порядок: IP и сервер, потом сеть. INT/TERM игнорируются — второй Ctrl-C
+# не должен прервать уборку на половине.
 cleanup() {
   trap '' INT TERM
   [ -n "$STATE" ] && [ -f "$STATE" ] || return 0
@@ -320,20 +228,18 @@ cleanup() {
   router="$(state_get router)"; subnet="$(state_get subnet)"; net="$(state_get net)"
   sg="$(state_get sg)"; key="$(state_get key)"
 
-  # IP может быть несколько (смена «глухого» адреса при ожидании ssh) — удаляем все записанные.
+  # IP может быть несколько: «глухие» адреса меняются при ожидании ssh.
   for fip in $(state_all fip); do
     api DELETE "network/v2.0/floatingips/$fip" >/dev/null 2>&1 || true
     wait_gone "network/v2.0/floatingips/$fip" 60 || left="$left fip:$fip"
   done
   if [ -z "$vol" ] && [ -n "$server" ]; then
-    # Том не записан — узнаём у сервера до его удаления (delete_on_termination=false: сам том
-    # переживёт сервер, и без id так и остался бы висеть).
+    # Узнать том у сервера до его удаления: с delete_on_termination=false том переживёт сервер.
     vol="$(api GET "compute/v2.1/servers/$server" 2>/dev/null |
       jq -r '.server["os-extended-volumes:volumes_attached"][0].id // ""' 2>/dev/null || true)"
   fi
   if [ -z "$vol" ] && [ -n "$name" ]; then
-    # Ни в состоянии, ни у сервера — ищем по точному имени запуска (с меткой времени, чужой том
-    # с таким именем не совпадёт; jq сверяет имя ещё раз — не полагаемся на фильтр API).
+    # Имя запуска с меткой времени уникально; jq сверяет его ещё раз — фильтру API не верим.
     vol="$(api GET "volume/v3/volumes?name=$name" 2>/dev/null |
       jq -r --arg n "$name" '[.volumes[] | select(.name == $n)][0].id // ""' 2>/dev/null || true)"
   fi
@@ -342,10 +248,7 @@ cleanup() {
     wait_gone "compute/v2.1/servers/$server" 240 || left="$left server:$server"
   fi
   if [ -n "$vol" ]; then
-    # Если том ещё "uploading" (сборка образа прервана посреди процесса) или ещё создаётся из
-    # базового образа ("creating"/"downloading") — DELETE отказывает; ждём, пока Cinder закончит
-    # (тот же бюджет, что у ожидания active образа в основном сценарии), и только потом удаляем —
-    # ломать то, что ещё копируется, нельзя.
+    # Пока том uploading/creating/downloading, Cinder отказывает в DELETE — ждём.
     local t0v vstatus
     t0v="$(now)"
     while :; do
@@ -358,11 +261,9 @@ cleanup() {
     wait_gone "volume/v3/volumes/$vol" 120 || left="$left vol:$vol"
   fi
   if [ -n "$image" ] && [ "$image_done" != 1 ]; then
-    # Образ не дошёл до active (или дошёл, но обрыв случился до того, как id был напечатан) —
-    # недоделанный объект в Glance тоже занимает место (тариф за хранение), бросать его нельзя.
+    # Недособранный образ тоже стоит денег за хранение.
     api DELETE "image/v2/images/$image" >/dev/null 2>&1 || true
-    # Удалённый образ Glance Selectel ещё какое-то время отдаёт 200 со status=deleted, а не 404
-    # (сборка v0.1.8-rc.21: уборка дважды не подтвердила уже удалённый образ) — это тоже «нет».
+    # Удалённый образ Glance Selectel какое-то время отдаёт 200 со status=deleted, а не 404.
     wait_gone "image/v2/images/$image" 60 ||
       [ "$(api GET "image/v2/images/$image" 2>/dev/null | jq -r '.status // empty' 2>/dev/null)" = deleted ] ||
       left="$left image:$image"
@@ -390,8 +291,6 @@ cleanup() {
     wait_gone "compute/v2.1/os-keypairs/$key" 30 || left="$left key:$key"
   fi
 
-  # Локальный приватный ключ ssh — не ресурс Selectel, но тоже временный; --keep его оставляет
-  # (тогда эта функция вообще не вызывается на обычном пути — см. trap ниже).
   local localkey="${STATE%.state}.key"
   rm -f "$localkey" "${localkey}.pub"
 
@@ -413,7 +312,7 @@ if [ -n "$cleanup_file" ]; then
 fi
 
 ts="$(date +%Y%m%d-%H%M%S)"
-# Имя ключа Nova допускает только [A-Za-z0-9 _-]; точки тега (v0.1.8-rc.2) заменяем.
+# Имя ключа Nova допускает только [A-Za-z0-9 _-].
 NAME="cg-image-build-${tag//[^A-Za-z0-9_-]/-}-${ts}"
 STATE="$STATE_DIR/$NAME.state"
 : >"$STATE"
@@ -457,11 +356,8 @@ flavor_json="$(api GET "compute/v2.1/flavors/detail" | jq --arg n "$FLAVOR" '[.f
 [ "$flavor_json" != null ] || die "нет флейвора $FLAVOR"
 flavor_id="$(jq -r .id <<<"$flavor_json")"
 
-# user_data: sshd дополнительно слушает $SSH_PORT (часть сетей блокирует исходящий 22) — тот же
-# приём, что в measure-instance-start.sh.
-# runcmd запускает netdiag.sh — сетевой отчёт в последовательную консоль (доходят ли входящие SYN до
-# гостя); при «ssh не отвечает» его хвост попадает в лог сборки. serial-getty маскируется, чтобы
-# agetty не перехватывал ttyS0 (как в measure-instance-start.sh).
+# sshd слушает и $SSH_PORT: часть сетей режет исходящий 22. serial-getty маскируется, чтобы agetty
+# не перехватывал ttyS0, куда netdiag.sh пишет сетевой отчёт.
 netdiag_b64="$(base64 <"$(dirname "$0")/netdiag.sh" | tr -d '\n')"
 user_data="$(cat <<EOF | base64 | tr -d '\n'
 #cloud-config
@@ -480,9 +376,7 @@ runcmd:
 EOF
 )"
 
-# Загрузочный том — заранее в Cinder, с именем запуска: id записан в состояние до сервера, так что
-# уборка удалит его при любом обрыве (Nova сама том не именует, а с delete_on_termination:false
-# том, созданный ею из образа, после удаления сервера остался бы висеть неучтённым).
+# Том — заранее в Cinder: id попадает в состояние до сервера, и уборка не потеряет том при обрыве.
 vol_body="$(jq -n --arg n "$NAME" --arg img "$base_image" --arg z "$ZONE" \
   --argjson disk "$DISK_GB" --arg vt "universal2.$ZONE" \
   '{volume:{name:$n,size:$disk,imageRef:$img,volume_type:$vt,availability_zone:$z}}')"
@@ -500,8 +394,7 @@ while :; do
   sleep 5
 done
 
-# delete_on_termination:false — том переживает удаление сервера (как createServer в
-# apps/orchestrator/src/cloud/Selectel.ts): он и станет образом, сервер нам больше не нужен.
+# delete_on_termination:false — том переживает удаление сервера и становится образом.
 server_body="$(jq -n --arg n "$NAME" --arg f "$flavor_id" --arg vol "$vol" --arg z "$ZONE" \
   --arg net "$net" --arg sg "$NAME" --arg ud "$user_data" \
   '{server:{name:$n,flavorRef:$f,availability_zone:$z,key_name:$n,user_data:$ud,
@@ -525,11 +418,9 @@ done
 log "сервер ACTIVE"
 
 port="$(api GET "network/v2.0/ports?device_id=$server" | jq -r '.ports[0].id')"
-# Плавающий IP: сначала создаётся без порта и записывается в состояние, потом привязывается.
-# У Selectel часть новых адресов не получает входящий TCP (ICMP проходит, SYN до гостя не доходят
-# ни через 15 минут; другой адрес на том же сервере открывается за секунды — замеры 2026-12-02),
-# поэтому ожидание ssh ниже меняет «глухой» адрес на новый. Новый берётся до освобождения старого,
-# иначе Neutron может выдать тот же самый.
+# IP сначала записывается в состояние, потом привязывается. У Selectel часть новых адресов не
+# получает входящий TCP (ICMP проходит), а другой адрес открывается за секунды — поэтому ожидание
+# ssh меняет «глухой» адрес. Новый берётся до освобождения старого, иначе Neutron выдаст тот же.
 fip=""
 new_fip() {
   local old="$fip" fip_json
@@ -547,9 +438,7 @@ new_fip() {
 new_fip
 
 # --- ssh: вход в реестр, образы релиза, каталоги, шаблон клиента Steam, зачистка ------------------
-# ServerAliveInterval/CountMax — если сетевой путь до гостя тихо умер (не упавшая команда, а
-# именно обрыв соединения), ssh сам отвалится максимум через 5 минут, а не будет ждать гостя
-# бесконечно; долгие удалённые команды дополнительно ограничены timeout на стороне гостя (ниже).
+# ServerAlive*: тихо умерший путь до гостя не должен держать ssh бесконечно.
 SSH_OPTS=(-i "$KEY" -p "$SSH_PORT" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
   -o LogLevel=ERROR -o ConnectTimeout=6 -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10)
 user=""
@@ -588,17 +477,13 @@ r "$R timeout 900 cloud-init status --wait" >/dev/null 2>&1 ||
   die "cloud-init status --wait не завершился за 15 мин (или ssh недоступен) — гость, похоже, завис"
 
 log "проверка версии драйвера NVIDIA"
-# "|| true" внутри подстановки обязателен: со set -o pipefail неудача nvidia-smi (например, нет
-# такой команды) делает весь конвейер неуспешным, и без "|| true" это само уронит скрипт через
-# set -e на этой же строке — die() ниже с внятным сообщением просто не успеет напечататься.
+# Без "|| true" сбой nvidia-smi под pipefail уронит скрипт раньше внятного die() ниже.
 actual_driver="$(r "$R nvidia-smi --query-gpu=driver_version --format=csv,noheader" 2>/dev/null |
   head -1 | tr -d '[:space:]' || true)"
 [ "$actual_driver" = "$DRIVER" ] ||
   die "базовый образ даёт драйвер NVIDIA «${actual_driver:-нет nvidia-smi}», а в скрипте DRIVER=${DRIVER} (несовместимо с cg-session:${DRIVER}-<тег>) — смените --base-image или переменную DRIVER"
 
-# В GPU-образе Selectel стоят только docker-ce и docker-ce-cli, без плагина compose, а install.sh
-# без него отказывается ставить (2026-12-07). Пакет — из репозитория Docker, через который в
-# образе поставлен docker-ce.
+# В GPU-образе Selectel нет плагина compose, а install.sh без него не ставит.
 log "плагин docker compose (таймаут 5 мин)"
 r "$R timeout 300 sh -c 'docker compose version >/dev/null 2>&1 || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-compose-plugin; }' >/dev/null" &&
   r "$R docker compose version" >/dev/null 2>&1 ||
@@ -623,12 +508,12 @@ log "каталоги, build-steam-client.sh"
 scp -q -P "$SSH_PORT" -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
   -o LogLevel=ERROR "$(dirname "$0")/../worker/build-steam-client.sh" "$user@$ip:/tmp/build-steam-client.sh"
 
-# Каталоги — как dirs в deploy/worker/install.sh (владелец uid 1000); .env — только несекретные
-# значения, нужные build-steam-client.sh (SESSION_IMAGE, GBM_ALLOCATOR_PATH, STEAM_CLIENT_DIR,
-# STEAM_CLIENT_PARENT), удаляется в конце — настоящий install.sh на облачном сервере создаст свой.
-# GBM-путь — два варианта в том же порядке, что install.sh (Debian-стиль nvidia/current/ первым).
-# Вывод всего блока (в т.ч. самой сборки шаблона) — в stderr: stdout скрипта должен содержать
-# только id образа в самом конце.
+# Каталоги и порядок GBM-путей — как в deploy/worker/install.sh. Временный .env — только для
+# build-steam-client.sh; настоящий создаст install.sh. Вывод — в stderr: stdout только для id образа.
+# Рантаймы Steam (~2,4 ГБ, иначе их качает первая установка игры): scout 1070560, soldier 1391110,
+# Proton Experimental 1493710. Не добавлять: SLR 4.0 (4183110) анонимно не даётся («No
+# subscription»); 228980 анонимно ставит пустой манифест без депо, и клиент счёл бы его
+# установленным. Сбой рантаймов сборку не роняет.
 ssh "${SSH_OPTS[@]}" "$user@$ip" "$R bash -s" -- "$DRIVER" "$SESSION_IMAGE" >&2 <<'REMOTE'
 set -euo pipefail
 driver="$1"
@@ -762,10 +647,7 @@ if [ "$keep" = 1 ]; then
 fi
 
 # --- выключение и образ из тома -------------------------------------------------------------------
-# Выключаем через API, а не ssh: к этому моменту ключи хоста и authorized_keys уже зачищены
-# (блок выше), ssh внутрь гостя больше не зайдёт — попытка shutdown по ssh тут гарантированно
-# ничего не делает, сервер останется ACTIVE, и ниже умрём на "не выключился за 3 мин", а ловушка
-# cleanup удалит и сервер, и том с уже собранным шаблоном. os-stop работает независимо от ssh.
+# Через API: ключи ssh уже зачищены, shutdown по ssh не сработает, а уборка снесёт том с шаблоном.
 log "выключение гостя (API)"
 api POST "compute/v2.1/servers/$server/action" '{"os-stop": null}' >/dev/null ||
   die "не удалось остановить сервер $server (os-stop)"
@@ -795,9 +677,8 @@ done
 log "том доступен — делаем образ"
 
 IMAGE_NAME="cg-worker-${tag}-${DRIVER}"
-# raw, не qcow2: из qcow2 Cinder при каждом создании сервера скачивает и
-# конвертирует образ (том 200 ГБ — ~7 мин, сервер не успевал за activeTimeout),
-# из raw клонирует за секунды, как штатные образы Selectel (проверено 2026-12-07).
+# raw, не qcow2: qcow2 Cinder конвертирует при каждом создании сервера (~7 мин на 200 ГБ, сервер не
+# успевал за activeTimeout), raw клонирует за секунды.
 upload_body="$(jq -n --arg n "$IMAGE_NAME" \
   '{"os-volume_upload_image":{image_name:$n,disk_format:"raw",container_format:"bare"}}')"
 image_id="$(api POST "volume/v3/volumes/$vol/action" "$upload_body" |

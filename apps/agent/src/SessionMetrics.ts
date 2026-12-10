@@ -1,26 +1,17 @@
-// Замеры ресурсов игры по сессии (спека 2026-10-29 «требования к железу», §4.1):
-// пока процесс игры жив, SessionSupervisor раз в METRICS_SAMPLE снимает замер
-// контейнера сессии и складывает его в MetricsAccumulator; накопленное целиком
-// уходит оркестратору отчётом `SessionMetrics` раз в METRICS_REPORT и при конце
-// игры. Здесь — только чистый счёт; сами замеры снимает супервизор.
+// Только счёт; замеры снимает SessionSupervisor, пока жив процесс игры.
+// Накопленное уходит целиком раз в METRICS_REPORT и при конце игры.
 import type { AgentReport, VramSource } from "@cg/rpc";
 import { Duration } from "effect";
 
-/** Период замера ресурсов игры. */
 export const METRICS_SAMPLE = Duration.seconds(10);
-/** Период отчёта `SessionMetrics`, пока игра идёт. */
 export const METRICS_REPORT = Duration.seconds(60);
 
-/** Поля отчёта `SessionMetrics` без тега и сессии. */
 export type SessionMetricsReport = Omit<
   Extract<AgentReport, { _tag: "SessionMetrics" }>,
   "_tag" | "sessionId"
 >;
 
-/**
- * Один замер; `null` — это поле не удалось снять (остальные идут в счёт).
- * `vramSource` — откуда `vramBytes` (см. {@link sessionVram}).
- */
+/** `null` — поле не удалось снять, остальные идут в счёт. */
 export interface MetricsSample {
   readonly vramBytes: number | null;
   readonly vramSource: VramSource;
@@ -29,7 +20,7 @@ export interface MetricsSample {
   readonly gpuUtil: number | null;
 }
 
-/** Замер без единого значения: только время (хвост игры после последнего замера). */
+/** Только время: хвост игры после последнего замера. */
 export const EMPTY_SAMPLE: MetricsSample = {
   vramBytes: null,
   vramSource: "gpu_total",
@@ -38,7 +29,7 @@ export const EMPTY_SAMPLE: MetricsSample = {
   gpuUtil: null,
 };
 
-/** p95 по ближайшему рангу: `ceil(0.95·n)`-е по возрастанию; пусто — `null`. */
+/** По ближайшему рангу. */
 const p95 = (values: ReadonlyArray<number>): number | null => {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -46,10 +37,8 @@ const p95 = (values: ReadonlyArray<number>): number | null => {
 };
 
 /**
- * Накопленные замеры сессии: максимумы VRAM и RAM, вся выборка CPU и GPU для
- * p95 (замер раз в 10 с — за 10 часов игры 3600 чисел, держим в памяти), время
- * игры. `vramSource` — источник замера с пиковой VRAM (ни одного — `gpu_total`,
- * запасной путь).
+ * Вся выборка CPU и GPU держится в памяти ради p95: за 10 часов игры это 3600
+ * чисел. `vramSource` — источник замера с пиковой VRAM.
  */
 export class MetricsAccumulator {
   private seconds = 0;
@@ -59,7 +48,7 @@ export class MetricsAccumulator {
   private readonly cpu: Array<number> = [];
   private readonly gpu: Array<number> = [];
 
-  /** Замер `sample`, снятый за `seconds` игры с прошлого замера. */
+  /** `seconds` — время игры с прошлого замера. */
   add(sample: MetricsSample, seconds: number): void {
     this.seconds += Math.max(0, seconds);
     if (
@@ -91,12 +80,9 @@ export class MetricsAccumulator {
 }
 
 /**
- * VRAM сессии на один замер («Итоги Task 1» плана). `process`: сумма памяти
- * процессов GPU (`parseGpuProcesses`), чьи host PID есть среди `pids`
- * контейнера (`docker top`; сюда входит и кодировщик Selkies — след сессии
- * целиком). Ни один PID не совпал (или память совпавших — `N/A`, или списков
- * нет) — `gpu_total`: занятая на карте память минус занятая до старта игры
- * (`baselineBytes`), не меньше 0; неизвестна любая из двух — `null`.
+ * `process` — память процессов GPU из `docker top` контейнера, включая
+ * кодировщик Selkies (след сессии целиком). Совпадений нет — запасной
+ * `gpu_total`: занятое на карте минус занятое до старта игры.
  */
 export const sessionVram = (input: {
   readonly processes:

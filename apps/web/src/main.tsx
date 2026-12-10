@@ -1,4 +1,3 @@
-// Точка входа SPA: роутер TanStack, реестр атомов Effect.
 import { brandForHost } from "@cg/brands";
 import { RegistryProvider } from "@effect/atom-react";
 import { createRouter, RouterProvider } from "@tanstack/react-router";

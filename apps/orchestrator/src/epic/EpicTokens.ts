@@ -1,5 +1,5 @@
-// Переработка refresh-токена Epic в короткоживущий access-токен и код обмена (план «Epic Games
-// Store», задача 8): access-токен — кэш в памяти (на пользователя, до перезапуска, истина — в БД),
+// Переработка refresh-токена Epic в короткоживущий access-токен и код обмена.
+// Access-токен — кэш в памяти (на пользователя, до перезапуска, истина — в БД),
 // refresh-токен — только запечатанным (`epic_accounts.sealed`, формат и AAD как у
 // `SteamLoginSeeds.ts`/`Sealed.ts`). Обновления одного пользователя идут по очереди — `Semaphore(1)`
 // в `Map`, иначе два параллельных запроса одной сессии дважды покрутят refresh-токен (Epic отдаёт
@@ -7,7 +7,17 @@
 // `invalid_grant`, хотя на самом деле аккаунт в порядке.
 // Никогда не логировать содержимое токенов/кодов — только `userId` (как в `SteamLoginSeeds.ts`).
 import type { Db } from "@cg/db";
-import { Clock, Context, Data, Duration, Effect, Fiber, Layer, Redacted, Semaphore } from "effect";
+import {
+  Clock,
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Redacted,
+  Semaphore,
+} from "effect";
 import { EpicClient, EpicError, type EpicTokenSet } from "./EpicClient";
 import * as EpicRepo from "./EpicRepo";
 import { open, seal } from "../Sealed";
@@ -24,8 +34,8 @@ export class EpicTokenError extends Data.TaggedError("EpicTokenError")<{
 }> {}
 
 /**
- * Общий срок кода обмена перед `StartSession`/`InstallGame` (финальное ревью,
- * F4): обновление токена и сам обмен — два запроса к Epic по 45 с
+ * Общий срок кода обмена перед `StartSession`/`InstallGame`: обновление токена и сам обмен —
+ * два запроса к Epic по 45 с
  * (`EpicClient`), и проход планировщика/диспетчера стоял бы до ~90 с, задерживая
  * запуски Steam. Вход и синхронизация этим сроком не ограничены.
  */
@@ -53,7 +63,9 @@ export const exchangeCodeWithin = (
         orElse: () =>
           Effect.logWarning("Epic exchange code timed out", { userId }).pipe(
             Effect.andThen(abandon),
-            Effect.andThen(Effect.fail(new EpicTokenError({ kind: "unavailable" }))),
+            Effect.andThen(
+              Effect.fail(new EpicTokenError({ kind: "unavailable" })),
+            ),
           ),
       }),
     );
@@ -65,7 +77,8 @@ interface Secret {
 }
 
 /** Привязка шифротекста к строке — ровно как `SteamLoginSeeds.aadOf`, но для аккаунта Epic. */
-const aadOf = (userId: string, accountId: string) => JSON.stringify([userId, accountId]);
+const aadOf = (userId: string, accountId: string) =>
+  JSON.stringify([userId, accountId]);
 
 /** Разобрать расшифрованный текст в `Secret`; неожиданная форма — `null` (как порча). */
 const parseSecret = (plaintext: string): Secret | null => {
@@ -89,23 +102,25 @@ const EXPIRY_MARGIN = Duration.seconds(60);
 
 export interface EpicTokensShape {
   /**
-   * Access-токен: каждый вызов сначала читает строку `epic_accounts`
-   * (`accountOf`, истина — в БД). Кэш в памяти используется только если
-   * строка есть, `state === 'ok'` и её `accountId` совпадает с тем, на
-   * который был выдан кэшированный токен — иначе кэш для пользователя
-   * отбрасывается и берётся свежий `refresh`. Нет строки — `notLinked`;
-   * `state === 'relink'` — `relink`, без обращения к Epic.
+   * Каждый вызов сначала читает `epic_accounts` (истина — в БД): кэш годен только при
+   * `state === 'ok'` и том же `accountId`. Нет строки — `notLinked`; `relink` — без обращения к Epic.
    */
-  readonly accessToken: (userId: string) => Effect.Effect<Redacted.Redacted<string>, EpicTokenError, Db>;
-  /** Короткоживущий код обмена (для запуска/установки сессией игрока, задача 10). */
-  readonly exchangeCode: (userId: string) => Effect.Effect<Redacted.Redacted<string>, EpicTokenError, Db>;
-  /** Привязать аккаунт Epic (после входа по коду устройства, задача 9). */
+  readonly accessToken: (
+    userId: string,
+  ) => Effect.Effect<Redacted.Redacted<string>, EpicTokenError, Db>;
+  /** Короткоживущий код обмена для запуска/установки. */
+  readonly exchangeCode: (
+    userId: string,
+  ) => Effect.Effect<Redacted.Redacted<string>, EpicTokenError, Db>;
+  /** Привязать аккаунт Epic после входа по коду устройства. */
   readonly link: (
     userId: string,
     tokens: EpicTokenSet,
   ) => Effect.Effect<"linked" | "taken", never, Db>;
-  /** Отозвать refresh-токен из очереди отзывов (`EpicRepo.revocations`, задача 9). */
-  readonly revoke: (row: EpicRepo.EpicRevocationRow) => Effect.Effect<void, EpicError>;
+  /** Отозвать refresh-токен из очереди отзывов (`EpicRepo.revocations`). */
+  readonly revoke: (
+    row: EpicRepo.EpicRevocationRow,
+  ) => Effect.Effect<void, EpicError>;
 }
 
 const make = (seedKey: Uint8Array) =>
@@ -113,11 +128,8 @@ const make = (seedKey: Uint8Array) =>
     const client = yield* EpicClient;
 
     /**
-     * Access-токен в памяти — кэш, не истина (истина — `sealed` в БД).
-     * `accountId` хранится рядом с токеном, чтобы отличить его от токена,
-     * выданного для другого (прежнего) привязанного аккаунта того же
-     * пользователя — иначе перепривязка к другому аккаунту Epic будет молча
-     * обслуживаться токеном старого.
+     * `accountId` рядом с токеном — иначе после перепривязки к другому аккаунту Epic пользователя
+     * молча обслуживал бы токен старого.
      */
     const cache = new Map<
       string,
@@ -145,7 +157,9 @@ const make = (seedKey: Uint8Array) =>
       seal(
         seedKey,
         aadOf(userId, accountId),
-        JSON.stringify({ refreshToken: Redacted.value(refreshToken) } satisfies Secret),
+        JSON.stringify({
+          refreshToken: Redacted.value(refreshToken),
+        } satisfies Secret),
       );
 
     /** `invalidGrant` у Epic → токен мёртв, просит перепривязку; иначе — временно недоступно. */
@@ -164,7 +178,11 @@ const make = (seedKey: Uint8Array) =>
       row: EpicRepo.EpicAccountRow,
     ): Effect.Effect<Redacted.Redacted<string>, EpicTokenError, Db> =>
       Effect.gen(function* () {
-        const plaintext = open(seedKey, aadOf(row.userId, row.accountId), row.sealed);
+        const plaintext = open(
+          seedKey,
+          aadOf(row.userId, row.accountId),
+          row.sealed,
+        );
         const secret = plaintext === undefined ? null : parseSecret(plaintext);
         if (secret === null) {
           yield* Effect.logWarning(
@@ -178,12 +196,7 @@ const make = (seedKey: Uint8Array) =>
       });
 
     /**
-     * Взять access-токен из кэша или обновить; вызывается только под замком
-     * пользователя. Истина — всегда строка `epic_accounts` (`accountOf`):
-     * нет строки — `notLinked`; `state === 'relink'` — `relink` без
-     * обращения к Epic; кэш используется только когда он выдан для того же
-     * `accountId`, что в строке — токен другого (прежнего) аккаунта
-     * отбрасывается, и берётся свежий `refresh`.
+     * Вызывается только под замком пользователя.
      */
     const refreshIfNeeded = (
       userId: string,
@@ -200,13 +213,15 @@ const make = (seedKey: Uint8Array) =>
         }
 
         const cached = cache.get(userId);
-        if (cached !== undefined && cached.accountId !== row.accountId) cache.delete(userId);
+        if (cached !== undefined && cached.accountId !== row.accountId)
+          cache.delete(userId);
 
         const nowMs = yield* Clock.currentTimeMillis;
         const fresh = cache.get(userId);
         if (
           fresh !== undefined &&
-          fresh.accessExpiresAt.getTime() - Duration.toMillis(EXPIRY_MARGIN) > nowMs
+          fresh.accessExpiresAt.getTime() - Duration.toMillis(EXPIRY_MARGIN) >
+            nowMs
         )
           return fresh.accessToken;
 
@@ -219,9 +234,22 @@ const make = (seedKey: Uint8Array) =>
           Effect.gen(function* () {
             const tokens = yield* client
               .refresh(refreshToken)
-              .pipe(Effect.catchTag("EpicError", (error) => toTokenError(userId, error)));
-            const sealed = sealRefreshToken(userId, row.accountId, tokens.refreshToken);
-            yield* EpicRepo.saveSealed(userId, row.accountId, sealed, tokens.refreshExpiresAt);
+              .pipe(
+                Effect.catchTag("EpicError", (error) =>
+                  toTokenError(userId, error),
+                ),
+              );
+            const sealed = sealRefreshToken(
+              userId,
+              row.accountId,
+              tokens.refreshToken,
+            );
+            yield* EpicRepo.saveSealed(
+              userId,
+              row.accountId,
+              sealed,
+              tokens.refreshExpiresAt,
+            );
             return tokens;
           }),
         );
@@ -234,19 +262,19 @@ const make = (seedKey: Uint8Array) =>
       });
 
     /** Под замком пользователя: второй параллельный вызов видит уже обновлённый кэш. */
-    const ensure = (userId: string) => lockOf(userId).withPermit(refreshIfNeeded(userId));
+    const ensure = (userId: string) =>
+      lockOf(userId).withPermit(refreshIfNeeded(userId));
 
-    const accessToken: EpicTokensShape["accessToken"] = (userId) => ensure(userId);
+    const accessToken: EpicTokensShape["accessToken"] = (userId) =>
+      ensure(userId);
 
     const exchangeCode: EpicTokensShape["exchangeCode"] = (userId) =>
       ensure(userId).pipe(
         Effect.flatMap((token) =>
           client.exchangeCode(token).pipe(
             Effect.catchTag("EpicError", (error) => {
-              // Код обмена не выдался и по причине, не связанной с протухшим
-              // refresh-токеном (сеть/5xx и т.п.) — не стоит доверять
-              // кэшированному access-токену дальше, следующий вызов должен
-              // перепроверить `epic_accounts` и, если нужно, обновиться заново.
+              // Обмен не удался не из-за протухшего refresh-токена — кэшу access-токена больше не доверяем,
+              // следующий вызов перепроверит `epic_accounts`.
               cache.delete(userId);
               return toTokenError(userId, error);
             }),
@@ -259,7 +287,11 @@ const make = (seedKey: Uint8Array) =>
       lockOf(userId).withPermit(
         Effect.gen(function* () {
           const now = new Date(yield* Clock.currentTimeMillis);
-          const sealed = sealRefreshToken(userId, tokens.accountId, tokens.refreshToken);
+          const sealed = sealRefreshToken(
+            userId,
+            tokens.accountId,
+            tokens.refreshToken,
+          );
           const result = yield* EpicRepo.linkAccount(
             userId,
             {
@@ -277,7 +309,11 @@ const make = (seedKey: Uint8Array) =>
 
     const revoke: EpicTokensShape["revoke"] = (row) =>
       Effect.gen(function* () {
-        const plaintext = open(seedKey, aadOf(row.userId, row.accountId), row.sealed);
+        const plaintext = open(
+          seedKey,
+          aadOf(row.userId, row.accountId),
+          row.sealed,
+        );
         const secret = plaintext === undefined ? null : parseSecret(plaintext);
         if (secret === null) {
           yield* Effect.logWarning(
@@ -290,14 +326,21 @@ const make = (seedKey: Uint8Array) =>
         const tokens = yield* client.refresh(refreshToken).pipe(
           Effect.catchTag("EpicError", (error) =>
             // Токен уже мёртв у Epic — отзывать нечего, это успех, а не ошибка.
-            error.kind === "invalidGrant" ? Effect.succeed(null) : Effect.fail(error),
+            error.kind === "invalidGrant"
+              ? Effect.succeed(null)
+              : Effect.fail(error),
           ),
         );
         if (tokens === null) return;
         yield* client.killSession(tokens.accessToken);
       });
 
-    return { accessToken, exchangeCode, link, revoke } satisfies EpicTokensShape;
+    return {
+      accessToken,
+      exchangeCode,
+      link,
+      revoke,
+    } satisfies EpicTokensShape;
   });
 
 export class EpicTokens extends Context.Service<EpicTokens, EpicTokensShape>()(
@@ -306,10 +349,11 @@ export class EpicTokens extends Context.Service<EpicTokens, EpicTokensShape>()(
   /** Боевой слой: `seedKey` — тот же `SEED_KEY` (32 байта), что у `SteamLoginSeeds`. */
   static readonly layer = (
     seedKey: Uint8Array,
-  ): Layer.Layer<EpicTokens, never, EpicClient | Db> => Layer.effect(EpicTokens, make(seedKey));
+  ): Layer.Layer<EpicTokens, never, EpicClient | Db> =>
+    Layer.effect(EpicTokens, make(seedKey));
 
   /**
-   * Фейк для тестов других модулей (задачи 9/10) — без HTTP и без БД.
+   * Фейк для тестов других модулей — без HTTP и без БД.
    * `codes[userId]` — строка → `accessToken`/`exchangeCode` отдают её как
    * `Redacted`; `"relink"`/`"unavailable"` → соответствующая `EpicTokenError`;
    * нет ключа → `notLinked`. `link` всегда отвечает `"linked"`, `revoke` —
@@ -318,11 +362,16 @@ export class EpicTokens extends Context.Service<EpicTokens, EpicTokensShape>()(
   static readonly fake = (
     codes: Readonly<Record<string, string | "relink" | "unavailable">>,
   ): Layer.Layer<EpicTokens> => {
-    const resolve = (userId: string): Effect.Effect<Redacted.Redacted<string>, EpicTokenError> => {
+    const resolve = (
+      userId: string,
+    ): Effect.Effect<Redacted.Redacted<string>, EpicTokenError> => {
       const value = codes[userId];
-      if (value === undefined) return Effect.fail(new EpicTokenError({ kind: "notLinked" }));
-      if (value === "relink") return Effect.fail(new EpicTokenError({ kind: "relink" }));
-      if (value === "unavailable") return Effect.fail(new EpicTokenError({ kind: "unavailable" }));
+      if (value === undefined)
+        return Effect.fail(new EpicTokenError({ kind: "notLinked" }));
+      if (value === "relink")
+        return Effect.fail(new EpicTokenError({ kind: "relink" }));
+      if (value === "unavailable")
+        return Effect.fail(new EpicTokenError({ kind: "unavailable" }));
       return Effect.succeed(Redacted.make(value));
     };
     return Layer.succeed(EpicTokens, {

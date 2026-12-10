@@ -1,9 +1,6 @@
-// RPC `admin.cloud.*`: блок «Облако Selectel» в админке (план
-// «Автомасштабирование», «Админка»). Только читает и пишет БД — к Selectel
-// сам не обращается (это дело оркестратора, `CloudScaler`); намерения
-// админки (создать/удалить сервер сейчас) приходят оркестратору через
-// строки `cloud_servers` (`requested`, `deleteRequestedAt`), настройки и
-// статус — через функции `@cg/db` (Task 1).
+// Api к Selectel не обращается: это дело оркестратора (`CloudScaler`).
+// Намерения админки передаются строками `cloud_servers` (`requested`,
+// `deleteRequestedAt`), настройки и статус — через `@cg/db`.
 import {
   cloudServers,
   Db,
@@ -37,9 +34,9 @@ import {
 } from "drizzle-orm";
 import { Effect } from "effect";
 import { randomBytes } from "node:crypto";
-import { isUuid } from "./dbErrors";
+import { isUuid } from "../dbErrors";
 
-/** Москва — фиксированный UTC+3, без перехода на летнее время (как в `TimeRepo.ts`). */
+/** Москва — фиксированный UTC+3, без перехода на летнее время. */
 const MOSCOW_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 /** Границы суток `now` в `Europe/Moscow`, как UTC-моменты (`[from, to)`). */
@@ -65,20 +62,12 @@ const monthRangeMoscow = (now: Date): { from: Date; to: Date } => {
   };
 };
 
-/** Отрезок `[date, date]`, обрезанный границами периода `[from, to)`. */
 const clamp = (date: Date, from: Date, to: Date): Date =>
   new Date(Math.min(Math.max(date.getTime(), from.getTime()), to.getTime()));
 
 /**
- * Оценка расхода облака за сегодня и текущий месяц по Москве (блок «Облако
- * Selectel», не счёт — биллинг Selectel ролью member недоступен): по каждой
- * строке `cloud_servers` (живой и удалённой — вся история, которая могла
- * коснуться периода) берём отрезок жизни `[createdAt, deletedAt ?? now)`,
- * обрезаем его границами периода и считаем часы (`billedHours`), сумма ×
- * `pricePerHourRub`, округление до целого. Запрос ограничен строками,
- * которые вообще могли коснуться текущего месяца (а значит, и сегодня —
- * подмножество месяца) — `createdAt < monthTo` и (`deletedAt` не выставлен,
- * либо `deletedAt >= monthFrom`).
+ * Оценка по времени жизни серверов, а не счёт: биллинг Selectel ролью member
+ * недоступен. Удалённые строки тоже считаются.
  */
 const cloudSpend = (
   now: Date,
@@ -98,7 +87,10 @@ const cloudSpend = (
       .where(
         and(
           lt(cloudServers.createdAt, monthTo),
-          or(isNull(cloudServers.deletedAt), gte(cloudServers.deletedAt, monthFrom)),
+          or(
+            isNull(cloudServers.deletedAt),
+            gte(cloudServers.deletedAt, monthFrom),
+          ),
         ),
       );
 
@@ -122,20 +114,10 @@ const cloudSpend = (
   }).pipe(Effect.orDie);
 
 /**
- * Данные блока «Облако Selectel» (`admin.cloud.get`): настройки, статус
- * (`null` — проверок Selectel ещё не было, нет записи `cloudStatus` в
- * `settings`), список серверов и оценка расхода. `busy`/`deleteRequested` —
- * по самой строке и `workerBusy` (@cg/db).
- *
- * Список серверов — «живые» (`LIVE_CLOUD_STATES`) + `deleting`/`failed` без
- * ограничения по возрасту, + `deleted` за последние 7 дней (новые сверху).
- * `deleting`/`failed` не входят в `LIVE_CLOUD_STATES` (в счёт
- * мин/макс/занятых воркеров они не идут), но это не повод прятать их из
- * админки: `CloudScaler` держит такую строку (без `deletedAt`) до тех пор,
- * пока воркер занят (`workerBusy`) — это может быть вся игровая сессия, а
- * `failed` может застрять и дольше при повторяющихся ошибках Selectel.
- * Админ, нажавший «удалить» на занятом сервере, или увидевший ошибку, не
- * должен на это время терять сервер и его `error` из вида.
+ * `status` `null` — проверок Selectel ещё не было (нет записи `cloudStatus`).
+ * `deleting`/`failed` не в `LIVE_CLOUD_STATES`, но показываются без ограничения
+ * по возрасту: `CloudScaler` держит такую строку, пока воркер занят (вся сессия),
+ * а `failed` при повторяющихся ошибках Selectel — и дольше.
  */
 export const adminCloudGet = (
   now: Date,
@@ -197,13 +179,9 @@ export const adminCloudGet = (
   }).pipe(Effect.orDie);
 
 /**
- * Сохранить настройки автомасштабирования (`admin.cloud.update`). Класс/
- * регион заданы (не `null`), но такого класса/региона нет — `"classNotFound"`
- * / `"regionNotFound"`. Квота плавающих IP известна (`loadCloudStatus`) и
- * `maxServers` больше `floatingIpQuota − 1` — `"maxAboveQuota"` (на каждый
- * сервер уходит один плавающий IP, квота известна не всегда — тогда проверку
- * пропускаем). Остальное (минимум ≤ максимум, окно удаления, диапазоны)
- * уже проверила схема `CloudSettings` до вызова этой функции.
+ * Каждый сервер занимает один плавающий IP, отсюда предел `floatingIpQuota − 1`;
+ * квота известна не всегда, тогда проверка пропускается. Минимум/максимум и
+ * диапазоны уже проверила схема `CloudSettings`.
  */
 export const updateCloudSettings = (
   value: CloudSettings,
@@ -247,15 +225,9 @@ export const updateCloudSettings = (
   }).pipe(Effect.orDie);
 
 /**
- * «Добавить сервер сейчас» (`admin.cloud.addServer`): вставить строку
- * `requested` (цикл автомасштабирования сам создаст её в Selectel, минуя
- * проверку спроса и паузы — спека «Админка»), если «живых»
- * (`LIVE_CLOUD_STATES`) меньше `maxServers`, иначе — `"atMax"`.
- * Advisory-лок на весь ход транзакции (как `SteamLoginRepo.start`) — иначе
- * при READ COMMITTED два одновременных клика могут оба пройти проверку
- * счёта до того, как второй увидит вставку первого, и вместе превысить
- * максимум. Имя сервера — `sel-<6 hex>`, как в оркестраторе
- * (`cloudRows.createServer`), образ/флейвор — снимок текущих настроек.
+ * Строку `requested` оркестратор создаёт в Selectel, минуя проверку спроса и паузы.
+ * Advisory-лок: иначе под READ COMMITTED два клика оба пройдут проверку счёта
+ * и превысят максимум. Имя `sel-<6 hex>` — как в оркестраторе (`cloudRows.createServer`).
  */
 export const addCloudServer = (): Effect.Effect<"ok" | "atMax", never, Db> =>
   Effect.gen(function* () {
@@ -284,12 +256,8 @@ export const addCloudServer = (): Effect.Effect<"ok" | "atMax", never, Db> =>
   }).pipe(Effect.orDie);
 
 /**
- * «Удалить сейчас» (`admin.cloud.deleteServer`): `deleteRequestedAt = now`
- * на «живой» (`LIVE_CLOUD_STATES`) строке — цикл автомасштабирования уведёт
- * её на обслуживание и удалит сам, когда она освободится (`planScale`,
- * `CloudScaler`). Повтор на той же строке — не ошибка (`"ok"` снова, метка
- * просто обновляется). Нет такой «живой» строки (не uuid, не найдена, уже
- * удаляется/удалена/в сбое) — `"notFound"`.
+ * Оркестратор уводит сервер на обслуживание и удаляет, когда тот освободится
+ * (`planScale`). Повтор не ошибка: метка просто обновляется.
  */
 export const deleteCloudServer = (
   id: string,

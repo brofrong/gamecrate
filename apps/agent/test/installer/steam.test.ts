@@ -1,0 +1,1225 @@
+import { describe, expect, it } from "bun:test";
+import {
+  existsSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import type { AgentReport } from "@cg/rpc";
+import { Duration, Effect } from "effect";
+import {
+  installReasons,
+  STALL_TIMEOUT,
+  stubManifest,
+} from "../../src/Installer";
+import { extractSingleFile } from "../../src/profile/codec";
+import { LogSink } from "../../src/logs/LogSink";
+import { CONNECTION_LOG } from "../../src/steam/connectionLog";
+import { testSteamLogin } from "../fakes";
+import {
+  LOGGED_ON,
+  bytes,
+  STEAMAPPS,
+  acf,
+  installed,
+  tree,
+  write,
+  upperOf,
+  clientUpperOf,
+  layerDirsExist,
+  type Harness,
+  run,
+  install,
+  callsFrom,
+  steamInstalls,
+  failed,
+  removedWithScratch,
+} from "./harness";
+
+describe("Installer", () => {
+  it("writes stub manifest before starting the installer container", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        expect(h.installer.running()).toEqual(["j1"]);
+        expect(callsFrom(h.fake, "createVolume cg-i-j1-client")).toEqual([
+          "createVolume cg-i-j1-client",
+          "createVolume cg-i-j1-apps",
+          "create cg-install-j1",
+          // Архивы до старта и старт — по одному монтированию тома клиента
+          // (volatile), которое держит помощник.
+          "remove cg-i-j1-hold",
+          "create cg-i-j1-hold",
+          "start cg-i-j1-hold",
+          "store.get profiles/u1/v7.cgp",
+          "putArchive cg-install-j1 /home/ubuntu",
+          `putArchive cg-install-j1 ${STEAMAPPS}`,
+          `archiveSize cg-install-j1 ${CONNECTION_LOG}`,
+          "start cg-install-j1",
+          "remove cg-i-j1-hold",
+        ]);
+        // Слой клиента Steam — на SCRATCH_DIR (NVMe: pressure-vessel копирует
+        // рантайм с fsync), в подкаталоге `.install`, который не id сессии;
+        // слой steamapps — в INSTALL_SCRATCH_DIR (ФС библиотеки, перенос `rename`).
+        for (const dir of ["upper", "work"]) {
+          expect(
+            existsSync(
+              join(h.fake.state.scratch, ".install", "j1", "client", dir),
+            ),
+          ).toBe(true);
+          expect(
+            existsSync(join(h.fake.state.installScratch, "j1", "apps", dir)),
+          ).toBe(true);
+          expect(
+            existsSync(join(h.fake.state.installScratch, "j1", "client", dir)),
+          ).toBe(false);
+          expect(
+            existsSync(
+              join(h.fake.state.scratch, ".install", "j1", "apps", dir),
+            ),
+          ).toBe(false);
+        }
+        expect(readdirSync(h.fake.state.scratch)).toEqual([".install"]);
+        expect(
+          h.fake.state.created.filter(
+            (spec) => spec.labels["cg.helper"] === undefined,
+          ),
+        ).toEqual([
+          {
+            name: "cg-install-j1",
+            image: "cg-session:550.163.01",
+            env: { CG_MODE: "install", PASSWD: expect.any(String) },
+            labels: { "cg.install": "j1", "cg.app": "736260", "cg.user": "u1" },
+            network: "cg-sessions",
+            // Стрим не нужен: порт наружу не публикуется.
+            udpPorts: [],
+            binds: [
+              "/usr/lib/x86_64-linux-gnu/nvidia/current/libnvidia-allocator.so.550.163.01:/usr/lib/x86_64-linux-gnu/libnvidia-allocator.so.1:ro",
+              "/usr/lib/x86_64-linux-gnu/nvidia/current/libnvidia-allocator.so.550.163.01:/usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so:ro",
+            ],
+            mounts: [
+              {
+                volume: "cg-i-j1-client",
+                target: "/home/ubuntu/.local/share/Steam",
+              },
+              { volume: "cg-i-j1-apps", target: STEAMAPPS },
+            ],
+            runtime: "nvidia",
+            gpus: true,
+            shmSizeBytes: 2 * 1024 * 1024 * 1024,
+            securityOpt: ["no-new-privileges:true"],
+            tmpfs: { "/dev/input": "mode=1777,size=64k,nosuid,nodev,noexec" },
+          },
+        ]);
+        const stub = h.fake.state.put.find((p) => p.path === STEAMAPPS);
+        if (stub === undefined) throw new Error("no stub archive");
+        const header = new TextDecoder().decode(stub.tar.subarray(0, 512));
+        expect(header.slice(0, 100).replace(/\0+$/, "")).toBe(
+          "appmanifest_736260.acf",
+        );
+        // 0644, uid/gid 1000 (ubuntu): Steam в контейнере перепишет файл.
+        expect(header.slice(100, 107)).toBe("0000644");
+        expect(header.slice(108, 115)).toBe("0001750");
+        expect(header.slice(116, 123)).toBe("0001750");
+        const content = new TextDecoder().decode(
+          yield* extractSingleFile(stub.tar, "appmanifest_736260.acf"),
+        );
+        expect(content).toBe(stubManifest(736260));
+        expect(content).toBe(
+          '"AppState"\n{\n\t"appid"\t\t"736260"\n\t"Universe"\t\t"1"\n\t"installdir"\t\t"736260"\n\t"StateFlags"\t\t"1026"\n}\n',
+        );
+        // Восстановленный профиль — от его версии.
+        expect(h.fake.state.put[0]?.tar).toEqual(bytes("profile-v7-tar"));
+      }),
+    ));
+
+  it("reports progress from appmanifest bytes", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "88",
+          BytesDownloaded: "44",
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drain).toEqual([
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 44,
+            bytesTotal: 88,
+          },
+        ]);
+        // Без изменений — без отчёта.
+        yield* h.tick("2 seconds");
+        expect(yield* h.drain).toEqual([]);
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "88",
+          BytesDownloaded: "80",
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drain).toEqual([
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 80,
+            bytesTotal: 88,
+          },
+        ]);
+      }),
+    ));
+
+  it("promotes new apps and their dependencies into the library", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        steamInstalls(h.fake);
+        // Рантайм pressure-vessel и прочее Steam пишет в upper клиента: в
+        // библиотеку оттуда не переносится ничего, даже похожее на игру.
+        write(clientUpperOf(h.fake), {
+          "ubuntu12_64/steam-runtime-sniper/run": "rt",
+          "steamapps/appmanifest_42.acf": installed(42, "Ghost"),
+          "steamapps/common/Ghost/x": "x",
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drain).toEqual([
+          {
+            _tag: "InstallFinished",
+            jobId: "j1",
+            sizeBytes: 88382496,
+            buildId: "12345",
+          },
+        ]);
+        expect(h.installer.running()).toEqual([]);
+        // Steam закрыт штатно, профиль сохранён от базовой версии 7, затем
+        // контейнер и тома убраны, и только потом — перенос и scratch.
+        expect(
+          callsFrom(
+            h.fake,
+            "exec cg-install-j1 /usr/local/bin/cg-steam-shutdown",
+          ),
+        ).toEqual([
+          "exec cg-install-j1 /usr/local/bin/cg-steam-shutdown",
+          "exec cg-install-j1 /usr/local/bin/cg-profile-pack",
+          "archiveSize cg-install-j1 /tmp/cg-profile.tar",
+          "getArchive cg-install-j1 /tmp/cg-profile.tar",
+          "store.put u1",
+          "commit profiles/u1/new.cgp",
+          "stop cg-install-j1 15",
+          ...removedWithScratch,
+        ]);
+        expect(h.fake.state.commits).toEqual([
+          {
+            userId: "u1",
+            baseVersion: 7,
+            objectKey: "profiles/u1/new.cgp",
+            sizeBytes: bytes("installer-home-tar").length,
+            steamLoginSeeded: false,
+          },
+        ]);
+        // Пока тома не удалены (overlay смонтирован), библиотека не менялась.
+        expect(h.fake.state.libraryAtRemoveVolume).toEqual([
+          ["common/"],
+          ["common/"],
+        ]);
+        expect(tree(h.fake.state.lower)).toEqual(
+          [
+            `appmanifest_1628350.acf=${installed(1628350, "SteamLinuxRuntime_sniper")}`,
+            `appmanifest_736260.acf=${h.fake.state.manifest}`,
+            "common/",
+            "common/Baba Is You/",
+            "common/Baba Is You/Chowdren=game",
+            "common/Baba Is You/Data/",
+            "common/Baba Is You/Data/levels.ld=levels",
+            "common/SteamLinuxRuntime_sniper/",
+            "common/SteamLinuxRuntime_sniper/run=runtime",
+          ].sort(),
+        );
+        // Оба каталога слоёв убраны одним помощником.
+        expect(layerDirsExist(h.fake)).toEqual([false, false]);
+        expect(
+          h.fake.state.created.find((spec) => spec.name === "cg-i-j1-cleanup")
+            ?.entrypoint,
+        ).toEqual([
+          "rm",
+          "-rf",
+          join(h.fake.state.scratch, ".install", "j1"),
+          join(h.fake.state.installScratch, "j1"),
+        ]);
+      }),
+    ));
+
+  it("never promotes apps already in the library or per-user dirs", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          const before = tree(h.fake.state.lower);
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          write(upperOf(h.fake), {
+            // Обновление игры, которая уже в библиотеке (Steam сменил ей
+            // каталог), и её файлы.
+            "appmanifest_1794680.acf": installed(
+              1794680,
+              "Vampire Survivors 2",
+              { buildid: "2" },
+            ),
+            "common/Vampire Survivors 2/game": "new",
+            "common/Vampire Survivors/game": "new",
+            "common/Vampire Survivors/extra": "new",
+            // Зависимость, которая уже есть в библиотеке (Steam её обновил).
+            "appmanifest_1628350.acf": installed(
+              1628350,
+              "SteamLinuxRuntime_sniper",
+              { buildid: "9" },
+            ),
+            "common/SteamLinuxRuntime_sniper/run": "runtime-v9",
+            // Пользовательское и служебное — не переносится никогда.
+            "compatdata/736260/pfx/user.reg": "reg",
+            "workshop/appworkshop_736260.acf": "ws",
+            "shadercache/736260/cache": "sc",
+            "common/Steam Controller Configs/42/config.vdf": "cfg",
+            "libraryfolders.vdf": "lf",
+            // Не докачано.
+            "appmanifest_998.acf": acf({
+              appid: "998",
+              StateFlags: "1026",
+              installdir: "Half",
+            }),
+            "common/Half/part": "x",
+            // installdir за пределы common.
+            "appmanifest_997.acf": installed(997, ".."),
+            // Каталог игры — ссылка, а не каталог.
+            "appmanifest_996.acf": installed(996, "Linked"),
+            // Манифест не той игры, что в имени файла.
+            "appmanifest_995.acf": installed(994, "Other"),
+            "common/Other/x": "x",
+          });
+          symlinkSync(
+            join(h.fake.state.root, "elsewhere"),
+            join(upperOf(h.fake), "common", "Linked"),
+          );
+          // Манифест-ссылка не переносится.
+          writeFileSync(
+            join(h.fake.state.root, "elsewhere.acf"),
+            installed(993, "Other"),
+          );
+          symlinkSync(
+            join(h.fake.state.root, "elsewhere.acf"),
+            join(upperOf(h.fake), "appmanifest_993.acf"),
+          );
+          yield* h.tick("2 seconds");
+          expect((yield* h.drain).map((r) => r._tag)).toEqual([
+            "InstallFinished",
+          ]);
+          expect(tree(h.fake.state.lower)).toEqual(
+            [
+              ...before,
+              `appmanifest_736260.acf=${h.fake.state.manifest}`,
+              "common/Baba Is You/",
+              "common/Baba Is You/Chowdren=game",
+              "common/Baba Is You/Data/",
+              "common/Baba Is You/Data/levels.ld=levels",
+            ].sort(),
+          );
+        }),
+      {
+        setup: (fake) =>
+          write(fake.state.lower, {
+            "appmanifest_1794680.acf": installed(1794680, "Vampire Survivors"),
+            "common/Vampire Survivors/game": "old",
+            "appmanifest_1628350.acf": installed(
+              1628350,
+              "SteamLinuxRuntime_sniper",
+            ),
+            "common/SteamLinuxRuntime_sniper/run": "runtime-v1",
+          }),
+      },
+    ));
+
+  it("stalled download fails the job and leaves the library untouched", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        const before = tree(h.fake.state.lower);
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "88",
+          BytesDownloaded: "44",
+        });
+        yield* h.tick("2 seconds");
+        expect((yield* h.drain).map((r) => r._tag)).toEqual([
+          "InstallProgress",
+        ]);
+        // Частично скачанное лежит в upper — в библиотеку оно не попадёт.
+        write(upperOf(h.fake), {
+          "common/Baba Is You/Chowdren": "partial",
+        });
+        yield* h.tick("9 minutes");
+        expect(yield* h.drain).toEqual([]);
+        yield* h.tick("1 minute");
+        expect(yield* h.drain).toEqual([failed(installReasons.stalled)]);
+        expect(callsFrom(h.fake, "remove cg-install-j1")).toEqual(
+          removedWithScratch,
+        );
+        expect(h.fake.state.calls).not.toContain("store.put u1");
+        expect(tree(h.fake.state.lower)).toEqual(before);
+        expect(layerDirsExist(h.fake)).toEqual([false, false]);
+        expect(h.installer.running()).toEqual([]);
+      }),
+    ));
+
+  it("staging and state changes keep a long install from stalling", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        const manifest = (fields: Record<string, string>) => {
+          h.fake.state.manifest = acf({
+            appid: "736260",
+            BytesToDownload: "88",
+            BytesDownloaded: "88",
+            BytesToStage: "88",
+            ...fields,
+          });
+        };
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        // Скачано, дальше Steam распаковывает (BytesStaged) и меняет состояние.
+        manifest({ StateFlags: "1026", BytesStaged: "0" });
+        yield* h.tick("2 seconds");
+        yield* h.tick("8 minutes");
+        manifest({ StateFlags: "1026", BytesStaged: "40" });
+        yield* h.tick("8 minutes");
+        manifest({ StateFlags: "1030", BytesStaged: "40" });
+        yield* h.tick("8 minutes");
+        // Прогресс — только по байтам загрузки; сбоя нет.
+        expect(yield* h.drain).toEqual([
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 88,
+            bytesTotal: 88,
+          },
+        ]);
+        expect(h.installer.running()).toEqual(["j1"]);
+        // Ничего не меняется 10 минут — остановилась.
+        yield* h.tick("3 minutes");
+        expect(yield* h.drain).toEqual([failed(installReasons.stalled)]);
+      }),
+    ));
+
+  it("dependency downloads in other manifests keep the install from stalling", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        // Цель ждёт в очереди, пока Steam качает зависимость (свой манифест).
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "88",
+          BytesDownloaded: "0",
+        });
+        const dependency = (bytes: number) => {
+          h.fake.state.allManifests = [
+            `${STEAMAPPS}/appmanifest_736260.acf:\t"StateFlags"\t\t"1026"`,
+            `${STEAMAPPS}/appmanifest_1628350.acf:\t"StateFlags"\t\t"1026"`,
+            `${STEAMAPPS}/appmanifest_1628350.acf:\t"BytesDownloaded"\t\t"${bytes}"`,
+            "",
+          ].join("\n");
+        };
+        dependency(0);
+        yield* h.tick("2 seconds");
+        for (const bytes of [10, 20, 30]) {
+          yield* h.tick("8 minutes");
+          dependency(bytes);
+        }
+        yield* h.tick("8 minutes");
+        // 26 минут без изменений манифеста цели — но зависимость качалась.
+        expect((yield* h.drain).map((r) => r._tag)).toEqual([
+          "InstallProgress",
+        ]);
+        expect(h.installer.running()).toEqual(["j1"]);
+        // Ещё чуть меньше 2 минут — 10 минут без изменений не прошло.
+        yield* h.tick("1 minute");
+        expect(yield* h.drain).toEqual([]);
+        // Больше ничего не меняется 10 минут — остановилась.
+        yield* h.tick("2 minutes");
+        expect(yield* h.drain).toEqual([failed(installReasons.stalled)]);
+      }),
+    ));
+
+  it("install logs progress once a minute with manifest bytes and speed", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    const MB = 1024 * 1024;
+    const manifest = (h: Harness, bytesDownloaded: number) => {
+      h.fake.state.manifest = acf({
+        appid: "736260",
+        StateFlags: "1026",
+        BytesToDownload: String(1000 * MB),
+        BytesDownloaded: String(bytesDownloaded),
+      });
+    };
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          manifest(h, 60 * MB);
+          yield* h.tick("1 minute");
+          manifest(h, 120 * MB);
+          yield* h.tick("1 minute");
+          manifest(h, 180 * MB);
+          yield* h.tick("1 minute");
+          const progress = logs.filter((line) =>
+            line.text.includes("Install progress"),
+          );
+          expect(progress).toHaveLength(3);
+          for (const line of progress) {
+            expect(line.text).toContain('jobId: "j1"');
+            expect(line.text).toContain("appId: 736260");
+            expect(line.text).toContain(`bytesPerMinute: ${60 * MB}`);
+          }
+        }),
+      {
+        // Манифест с нулевого байта — точка отсчёта для bytesPerMinute уже
+        // известна до первого лога (иначе первая строка была бы без скорости).
+        setup: (fake) => {
+          fake.state.manifest = acf({
+            appid: "736260",
+            StateFlags: "1026",
+            BytesToDownload: String(1000 * MB),
+            BytesDownloaded: "0",
+          });
+        },
+        logs,
+      },
+    );
+  });
+
+  it("install progress speed follows the downloading dir when the manifest lags", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          // Манифест на прод-Selectel стоял на нуле, каталог загрузки рос.
+          const downloading = join(upperOf(h.fake), "downloading", "736260");
+          for (const size of [60, 120, 180]) {
+            write(downloading, { "part.bin": "x".repeat(size) });
+            yield* h.tick("1 minute");
+          }
+          const progress = logs.filter((line) =>
+            line.text.includes("Install progress"),
+          );
+          expect(progress).toHaveLength(3);
+          for (const line of progress)
+            expect(line.text).toContain("bytesPerMinute: 60");
+        }),
+      {
+        setup: (fake) => {
+          fake.state.manifest = acf({
+            appid: "736260",
+            StateFlags: "1026",
+            BytesToDownload: "1000",
+            BytesDownloaded: "0",
+          });
+        },
+        logs,
+      },
+    );
+  });
+
+  it("stalled install logs last manifest state before abort", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          h.fake.state.manifest = acf({
+            appid: "736260",
+            StateFlags: "1026",
+            BytesToDownload: "88",
+            BytesDownloaded: "44",
+          });
+          yield* h.tick("2 seconds");
+          expect((yield* h.drain).map((r) => r._tag)).toEqual([
+            "InstallProgress",
+          ]);
+          yield* h.tick("10 minutes");
+          expect(yield* h.drain).toEqual([failed(installReasons.stalled)]);
+          const stalled = logs.find((line) =>
+            line.text.includes("Install stalled"),
+          );
+          expect(stalled?.text).toContain('jobId: "j1"');
+          expect(stalled?.text).toContain("bytesDownloaded: 44");
+          const match = stalled?.text.match(/stalledForSeconds: (\d+)/);
+          expect(match).not.toBeNull();
+          expect(Number(match?.[1])).toBeGreaterThanOrEqual(600);
+        }),
+      { logs },
+    );
+  });
+
+  it("unexpected defect fails the job and removes the installer", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([failed(installReasons.unexpected)]);
+          expect(h.fake.state.calls).not.toContain("start cg-install-j1");
+          expect(callsFrom(h.fake, "remove cg-install-j1")).toEqual(
+            removedWithScratch,
+          );
+          expect(h.installer.running()).toEqual([]);
+          // Установщик свободен: следующая задача принимается.
+          h.fake.state.dieOnStub = false;
+          yield* h.installer.install({ ...install, jobId: "j2" });
+          yield* h.tick("0 seconds");
+          expect(h.installer.running()).toEqual(["j2"]);
+          expect(h.fake.state.calls).toContain("start cg-install-j2");
+        }),
+      {
+        setup: (fake) => {
+          fake.state.dieOnStub = true;
+        },
+      },
+    ));
+
+  it("installer container that cannot be removed keeps both layer dirs", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          yield* h.installer.cancel("j1");
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([failed(installReasons.cancelled)]);
+          // Тома ещё смонтированы контейнером: ни тома, ни каталоги не трогаем.
+          expect(callsFrom(h.fake, "remove cg-install-j1")).toEqual([
+            "remove cg-install-j1",
+          ]);
+          expect(layerDirsExist(h.fake)).toEqual([true, true]);
+          expect(h.installer.running()).toEqual([]);
+        }),
+      {
+        setup: (fake) => {
+          fake.state.failRemove = "cg-install-j1";
+        },
+      },
+    ));
+
+  it("install with less than MIN_FREE_GB free on the install scratch FS fails without touching Docker", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          const before = h.fake.state.dockerCalls;
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          expect(installReasons.noSpace).toBe("На сервере закончилось место");
+          expect(yield* h.drain).toEqual([failed(installReasons.noSpace)]);
+          expect(h.fake.disk.checked).toEqual([h.fake.state.installScratch]);
+          expect(h.fake.state.dockerCalls).toBe(before);
+          expect(h.installer.running()).toEqual([]);
+          // Слой клиента — на SCRATCH_DIR: место проверяется и там.
+          h.fake.disk.checked.length = 0;
+          h.fake.disk.freeBytes = 1024 * 1024 * 1024 * 1024;
+          yield* h.installer.install({ ...install, jobId: "j2" });
+          yield* h.tick("0 seconds");
+          expect(h.fake.disk.checked).toEqual([
+            h.fake.state.installScratch,
+            h.fake.state.scratch,
+          ]);
+          expect(h.installer.running()).toEqual(["j2"]);
+        }),
+      {
+        setup: (fake) => {
+          fake.disk.freeBytes = 5 * 1024 * 1024 * 1024 - 1;
+        },
+        config: { minFreeGb: 5 },
+      },
+    ));
+
+  it("cancel removes the installer and its scratch", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("2 seconds");
+        yield* h.installer.cancel("j1");
+        yield* h.tick("0 seconds");
+        expect(yield* h.drain).toEqual([failed(installReasons.cancelled)]);
+        expect(callsFrom(h.fake, "remove cg-install-j1")).toEqual(
+          removedWithScratch,
+        );
+        expect(layerDirsExist(h.fake)).toEqual([false, false]);
+        expect(h.fake.state.calls).not.toContain("store.put u1");
+        expect(h.installer.running()).toEqual([]);
+        // Неизвестная задача: Docker не трогаем, отвечаем сбоем.
+        const before = h.fake.state.dockerCalls;
+        yield* h.installer.cancel("j9");
+        yield* h.installer.cancel("../x");
+        yield* h.tick("0 seconds");
+        expect(yield* h.drain).toEqual([
+          failed(installReasons.cancelled, "j9"),
+        ]);
+        expect(h.fake.state.dockerCalls).toBe(before);
+      }),
+    ));
+
+  it("installer container that disappears fails the job", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        h.fake.state.gone = true;
+        yield* h.tick("2 seconds");
+        expect(yield* h.drain).toEqual([failed(installReasons.containerGone)]);
+        expect(callsFrom(h.fake, "remove cg-install-j1")).toEqual(
+          removedWithScratch,
+        );
+      }),
+    ));
+
+  it("cancelling right after the container starts still completes and leaves no tail fiber running (Issue #2)", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          // Контейнер стартовал, хвосты журналов пошли в опрос — отмена
+          // приходит почти сразу после.
+          yield* h.tick("0 seconds");
+          yield* h.installer.cancel("j1");
+          yield* h.tick("2 seconds");
+          // Как в «failed install flushes…»: `finish` хвостов читает настоящие
+          // файлы, под нагрузкой InstallFailed может прийти на тик позже.
+          const reports = [...(yield* h.drain)];
+          for (let i = 0; i < 50 && reports.length === 0; i++) {
+            yield* h.tick("0 seconds");
+            reports.push(...(yield* h.drain));
+          }
+          expect(reports).toEqual([failed(installReasons.cancelled)]);
+          sink.take(100);
+
+          // Слои удалены отменой (`cleanup`), но журнал дописан заново тем же путём: fiber опроса,
+          // переживший отмену, прочитал бы эту строку. Они живут в скоупе установки, а не всего
+          // `Installer`, и остановлены отменой — строку никто не должен прочитать.
+          write(clientUpperOf(h.fake, "j1"), {
+            "logs/content_log.txt": "after cancel\n",
+          });
+          yield* h.tick("5 seconds");
+
+          const steamLines = sink
+            .take(100)
+            .filter((line) => line.source === "steam");
+          expect(steamLines).toEqual([]);
+        }),
+      { logSink: sink },
+    );
+  });
+
+  it("connection log that never appears fails as stalled after STALL_TIMEOUT", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          // Тест считает 10 минут — ровно STALL_TIMEOUT.
+          expect(Duration.toMillis(STALL_TIMEOUT)).toBe(10 * 60_000);
+          h.fake.state.autoLogin = false;
+          yield* h.installer.install({
+            ...install,
+            profile: null,
+            steamLogin: testSteamLogin(),
+          });
+          yield* h.tick("0 seconds");
+          yield* h.tick("9 minutes");
+          expect(yield* h.drain).toEqual([]);
+          yield* h.tick("1 minute");
+          expect(yield* h.drain).toEqual([failed(installReasons.stalled)]);
+          expect(callsFrom(h.fake, "remove cg-install-j1")).toEqual(
+            removedWithScratch,
+          );
+          // Клиент так и не начал подключаться — это не отказ во входе:
+          // предупреждения о посеве нет.
+          expect(
+            logs.some((line) =>
+              line.text.includes("Seeded Steam login was not accepted"),
+            ),
+          ).toBe(false);
+        }),
+      { logs },
+    );
+  });
+
+  it("failed install flushes Steam logs before removing the container", () => {
+    const sink = LogSink.make();
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          // Строки появляются в журнале клиента уже после старта контейнера,
+          // до того как Installer решит его убрать — `finish` должен их
+          // дочитать сам, не дожидаясь следующего опроса раз в секунду.
+          write(clientUpperOf(h.fake, "j1"), {
+            "logs/content_log.txt": "Log A\nLog B\n",
+          });
+          // Контейнер исчез — быстрый сбой (containerGone), не стояние
+          // STALL_TIMEOUT: не нужно прогонять форкнутый опрос файлов через
+          // сотни виртуальных секунд одним прыжком TestClock.
+          h.fake.state.gone = true;
+          yield* h.tick("2 seconds");
+          // `finish` хвостов дочитывает настоящие файлы (node:fs), и под нагрузкой
+          // одного тика не хватает, чтобы InstallFailed успел дойти, — тикаем ещё.
+          const reports = [...(yield* h.drain)];
+          for (let i = 0; i < 50 && reports.length === 0; i++) {
+            yield* h.tick("0 seconds");
+            reports.push(...(yield* h.drain));
+          }
+          expect(reports).toEqual([failed(installReasons.containerGone)]);
+
+          const calls = h.fake.state.calls;
+          const removeAt = calls.indexOf("remove cg-install-j1");
+          const logLinesAt = calls.indexOf(
+            "logLines cg-install-j1 follow=false",
+          );
+          expect(removeAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeGreaterThan(-1);
+          expect(logLinesAt).toBeLessThan(removeAt);
+
+          const steamLines = sink
+            .take(100)
+            .filter((line) => line.source === "steam");
+          expect(steamLines.map((line) => line.message)).toEqual([
+            "Log A",
+            "Log B",
+          ]);
+          for (const line of steamLines) {
+            expect(line.installJobId).toBe("j1");
+            expect(line.stream).toBe("content_log");
+          }
+        }),
+      { logSink: sink },
+    );
+  });
+
+  it("target that Steam reports installed but did not unpack fails without touching the library", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        steamInstalls(h.fake);
+        rmSync(join(upperOf(h.fake), "common", "Baba Is You"), {
+          recursive: true,
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drain).toEqual([failed(installReasons.promote)]);
+        // Зависимость тоже не перенесена: при сбое библиотека не меняется.
+        expect(tree(h.fake.state.lower)).toEqual(["common/"]);
+        expect(layerDirsExist(h.fake)).toEqual([false, false]);
+      }),
+    ));
+
+  it("finished install asks for the prefix template before InstallFinished", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    let libraryAtEnsure: Array<string> = [];
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          yield* h.tick("2 seconds");
+          expect(callsFrom(h.fake, "removeVolume cg-i-j1-client")).toEqual([
+            "removeVolume cg-i-j1-client",
+            "removeVolume cg-i-j1-apps",
+            "templates.ensure 736260",
+            "remove cg-i-j1-cleanup",
+            "create cg-i-j1-cleanup",
+            "start cg-i-j1-cleanup",
+            "wait cg-i-j1-cleanup",
+            "remove cg-i-j1-cleanup",
+          ]);
+          // Манифест цели уже перенесён в библиотеку, когда спрашивают шаблон.
+          expect(libraryAtEnsure).toContain(
+            `appmanifest_736260.acf=${h.fake.state.manifest}`,
+          );
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "InstallFinished",
+              jobId: "j1",
+              sizeBytes: 88382496,
+              buildId: "12345",
+            },
+          ]);
+          const finished = logs.find((line) =>
+            line.text.includes("Install finished"),
+          );
+          expect(finished?.text).toContain('prefixTemplate: "built"');
+        }),
+      {
+        logs,
+        templates: (_appId, fake) =>
+          Effect.sync(() => {
+            libraryAtEnsure = tree(fake.state.lower);
+            return "built" as const;
+          }),
+      },
+    );
+  });
+
+  it("slow template build does not hold InstallFinished longer than 2 minutes", () => {
+    const logs: Array<{ level: string; text: string }> = [];
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          yield* h.tick("2 seconds");
+          expect(h.fake.state.calls).toContain("templates.ensure 736260");
+          yield* h.tick("119 seconds");
+          expect(yield* h.drain).toEqual([]);
+          expect(h.installer.running()).toEqual(["j1"]);
+          yield* h.tick("1 second");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "InstallFinished",
+              jobId: "j1",
+              sizeBytes: 88382496,
+              buildId: "12345",
+            },
+          ]);
+          expect(h.installer.running()).toEqual([]);
+          expect(layerDirsExist(h.fake)).toEqual([false, false]);
+          const finished = logs.find((line) =>
+            line.text.includes("Install finished"),
+          );
+          expect(finished?.text).toContain('prefixTemplate: "pending"');
+        }),
+      { logs, templates: () => Effect.never },
+    );
+  });
+
+  it("failed install does not ask for a template", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          rmSync(join(upperOf(h.fake), "common", "Baba Is You"), {
+            recursive: true,
+          });
+          yield* h.tick("2 seconds");
+          expect(yield* h.drain).toEqual([failed(installReasons.promote)]);
+          expect(h.fake.state.calls).not.toContain("templates.ensure 736260");
+        }),
+      { templates: () => Effect.succeed("built") },
+    ));
+});
+
+/** Этапы `InstallStage` из отчётов (остальные отбрасываются). */
+const stagesOf = (reports: ReadonlyArray<AgentReport>) =>
+  reports.flatMap((report) =>
+    report._tag === "InstallStage" ? [[report.jobId, report.stage]] : [],
+  );
+
+describe("Installer stages", () => {
+  it("reports preparing, login, library, downloading, moving in order", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        // Контейнер поднят и клиент сразу вошёл (autoLogin): Steam готовит
+        // загрузку, размера у цели ещё нет.
+        expect(stagesOf(yield* h.drainAll)).toEqual([
+          ["j1", "preparing"],
+          ["j1", "login"],
+          ["j1", "library"],
+        ]);
+        // Steam начал обновление цели: размер загрузки известен.
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "88",
+          BytesDownloaded: "0",
+        });
+        yield* h.tick("2 seconds");
+        expect(stagesOf(yield* h.drainAll)).toEqual([["j1", "downloading"]]);
+        steamInstalls(h.fake);
+        yield* h.tick("2 seconds");
+        expect(stagesOf(yield* h.drainAll)).toEqual([["j1", "moving"]]);
+      }),
+    ));
+
+  it("reports components with dependency progress before the game download", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        yield* h.drainAll;
+        // Steam сначала ставит Steam Linux Runtime (свой манифест): загрузка,
+        // затем распаковка; у цели размера ещё нет.
+        const dependency = (fields: Record<string, string>) => {
+          h.fake.state.allManifests = [
+            `${STEAMAPPS}/appmanifest_736260.acf:\t"StateFlags"\t\t"1026"`,
+            ...Object.entries(fields).map(
+              ([key, value]) =>
+                `${STEAMAPPS}/appmanifest_1070560.acf:\t"${key}"\t\t"${value}"`,
+            ),
+            "",
+          ].join("\n");
+        };
+        dependency({
+          StateFlags: "1026",
+          BytesToDownload: "100",
+          BytesDownloaded: "40",
+          BytesToStage: "300",
+          BytesStaged: "0",
+        });
+        yield* h.tick("2 seconds");
+        // Процент компонентов — загрузка и распаковка вместе: 40 из 400.
+        expect(yield* h.drainAll).toEqual([
+          { _tag: "InstallStage", jobId: "j1", stage: "components" },
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 40,
+            bytesTotal: 400,
+          },
+        ]);
+        dependency({
+          StateFlags: "1026",
+          BytesToDownload: "100",
+          BytesDownloaded: "100",
+          BytesToStage: "300",
+          BytesStaged: "200",
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drainAll).toEqual([
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 300,
+            bytesTotal: 400,
+          },
+        ]);
+        // Компонент встал (StateFlags 4) — остаётся в сумме: 100 %, а не пусто.
+        dependency({
+          StateFlags: "4",
+          BytesToDownload: "100",
+          BytesDownloaded: "100",
+          BytesToStage: "300",
+          BytesStaged: "300",
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drainAll).toEqual([
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 400,
+            bytesTotal: 400,
+          },
+        ]);
+        // Пошла загрузка игры: свой этап и свой счёт байтов с нуля.
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "88",
+          BytesDownloaded: "0",
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drainAll).toEqual([
+          { _tag: "InstallStage", jobId: "j1", stage: "downloading" },
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 0,
+            bytesTotal: 88,
+          },
+        ]);
+      }),
+    ));
+
+  it("ignores components installed before this job", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        yield* h.drainAll;
+        // Манифест Proton из общей библиотеки: давно стоит, байты остались.
+        h.fake.state.allManifests = [
+          `${STEAMAPPS}/appmanifest_1493710.acf:\t"StateFlags"\t\t"4"`,
+          `${STEAMAPPS}/appmanifest_1493710.acf:\t"BytesToDownload"\t\t"500"`,
+          `${STEAMAPPS}/appmanifest_1493710.acf:\t"BytesDownloaded"\t\t"500"`,
+          "",
+        ].join("\n");
+        for (let i = 0; i < 3; i++) yield* h.tick("2 seconds");
+        expect(yield* h.drainAll).toEqual([]);
+      }),
+    ));
+
+  it("stays in library while the target has no download size", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        yield* h.drainAll;
+        // Steam записал манифест цели, но загрузку ещё не посчитал
+        // (данные библиотеки, общие компоненты Windows).
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "0",
+          BytesDownloaded: "0",
+        });
+        for (let i = 0; i < 5; i++) yield* h.tick("2 seconds");
+        expect(stagesOf(yield* h.drainAll)).toEqual([]);
+      }),
+    ));
+
+  it("goes from library straight to moving when the size never showed up", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        yield* h.drainAll;
+        steamInstalls(h.fake);
+        yield* h.tick("2 seconds");
+        expect(stagesOf(yield* h.drainAll)).toEqual([["j1", "moving"]]);
+      }),
+    ));
+
+  it("reports login before a slow Steam logon, library only after it", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        h.fake.state.autoLogin = false;
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        expect(stagesOf(yield* h.drainAll)).toEqual([
+          ["j1", "preparing"],
+          ["j1", "login"],
+        ]);
+        h.fake.state.connectionLog += LOGGED_ON;
+        yield* h.tick("2 seconds");
+        expect(stagesOf(yield* h.drainAll)).toEqual([["j1", "library"]]);
+      }),
+    ));
+});
+
+describe("Installer download progress", () => {
+  it("uses downloading bytes when they are ahead of the manifest", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "100",
+          BytesDownloaded: "10",
+        });
+        write(join(upperOf(h.fake), "downloading", "736260"), {
+          "part.bin": "x".repeat(40),
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drain).toEqual([
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 40,
+            bytesTotal: 100,
+          },
+        ]);
+      }),
+    ));
+
+  it("never decreases and never exceeds the total", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        const downloading = join(upperOf(h.fake), "downloading", "736260");
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "100",
+          BytesDownloaded: "10",
+        });
+        // Каталог «downloading» уже больше общего размера (временно, до
+        // перезаписи манифеста Steam) — отчёт не должен превысить total.
+        write(downloading, { "part.bin": "x".repeat(140) });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drain).toEqual([
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 100,
+            bytesTotal: 100,
+          },
+        ]);
+        // Файлы ушли из «downloading» (например, Steam их переместил), а
+        // манифест отстаёт — отчёт не должен уменьшиться.
+        rmSync(downloading, { recursive: true, force: true });
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "100",
+          BytesDownloaded: "50",
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drain).toEqual([]);
+      }),
+    ));
+
+  it("caps at a shrinking total even though reports never decrease otherwise", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        // Steam поднял процент (без downloading-каталога — тут он не при чём).
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "100",
+          BytesDownloaded: "90",
+        });
+        yield* h.tick("2 seconds");
+        // Steam пересчитал зависимости: BytesToDownload и BytesDownloaded
+        // оба упали. «Не меньше прежнего» не должно вытолкнуть отчёт за
+        // новый total — предел побеждает плавность.
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "50",
+          BytesDownloaded: "40",
+        });
+        yield* h.tick("2 seconds");
+        const reports = (yield* h.drain).filter(
+          (r): r is Extract<AgentReport, { _tag: "InstallProgress" }> =>
+            r._tag === "InstallProgress",
+        );
+        expect(reports.map((r) => [r.bytesDownloaded, r.bytesTotal])).toEqual([
+          [90, 100],
+          [50, 50],
+        ]);
+        for (const r of reports)
+          expect(r.bytesDownloaded).toBeLessThanOrEqual(r.bytesTotal);
+      }),
+    ));
+});

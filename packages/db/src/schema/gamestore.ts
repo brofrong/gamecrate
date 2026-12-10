@@ -1,5 +1,5 @@
 // Библиотека установленных игр каждого сервера, очередь установок и профили
-// пользователей в RustFS (план MVP-3; своя библиотека на сервер — спека §5).
+// пользователей в RustFS.
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -11,6 +11,8 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import type { SteamLoginView } from "@cg/rpc";
+import { installJobStates, installStages } from "@cg/rpc/literals";
 import { games } from "./library";
 import { user } from "./auth";
 import { workers } from "./sessions";
@@ -18,26 +20,14 @@ import { workers } from "./sessions";
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
 /**
- * Установленная сборка игры в библиотеке сервера (`LIBRARY_DIR/steamapps`
- * воркера `workerId`) — у каждого игрового сервера своя библиотека, общей
- * ФС между городами не будет (спека §5). Строка есть ⇔ игра стоит на этом
- * сервере; PK `(workerId, appId)` — та же игра может стоять на нескольких
- * серверах отдельными строками. `buildId` — установленный Steam buildid,
- * `sizeBytes` — размер на диске (из манифеста после установки).
- * `deletingAt` — админ удаляет игру с этого сервера: строка живёт до итога
- * агента (`GameDeleted` удаляет её, `GameDeleteFailed` снимает пометку);
- * пока пометка есть, игра на этом сервере не запускается и не ставится —
- * сессии ждут в очереди. `deleteError` — причина последнего
- * `GameDeleteFailed` (русский текст агента, см. `deleteReasons` в
- * `apps/agent/src/Installer.ts`), которую видит админ; новый запрос удаления
- * (`deleting_at`) сразу очищает его в том же `update`, итог `GameDeleted`
- * убирает строку целиком. `egsCatalogBuild` — только у игр EGS: версия
- * каталога (`egs_games.buildVersion`), под которую ставилась или обновлялась
- * эта копия (`install_jobs.egsCatalogBuild` её задачи). Legendary ставит
- * последнюю сборку Epic, и она может оказаться новее версии каталога (Epic
- * выпустил её после последней синхронизации библиотеки) — тогда `buildId`
- * не совпадёт с каталогом, но копия всё равно свежая: планировщик считает
- * её таковой, пока каталог не сменит версию (`Scheduler.placeOne`).
+ * Игра в библиотеке сервера (`LIBRARY_DIR/steamapps`): общей ФС между серверами
+ * нет, строка есть ⇔ игра стоит на этом сервере. `deletingAt` — идёт удаление:
+ * игра здесь не запускается и не ставится, строка живёт до итога агента
+ * (`GameDeleted` удаляет, `GameDeleteFailed` снимает пометку и пишет `deleteError`;
+ * новый запрос удаления очищает `deleteError` тем же `update`).
+ * `egsCatalogBuild` (только EGS) — версия каталога, под которую ставилась копия:
+ * Legendary ставит последнюю сборку Epic, она бывает новее каталога, поэтому
+ * свежесть копии сверяется по этому полю, а не по `buildId`.
  */
 export const gamestoreApps = pgTable(
   "gamestore_apps",
@@ -60,38 +50,19 @@ export const gamestoreApps = pgTable(
   ],
 );
 
-/** Состояния задачи установки. */
-export const installJobStates = [
-  "queued",
-  "running",
-  "done",
-  "failed",
-] as const;
+export { installJobStates };
 export type InstallJobState = (typeof installJobStates)[number];
 
-/** Этапы задачи установки, см. `InstallStage` в `@cg/rpc`. */
-export const installStages = [
-  "preparing",
-  "login",
-  "library",
-  "components",
-  "downloading",
-  "moving",
-] as const;
+export { installStages };
 export type InstallStage = (typeof installStages)[number];
 
 /**
- * Задача установки игры в библиотеку сервера. `userId` — чьим Steam-клиентом
- * качаем (нужен владеющий игрой аккаунт), `workerId` — сервер с ролью
- * `gamestore`, в чью библиотеку ставим: планировщик выбирает его при создании
- * задачи (`Scheduler.placeOne`), и `claimNext` выдаёт задачу только агенту
- * этого сервера (`null` — только у старых задач, которым миграция
- * `multi_server` не нашла сервера; такие не выдаются). Частичный уникальный индекс
- * гарантирует не более одной активной (`queued`/`running`) задачи на пару
- * `(workerId, appId)` — сессии, ждущие ту же игру на том же сервере,
- * присоединяются к уже идущей задаче (Task 5). `egsCatalogBuild` — только у
- * игр EGS: `egs_games.buildVersion` в момент создания задачи (её переносит в
- * `gamestore_apps.egsCatalogBuild` итог `InstallFinished`).
+ * Задача установки. `userId` — чьим Steam-клиентом качаем (нужен владелец игры).
+ * `workerId` (сервер с ролью `gamestore`) выбирает планировщик, задача выдаётся только
+ * агенту этого сервера;
+ * `null` — старые задачи без сервера, не выдаются. Одна активная задача на
+ * `(workerId, appId)`: сессии, ждущие ту же игру, присоединяются к ней.
+ * `egsCatalogBuild` (только EGS) переносится в `gamestore_apps` итогом установки.
  */
 export const installJobs = pgTable(
   "install_jobs",
@@ -108,13 +79,13 @@ export const installJobs = pgTable(
       .default("queued"),
     workerId: text("worker_id").references(() => workers.id),
     egsCatalogBuild: text("egs_catalog_build"),
-    // Этап установки (экран загрузки, Task 2); null — агент о нём не отчитался.
+    // null — агент об этапе не отчитался.
     stage: text("stage", { enum: installStages }),
     bytesDownloaded: bigint("bytes_downloaded", { mode: "number" }),
     bytesTotal: bigint("bytes_total", { mode: "number" }),
     error: text("error"),
-    // Админ отменил задачу: `queued` проваливается сразу, `running` — по
-    // итогу агента после CancelInstall (`InstallFinished` всё равно — `done`).
+    // `queued` проваливается сразу, `running` — по итогу агента после
+    // CancelInstall (`InstallFinished` всё равно — `done`).
     cancelRequestedAt: timestamptz("cancel_requested_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")
@@ -129,13 +100,7 @@ export const installJobs = pgTable(
   ],
 );
 
-/**
- * Отметка начала каждого этапа установки (`install_jobs.stage`,
- * `InstallRepo.recordStage`) — для статистики «сколько обычно занимает этап»
- * на экране загрузки (Task 4), как `sessionStageMarks`. Одна отметка на
- * задачу и этап (PK); пишется в той же транзакции, что и переход `stage`, и
- * только когда тот реально сменился.
- */
+/** Как `sessionStageMarks`: пишется в транзакции перехода `stage`, только при реальной смене. */
 export const installStageMarks = pgTable(
   "install_stage_marks",
   {
@@ -152,10 +117,10 @@ export const installStageMarks = pgTable(
 );
 
 /**
- * Облачный профиль пользователя (сохранения и настройки Steam) — ровно один
- * объект на пользователя в бакете `S3_BUCKET`; `version` растёт на каждую
- * принятую выгрузку (`agent.profileCommit`), выгрузка с устаревшей базовой
- * версией отклоняется (спека §6). `objectKey` — `profiles/<userId>/<uuid>.cgp`.
+ * Облачный профиль (сохранения и настройки Steam) в `S3_BUCKET`, ключ
+ * `profiles/<userId>/<uuid>.cgp`. `version` растёт на каждую принятую выгрузку
+ * (`agent.profileCommit`);
+ * выгрузка с устаревшей базовой версией отклоняется.
  */
 export const profiles = pgTable("profiles", {
   userId: text("user_id")
@@ -170,7 +135,6 @@ export const profiles = pgTable("profiles", {
     .$onUpdate(() => new Date()),
 });
 
-/** Состояния попытки входа в Steam по QR на сайте (спека §4). */
 export const steamLoginStates = [
   "pending",
   "waiting",
@@ -181,16 +145,16 @@ export const steamLoginStates = [
   "cancelled",
 ] as const;
 export type SteamLoginState = (typeof steamLoginStates)[number];
+// Шире контракта `SteamLoginView.status`: `pending` и `cancelled` — внутренние.
+const steamLoginStatusInDb: SteamLoginView["status"] extends SteamLoginState
+  ? true
+  : never = true;
+void steamLoginStatusInDb;
 
 /**
- * Попытка входа в Steam по QR на сайте (спека §4): API заводит строку
- * (`steamLogin.start`), оркестратор проводит QR-вход steam-session (пишет сюда
- * `qrUrl` и исход) и привязывает Steam к аккаунту, сайт опрашивает статус;
- * полученный вход вписывается в следующий контейнер пользователя. Частичный
- * уникальный индекс гарантирует не более одной активной попытки
- * (`pending`/`waiting`/`scanned`) на пользователя — новая попытка требует
- * сначала завершить (отменить) прежнюю, а не плодит параллельные строки. `done`/`expired`/`failed`/`cancelled` —
- * терминальные, не мешают следующей попытке.
+ * Вход в Steam по QR: строку заводит api, QR-вход ведёт оркестратор (`qrUrl`,
+ * исход), сайт опрашивает. Одна активная попытка на пользователя — прежнюю
+ * нужно отменить; терминальные состояния не мешают.
  */
 export const steamLogins = pgTable(
   "steam_logins",
@@ -218,10 +182,8 @@ export const steamLogins = pgTable(
 );
 
 /**
- * Требования игры к железу на слот (спека §1.2): одна строка на игру, нет
- * строки — «данных нет» (§2.3). Все три минимума обязательны, «не важно» —
- * ноль. `updatedBy` — админ, который задал/правил значения; `null`, если его
- * аккаунт удалён.
+ * Требования игры к железу на слот; нет строки — «данных нет», «не важно» — ноль.
+ * `updatedBy = null` — аккаунт админа удалён.
  */
 export const gameRequirements = pgTable("game_requirements", {
   appId: integer("app_id")
@@ -240,13 +202,10 @@ export const gameRequirements = pgTable("game_requirements", {
 });
 
 /**
- * Посеянный вход Steam пользователя (`SteamLoginSeeds` оркестратора): ждёт
- * следующего запуска сессии или установки, переживает перезапуск оркестратора.
- * Одна строка на пользователя. Имя аккаунта и refresh-токен — только в
- * `sealed`: base64 `iv(12) ‖ tag(16) ‖ AES-256-GCM(JSON {accountName,
- * refreshToken})` ключом `SEED_KEY`; в открытом виде — `steamId` (не секрет,
- * он же в `user.steam_id`) и время. `putAt` — момент посева (сравнивается со
- * сбросом входа админом), `expiresAt` — `putAt + SEED_TTL`.
+ * Посеянный вход Steam: ждёт следующего запуска сессии или установки, переживает
+ * перезапуск оркестратора. Секреты только в `sealed`: base64 `iv(12) ‖ tag(16) ‖
+ * AES-256-GCM(JSON {accountName, refreshToken})` ключом `SEED_KEY`. `putAt`
+ * сравнивается со сбросом входа админом; `expiresAt = putAt + SEED_TTL`.
  */
 export const steamLoginSeeds = pgTable("steam_login_seeds", {
   userId: text("user_id")

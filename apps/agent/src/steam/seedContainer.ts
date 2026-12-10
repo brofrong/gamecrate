@@ -1,12 +1,5 @@
-// Запись входа в Steam (спека §4/§5.3) в дом созданного, ещё не запущенного
-// контейнера: `applyLoginSeed` (Task 2) собирает четыре файла из текущего
-// содержимого (нет файла — пропуск, начинаем с пустого) и посеянного входа,
-// один `putArchive` кладёт их в `/home/ubuntu` с правами и владельцем, которых
-// ждёт клиент Steam. Нечитаемый файл — предупреждение в лог; `config.vdf` тогда
-// не трогаем (в нём и прочие настройки клиента), остальные три — с нуля.
-// Там же — параметры запуска игры (`LaunchOptions` в `localconfig.vdf`, спека
-// 2026-10-29 §4.2): обёртка `cg-game-exit` до старта Steam и её снятие перед
-// сохранением профиля.
+// Файлы Steam пишутся в дом созданного, ещё не запущенного контейнера одним
+// `putArchive` с правами и владельцем, которых ждёт клиент Steam.
 import type { SteamLoginSeed } from "@cg/rpc";
 import { Clock, Data, Effect, Redacted } from "effect";
 import { DockerClient, DockerError, isGone } from "../DockerClient";
@@ -15,20 +8,16 @@ import { HOME_DIR } from "../profile/HomeProfile";
 import { applyLoginSeed, clearLogin, LOGIN_FILES } from "./loginSeed";
 import { formatVdf, getPath, parseVdf, setPath } from "./vdf";
 
-/**
- * Посев входа не удался (чтение или запись файлов в контейнере). `message`
- * собран из кодов/путей Docker и причин повреждения архива — токен и имя
- * аккаунта в него никогда не попадают.
- */
+/** В `message` только коды и пути Docker и причины повреждения архива: ни токена, ни имени аккаунта. */
 export class SeedError extends Data.TaggedError("SeedError")<{
   readonly message: string;
 }> {}
 
-/** Имя записи в tar для файла по пути `relPath` (Docker отдаёт только basename). */
+/** Docker отдаёт файл в tar под одним basename. */
 const entryName = (relPath: string) =>
   relPath.slice(relPath.lastIndexOf("/") + 1);
 
-/** Каталоги-родители четырёх файлов входа (спека §5.3: права — как у профиля). */
+/** Каталоги-родители файлов входа; права — как у профиля. */
 const PARENT_DIRS = [
   ".local",
   ".local/share",
@@ -37,12 +26,12 @@ const PARENT_DIRS = [
   ".steam",
 ] as const;
 
-/** Владелец всех записей архива (пользователь `ubuntu` в контейнере). */
+/** Пользователь `ubuntu` в контейнере. */
 const OWNER = { uid: 1000, gid: 1000 } as const;
 
 type LoginFile = keyof typeof LOGIN_FILES;
 
-/** `DockerError`/повреждённый архив → `SeedError`, без содержимого файлов в сообщении. */
+/** Без содержимого файлов в сообщении. */
 const toSeedError = (error: DockerError | ProfileCorrupt): SeedError =>
   error._tag === "DockerError"
     ? new SeedError({
@@ -54,7 +43,7 @@ const toSeedError = (error: DockerError | ProfileCorrupt): SeedError =>
         message: `unexpected file content: ${error.reason}`,
       });
 
-/** Текст файла дома контейнера; нет файла — `undefined`. */
+/** Нет файла — `undefined`. */
 const readHomeFile = (container: string, relPath: string) =>
   Effect.gen(function* () {
     const docker = yield* DockerClient;
@@ -71,12 +60,7 @@ const readHomeFile = (container: string, relPath: string) =>
     );
   });
 
-/**
- * Читает четыре файла входа из `container` (нет файла — не ошибка, пустая
- * запись; есть, но не разбирается — попадает в `current` как есть, ключ — в
- * `unreadable`, и в лог уходит предупреждение с именем файла, не содержимым).
- * Общее чтение для `seedSteamLogin` и `clearSteamLogin`.
- */
+/** Неразборный файл попадает и в `current`, и в `unreadable`; в лог — имя файла, не содержимое. */
 const readLoginFiles = (
   container: string,
 ): Effect.Effect<
@@ -103,14 +87,7 @@ const readLoginFiles = (
     return { current, unreadable };
   }).pipe(Effect.mapError(toSeedError));
 
-/**
- * Вписывает вход §4 в `container` (созданный, не запущенный): читает четыре
- * файла (нет файла — не ошибка, начинаем с пустого дерева), собирает их
- * `applyLoginSeed` и кладёт одним архивом в `/home/ubuntu` — каталоги-родители
- * 0700, файлы 0600, владелец 1000:1000. Файл есть, но не разбирается —
- * `logWarning` с ключом файла (не содержимым); нечитаемый `config.vdf` в архив
- * не попадает и остаётся как был, остальные пересобираются с нуля.
- */
+/** Нечитаемый `config.vdf` в архив не попадает: в нём и прочие настройки клиента. */
 export const seedSteamLogin = (options: {
   readonly container: string;
   readonly seed: SteamLoginSeed;
@@ -150,15 +127,6 @@ export const seedSteamLogin = (options: {
       .pipe(Effect.mapError(toSeedError));
   });
 
-/**
- * Стирает вход §4 из `container`: читает те же четыре файла, что
- * `seedSteamLogin` (нечитаемый — предупреждение в лог с ключом файла, без
- * содержимого), чистит их `clearLogin` (нечитаемые `localVdf`/`loginUsers`/
- * `registry` всё равно пересобираются с нуля — в них мог остаться токен,
- * который наш парсер не распознал; нечитаемый `config.vdf` не трогается) и
- * кладёт изменённые одним архивом — те же права и владелец, что при посеве.
- * Файлов входа в контейнере нет — `putArchive` не вызывается.
- */
 export const clearSteamLogin = (options: {
   readonly container: string;
 }): Effect.Effect<void, SeedError, DockerClient> =>
@@ -188,18 +156,14 @@ export const clearSteamLogin = (options: {
       .pipe(Effect.mapError(toSeedError));
   });
 
-/**
- * Обёртка процесса игры в образе сессии (спека 2026-10-29 §4.2): пишет код
- * выхода игры в `/tmp/cg-game-exit`.
- */
+/** Обёртка процесса игры в образе сессии: пишет код выхода игры в `/tmp/cg-game-exit`. */
 export const GAME_EXIT_WRAPPER = "/usr/local/bin/cg-game-exit";
 const WRAPPER_PREFIX = `${GAME_EXIT_WRAPPER} `;
 const COMMAND = "%command%";
 
 /**
- * Параметры запуска игры с обёрткой в начале: параметры игрока с `%command%`
- * — после обёртки как есть, без него (Steam дописывает их в конец команды) —
- * после `%command%`. Уже с обёрткой (прошлое снятие не удалось) — как есть.
+ * Параметры игрока без `%command%` Steam дописывает в конец команды, поэтому
+ * они идут после `%command%`. Уже обёрнутые (прошлое снятие не удалось) — как есть.
  */
 export const wrapLaunchOptions = (original: string | undefined): string => {
   const options = original ?? "";
@@ -211,10 +175,8 @@ export const wrapLaunchOptions = (original: string | undefined): string => {
 };
 
 /**
- * Обратное `wrapLaunchOptions`: исходные параметры игрока; без обёртки —
- * `undefined` (трогать нечего). Без памяти о записанном (переживает
- * перезапуск агента), поэтому `%command% -x` игрока вернётся как `-x` — для
- * Steam это те же параметры.
+ * Без обёртки — `undefined` (трогать нечего). Памяти о записанном нет (переживает
+ * перезапуск агента), поэтому `%command% -x` вернётся как `-x`: для Steam это то же.
  */
 export const unwrapLaunchOptions = (value: string): string | undefined => {
   if (!value.startsWith(WRAPPER_PREFIX)) return undefined;
@@ -226,11 +188,10 @@ export const unwrapLaunchOptions = (value: string): string | undefined => {
   return tail !== undefined && !tail.includes(COMMAND) ? tail : rest;
 };
 
-/** SteamID64 → номер аккаунта (каталог `userdata/<accountId>`). */
+/** SteamID64 − база = номер аккаунта (каталог `userdata/<accountId>`). */
 const STEAM_ID64_BASE = 76561197960265728n;
 
 const USERDATA_DIR = ".local/share/Steam/userdata";
-/** Каталоги-родители `localconfig.vdf` до `userdata` включительно. */
 const USERDATA_PARENTS = [
   ".local",
   ".local/share",
@@ -249,7 +210,6 @@ const launchOptionsPath = (appId: number) => [
   "LaunchOptions",
 ];
 
-/** Аккаунты Steam из `loginusers.vdf` контейнера (номера `userdata/<id>`). */
 const accountIds = (container: string) =>
   Effect.gen(function* () {
     const text = yield* readHomeFile(container, LOGIN_FILES.loginUsers);
@@ -265,13 +225,7 @@ const accountIds = (container: string) =>
       .map(String);
   });
 
-/**
- * Меняет `LaunchOptions` игры `appId` в `localconfig.vdf` каждого аккаунта из
- * `loginusers.vdf` контейнера: `change` получает текущее значение (нет файла
- * или ключа — `undefined`) и возвращает новое; `undefined` — не трогать.
- * Изменённые файлы — одним архивом (каталоги-родители 0700, файл 0600,
- * владелец 1000:1000); нечитаемый файл — предупреждение, не переписывается.
- */
+/** `change` возвращает `undefined` — файл не трогать. Нечитаемый файл не переписывается. */
 const updateLaunchOptions = (
   container: string,
   appId: number,
@@ -321,14 +275,9 @@ const updateLaunchOptions = (
   }).pipe(Effect.mapError(toSeedError));
 
 /**
- * Ставит обёртку `cg-game-exit` в параметры запуска игры `appId` (спека
- * 2026-10-29 §4.2) в созданном, не запущенном `container`: в
- * `localconfig.vdf` каждого аккаунта из `loginusers.vdf` (нет файла —
- * создаётся). Параметры игрока остаются после обёртки; снимает их
- * `clearLaunchOptions` перед сохранением профиля. В образе нет обёртки —
- * предупреждение, а обёртка, оставшаяся в параметрах от прошлых сессий,
- * снимается (как `clearLaunchOptions`): откат образа безопасно выключает
- * обёртку, иначе Steam не запустил бы игру вовсе.
+ * Обёртку снимает `clearLaunchOptions` перед сохранением профиля. Если в образе
+ * обёртки нет, оставшаяся от прошлых сессий снимается: иначе после отката образа
+ * Steam не запустил бы игру вовсе.
  */
 export const setLaunchOptions = (options: {
   readonly container: string;
@@ -336,8 +285,6 @@ export const setLaunchOptions = (options: {
 }): Effect.Effect<void, SeedError, DockerClient> =>
   Effect.gen(function* () {
     const docker = yield* DockerClient;
-    // Образ без обёртки (собран до неё): с ней в параметрах Steam не запустил
-    // бы игру вовсе.
     const inImage = yield* docker
       .archiveSize(options.container, GAME_EXIT_WRAPPER)
       .pipe(
@@ -362,11 +309,7 @@ export const setLaunchOptions = (options: {
     });
   });
 
-/**
- * Снимает обёртку `setLaunchOptions` (Steam уже закрыт): параметры запуска
- * игры `appId` — снова исходные параметры игрока, чтобы обёртка не попала в
- * его профиль. Без обёртки — файл не трогается.
- */
+/** Вызывается при закрытом Steam: обёртка не должна попасть в профиль игрока. */
 export const clearLaunchOptions = (options: {
   readonly container: string;
   readonly appId: number;
@@ -375,7 +318,7 @@ export const clearLaunchOptions = (options: {
     current === undefined ? undefined : unwrapLaunchOptions(current),
   );
 
-/** Путь блока `ShaderCacheManager` в `config.vdf` (общий для клиента, не профиля). */
+/** `config.vdf` общий для клиента, а не профиль пользователя. */
 const SHADER_CACHE_PATH = [
   "InstallConfigStore",
   "Software",
@@ -385,21 +328,10 @@ const SHADER_CACHE_PATH = [
 ] as const;
 
 /**
- * Выключает предкомпиляцию шейдеров Vulkan клиента Steam (блокирующее окно
- * «Processing Vulkan shaders … Skip» при старте игры, проба — живой захват на
- * рабочем сервере, Task 6): в `config.vdf` (общий для клиента файл, не
- * профиля пользователя — тот же, что `applyConfig`/`seedSteamLogin` правят
- * записью `SteamID`) ставит `DisableShaderCache`="1" (предкэш выключен;
- * отсутствие ключа — он включён) и `EnableShaderBackgroundProcessing`="0"
- * (фоновая обработка Vulkan выключена; отсутствие ключа — тоже выключена, но
- * пишем явно) слиянием через `setPath` — остальные ключи блока
- * `ShaderCacheManager` (`App`, `CompatToolBucketHashes`,
- * `CommittedDepotManifests`, …) и соседние блоки `Steam` (`CMWebSocket`,
- * `Accounts`, `CompatToolMapping`, …) целы. Файла нет — создаётся только с
- * этим путём (как при посеве входа — родители 0700, файл 0600, владелец
- * 1000:1000). Неразборный — предупреждение в лог с ключом файла (без
- * содержимого), файл не трогаем. Результат не изменился (ключи уже
- * выставлены) — файл не переписывается.
+ * Убирает блокирующее окно «Processing Vulkan shaders … Skip» при старте игры.
+ * Без ключа `DisableShaderCache` предкэш включён; `EnableShaderBackgroundProcessing`
+ * без ключа и так выключен, но пишется явно. Слияние через `setPath` сохраняет
+ * остальные ключи блока и соседние блоки; неразборный файл не трогаем.
  */
 export const disableShaderPreCaching = (options: {
   readonly container: string;

@@ -1,13 +1,9 @@
-// Знак билайна — фирменный шар из шапки старого сайта beeplaycloud.ru
-// (assets/images/icons/beeline-ball.svg): жёлтый круг, тёмные полосы и белый блик по краю.
-// Полный логотип (шапка лендинга, вход) — шар и название сервиса «beePlay Cloud» рядом;
-// `iconOnly` (футер, чат FAQ, приложение) — только шар.
+// Шар срисован с шапки старого сайта beeplaycloud.ru (assets/images/icons/beeline-ball.svg).
 import { useId } from "react";
 
 type BeelineLogoProps = {
   /** Высота (и ширина шара — он квадратный) в px. */
   height?: number;
-  /** Только шар, без «beePlay Cloud». */
   iconOnly?: boolean;
   /** Анимации нет — свёртка по скроллу игнорируется. */
   progress?: number;
@@ -15,7 +11,7 @@ type BeelineLogoProps = {
   title?: string;
 };
 
-/** Название сервиса на старом сайте билайна — пишется рядом с шаром. */
+/** Так сервис назывался на старом сайте билайна. */
 const WORDMARK = "beePlay Cloud";
 
 export function BeelineLogo({

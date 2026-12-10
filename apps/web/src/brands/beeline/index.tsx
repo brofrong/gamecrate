@@ -1,4 +1,3 @@
-// Витрина билайна: фирменный шар, подписка у партнёра вместо тарифов.
 import type { BrandMeta } from "@cg/brands";
 import type { WebBrand } from "..";
 import { BeelineLogo } from "./BeelineLogo";

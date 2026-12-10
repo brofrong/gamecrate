@@ -1,61 +1,24 @@
-// Прокси стрима: `ANY /stream/<sessionId>/*` → relay оркестратора (спека
-// 2026-11-09 §4, `http://cg-orchestrator:3002/relay/<sessionId>/…`, оркестратор
-// слушает его на `RELAY_PORT`), который тоннелирует запрос до Selkies сессии на
-// сервере, где она реально запущена. Многосерверный деплой: api больше не
-// ходит в локальную сеть `cg-sessions` напрямую (там нет сессий с других
-// серверов). HTTP и WebSocket.
+// Прокси стрима `/stream/<sessionId>/*` (HTTP и WebSocket) → relay оркестратора, который
+// тоннелирует до Selkies на сервере сессии: в сети `cg-sessions` нет сессий других серверов.
 //
-// Доступ (спека «Ссылка на сессию» §5, `ShareRepo.streamAccessOf`): владелец
-// (cookie Better Auth) или гость этой сессии (cookie `cg_guest`, читается до
-// того, как cookie режутся), только активная сессия с готовым стримом.
-// WebSocket-апгрейд и небезопасные методы (POST и т. п.) — только с Origin из
-// `rpcAllowedOrigins` (как `/rpc`: cookie SameSite=Lax уходит и с соседних
-// поддоменов), для гостей тоже. Любой отказ — 403 (не 404: существование
-// чужих сессий не раскрывается).
+// Доступ: владелец (cookie Better Auth) или гость сессии (`cg_guest`). WebSocket и небезопасные
+// методы — только с Origin из `rpcAllowedOrigins`, как `/rpc` (SameSite=Lax уходит и с соседних
+// поддоменов). Любой отказ — 403, а не 404: существование чужих сессий не раскрывается.
 //
-// Токен Selkies (защищённая сессия, `stream_protected`): прокси ставит свой
-// `Authorization: Bearer <токен человека>` на каждый HTTP-запрос и на
-// открытие WebSocket к relay (браузерные `Authorization` и
-// `Selkies-Authorization` не проходят никогда). Но на WebSocket Selkies токен
-// из заголовка не проверяет — роль сигналинга берётся только из
-// `client_token` первого кадра `HELLO <тип> <json>` (стенд, спека «Что
-// показал стенд» п.1). Поэтому на путях `/api/webrtc/signaling` и `/api/ws`
-// прокси переписывает `client_token` первого кадра на токен того, кого он
-// опознал (гость с токеном владельца в `?token=` не станет контроллером), а
-// гостю ещё и `client_slot` — только его место из базы, иначе `-1` (заявка на
-// чужое место в Selkies выгоняет того, кто его держит, до проверки токена);
-// кадр не `HELLO` с JSON-объектом — закрываем браузер (1008), Selkies ничего
-// не получает. Остальные WebSocket-пути защищённой сессии — 403. Служебные
-// пути Selkies (`isSelkiesAdminPath`: `/api/tokens` и т. п., принимают
-// главный ключ) — 403 всем, включая владельца, любым методом. `?token=` в
-// адресе уходит апстриму как есть, но в логи прокси не попадает
-// (`maskStreamToken`).
+// Защищённая сессия: прокси ставит свой `Authorization: Bearer <токен опознанного человека>`,
+// браузерные `Authorization`/`Selkies-Authorization` не проходят. На WebSocket Selkies заголовок
+// не проверяет, роль берёт из `client_token` первого кадра `HELLO`, поэтому прокси переписывает
+// этот кадр (`rewriteHello`): гость с токеном владельца в `?token=` не станет контроллером.
+// Первый кадр не HELLO — браузеру 1008, Selkies 1000 и самого кадра не видит. Остальные
+// WebSocket-пути — 403. Служебные пути Selkies принимают
+// главный ключ — 403 всем, включая владельца. `?token=` уходит апстриму, но не в логи.
 //
-// Запрос к апстриму (решение R2): путь без префикса `/stream/<id>`; `Host` —
-// хост апстрима (его ставит HTTP/WS-клиент по URL); `Origin` браузера
-// убирается после нашей проверки — relay/Selkies пропускает запрос без
-// Origin, а с публичным Origin и чужим `Host` отвечает 403 (проверено в
-// Task 5); cookie (наша сессия Better Auth) и `Referer` не передаются.
-// `Set-Cookie` апстрима браузеру не отдаётся — он не может ставить cookie
-// нашему домену. Каждый запрос и открытие WebSocket к relay несут общий
-// секрет `RELAY_SECRET` в `x-cg-relay-secret` (заголовок с этим именем от
-// браузера заменяется): relay слушается и в сети обратного прокси и без
-// секрета отвечает 403. Апстрим не ответил (relay вернул 502 — сессии нет на
-// сервере или агент не подключён, отказ соединения, таймаут) — 502.
+// К апстриму: `Origin` убирается после нашей проверки — Selkies с публичным Origin и чужим `Host`
+// отвечает 403. Cookie и `Referer` не уходят, `Set-Cookie` апстрима не отдаётся. Каждый запрос
+// несёт `RELAY_SECRET`: relay слушает и в сети обратного прокси.
 //
-// Жёсткие ограничения:
-// - id в пути — только формат `isSessionId` (uuid), иначе 403 до запроса к БД;
-//   путь нормализуется (`..`, `%2e%2e`) до разбора, так что обход в чужую
-//   сессию упирается в проверку владельца;
-// - подключаемся только к relay оркестратора (`StreamUpstream`/
-//   `orchestratorRelayUrl`), а не по адресу из БД: `streamUrl` сессии
-//   (`isSessionStreamUrl`) проверяется отдельно и только как признак
-//   готовности стрима (не тот формат — 502 и предупреждение в логе, защита
-//   от SSRF через подделанный отчёт агента остаётся на стороне проверки);
-// - ответы апстрима нельзя встроить в чужой сайт (`frame-ancestors 'self'`,
-//   `X-Frame-Options: SAMEORIGIN`); `Location` на абсолютный путь, на relay
-//   или на адрес Selkies из `streamUrl` переписывается под префикс
-//   `/stream/<id>`.
+// Подключаемся только к relay, не по адресу из БД: `streamUrl` проверяется лишь как признак
+// готовности (против SSRF через подделанный отчёт агента).
 import { Db } from "@cg/db";
 import {
   closeFor,
@@ -84,27 +47,20 @@ import { parseGuestCookie } from "../share/guestCookie";
 import { streamAccessOf } from "../share/ShareRepo";
 
 /**
- * Тестовый крюк для подмены апстрима (в тестах нет TCP до `cg-orchestrator`,
- * поэтому подменяют адресом фейкового Selkies). `Context.Reference` не может
- * прочитать `AppConfig` в своём `defaultValue`, так что его значение здесь —
- * только заглушка: `StreamProxyRoute` читает подмену напрямую из контекста
- * (`Context.getOrUndefined`, без разрешения этого значения по умолчанию) и
- * без неё сам считает адрес из `AppConfig.orchestratorRelayUrl`.
+ * Подмена апстрима для тестов (фейковый Selkies). `defaultValue` — заглушка: `Context.Reference`
+ * не может прочитать в нём `AppConfig`, поэтому маршрут без подмены берёт адрес из конфига.
  */
 export const StreamUpstream = Context.Reference<(sessionId: string) => string>(
   "@cg/api/StreamUpstream",
   { defaultValue: () => sessionStreamUrl },
 );
 
-/** `/stream/<id>` и остаток пути (с начальным `/`, если есть). */
 const streamPath = /^\/stream\/([^/?#]+)(\/[^?#]*)?$/;
 
-/** Сколько ждём ответа (заголовков) или открытия WebSocket от Selkies. */
+/** Ожидание заголовков ответа или открытия WebSocket. */
 const upstreamTimeout = "10 seconds";
 
-/** Заголовки запроса, которые не уходят в Selkies. */
 const droppedRequestHeaders = new Set([
-  // Свои значения ставит клиент по URL апстрима / не нужны Selkies.
   "host",
   "origin",
   "referer",
@@ -127,7 +83,6 @@ const droppedRequestHeaders = new Set([
   "upgrade",
 ]);
 
-/** Заголовки ответа Selkies, которые не уходят браузеру. */
 const droppedResponseHeaders = new Set([
   "set-cookie",
   "connection",
@@ -155,7 +110,6 @@ const isSafeMethod = (method: string) =>
 const isWebSocketUpgrade = (request: HttpServerRequest.HttpServerRequest) =>
   request.headers["upgrade"]?.toLowerCase() === "websocket";
 
-/** URL апстрима: путь `streamUrl` + остаток пути после `/stream/<id>` + query. */
 const upstreamUrl = (base: URL, rest: string, search: string) => {
   const url = new URL(base.href);
   url.pathname = base.pathname.replace(/\/+$/, "") + rest;
@@ -164,35 +118,20 @@ const upstreamUrl = (base: URL, rest: string, search: string) => {
   return url;
 };
 
-/**
- * WebSocket-пути Selkies в WebRTC-режиме, где роль задаёт `client_token`
- * первого HELLO (`webrtc_mode.py:3090–3092`) — в защищённой сессии других
- * WebSocket-путей прокси не открывает.
- */
+/** Пути, где Selkies берёт роль из `client_token` первого HELLO (`webrtc_mode.py:3090–3092`). */
 const helloPaths = new Set(["/api/webrtc/signaling", "/api/ws"]);
 
 /**
- * Первый кадр сигналинга: `HELLO <тип пира> <JSON>` (сырой JSON, не base64).
- * Формат строгий: `HELLO`, ASCII-пробел, тип пира (буквы/цифры/дефис/подчёркивание),
- * ASCII-пробел, JSON-объект, начинающийся с `{`. Гарантирует, что прокси и Selkies
- * одинаково расщепляют кадр (Selkies в `webrtc_signaling_server.py:747` может использовать
- * `split()` или поиск по первому `{`, оба методы дадут одинаковый результат при
- * строгом формате, защита от `\x1c` и прочих управляющих символов).
+ * `HELLO <тип пира> <JSON>`, сырой JSON. Строгий формат — чтобы прокси и Selkies расщепляли
+ * кадр одинаково (`webrtc_signaling_server.py:747`: `split()` или первый `{`), без `\x1c` и т. п.
  */
 const helloFrame = /^HELLO ([A-Za-z0-9_-]+) (\{[\s\S]*)$/;
 
 /**
- * Первый кадр клиента с `client_token` = `token`: тип пира и прочие поля JSON
- * без изменений (`client_token` заменяется на месте или добавляется в конец).
- * Не текст, не `HELLO`, JSON не объект — `null`.
- *
- * `guestSlot` — гость (место геймпада из базы, `null` — без места): в режиме
- * совместной игры Selkies выгоняет того, кто держит заявленное место, ещё до
- * проверки токена (`webrtc_signaling_server.py`, «Evicting peer … holding
- * slot»), а владелец держит место 1. Поэтому гостю `client_slot` остаётся,
- * только если это целое число, равное его месту (переподключение
- * `#player<N>`); любое другое значение, нечисловое или отсутствующее —
- * `-1` (без места). Владелец (`guestSlot` не передан) — без изменений.
+ * `null` — не текст, не `HELLO` или JSON не объект. `guestSlot` — место гостя из базы (`null` —
+ * без места; не передан — владелец). Selkies выгоняет держателя заявленного места ещё до
+ * проверки токена, а владелец держит место 1, поэтому гостю `client_slot` остаётся только
+ * равным его месту (переподключение `#player<N>`), иначе `-1`.
  */
 export const rewriteHello = (
   frame: string | Uint8Array,
@@ -217,11 +156,10 @@ export const rewriteHello = (
     fields["client_slot"] =
       guestSlot !== null && claimed === guestSlot ? guestSlot : -1;
   }
-  // Выход строгого формата: `HELLO <peerType> <JSON>` (пробелы — ASCII 0x20).
   return `HELLO ${peerType} ${JSON.stringify(fields)}`;
 };
 
-/** Причина в лог без значений `token=` (адрес запроса бывает в тексте ошибки). */
+/** Адрес запроса с `token=` бывает в тексте ошибки. */
 const logCause = (cause: unknown) => maskStreamToken(String(cause));
 
 const forwardRequestHeaders = (
@@ -240,7 +178,6 @@ const forwardRequestHeaders = (
   return headers;
 };
 
-/** Куда отвечает Selkies: префикс сессии и origin, которые считаются им самим. */
 interface Upstream {
   readonly prefix: string;
   readonly origins: ReadonlySet<string>;
@@ -249,11 +186,7 @@ interface Upstream {
 
 const hasScheme = /^[a-z][a-z0-9+.-]*:/i;
 
-/**
- * `Location` от Selkies: абсолютный путь (`/x`) и адрес самого Selkies
- * (`http://cg-session-<id>:8080/x`, `//cg-session-<id>:8080/x`) — под
- * префикс сессии; относительный и внешний — как есть.
- */
+/** Абсолютный путь и адрес самого Selkies — под префикс сессии; относительный и внешний — как есть. */
 export const rewriteLocation = (location: string, upstream: Upstream) => {
   if (location.startsWith("/") && !location.startsWith("//"))
     return upstream.prefix + location;
@@ -296,11 +229,7 @@ const forwardResponse = (response: Response, upstream: Upstream) => {
   );
 };
 
-/**
- * HTTP-запрос к Selkies; нет соединения/таймаут — 502. Тело больше
- * `MAX_STREAM_BODY_BYTES` — 413 без запроса к relay (тело буферизуется для
- * fetch целиком).
- */
+/** Тело буферизуется для fetch целиком, поэтому больше `MAX_STREAM_BODY_BYTES` — 413 без relay. */
 const proxyHttp = (
   request: HttpServerRequest.HttpServerRequest,
   target: URL,
@@ -339,20 +268,9 @@ const proxyHttp = (
   );
 
 /**
- * WebSocket: сначала открывается соединение с Selkies (не открылось — 502 без
- * апгрейда браузера), затем апгрейд браузера и перекачка кадров в обе стороны
- * (текст остаётся текстом, бинарные — бинарными) до закрытия любой стороны.
- *
- * Запускается в отдельном файбере слоя маршрута (`runBridge`), а не в файбере
- * запроса: когда браузер закрывает WebSocket, Bun отменяет исходный запрос и
- * сервер прерывает его файбер — мост успел бы только закрыть Selkies с 1000,
- * не передав код и причину браузера.
- *
- * `bearer` не `null` (защищённая сессия, путь уже проверен в `handle`) — он
- * уходит в `Authorization` открытия, а первый кадр браузера проходит через
- * {@link rewriteHello} с ним же (кадры Selkies к браузеру тем временем идут
- * как обычно); не HELLO — браузер закрывается с 1008, Selkies — с 1000,
- * ничего не получив.
+ * Сначала соединение с Selkies (не открылось — 502 без апгрейда браузера), потом апгрейд.
+ * Идёт в файбере слоя (`runBridge`), а не запроса: когда браузер закрывает WebSocket, Bun
+ * прерывает файбер запроса, и мост не успел бы передать Selkies код и причину закрытия.
  */
 const proxyWebSocket = (
   request: HttpServerRequest.HttpServerRequest,
@@ -446,13 +364,12 @@ const handle = (
     if (match === null || sessionId === undefined || !isSessionId(sessionId))
       return forbidden;
     const rest = match[2];
-    // Без завершающего слэша: клиент Selkies строит URL от своего пути.
+    // Клиент Selkies строит URL от своего пути, поэтому нужен завершающий слэш.
     if (rest === undefined)
       return HttpServerResponse.redirect(`/stream/${sessionId}/${url.search}`, {
         status: 308,
       });
-    // Служебные пути Selkies (главный ключ) — никому, включая владельца, до
-    // авторизации. Только путь: `rest` без query (с ним проверка не сработает).
+    // Служебные пути Selkies (главный ключ) — никому, ещё до авторизации. `rest` без query.
     if (isSelkiesAdminPath(rest)) return forbidden;
 
     const origin = request.headers["origin"];
@@ -471,7 +388,6 @@ const handle = (
     );
     if (access === null) return forbidden;
     const { streamUrl, bearer } = access;
-    // Гость — только своё место геймпада в HELLO (см. `rewriteHello`).
     const guestSlot = access.guest === null ? undefined : access.guest.slot;
     if (!isSessionStreamUrl(sessionId, streamUrl)) {
       yield* Effect.logWarning("Session streamUrl is not its Selkies address", {
@@ -480,8 +396,7 @@ const handle = (
       });
       return streamUnavailable;
     }
-    // Защищённая сессия: WebSocket только сигналинга, и там HELLO с токеном
-    // опознанного человека; незащищённая — как раньше, без подмены.
+    // В защищённой сессии WebSocket — только пути с HELLO, где роль задаёт наш токен.
     if (
       upgrade &&
       bearer !== null &&
@@ -520,17 +435,13 @@ const handle = (
         );
   });
 
-/** Маршрут `/stream/:sessionId/*` (и `/stream/:sessionId` — редирект со слэшем). */
 export const StreamProxyRoute = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const auth = yield* BetterAuth;
     const db = yield* Db;
     const config = yield* AppConfig;
     const allowedOrigins = rpcAllowedOrigins(config);
-    // Подмена тестов (если провели слоем) — без неё адрес из конфига:
-    // `Context.getOrUndefined` не разрешает `defaultValue` `StreamUpstream`
-    // (`Context.Reference` не умеет прочитать `AppConfig` в своём
-    // `defaultValue`), так что в проде это именно relay оркестратора.
+    // `getOrUndefined` не разрешает `defaultValue`: без подмены тестов — relay из конфига.
     const override = Context.getOrUndefined(
       yield* Effect.context<never>(),
       StreamUpstream,

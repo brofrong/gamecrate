@@ -1,4 +1,4 @@
-// RemoteConfig: GET /agent/config с главного (задача 3), Bearer WORKER_TOKEN.
+// RemoteConfig: GET /agent/config с главного, Bearer WORKER_TOKEN.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Effect, Logger, Redacted, References } from "effect";
 import { fetchRemoteConfig } from "../src/RemoteConfig";
@@ -6,7 +6,7 @@ import { fetchRemoteConfig } from "../src/RemoteConfig";
 const token = `cgw_${"a".repeat(43)}`;
 const profileKey = Buffer.from(new Uint8Array(32)).toString("base64");
 
-/** Тело успешного ответа `GET /agent/config` (оркестратор, задача 3). */
+/** Тело успешного ответа `GET /agent/config` оркестратора. */
 const okBody = {
   s3: {
     endpoint: "http://cg-rustfs:9000",

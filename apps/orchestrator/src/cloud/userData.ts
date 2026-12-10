@@ -1,9 +1,6 @@
-// user_data облачного сервера Selectel (спека «Загрузка нового сервера»):
-// cloud-init при первой загрузке запускает `install.sh` главного с
-// одноразовым кодом подключения и плавающим IP сервера (`--public-ip` —
-// проверка `api.ipify` из Selectel не работает). Образы и шаблон клиента
-// Steam уже лежат в образе диска, так что `install.sh` их не качает. В
-// user_data — только одноразовый код (Global Constraints), без секретов.
+// user_data облачного сервера Selectel: cloud-init запускает `install.sh` главного с одноразовым
+// кодом подключения и плавающим IP (`--public-ip`: `api.ipify` из Selectel не работает). Образы
+// и шаблон клиента Steam уже в образе диска. В user_data — только одноразовый код, без секретов.
 
 /** Строка в одинарных кавычках YAML: `'` удваивается. */
 const yamlQuoted = (text: string): string => `'${text.replaceAll("'", "''")}'`;
@@ -29,9 +26,9 @@ const dockerMirrors = [
  * Плагин `docker compose`, если его нет: в GPU-образе Selectel стоят только
  * docker-ce и docker-ce-cli, а install.sh без плагина отказывается ставить.
  * download.docker.com и репозиторий NVIDIA из Selectel не открываются
- * (apt-get update падал по таймауту, сервер не поднимался — 2026-12-07),
- * поэтому apt не зовём: качаем .deb с зеркал (`dockerMirrors`), сверяем
- * SHA256 и достаём бинарник через `dpkg-deb --fsys-tarfile` — без `dpkg -i`,
+ * (apt-get update виснет до таймаута, и сервер не поднимается), поэтому apt не
+ * зовём: качаем .deb с зеркал (`dockerMirrors`), сверяем SHA256 и достаём
+ * бинарник через `dpkg-deb --fsys-tarfile` — без `dpkg -i`,
  * который на свежей Ubuntu упирается в блокировку автообновлений. Не вышло
  * ни с одного зеркала — бинарник с главного (`GET /agent/docker-compose`,
  * его кладёт образ cg-app). Каталог `/usr/local/lib/docker/cli-plugins` —
@@ -57,16 +54,15 @@ const composePlugin = (publicUrl: string): string => {
 /**
  * Фильтр `sh` для лога установки: время UTC перед каждой строкой. В консоли сервера
  * меток времени нет (после старта cloud-init — только текст), а без них не понять, на
- * что уходят минуты подъёма (2026-12-07: гадали по логам главного). Последняя строка
+ * что уходят минуты подъёма. Последняя строка
  * без перевода строки тоже не теряется; `printf`, а не `echo`: `echo` в dash раскрыл бы `\\` в строках.
  */
 export const stampLines = `while IFS= read -r l || [ -n "$l" ]; do printf '%s %s\\n' "$(date -u +%T)" "$l"; done`;
 
 /**
  * Хосты сетевой пробы (`netProbe`): хранилища Steam Cloud, куда на Selectel
- * не уходили сохранения (2026-12-08: `cloudSynced: false`, таймауты в логах
- * Steam), CDN Steam («No Connection» там же), API Steam и, для сравнения,
- * зеркало самого Selectel.
+ * не уходили сохранения (`cloudSynced: false`, таймауты в логах Steam), CDN Steam
+ * («No Connection» там же), API Steam и, для сравнения, зеркало самого Selectel.
  */
 export const steamProbeHosts = [
   "steamcloud-finland.storage.googleapis.com",
@@ -80,21 +76,14 @@ export const steamProbeHosts = [
 ] as const;
 
 /**
- * Сетевая проба после install.sh: MTU интерфейсов (кроме lo и veth) и HTTPS
- * к `steamProbeHosts` (код ответа, время DNS/TCP/TLS, код выхода curl) — с
- * хоста и из контейнера образа сессии в сети `cg-sessions`, где работает
- * Steam. Так видно, чья беда: сети Selectel (с хоста тоже не идёт) или сети
- * сессий (MTU моста, правила изоляции). Строки `cg-net …` уходят в консоль и
- * в логи загрузки в админке. Из `.env` берётся только `SESSION_IMAGE`.
- * Не мешает установке: идёт последней, каждый запрос — не дольше 15 с.
+ * Сетевая проба после install.sh: MTU интерфейсов (кроме lo и veth) и HTTPS к `steamProbeHosts`
+ * — с хоста и из контейнера сессии в сети `cg-sessions`. Так видно, чья беда: сети Selectel
+ * (с хоста тоже не идёт) или сети сессий (MTU моста, изоляция). Из `.env` берётся только
+ * `SESSION_IMAGE`. Идёт последней, каждый запрос — не дольше 15 с.
  *
- * Последняя строка — маркер `cg-net done` (Task 2 плана «Окна Steam при
- * запуске»): проба выполняется уже после того, как агент подключился и
- * сервер стал `ready`, так что её строки не попадают в захват консоли при
- * переходе `booting → ready` — `CloudScaler` дочитывает консоль и после
- * `ready` (не чаще раза в 30 с, не дольше 10 мин), и маркер — единственный
- * способ понять, что проба закончилась и дальше можно не опрашивать
- * (`captureBootConsole`, `bootConsole.ts`).
+ * Последняя строка — маркер `cg-net done`: проба идёт уже после `ready`, `CloudScaler`
+ * дочитывает консоль и после него (не чаще раза в 30 с, не дольше 10 мин), и маркер —
+ * единственный способ понять, что проба закончилась (`captureBootConsole`).
  */
 export const netProbe = (envFile = "/opt/cloud-gaming/.env"): string => {
   const hosts = steamProbeHosts.join(" ");

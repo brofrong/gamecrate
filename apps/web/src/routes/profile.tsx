@@ -1,49 +1,49 @@
-// `/profile`: способы входа, смена почты, выход — для вошедшего пользователя.
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { LoginProviderId } from "@cg/rpc";
-import { createRoute, Navigate } from "@tanstack/react-router";
+import { createRoute } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { linkProvider, listLinkedAccounts, unlinkProvider } from "@/auth";
-import { pageProviders } from "@/brands";
-import { AppHeader } from "@/components/AppHeader";
-import { DownloadLink } from "@/components/DownloadLink";
-import { AccountSummary } from "@/components/profile/AccountSummary";
-import { EmailSection } from "@/components/profile/EmailSection";
 import {
+  linkProvider,
+  listLinkedAccounts,
+  unlinkProvider,
+  AppHeader,
+  authErrorMessage,
+  authGuard,
+} from "@/features/auth";
+import { pageProviders } from "@/brands";
+import { DownloadLink } from "@/features/download";
+import {
+  AccountSummary,
+  EmailSection,
   type LinkedAccount,
   LoginMethods,
-} from "@/components/profile/LoginMethods";
-import { ServerUnreachable } from "@/components/ServerUnreachable";
-import { authErrorMessage } from "@/lib/authErrors";
-import { reportEpicFailure } from "@/lib/epicErrors";
-import { isDesktop } from "@/lib/desktop";
-import { useStalled } from "@/lib/useStalled";
+  reportEpicFailure,
+} from "@/features/account";
+import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
+import { isDesktop } from "@/shared/lib/desktop";
+import { useStalled } from "@/shared/lib/useStalled";
 import {
   epicStatusAtom,
-  meAtom,
-  providersAtom,
   refreshEpicArgs,
   refreshEpicAtom,
-  resultErrorTag,
   unlinkEpicArgs,
   unlinkEpicAtom,
-} from "@/rpc";
+} from "@/features/account/rpc";
+import { meAtom, providersAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 
 /**
- * Привязка способа входа через `linkSocial`. Steam через сюда не ходит: его
- * «Подключить» открывает `SteamQrLogin` прямо в `LoginMethods` (OpenID-привязка
- * убрана из интерфейса, `linkSteam` остаётся определённой, но не вызывается) —
- * ранний выход ниже просто сужает тип для `linkProvider` и не должен срабатывать.
+ * Steam сюда не ходит: его «Подключить» открывает `SteamQrLogin` в `LoginMethods` (OpenID
+ * убран из интерфейса). Ранний выход только сужает тип для `linkProvider`.
  */
 export const handleLink = async (provider: LoginProviderId): Promise<void> => {
   if (provider === "steam") return;
   await linkProvider(provider);
 };
 
-/** Отвязка способа входа; при успехе перезагружает список, а для Steam — ещё и `meAtom` (пропадёт `steamId`). */
+/** Для Steam перезагружает ещё и `meAtom` — пропадёт `steamId`. */
 export const handleUnlink = async (
   account: LinkedAccount,
   callbacks: { reloadAccounts: () => void; reloadMe: () => void },
@@ -83,9 +83,8 @@ function ProfilePage() {
     if (error) toast.error(authErrorMessage(error));
   }, [error]);
 
-  if (resultErrorTag(me) === "Unauthorized") {
-    return <Navigate to="/login" search={{ next: "/profile" }} />;
-  }
+  const guard = authGuard(me, { login: "/profile" });
+  if (guard) return guard;
 
   const user = AsyncResult.isSuccess(me) ? me.value : undefined;
   const providers = AsyncResult.isSuccess(providersResult)
@@ -111,19 +110,23 @@ function ProfilePage() {
     );
   };
 
-  /** «Отключить» Epic Games; при успехе `unlink.reactivityKeys` сами обновят `epicStatusAtom`. */
+  /** `epicStatusAtom` обновят `reactivityKeys`. */
   const onEpicUnlink = () => {
     setBusy("epic");
     void unlinkEpicCall(unlinkEpicArgs)
-      .then((exit) => reportEpicFailure(exit, "Не удалось отключить Epic Games"))
+      .then((exit) =>
+        reportEpicFailure(exit, "Не удалось отключить Epic Games"),
+      )
       .finally(() => setBusy(null));
   };
 
-  /** «Обновить библиотеку»; при успехе `reactivityKeys` сами обновят `epicStatusAtom` и `libraryAtom`. */
+  /** `epicStatusAtom` и `libraryAtom` обновят `reactivityKeys`. */
   const onEpicRefresh = () => {
     setBusy("epic");
     void refreshEpicCall(refreshEpicArgs)
-      .then((exit) => reportEpicFailure(exit, "Не удалось обновить библиотеку Epic"))
+      .then((exit) =>
+        reportEpicFailure(exit, "Не удалось обновить библиотеку Epic"),
+      )
       .finally(() => setBusy(null));
   };
 

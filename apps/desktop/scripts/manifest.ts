@@ -1,27 +1,18 @@
-// Манифест автообновления `latest.json` (формат updater Tauri v2) и CLI для джоба публикации
-// (`.github/workflows/desktop.yml`). Манифест лежит в бакете `cg-desktop` и раздаётся API по
-// `GET /download/desktop/latest.json`; файлы версии — `GET /download/desktop/<версия>/<файл>`.
+// `latest.json` для updater Tauri v2 и CLI джоба публикации (`.github/workflows/desktop.yml`).
+// Манифест лежит в бакете `cg-desktop`, API раздаёт его по `GET /download/desktop/latest.json`,
+// файлы версии — по `GET /download/desktop/<версия>/<файл>`.
 //
-// CLI (bun, без зависимостей):
-//   bun apps/desktop/scripts/manifest.ts --tag desktop-v0.1.0 --dir artifacts --out latest.json \
-//     --base-url https://gamecrate.srv5.wbrofrong.ru/download/desktop [--notes "Что нового"] \
-//     [--notes-file notes.md] [--pub-date 2026-11-16T12:00:00Z] [--platforms darwin-universal,windows-x86_64]
-// `--dir` — каталог со скачанными артефактами (ищется рекурсивно, как кладёт download-artifact);
-// в stdout — пути файлов к загрузке (файл обновления с его `.sig`, установщик macOS `.dmg`), по
-// одному в строке, относительно `--dir`. В манифест, кроме полей updater, кладётся `downloads` —
-// ссылки и размеры установщиков для страницы «Скачать». Подписи читаются из `.sig` рядом с
-// файлом. Любая неполнота (нет файла платформы, нет
-// `.sig`, файлов несколько) — ненулевой код: лучше не опубликовать, чем выпустить манифест,
-// на который updater упадёт у всех.
+// `--dir` ищется рекурсивно, как кладёт download-artifact. В stdout — пути к загрузке
+// относительно `--dir`, по одному в строке (файл обновления, его `.sig`, `.dmg` macOS).
+// Любая неполнота (нет файла платформы или `.sig`, файлов несколько) — ненулевой код:
+// лучше не опубликовать, чем выпустить манифест, на котором updater упадёт у всех.
 import { readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
 
 /** Файл обновления с платформы сборки: macOS — один универсальный архив на обе архитектуры. */
 export type UpdaterPlatform =
-  | "darwin-universal"
-  | "windows-x86_64"
-  | "linux-x86_64";
+  "darwin-universal" | "windows-x86_64" | "linux-x86_64";
 
 export type ManifestFile = {
   readonly platform: UpdaterPlatform;
@@ -93,18 +84,19 @@ const checkFileName = (file: string): void => {
 export const buildManifest = (input: BuildManifestInput): TauriManifest => {
   if (!versionPattern.test(input.version))
     throw new Error(`версия должна быть вида X.Y.Z, а не «${input.version}»`);
-  if (input.files.length === 0) throw new Error("нет ни одного файла обновления");
+  if (input.files.length === 0)
+    throw new Error("нет ни одного файла обновления");
   const baseUrl = input.baseUrl.replace(/\/+$/, "");
   const platforms: Record<string, TauriPlatformEntry> = {};
   const seen = new Set<UpdaterPlatform>();
   for (const { platform, file, signature } of input.files) {
     if (!(platform in updaterKeys))
       throw new Error(`неизвестная платформа «${platform}»`);
-    if (seen.has(platform)) throw new Error(`платформа ${platform} повторяется`);
+    if (seen.has(platform))
+      throw new Error(`платформа ${platform} повторяется`);
     seen.add(platform);
     checkFileName(file);
-    if (signature.trim() === "")
-      throw new Error(`пустая подпись у ${file}`);
+    if (signature.trim() === "") throw new Error(`пустая подпись у ${file}`);
     const entry = {
       signature: signature.trim(),
       url: `${baseUrl}/${input.version}/${file}`,
@@ -159,7 +151,9 @@ export const findUpdaterFiles = (
   return allPlatforms
     .filter((platform) => platforms.includes(platform))
     .map((platform) => {
-      const candidates = paths.filter((p) => p.endsWith(updaterSuffix[platform]));
+      const candidates = paths.filter((p) =>
+        p.endsWith(updaterSuffix[platform]),
+      );
       if (candidates.length !== 1)
         throw new Error(
           `${platform}: ожидался один файл *${updaterSuffix[platform]}, найдено ${candidates.length}`,
@@ -178,7 +172,10 @@ const installerSuffix: Record<InstallerOs, string> = {
   linux: ".AppImage",
 };
 
-export type FoundInstaller = { readonly os: InstallerOs; readonly path: string };
+export type FoundInstaller = {
+  readonly os: InstallerOs;
+  readonly path: string;
+};
 
 /** Установщики среди путей артефактов: нет — ОС пропускается (страница возьмёт ссылку updater), несколько — ошибка. */
 export const findInstallers = (

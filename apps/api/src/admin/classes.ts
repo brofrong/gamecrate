@@ -1,11 +1,9 @@
-// Классы воркеров для админки (блок «Классы» на вкладке «Воркеры», спека
-// §5.1): список по силе, создание (всегда самым слабым), переименование,
-// перестановка силы, удаление (только если у класса нет воркеров).
+// Сила класса — `rank`: больше значит сильнее. Новый класс всегда самый слабый.
 import { Db, workerClasses, workers } from "@cg/db";
 import type { AdminWorkerClass } from "@cg/rpc";
 import { asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { violatedConstraint } from "./dbErrors";
+import { violatedConstraint } from "../dbErrors";
 
 /**
  * Временный ранг для обмена местами двух классов под уникальным индексом
@@ -13,12 +11,10 @@ import { violatedConstraint } from "./dbErrors";
  */
 const TEMP_RANK = -2147483648;
 
-/** Имена constraint'ов, по которым различаем Postgres-нарушения ниже (см. `violatedConstraint` в `./dbErrors`). */
 const NAME_UNIQUE_CONSTRAINT = "worker_classes_name_key";
 const WORKERS_CLASS_ID_FK_CONSTRAINT =
   "workers_class_id_worker_classes_id_fkey";
 
-/** Классы по силе (`rank desc`, сильнейший сверху), с числом воркеров у каждого. */
 export const listClasses = (): Effect.Effect<
   Array<AdminWorkerClass>,
   never,
@@ -42,10 +38,8 @@ export const listClasses = (): Effect.Effect<
   }).pipe(Effect.orDie);
 
 /**
- * Новый класс самым слабым: `rank = min(rank) − 1`, пустой список классов →
- * `1`. Занятое имя — `"duplicate"`: ловим нарушение уникального индекса на
- * `insert` (а не отдельным `select`-check, который два одновременных
- * `create` одного имени оба проходят и падают дефектом на втором `insert`).
+ * Занятое имя ловится на самом `insert`: отдельную проверку `select` два
+ * одновременных `create` прошли бы оба, и второй упал бы дефектом.
  */
 export const createClass = (
   name: string,
@@ -73,12 +67,6 @@ export const createClass = (
       );
   });
 
-/**
- * Переименовать класс. Нет такого класса — `"notFound"` (0 обновлённых
- * строк); занятое другим классом имя — `"duplicate"`, пойманное нарушением
- * уникального индекса на самом `update` (не отдельным `select`-check — та же
- * гонка, что в `createClass`).
- */
 export const renameClass = (
   id: string,
   name: string,
@@ -102,13 +90,7 @@ export const renameClass = (
       );
   });
 
-/**
- * Поднять/опустить класс: обменять `rank` с соседом в эту сторону
- * (`"up"` — следующий сильнее, `"down"` — следующий слабее) одной
- * транзакцией. Крайний класс (нет соседа в эту сторону) — `"edge"`, нет
- * класса — `"notFound"`. Обмен — через `TEMP_RANK`, иначе второй `update`
- * упёрся бы в уникальный индекс `rank` (значение ещё занято первым классом).
- */
+/** Обмен через `TEMP_RANK`: иначе второй `update` упёрся бы в уникальный индекс `rank`. */
 export const moveClass = (
   id: string,
   direction: "up" | "down",
@@ -159,11 +141,8 @@ export const moveClass = (
   }).pipe(Effect.orDie);
 
 /**
- * Удалить класс. У класса есть воркеры — `"inUse"`: ловим нарушение `on
- * delete restrict` на самом `delete` (а не отдельным `select`-check на
- * `workers`, который гонка с конкурентным `admin.workers.setClass` —
- * назначением этого класса воркеру между проверкой и `delete` — обходит,
- * роняя запрос дефектом). Нет класса — `"notFound"` (0 удалённых строк).
+ * Класс с воркерами ловится по `on delete restrict` на самом `delete`: отдельную
+ * проверку обходит конкурентный `admin.workers.setClass`.
  */
 export const deleteClass = (
   id: string,

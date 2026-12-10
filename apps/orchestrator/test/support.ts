@@ -40,7 +40,7 @@ import {
   type AgentHubEvent,
   type AgentHubShape,
   type WorkerInfo,
-} from "../src/AgentHub";
+} from "../src/agents/AgentHub";
 import {
   type CreateServerRequest,
   Selectel,
@@ -48,8 +48,11 @@ import {
 } from "../src/cloud/Selectel";
 import { OrchestratorConfig } from "../src/config";
 import { EpicTokens } from "../src/epic/EpicTokens";
-import { SessionRunner, type SessionRunnerOptions } from "../src/SessionRunner";
-import type { SteamLoginSeeds } from "../src/SteamLoginSeeds";
+import {
+  SessionRunner,
+  type SessionRunnerOptions,
+} from "../src/sessions/SessionRunner";
+import type { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
 import { SteamLoginSeedsTest, testSeedKey } from "./seedKey";
 
 /** Тестовый `PROFILE_KEY`: 32 байта 0x02 в base64. */
@@ -116,12 +119,18 @@ export const makeFakeHub = () => {
   const state: {
     dropSends: boolean;
     refuse: (workerId: string, command: AgentCommand) => boolean;
-    /** Ответ `requestLogFlush` на следующий вызов (спека §«Загрузка облачного сервера»). */
+    /** Ответ `requestLogFlush` на следующий вызов. */
     flush: "wait" | "go";
     flushed: Array<string>;
-    /** Воркеры, для которых реально был вызван `requestLogFlush` (итоговое ревью I1). */
+    /** Воркеры, для которых реально вызван `requestLogFlush`: повтор после "go" недопустим. */
     flushCalls: Array<string>;
-  } = { dropSends: false, refuse: () => false, flush: "go", flushed: [], flushCalls: [] };
+  } = {
+    dropSends: false,
+    refuse: () => false,
+    flush: "go",
+    flushed: [],
+    flushCalls: [],
+  };
   const events = Effect.runSync(PubSub.unbounded<AgentHubEvent>());
   const hub: AgentHubShape = {
     send: (workerId, command) =>
@@ -167,9 +176,8 @@ export type Env =
 
 /**
  * Прогоняет тест с фейковым хабом и полным окружением оркестратора.
- * `Scheduler.tick` с задачи 10 («Epic Games Store») читает `EpicTokens` даже
- * для обычных Steam-сессий (разбор EGS-ветки `placeOne` виден типам
- * безусловно) — здесь это фейк без единой привязки (`EpicTokens.fake({})`);
+ * `Scheduler.tick` читает `EpicTokens` даже для обычных Steam-сессий (EGS-ветка
+ * `placeOne` видна типам безусловно) — здесь это фейк без единой привязки (`EpicTokens.fake({})`);
  * тестам самой EGS-ветки (`egsScheduler.test.ts`) нужны разные коды на
  * пользователя — у них свой `run` с этим слоем вместо настроенного здесь.
  */
@@ -234,7 +242,7 @@ const classIdByRank = (rank: number) =>
 /**
  * `workers.stats` минимально достаточный для планировщика: нагрузка —
  * заглушки, важен только `ownGames` (раскатанные на воркере пакеты своих игр,
- * спека 2026-11-03 «Свои игры», `hasPackage`).
+ * `hasPackage`).
  */
 const statsWith = (
   ownGamesList: ReadonlyArray<OwnGamePackage>,
@@ -250,7 +258,7 @@ const statsWith = (
 /**
  * `workers.versions` подключённого агента: клиент Steam собран
  * (`steamClientBuiltAt` не `null`) — без этого `eligibleWorkers` не даёт
- * воркеру Steam-игры (спека 2026-11-09 §5).
+ * воркеру Steam-игры.
  */
 export const versionsWithSteamClient: WorkerVersions = {
   agentCommit: "test",
@@ -263,7 +271,7 @@ export const versionsWithSteamClient: WorkerVersions = {
 
 /**
  * Игра `appId` в библиотеке сервера `workerId` (строка `gamestore_apps`,
- * своя у каждого сервера, спека 2026-11-09 §5); строка `games` заводится,
+ * своя у каждого сервера); строка `games` заводится,
  * если её ещё нет. `deletingAt` — админ удаляет игру с этого сервера.
  */
 export const installOn = (
@@ -292,16 +300,16 @@ export const installOn = (
 /**
  * Агент воркера подключён: строка `workers` (как пишет хаб) + запись в фейке.
  * По умолчанию класс — «Стандарт» (`rank 1`, заводится, если его ещё нет);
- * `classRank: null` — воркер без класса (спека §2.1, сессий не берёт).
- * `ownGames` — пакеты своих игр, которые воркер уже раскатал (`workers.stats`,
- * спека 2026-11-03 «Свои игры»); нет опции — `stats` пустой (ни одного пакета).
+ * `classRank: null` — воркер без класса (сессий не берёт).
+ * `ownGames` — пакеты своих игр, которые воркер уже раскатал (`workers.stats`);
+ * нет опции — `stats` пустой (ни одного пакета).
  * `roles` — роли агента (по умолчанию `worker`; ставить игры — `gamestore`).
  * `library` — Steam-игры, уже стоящие в библиотеке этого сервера (по
  * умолчанию Dota 2, `570`, — большинство тестов размещают именно её).
  * `steamClient: false` — шаблон клиента Steam не собран
  * (`versions.steamClientBuiltAt = null`), Steam-игр сервер не берёт.
  * `egs: false` — агент старше EGS (в `versions` нет `egs`): игры Epic Games
- * Store ему не дают (план «Epic Games Store», итоговое ревью F3).
+ * Store ему не дают.
  */
 export const connectWorker = (
   fake: FakeHub,
@@ -334,7 +342,8 @@ export const connectWorker = (
         hardware: opts.hardware ?? null,
         versions: (() => {
           const { egs: _egs, ...withoutEgs } = versionsWithSteamClient;
-          const base = opts.egs === false ? withoutEgs : versionsWithSteamClient;
+          const base =
+            opts.egs === false ? withoutEgs : versionsWithSteamClient;
           return opts.steamClient === false
             ? { ...base, steamClientBuiltAt: null }
             : base;
@@ -350,15 +359,17 @@ export const connectWorker = (
       slots,
       udpPortBase: 59000,
       roles,
-      ...(opts.capabilities !== undefined && { capabilities: opts.capabilities }),
+      ...(opts.capabilities !== undefined && {
+        capabilities: opts.capabilities,
+      }),
     });
   });
 
 /**
  * Служебный сервер, которого нет на связи (в фейковом хабе его нет): у него
- * в библиотеке Dota 2 (`seedUsers`). Библиотека своя у каждого сервера
- * (спека 2026-11-09 §5), а игра на неподключённом сервере для размещения не в
- * счёт — тесты планировщика не должны от него зависеть.
+ * в библиотеке Dota 2 (`seedUsers`). Библиотека своя у каждого сервера, а игра
+ * на неподключённом сервере для размещения не в счёт — тесты планировщика не
+ * должны от него зависеть.
  */
 export const LIBRARY_FIXTURE_WORKER = "library-fixture";
 
@@ -469,9 +480,14 @@ export const makeFakeSelectel = () => {
     string,
     { id: string; address: string; portId: string | null; tag: string }
   >();
-  const calls: Array<{ method: FakeSelectelMethod; args: ReadonlyArray<unknown> }> =
-    [];
-  const failures = new Map<FakeSelectelMethod, { error: SelectelError; left: number }>();
+  const calls: Array<{
+    method: FakeSelectelMethod;
+    args: ReadonlyArray<unknown>;
+  }> = [];
+  const failures = new Map<
+    FakeSelectelMethod,
+    { error: SelectelError; left: number }
+  >();
   const state = {
     servers,
     volumes,
@@ -504,7 +520,11 @@ export const makeFakeSelectel = () => {
         catch: (e) =>
           e instanceof SelectelError
             ? e
-            : new SelectelError({ kind: "api", message: String(e), status: null }),
+            : new SelectelError({
+                kind: "api",
+                message: String(e),
+                status: null,
+              }),
       });
     });
 
@@ -523,7 +543,11 @@ export const makeFakeSelectel = () => {
       call("associateFloatingIp", [fipId, serverId], () => {
         const fip = fips.get(fipId);
         if (fip === undefined || !servers.has(serverId))
-          throw new SelectelError({ kind: "api", message: "нет IP или сервера", status: 404 });
+          throw new SelectelError({
+            kind: "api",
+            message: "нет IP или сервера",
+            status: 404,
+          });
         fip.portId = `port-${serverId}`;
       }),
     createServer: (request) =>
@@ -585,7 +609,11 @@ export const makeFakeSelectel = () => {
       call("tagVolume", [id, metadata], () => {
         const volume = volumes.get(id);
         if (volume === undefined)
-          throw new SelectelError({ kind: "api", message: "нет диска", status: 404 });
+          throw new SelectelError({
+            kind: "api",
+            message: "нет диска",
+            status: 404,
+          });
         volume.metadata = metadata;
       }),
     listVolumes: () => call("listVolumes", [], () => [...volumes.values()]),
@@ -613,7 +641,8 @@ export const makeFakeSelectel = () => {
       }),
     floatingIpQuota: () => call("floatingIpQuota", [], () => state.quota),
     ensureInfra: (tag) => call("ensureInfra", [tag], () => fakeInfra),
-    tokenExpiresAt: () => call("tokenExpiresAt", [], () => state.tokenExpiresAt),
+    tokenExpiresAt: () =>
+      call("tokenExpiresAt", [], () => state.tokenExpiresAt),
     consoleOutput: (id) =>
       call("consoleOutput", [id], () => servers.get(id)?.console ?? ""),
   };
@@ -622,7 +651,11 @@ export const makeFakeSelectel = () => {
     layer: Layer.succeed(Selectel, shape),
     state,
     /** Следующие `times` вызовов `method` падают ошибкой `error`. */
-    fail: (method: FakeSelectelMethod, error: SelectelError, times = Number.POSITIVE_INFINITY) => {
+    fail: (
+      method: FakeSelectelMethod,
+      error: SelectelError,
+      times = Number.POSITIVE_INFINITY,
+    ) => {
       failures.set(method, { error, left: times });
     },
     /** Снять все подменённые ошибки. */
@@ -630,14 +663,16 @@ export const makeFakeSelectel = () => {
     /** Статус сервера у Selectel (`ACTIVE`, `ERROR` с `fault` и т. п.). */
     setStatus: (id: string, status: string, fault: string | null = null) => {
       const server = servers.get(id);
-      if (server === undefined) throw new Error(`fake selectel: нет сервера ${id}`);
+      if (server === undefined)
+        throw new Error(`fake selectel: нет сервера ${id}`);
       server.status = status;
       server.fault = fault;
     },
     /** Текст консоли, который вернёт `consoleOutput`. */
     setConsole: (id: string, text: string) => {
       const server = servers.get(id);
-      if (server === undefined) throw new Error(`fake selectel: нет сервера ${id}`);
+      if (server === undefined)
+        throw new Error(`fake selectel: нет сервера ${id}`);
       server.console = text;
     },
     /** Вызовы метода `method` в порядке поступления (аргументы). */

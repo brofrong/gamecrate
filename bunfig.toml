@@ -1,3 +1,19 @@
 [install]
 # Версии зависимостей пинуются точно (без ^/~) — см. Global Constraints.
 exact = true
+
+# `bun lint` и `bun fmt` читают этот файл и из каталога пакета. Миграции — вывод drizzle-kit,
+# руками и форматтером их не правят.
+[lint]
+ignorePatterns = ["packages/db/migrations/"]
+
+# Поверх правил по умолчанию (там всё это только предупреждения).
+[lint.rules]
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-unused-vars" = "error"
+"@typescript-eslint/ban-ts-comment" = "error"
+
+[fmt]
+# Код уже свёрстан под 80 колонок: шире — и переформатируется почти каждый файл.
+printWidth = 80
+ignorePatterns = ["packages/db/migrations/"]

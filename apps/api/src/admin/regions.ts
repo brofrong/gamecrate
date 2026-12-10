@@ -1,27 +1,19 @@
-// Регионы игровых серверов для админки (вкладка «Регионы», спека §6): список
-// по порядку, создание с коротким кодом, переименование/перестановка
-// порядка, удаление (только если у региона нет серверов). По образцу
-// `classes.ts` — CRUD, результаты проверок как строковые литералы,
-// нарушения ограничений БД различаем по имени constraint'а
-// (`violatedConstraint`), а не отдельным `select`-check (та же гонка
-// check-then-act, что в `classes.ts`: два одновременных запроса на один
-// код/регион могут одинаково пройти предварительную проверку).
+// Нарушения ограничений различаются по имени constraint'а на самой записи:
+// предварительный `select` два одновременных запроса прошли бы оба.
 import { Db, regions, REGION_CODE_PATTERN, workers } from "@cg/db";
 import type { AdminRegion } from "@cg/rpc";
 import { asc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { violatedConstraint } from "./dbErrors";
+import { violatedConstraint } from "../dbErrors";
 
-/** Имена constraint'ов, по которым различаем Postgres-нарушения ниже (см. `violatedConstraint` в `./dbErrors`). */
 const CODE_UNIQUE_CONSTRAINT = "regions_code_key";
 const WORKERS_REGION_ID_FK_CONSTRAINT = "workers_region_id_regions_id_fkey";
 
-/** Регионы, `position asc, name asc`, с числом серверов у каждого. */
 export const listRegions = (): Effect.Effect<Array<AdminRegion>, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
-    // `left join` + `group by` (как у `listClasses`), а не коррелированный
-    // подзапрос — у `workers` своя колонка `id`.
+    // Не коррелированный подзапрос: у `workers` своя колонка `id`, и
+    // неквалифицированное имя цеплялось бы к ней.
     return yield* db
       .select({
         id: regions.id,
@@ -36,11 +28,6 @@ export const listRegions = (): Effect.Effect<Array<AdminRegion>, never, Db> =>
       .orderBy(asc(regions.position), asc(regions.name));
   }).pipe(Effect.orDie);
 
-/**
- * Новый регион. Код не по `REGION_CODE_PATTERN` — `"invalid"` (проверяем
- * раньше похода в БД); занятый код — `"codeTaken"`, ловим нарушение
- * уникального индекса на самом `insert` (не отдельным `select`-check).
- */
 export const createRegion = (
   code: string,
   name: string,
@@ -67,7 +54,6 @@ export const createRegion = (
       );
   });
 
-/** Переименовать/переставить порядок региона. Нет такого региона — `"notFound"`. */
 export const updateRegion = (
   id: string,
   name: string,
@@ -84,11 +70,8 @@ export const updateRegion = (
   }).pipe(Effect.orDie);
 
 /**
- * Удалить регион. У региона есть серверы — `"notEmpty"`: ловим нарушение
- * `on delete restrict` на самом `delete` (а не отдельным `select`-check на
- * `workers`, который гонка с конкурентным `admin.workers.setRegion` обходит
- * тем же способом, что в `classes.ts`/`deleteClass`). Нет региона —
- * `"notFound"` (0 удалённых строк).
+ * Регион с серверами ловится по `on delete restrict` на самом `delete`: отдельную
+ * проверку обходит конкурентный `admin.workers.setRegion`.
  */
 export const deleteRegion = (
   id: string,

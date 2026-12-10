@@ -1,10 +1,5 @@
-// Страница игры (`library.game`, спека 2026-10-27 §4.3): карточка из каталога и
-// библиотеки пользователя, статус облака и размер, сессии пользователя в игре,
-// описание из кэша Steam Store (с походом в Steam при устаревшем кэше) и достижения
-// (схема кэшируется, открытые — запрашиваются при каждом открытии). Steam Store и
-// достижения запрашиваются параллельно; ни один из них не роняет ответ. Своя игра
-// (спека 2026-11-03 «Свои игры») — описание из каталога `games/*/game.json`, без
-// Steam Store и достижений.
+// Steam Store и достижения запрашиваются параллельно, и ни один сбой не роняет ответ.
+// Схема достижений кэшируется, открытые запрашиваются при каждом открытии.
 import {
   Db,
   egsGameOf,
@@ -42,14 +37,9 @@ import { sessionDurationMinutes } from "./RecentRepo";
 
 const isProtonTier = Schema.is(ProtonTier);
 
-/** Сколько последних сессий пользователя в игре отдаём на страницу. */
 const sessionsLimit = 10;
 
-/**
- * Описание из кэша: свежее — как есть; устаревшее или отсутствующее — поход в
- * Steam Store, результат (`Found`/`NotFound`) сохраняется; `Unavailable` — старая
- * запись, если была. Возвращает и строку кэша (для `achievementsFetchedAt`).
- */
+/** Steam Store `Unavailable` — отдаётся устаревшая запись кэша, если она есть. */
 const resolveDetails = (appId: number, now: Date) =>
   Effect.gen(function* () {
     const cached = yield* GameDetailsRepo.get(appId);
@@ -61,10 +51,6 @@ const resolveDetails = (appId: number, now: Date) =>
     return yield* GameDetailsRepo.get(appId);
   });
 
-/**
- * Достижения пользователя: без Steam — `Unlinked`; у игры их нет (по Steam Store)
- * — `None`; схема из кэша (свежая) или из Steam; открытые — всегда из Steam.
- */
 const resolveAchievements = (
   appId: number,
   steamId: string | null,
@@ -140,7 +126,6 @@ const resolveAchievements = (
     } as const;
   });
 
-/** Последние сессии пользователя в игре (не `failed`), новые первыми, с минутами. */
 const userSessions = (
   userId: string,
   appId: number,
@@ -197,12 +182,7 @@ const userSessions = (
     }));
   }).pipe(Effect.orDie);
 
-/**
- * Страница своей игры: скрытая (`published = false`) или неизвестная каталогу
- * api — `GameNotFound`. В библиотеке она у всех, облако — `Ready`, размера
- * нет; описание, управление и скриншоты — из каталога, время в игре — по
- * отрезкам наших сессий. Steam Store и достижения Steam не запрашиваются.
- */
+/** Скрытая или неизвестная каталогу api своя игра — `GameNotFound`. */
 const ownGameView = (
   userId: string,
   appId: number,
@@ -247,16 +227,10 @@ const ownGameView = (
   });
 
 /**
- * Страница игры Epic Games Store (план «Epic Games Store»): магазин выключен
- * (`settings["egs"].enabled`) — `GameNotFound`, страница не должна отличаться
- * от игры, которой вовсе нет (глобальное правило «выключен — EGS скрыт на
- * сайте»); нет строки каталога (`egs_games`) — тоже `GameNotFound`. В отличие
- * от своей игры, в библиотеке — только когда есть строка `user_games`
- * (магазин EGS не открыт всем сразу, в отличие от своих игр) — поэтому
- * `inLibrary` считаем настоящей проверкой, а не ставим `true`. Описание — из
- * каталога Epic (`egs`), без Steam Store и достижений Steam; облако и размер
- * — как у своей игры (`ownGameView`, задача 11 не трогает
- * `CloudRepo`/`gamestoreApps` для EGS).
+ * Выключенный магазин EGS — `GameNotFound`: на сайте EGS тогда не виден вовсе.
+ * В отличие от своей игры, `inLibrary` — настоящая проверка `user_games`: магазин EGS
+ * открыт не всем сразу.
+ * Облако и размер — как у своей игры: `CloudRepo` для EGS не считается.
  */
 const egsGameView = (
   userId: string,
@@ -274,9 +248,7 @@ const egsGameView = (
         db
           .select({ appId: userGames.appId })
           .from(userGames)
-          .where(
-            and(eq(userGames.userId, userId), eq(userGames.appId, appId)),
-          )
+          .where(and(eq(userGames.userId, userId), eq(userGames.appId, appId)))
           .pipe(Effect.orDie),
         OwnGamesRepo.ownPlaytimeMinutes(userId, [appId]),
         userSessions(userId, appId, now),
@@ -287,9 +259,8 @@ const egsGameView = (
     return {
       appId,
       name: row.title,
-      // Нет обложки в каталоге Epic — не угадываем Steam CDN (гарантированный
-      // 404 для appId EGS): `coverUrl` в протоколе — обязательная строка, без
-      // неё фронт сам уходит на заглушку (`GameCover`).
+      // Не Steam CDN: там для appId EGS гарантированный 404. На пустую строку
+      // фронт показывает заглушку (`GameCover`).
       coverUrl: row.coverUrl ?? "",
       cloud: { _tag: "Ready" },
       protonTier: "pending",
@@ -343,8 +314,7 @@ export const gameView = (
               and(eq(userGames.userId, userId), eq(userGames.appId, appId)),
             )
             .pipe(Effect.orDie),
-          // Размер на диске: игра может стоять на нескольких серверах (своя
-          // библиотека у каждого, спека 2026-11-09 §5) — берём наибольший.
+          // Игра может стоять на нескольких серверах — берём наибольший размер.
           db
             .select({ sizeBytes: max(gamestoreApps.sizeBytes) })
             .from(gamestoreApps)

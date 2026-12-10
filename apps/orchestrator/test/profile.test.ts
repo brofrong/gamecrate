@@ -5,8 +5,8 @@ import type { SteamLoginSeed } from "@cg/rpc";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, Logger, Redacted, References } from "effect";
 import { applyProfileCommit } from "../src/http";
-import * as SessionRepo from "../src/SessionRepo";
-import { SteamLoginSeeds } from "../src/SteamLoginSeeds";
+import * as SessionRepo from "../src/sessions/SessionRepo";
+import { SteamLoginSeeds } from "../src/steamLogin/SteamLoginSeeds";
 import { SteamLoginSeedsTest } from "./seedKey";
 
 const run = <A, E>(body: Effect.Effect<A, E, Db | SteamLoginSeeds>) =>

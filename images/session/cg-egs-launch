@@ -1,55 +1,25 @@
 #!/bin/bash
-# Запуск EGS-игры: CG_GAME=/usr/local/bin/cg-egs-launch, его зовёт автостарт labwc через
-# cg-game-exit (cg-launch, план «свои игры») — Steam тут не участвует, своя ветка в cg-launch не
-# нужна.
+# Запуск EGS-игры: CG_GAME=/usr/local/bin/cg-egs-launch, автостарт labwc зовёт его через cg-game-exit.
 #
-# Код обмена Epic — файл /var/lib/cg-egs/exchange-code (CG_EGS_CODE_FILE — другой путь, тесты):
-# кладёт агент перед стартом контейнера, этот скрипт читает и сразу удаляет (использован один раз —
-# повторный запуск требует нового кода от агента). LEGENDARY_CONFIG_PATH даёт агент (tmpfs, пуст при
-# каждом старте контейнера): Legendary в нём ничего не знает об игре, поэтому перед входом
-# `cg-egs-meta launch-config` переносит в него состояние, сохранённое при установке
-# (<игра>/.cg-egs/{installed.json,metadata.json,manifests/}) — иначе Legendary считал бы игру
-# неустановленной и полез бы в каталог Epic за метаданными при каждом запуске.
+# Код обмена Epic (/var/lib/cg-egs/exchange-code) кладёт агент; скрипт читает и сразу удаляет —
+# код одноразовый. LEGENDARY_CONFIG_PATH — пустой tmpfs, поэтому `cg-egs-meta launch-config`
+# переносит в него состояние установки из <игра>/.cg-egs, иначе Legendary считал бы игру
+# неустановленной.
 #
-# Legendary 0.21.1 не годится как источник кода выхода нигде в этом скрипте (проверено по
-# исходнику legendary/cli.py): неуспешный `auth` только пишет в свой лог и выходит 0, поэтому успех
-# входа узнаём по `user.json` в LEGENDARY_CONFIG_PATH (пишется только при успехе), а не по "$?".
-# Пустой код обмена (контейнер поднялся раньше, чем агент успел его положить, или код уже
-# использован раньше) — отдельная проверка до вызова `auth`: `auth --token ""` у настоящего
-# Legendary уходит в интерактивный вход, которого в контейнере никто не пройдёт.
+# Legendary 0.21.1 выходит 0 и при неуспешном `auth` — успех узнаём по user.json, не по "$?".
+# Пустой код проверяем до auth: `auth --token ""` уходит в интерактивный вход.
 #
-# `legendary launch <app> --json` тоже не ждёт игру (сам процесс запускает в фоне и выходит 0) — он
-# только печатает JSON с готовым планом запуска (game_directory/game_executable/game_parameters/
-# egl_parameters/environment/working_directory). `cg-egs-meta launch-plan` разбирает этот JSON и
-# кладёт в plan_dir готовый argv/env/cwd для Proton — запускаем Proton САМИ, в этом же процессе
-# (не через `legendary launch --wrapper`, как раньше): так cg-session-stage --egs видит окно игры
-# как потомка обёртки cg-game-exit, и код выхода скрипта — это код выхода самой игры.
+# `legendary launch --json` не ждёт игру, а только печатает план; Proton запускаем сами в этом
+# процессе — так окно игры видно потомком cg-game-exit, а код выхода скрипта — код игры.
 #
-# Виртуальный рабочий стол Wine (HKCU\Software\Wine\Explorer\Desktop=Default,
-# …\Desktops\Default=<ширина>x<высота>) — без него часть 32-битных игр виснет на старте (спайк):
-# так Proton даёт Wine собственное окно вместо реального окна композитора. Неудача этого шага —
-# не фатальна (не все игры его требуют), только предупреждение в stderr.
+# Виртуальный рабочий стол Wine: без него часть 32-битных игр виснет на старте. Не фатально.
+# Первая строка .reg — ровно "Windows Registry Editor Version 5.00", иначе `regedit /S` молча
+# отвергает файл с кодом 0. user.reg после regedit не проверяем: wineserver сбрасывает реестр на
+# диск позже, проверка давала ложный отказ.
 #
-# Первая строка .reg-файла — ровно "Windows Registry Editor Version 5.00" (живая проверка на
-# brofrong): без неё `regedit /S` молча отвергает весь файл (но всё равно выходит 0) — с ней
-# принимает. Проверки user.reg ПОСЛЕ regedit нет и не будет: `waitforexitandrun` ждёт выхода
-# ПРЕДЫДУЩЕГО wineserver перед запуском regedit, а не самого regedit — тот возвращается раньше,
-# чем живой wineserver успевает сбросить реестр в user.reg на диск (раунд 1 правки, живая проверка
-# на brofrong: ключи были на месте и окно «Wine Desktop» было, а проверка файла всё равно считала
-# это отказом). Поэтому предупреждение теперь только при ненулевом коде выхода самого regedit.
-# Временный .reg удаляется сразу после вызова regedit, не остаётся в /tmp.
-#
-# Выход 3 — вход по коду обмена не прошёл (пустой код или неуспешный auth): без Proton и без
-# загрузки, сессия сразу кончается понятной ошибкой, а не висит в «prepare». Иначе — код выхода
-# самой игры.
-#
-# trap EXIT всегда отзывает сессию Epic (cg-egs-meta logout) ПОСЛЕ выхода игры (или раньше, если
-# вход не прошёл): код обмена одноразовый, токен входа не должен висеть активным после выхода игры,
-# отказа входа или сигнала остановки контейнера. Тот же trap удаляет временный plan_dir.
-#
-# CG_EGS_LEGENDARY/CG_EGS_PROTON/CG_EGS_CONFIG/CG_EGS_CODE_FILE/CG_EGS_STAGE_FILE/CG_EGS_STEAMAPPS/
-# CG_EGS_META/CG_EGS_PLAN_DIR — подмены для тестов (фейковые legendary/proton на PATH вместо
-# настоящих, временные каталоги вместо системных).
+# Выход 3 — вход не прошёл: сессия сразу кончается ошибкой, а не висит в «prepare». Иначе — код игры.
+# trap EXIT отзывает сессию Epic при любом исходе: токен не должен оставаться активным.
+# CG_EGS_* — подмены путей и программ для тестов.
 set -u
 
 : "${CG_EGS_APP:?}"
@@ -82,9 +52,8 @@ if ! "${meta}" launch-config "${game}" "${config}"; then
   exit 1
 fi
 
-# Те же переменные Proton, что у Steam-игр (SessionSupervisor.ts), но путь компата — свой: нет
-# общего appid Steam, под который Legendary мог бы его завести сам. GAMEID=umu-0/STORE=egs — так
-# protonfixes внутри GE-Proton подбирает фиксы по базе umu, без этого — по умолчанию (как в спайке).
+# Путь компата свой: общего appid Steam нет. GAMEID=umu-0/STORE=egs — protonfixes в GE-Proton
+# подбирает фиксы по базе umu.
 export STEAM_COMPAT_DATA_PATH="${steamapps}/compatdata/${app_id}"
 export STEAM_COMPAT_CLIENT_INSTALL_PATH="${HOME}/.local/share/Steam"
 export STEAM_COMPAT_INSTALL_PATH="${game}"
@@ -101,8 +70,7 @@ if [ -z "${code}" ]; then
   echo "[cg-egs-launch] exchange code is empty" >&2
   exit 3
 fi
-# "$?" здесь не проверяем: у Legendary 0.21.1 неуспешный auth всё равно выходит 0 (см. комментарий
-# выше) — успех узнаём по тому, записан ли user.json.
+# "$?" не проверяем: неуспешный auth тоже выходит 0.
 "${legendary}" auth --token "${code}" >/dev/null 2>&1
 if [ ! -s "${config}/user.json" ]; then
   echo "[cg-egs-launch] legendary auth failed" >&2

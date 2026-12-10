@@ -1,4 +1,3 @@
-// Хендлеры группы `session.*`: сессии текущего пользователя.
 import type { Db } from "@cg/db";
 import {
   AccessDenied,
@@ -20,26 +19,19 @@ import * as SessionRepo from "./SessionRepo";
 /** Как часто `session.watch` перечитывает сессию без уведомлений (`playedSeconds`, `idleDeadline`). */
 const watchRefresh = "5 seconds";
 
-/** Представление без `timing.serverNow`: оно меняется с каждым чтением. */
 const comparable = (view: SessionView) =>
   view.timing === null
     ? view
     : { ...view, timing: { ...view.timing, serverNow: "" } };
 
 /**
- * Одинаковые ли представления для `Stream.changesWith`: `timing.serverNow`
- * не в счёт — иначе поток слал бы повтор на каждый тик только потому, что
- * прошло время (сайт считает прошедшее время сам от последнего `serverNow`).
+ * `timing.serverNow` не в счёт: иначе поток слал бы повтор на каждый тик
+ * (сайт сам считает прошедшее время от последнего `serverNow`).
  */
 export const sameView = (a: SessionView, b: SessionView) =>
   JSON.stringify(comparable(a)) === JSON.stringify(comparable(b));
 
-/**
- * Поток представлений сессии: подписка на `session_changed` оформляется до
- * чтения текущего состояния (изменение между ними не теряется), дальше —
- * перечитывание по уведомлению с этим id и по таймеру; одинаковые подряд
- * не повторяются; после `ended`/`failed` поток завершается.
- */
+/** Подписка на `session_changed` оформляется до первого чтения: изменение между ними не теряется. */
 const watch = (
   userId: string,
   sessionId: string,
@@ -72,20 +64,12 @@ const watch = (
     }),
   );
 
-/**
- * `sameView`, но для `session.watchActive`, где представления может не быть:
- * `null` равен только `null`, иначе сравниваются через `sameView`.
- */
 const sameActiveView = (a: SessionView | null, b: SessionView | null) =>
   a === null || b === null ? a === b : sameView(a, b);
 
 /**
- * Поток активной сессии пользователя: подписка на `session_changed`
- * оформляется до чтения текущего состояния (изменение между ними не
- * теряется), дальше — перечитывание по уведомлению о своей сессии
- * (`SessionRepo.isOwnSession`, чужие уведомления игнорируются) и по таймеру;
- * одинаковые подряд не повторяются; поток не завершается — своя сессия может
- * закончиться и начаться снова.
+ * Подписка — до первого чтения, как в `watch`. Поток не завершается: своя
+ * сессия может закончиться и начаться снова.
  */
 const watchActive = (
   userId: string,
@@ -129,9 +113,7 @@ export const SessionRpcHandlers = SessionRpcs.toLayer(
         CurrentUser.use((current) => SessionRepo.activeView(current.id)),
       "session.watchActive": () =>
         Stream.unwrap(
-          CurrentUser.use((current) =>
-            Effect.succeed(watchActive(current.id)),
-          ),
+          CurrentUser.use((current) => Effect.succeed(watchActive(current.id))),
         ).pipe(Stream.provideService(SessionEvents, events)),
       "session.watch": ({ sessionId }) =>
         Stream.unwrap(

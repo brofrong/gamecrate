@@ -1,7 +1,4 @@
-// RPC `admin.logs.list`: вкладка «Логи» в админке (спека 2026-12-07
-// «Логи в админке», задача 10) — читает `logs` через `queryLogs` (`@cg/db`,
-// задача 2), остальное (хранение, маскирование, доставка) — дело других
-// задач спеки.
+// Только чтение: хранение, маскирование и доставку логов делают оркестратор и агент.
 import { Db, type LogQuery, queryLogs } from "@cg/db";
 import type {
   AdminLogLine,
@@ -11,16 +8,11 @@ import type {
 } from "@cg/rpc";
 import { Effect } from "effect";
 
-/** `limit` по умолчанию, если в `AdminLogsQuery` он не задан. */
 const DEFAULT_LIMIT = 300;
 /** Максимальный период выборки — длиннее обрезается до стольки до `to`. */
 const MAX_PERIOD_MS = 31 * 24 * 60 * 60 * 1000;
 
-/**
- * `minLevel` из `AdminLogsQuery` → `levels` для `queryLogs`: `Info` (как и
- * отсутствие фильтра) — это все уровни, то есть без фильтра `levels` вовсе
- * (его отсутствие в `LogQuery` не сужает выборку).
- */
+/** `Info` — это все уровни, поэтому фильтр `levels` не нужен. */
 const levelsForMinLevel = (
   minLevel: LogLevelName | undefined,
 ): ReadonlyArray<LogLevelName> | undefined => {
@@ -38,13 +30,8 @@ const levelsForMinLevel = (
 };
 
 /**
- * Читает страницу логов для вкладки «Логи» в админке: переводит
- * `AdminLogsQuery` в `LogQuery` (`@cg/db`) и отдаёт результат `queryLogs`
- * как `AdminLogsPage`. Невалидные `from`/`to` (не ISO) или `from > to` —
- * пустая страница без обращения к БД (не ошибка — админ мог просто
- * перетащить фильтр в несуществующий диапазон). Период длиннее 31 дня
- * обрезается до 31 дня до `to` — опечатка в фильтре не должна разворачивать
- * сканирование всей таблицы.
+ * Невалидный диапазон даёт пустую страницу, а не ошибку. Период обрезается до
+ * `MAX_PERIOD_MS`, чтобы опечатка в фильтре не сканировала всю таблицу.
  */
 export const adminLogsList = (
   query: AdminLogsQuery,
@@ -64,8 +51,7 @@ export const adminLogsList = (
         ? new Date(to.getTime() - MAX_PERIOD_MS)
         : from;
 
-    // `exactOptionalPropertyTypes` запрещает `prop: undefined` явно — вместо
-    // этого добавляем ключ только когда значение в `query` действительно есть.
+    // `exactOptionalPropertyTypes` запрещает явный `prop: undefined`.
     const levels = levelsForMinLevel(query.minLevel);
     const logQuery: LogQuery = {
       from: clampedFrom,

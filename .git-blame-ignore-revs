@@ -1,0 +1,9 @@
+# Механические коммиты без изменения смысла: `git blame` их пропускает, если включить
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub читает файл сам, в GitLab это зависит от версии и настроек). SHA меняются при rebase
+# или squash ветки — тогда обновить.
+
+# style: всё дерево по bun fmt
+6f807bdb7e58433d65848e28d3b6aa9c1c7c73df
+# style: переносы длинных и оборванных строк комментариев
+42a972d0c59d3e78ee89dbd1c30fdccb8e517bf0

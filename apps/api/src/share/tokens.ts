@@ -1,6 +1,4 @@
-// Генераторы секретов «Ссылки на сессию»: токен владельца для защищённого
-// стрима, код ссылки, секрет гостя. Секреты никогда не логируются целиком —
-// только их sha256 (гостя) хранится в БД, см. комментарии у каждой функции.
+// Секреты «Ссылки на сессию» не логируются.
 import { randomBytes } from "node:crypto";
 import { sha256Hex } from "@cg/db";
 import { SHARE_CODE_ALPHABET, SHARE_CODE_LENGTH } from "@cg/rpc";
@@ -8,28 +6,19 @@ import { SHARE_CODE_ALPHABET, SHARE_CODE_LENGTH } from "@cg/rpc";
 export { sha256Hex };
 
 /**
- * Токен владельца для защищённого стрима (`sessions.stream_token`): 24
- * случайных байта base64url без паддинга — как `streamMasterToken()` агента
- * (`apps/agent/src/StreamAccess.ts`), но отдельный секрет на уровне api.
- * api отдаёт его только самому владельцу (`SessionView.streamToken`), и
- * только пока `stream_protected` — Selkies-ключ (master) он никогда не видит.
+ * `sessions.stream_token`: формат как у `streamMasterToken()` агента, но секрет свой.
+ * Отдаётся только владельцу и только при `stream_protected`; главный ключ Selkies api не видит.
  */
 export const newStreamToken = (): string =>
   randomBytes(24).toString("base64url");
 
-/**
- * Секрет гостя (его cookie, задача 8): 32 случайных байта base64url. В БД
- * хранится только `sha256Hex` этого значения (`session_guests.secret_hash`) —
- * сам секрет существует только в cookie гостя и в ответе api на вход.
- */
+/** В БД — только `sha256Hex` (`session_guests.secret_hash`). */
 export const newGuestSecret = (): string =>
   randomBytes(32).toString("base64url");
 
 /**
- * Код ссылки (`sessions.share_code`): {@link SHARE_CODE_LENGTH} символов из
- * {@link SHARE_CODE_ALPHABET} (`isShareCode`, `@cg/rpc`). Отбор без модульного
- * смещения — как `newEnrollCode()` (`packages/db/src/workerTokens.ts`).
- * Подбор кода сдерживает лимит промахов по адресу (`ShareMissLimiter`).
+ * `sessions.share_code`; отбор без модульного смещения, как `newEnrollCode()`
+ * (`packages/db/src/workerTokens.ts`). Подбор кода сдерживает `ShareMissLimiter`.
  */
 export const newShareCode = (): string => {
   const limit =

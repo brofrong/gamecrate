@@ -1,0 +1,76 @@
+// Переключатель «Включён» закрывает/открывает каталог EGS целиком, не трогая уже
+// привязанные аккаунты игроков. Строка о риске — тот же неофициальный путь, что у входа Epic
+// (`EpicLogin.tsx`). `EgsSettingsCard` рендерится напрямую, без маршрута `/admin`.
+import { describe, expect, it } from "bun:test";
+import type { EgsSettings } from "@cg/rpc";
+import { RegistryProvider } from "@effect/atom-react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Effect } from "effect";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { mockRpc } from "../../moduleStubs";
+
+type InitialValue =
+  NonNullable<
+    Parameters<typeof RegistryProvider>[0]["initialValues"]
+  > extends Iterable<infer T>
+    ? T
+    : never;
+
+const adminEgsAtom = Atom.make(
+  AsyncResult.initial<EgsSettings, { readonly _tag: string }>(),
+);
+
+const updateCalls: Array<unknown> = [];
+const adminUpdateEgsAtom = Atom.fn((arg: unknown) => {
+  updateCalls.push(arg);
+  return Effect.succeed({ enabled: true } satisfies EgsSettings);
+});
+
+mockRpc(() => ({
+  adminEgsAtom,
+  adminUpdateEgsAtom,
+  adminUpdateEgsArgs: (settings: EgsSettings) => ({
+    payload: settings,
+    reactivityKeys: ["admin"],
+  }),
+}));
+
+const { EgsSettingsCard } =
+  await import("../../../src/features/admin/EgsSettingsCard");
+
+function renderCard(settings: EgsSettings = { enabled: false }) {
+  const initialValues: Array<InitialValue> = [
+    [adminEgsAtom, AsyncResult.success(settings)],
+  ];
+  return render(
+    <RegistryProvider initialValues={initialValues}>
+      <EgsSettingsCard />
+    </RegistryProvider>,
+  );
+}
+
+describe("EgsSettingsCard", () => {
+  it("shows the «Включён» switch and a risk line", async () => {
+    renderCard({ enabled: false });
+
+    const toggle = await screen.findByRole("switch", { name: "Включён" });
+    expect((toggle as HTMLButtonElement).getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    expect(screen.getByText(/неофициальным путём/)).toBeTruthy();
+  });
+
+  it("switch calls admin.egs.update", async () => {
+    renderCard({ enabled: false });
+
+    const toggle = await screen.findByRole("switch", { name: "Включён" });
+    fireEvent.click(toggle);
+
+    await waitFor(() => {
+      expect(updateCalls.at(-1)).toEqual({
+        payload: { enabled: true },
+        reactivityKeys: ["admin"],
+      });
+    });
+  });
+});

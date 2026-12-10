@@ -1,4 +1,3 @@
-// Сводка игрового времени за месяц для главной /app: группа `time.*`.
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AuthMiddleware } from "./auth";
@@ -9,10 +8,7 @@ export const TimeMonth = Schema.String.check(
 );
 export type TimeMonth = typeof TimeMonth.Type;
 
-/**
- * Сводка времени за месяц. `byGame` — суммарные минуты по играм (по убыванию);
- * `sessions` — отдельные сессии месяца (по убыванию `startedAt`).
- */
+/** `byGame` — по убыванию минут, `sessions` — по убыванию `startedAt`. */
 export const TimeSummary = Schema.Struct({
   month: TimeMonth,
   totalMinutes: Schema.Int,
@@ -36,7 +32,6 @@ export const TimeSummary = Schema.Struct({
 });
 export type TimeSummary = typeof TimeSummary.Type;
 
-/** `time.summary` — сводка времени пользователя за указанный месяц. */
 export const TimeRpcs = RpcGroup.make(
   Rpc.make("time.summary", {
     payload: Schema.Struct({ month: TimeMonth }),

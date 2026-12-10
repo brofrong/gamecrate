@@ -1,5 +1,3 @@
-// `/app`: главная после входа — сетка AppShell (полоска разделов/нижняя панель)
-// и дочерние маршруты: «Мои игры», «В тренде», «Из ящика», «Время», страница игры.
 import { useAtomValue } from "@effect/atom-react";
 import {
   createRoute,
@@ -9,17 +7,20 @@ import {
   useMatchRoute,
 } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { AppShell } from "@/components/app/AppShell";
-import { CratePage } from "@/components/app/CratePage";
-import { GamePage } from "@/components/app/game/GamePage";
-import { MyGamesPage } from "@/components/app/MyGamesPage";
-import { PlansRouteView } from "@/components/app/PlansRouteView";
-import { TimePage } from "@/components/app/TimePage";
-import { TrendingPage } from "@/components/app/TrendingPage";
-import { ServerUnreachable } from "@/components/ServerUnreachable";
-import { parseSearch, toSearch } from "@/lib/libraryFilters";
-import { useStalled } from "@/lib/useStalled";
-import { meAtom, resultErrorTag } from "@/rpc";
+import { AppShell } from "@/shared/shell/AppShell";
+import {
+  CratePage,
+  GamePage,
+  MyGamesPage,
+  TrendingPage,
+  parseSearch,
+  toSearch,
+} from "@/features/library";
+import { PlansRouteView, TimePage } from "@/features/plans";
+import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
+import { useStalled } from "@/shared/lib/useStalled";
+import { authGuard } from "@/features/auth";
+import { meAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 
 function AppLayout() {
@@ -28,9 +29,8 @@ function AppLayout() {
   // Страница игры — без правой колонки: ей нечего туда класть, а пустое место мешало.
   const wide = useMatchRoute()({ to: "/app/game/$appId" }) !== false;
 
-  if (resultErrorTag(me) === "Unauthorized") {
-    return <Navigate to="/login" search={{ next: window.location.pathname }} />;
-  }
+  const guard = authGuard(me, { login: window.location.pathname });
+  if (guard) return guard;
 
   if (AsyncResult.isFailure(me) || stalled) {
     return <ServerUnreachable onRetry={restartWait} />;
@@ -52,20 +52,11 @@ export const appRoute = createRoute({
 });
 
 /**
- * Поля фильтров библиотеки (`lib/libraryFilters.ts`) плюс `focus` (фокус на поле
- * поиска — ссылка «Поиск» в полоске разделов) и `error` (ошибка привязки Steam,
- * возвращается в `errorCallbackURL` у `linkSteam("/app")`; старый `/library?error=...`
- * редиректит сюда же, см. `routes/library.tsx`).
- * Поля фильтров — `string | undefined` (не `Filters`): это ровно то, что несёт URL —
- * `chips` в адресе — одна строка через запятую (`toSearch`), а не массив. TanStack
- * Router держит адрес синхронным с тем, что вернул `validateSearch`, поэтому «пустой
- * адрес = фильтров нет» (спека §4.2) требует не писать в объект поля, равные
- * умолчанию — иначе бывший `/app` стал бы `/app?status=all&sort=recent&...` при
- * каждом заходе. `toSearch(parseSearch(search))` ровно это и даёт: валидирует через
- * `parseSearch`, затем оставляет только поля, отличные от `DEFAULT_FILTERS` (как и
- * при записи фильтров из `FilterBar`/`FilterSheet`) — без приведения типов, раз сам
- * тип честно строковый. Читатели (`MyGamesPage`) собирают полные `Filters` через
- * `parseSearch(search)`.
+ * `focus` — фокус на поиске (ссылка «Поиск» в полоске разделов); `error` — ошибка привязки
+ * Steam из `errorCallbackURL` у `linkSteam("/app")` (сюда же редиректит старый `/library`).
+ * Фильтры — строки, как в URL, а не `Filters`. TanStack Router синхронизирует адрес с
+ * результатом `validateSearch`, поэтому поля, равные умолчанию, не пишем (`toSearch`):
+ * иначе `/app` превращался бы в `/app?status=all&sort=recent&...`.
  */
 type AppIndexSearch = Partial<
   Record<"status" | "sort" | "proton" | "chips" | "q" | "store", string>
@@ -113,21 +104,14 @@ export const appTimeRoute = createRoute({
   component: TimePage,
 });
 
-/**
- * Страница тарифов-заглушка `/app/plans` (дизайн §8, спека §7): «Докупить» («Подписка» у
- * партнёра) на `PlanPanel`.
- * У партнёрской витрины — подписка у партнёра (`PlansRouteView` выбирает по витрине).
- */
+/** Заглушка; у партнёрской витрины — подписка у партнёра (`PlansRouteView` выбирает по витрине). */
 export const appPlansRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/plans",
   component: PlansRouteView,
 });
 
-/**
- * Страница игры `/app/game/$appId` (спека 2026-10-27 §3.5). `appId` разбирается в
- * число в `params.parse`; нечисло или не положительное — редирект на `/app`.
- */
+/** Нечисловой или не положительный `appId` — редирект на `/app`. */
 function GameRoutePage() {
   const { appId } = appGameRoute.useParams();
   if (!Number.isInteger(appId) || appId <= 0) return <Navigate to="/app" />;

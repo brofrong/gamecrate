@@ -1,4 +1,3 @@
-// Точка входа сервера: миграции БД, затем каталог своих игр и HTTP-сервер на Bun.
 import { Db, runMigrations } from "@cg/db";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { Effect, Layer } from "effect";
@@ -13,10 +12,7 @@ import { ProtonDb } from "./steam/ProtonDb";
 import { SteamApi } from "./steam/SteamApi";
 import { SteamStoreApi } from "./steam/SteamStoreApi";
 
-/**
- * `maxRequestBodySize` ≈ 501 МиБ — только ради выкладки десктоп-сборок (`PUT /download/desktop/*`);
- * всем остальным маршрутам `BodyLimit` в `HttpApp` (bodyLimit.ts) оставляет 1 МиБ.
- */
+/** ≈ 501 МиБ только ради выкладки десктоп-сборок; остальным маршрутам `BodyLimit` оставляет 1 МиБ. */
 const BunServer = Layer.unwrap(
   AppConfig.useSync((config) =>
     BunHttpServer.layer({
@@ -26,11 +22,7 @@ const BunServer = Layer.unwrap(
   ),
 );
 
-/**
- * БД, внешние API (Steam Web API, Steam Store, ProtonDB) и почта — для библиотеки, страницы игры,
- * входа и кодов на e-mail; каталог своих игр (`games/<slug>/game.json`, при построении — синхронизация
- * в БД; строится в `Layer.launch`, то есть уже после миграций).
- */
+/** `OwnGameCatalog` при построении пишет в БД — строится в `Layer.launch`, уже после миграций. */
 const Services = Layer.mergeAll(
   SteamApi.layer,
   SteamStoreApi.layer,

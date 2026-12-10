@@ -1,4 +1,4 @@
-//! Команды для страниц сайта (мост `apps/web/src/lib/desktop.ts`) и права на них.
+//! Команды для страниц сайта (мост `apps/web/src/shared/lib/desktop.ts`) и права на них.
 //!
 //! Права выдаются в рантайме ([`site_capability`]), а не файлом `capabilities/*.json`: адрес
 //! сайта зашит в сборку (`GAMECRATE_URL`, [`crate::nav::public_base`]), и статический файл с

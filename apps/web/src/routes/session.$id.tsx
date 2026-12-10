@@ -2,46 +2,46 @@
 // сессия активна — heartbeat каждые 5 с с `inputAgeMs` (мс с последнего ввода).
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { isTerminalSessionState, maxInputAgeMs } from "@cg/rpc";
-import { createRoute, Navigate, useNavigate } from "@tanstack/react-router";
+import { createRoute, useNavigate } from "@tanstack/react-router";
 import { Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useBrand } from "@/brands";
-import { FullscreenLoader } from "@/components/FullscreenLoader";
-import { Player } from "@/components/Player";
-import { ServerUnreachable } from "@/components/ServerUnreachable";
-import { SessionMissing } from "@/components/SessionStatus";
-import { useShare } from "@/components/session/useShare";
-import { Button } from "@/components/ui/button";
-import { homePath } from "@/lib/desktop";
-import { useDesktopGameStatus } from "@/lib/desktopStatus";
-import { useInputActivity } from "@/lib/inputActivity";
-import { showHigherTariffHint } from "@/lib/planFormat";
-import { reportStartError } from "@/lib/usePlaySession";
-import { useStalled } from "@/lib/useStalled";
-import { useStreamSettings } from "@/lib/useStreamSettings";
+import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
 import {
-  accountPlanAtom,
-  errorTag,
+  Player,
+  SessionMissing,
+  useDesktopGameStatus,
+  useInputActivity,
+  reportStartError,
+  useStreamSettings,
+} from "@/features/session";
+import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
+import { useShare } from "@/features/share";
+import { Button } from "@/shared/ui/button";
+import { homePath } from "@/shared/lib/desktop";
+import { showHigherTariffHint } from "@/features/plans";
+import { useStalled } from "@/shared/lib/useStalled";
+import { authGuard, isUnauthorized } from "@/features/auth";
+import { accountPlanAtom } from "@/features/plans/rpc";
+import {
   heartbeatAtom,
-  resultErrorTag,
   sessionWatchAtom,
   startSessionArgs,
   startSessionAtom,
   stopSessionAtom,
-} from "@/rpc";
+} from "@/features/session/rpc";
+import { errorTag, resultErrorTag } from "@/shared/rpc";
 import { rootRoute } from "./__root";
 
 /** Период heartbeat (сервер ждёт не реже чем раз в 30 с). */
 export const HEARTBEAT_MS = 5_000;
 
 /**
- * `onPlayAgain` для `SessionStatus`/`Player`: запускает ту же игру заново (§3.2,
- * «Готово» на экране QR после пропавшего входа) и переходит на новую сессию.
- * Выделено в чистую функцию — зависимости (`start`/`navigate`) подаются явно,
- * так тест может подставить фейковый RPC-клиент и фейковую навигацию без рендера
- * всего маршрута (которому для этого нужен настоящий сокет `@/rpc`).
+ * Нужна, например, на «Готово» экрана QR после пропавшего входа. Зависимости подаются явно,
+ * чтобы тест обошёлся без рендера маршрута: его атомы `features/session/rpc` открывают
+ * настоящий сокет.
  */
 export const playAgain = async (
   appId: number,
@@ -65,13 +65,9 @@ export const playAgain = async (
 };
 
 /**
- * `onExit` для `Player`/«Отменить» на экране загрузки: сразу переводит игрока в
- * библиотеку, не дожидаясь ответа `session.stop` (§5 — мгновенный выход). Карточка
- * активной сессии (живой поток `activeSessionAtom`, задача 4) сама покажет
- * «завершается…», когда сервер получит запрос на остановку — обновлять вручную
- * не нужно. `SessionNotFound` — сессия уже закончилась, тоже не ошибка.
- * Выделена в чистую функцию по тому же принципу, что и `playAgain`: тест
- * подаёт фейковые `stop`/`navigate` без рендера всего маршрута.
+ * Мгновенный выход: в библиотеку, не дожидаясь `session.stop`. Карточка активной сессии
+ * (живой поток `activeSessionAtom`) сама покажет «завершается…». `SessionNotFound` — сессия
+ * уже закончилась, не ошибка. Зависимости явные по той же причине, что у `playAgain`.
  */
 export const exitSession = (
   sessionId: string,
@@ -98,11 +94,7 @@ export const exitSession = (
 /** Пауза перед переподпиской на `session.watch` после обрыва сокета. */
 const RESUBSCRIBE_MS = 2_000;
 
-/**
- * Heartbeat каждые `HEARTBEAT_MS`, пока `enabled`, и сразу при включении.
- * `SessionNotFound` — сессия закончилась или чужая: больше не шлём.
- * Возвращает «послать сейчас».
- */
+/** `SessionNotFound` — сессия закончилась или чужая: больше не шлём. Возвращает «послать сейчас». */
 function useHeartbeat(
   sessionId: string,
   enabled: boolean,
@@ -159,7 +151,7 @@ function SessionPage() {
   const view = Option.getOrUndefined(AsyncResult.value(watch));
   const tag = resultErrorTag(watch);
   const notFound = tag === "SessionNotFound";
-  const unauthorized = tag === "Unauthorized";
+  const unauthorized = isUnauthorized(watch);
   const terminal = view !== undefined && isTerminalSessionState(view.state);
   // Поток жив (или завершился после терминального состояния) — связь в порядке.
   const connected = AsyncResult.isSuccess(watch);
@@ -217,7 +209,8 @@ function SessionPage() {
     resubscribe();
   };
 
-  if (unauthorized) return <Navigate to={homePath()} />;
+  const guard = authGuard(watch, { home: homePath() });
+  if (guard) return guard;
   if (notFound) return <SessionMissing onLibrary={toLibrary} />;
   if (view === undefined) {
     return stalled ? (

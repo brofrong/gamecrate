@@ -1,5 +1,4 @@
-// Клиент Steam Store (`appdetails`) — описание, скриншоты, трейлеры, факты об игре для
-// страницы игры (спека 2026-10-27 §4.1). Никогда не падает: `success: false` → NotFound
+// Клиент Steam Store `appdetails`. Никогда не падает: `success: false` → NotFound
 // (Steam не знает игру — инструмент, удалённая), сеть/не-JSON/не-2xx/таймаут 5 с →
 // Unavailable. Поля декодируются мягко: чего нет — пустая строка/массив/null.
 import { Context, Effect, Layer, Option, Schema } from "effect";

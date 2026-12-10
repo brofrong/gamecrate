@@ -1,5 +1,5 @@
 /**
- * Автомат жизненного цикла сессии (спека §6). Чистый модуль: без Effect-сервисов
+ * Автомат жизненного цикла сессии. Чистый модуль: без Effect-сервисов
  * и I/O, текущее время и настройки передаются аргументами.
  *
  * Применение `Decision` вызывающей стороной (одной транзакцией):
@@ -28,7 +28,7 @@ export const CLIENT_TIMEOUT_MS = 15_000;
 export const AGENT_TIMEOUT_MS = 90_000;
 /**
  * Нет heartbeat браузера дольше 2 мин у `queued`-сессии → игрок вышел из
- * очереди (спека 2026-11-10 §5; heartbeat очереди идёт с любой страницы сайта).
+ * очереди (heartbeat очереди идёт с любой страницы сайта).
  */
 export const QUEUE_CLIENT_TIMEOUT_MS = 120_000;
 /**
@@ -46,9 +46,8 @@ export type Snapshot = {
   agentSeenAt: Date | null;
   openSegment: { startedAt: Date; endedAt: Date; billable: boolean } | null;
   /**
-   * Остаток минут/длины сессии по тарифу (`SessionRepo.snapshotOf`,
-   * `sessionLimit` из `@cg/db`, Task 8); считается только в `playing`/
-   * `idle_warning` — вне них `null` (никогда не запрещает очередь и запуск).
+   * Остаток минут/длины сессии по тарифу (`SessionRepo.snapshotOf`, `sessionLimit` из `@cg/db`);
+   * считается только в `playing`/`idle_warning`, вне них `null` (не запрещает очередь и запуск).
    */
   limit: SessionLimit | null;
   /**
@@ -60,8 +59,8 @@ export type Snapshot = {
    * `sessions.steam_dialog_last` (`SessionRepo.setSteamDialog`): заголовок
    * последнего увиденного за этот запуск окна клиента Steam, не очищается,
    * когда окно пропадает. Пока оно не `null`, таймаут старта поднимается до
-   * `max(startDialogCeilingMinutes, startTimeoutMinutes)` (план «Окна Steam
-   * при запуске») — игрок мог застрять на диалоге Steam, а не зависнуть.
+   * `max(startDialogCeilingMinutes, startTimeoutMinutes)`: игрок мог застрять на диалоге
+   * Steam, а не зависнуть.
    */
   steamDialogLast: string | null;
 };
@@ -248,7 +247,7 @@ const onTick = (
           { _tag: "Open", at: openAt, billable: false },
         ]);
       }
-      // Клиент на месте: кончились минуты или длина сессии (тариф, спека §2–§3) —
+      // Клиент на месте: кончились минуты или длина сессии по тарифу —
       // останавливаем, только когда истекло и окно предупреждения (`LIMIT_GRACE_MS`).
       const grace = s.limitGraceUntil;
       if (

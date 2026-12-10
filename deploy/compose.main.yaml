@@ -1,34 +1,16 @@
-# Главный сервер (спека 2026-11-09 §2): cg-api (сайт и api), cg-orchestrator, cg-postgres,
-# cg-rustfs. GPU не нужен. Образ приложения — из реестра по тегу релиза CG_VERSION, без `build`
-# (собирает CI на тег vX.Y.Z, .gitlab-ci.yml). Переменные — из .env рядом:
-#   docker compose -f compose.main.yaml --env-file .env up -d
-# (на стенде brofrong — вместе с compose.worker.yaml и compose.stand.yaml, см. deploy-stand.sh).
-# Бакет профилей — один раз: docker compose -f compose.main.yaml --env-file .env run --rm cg-rustfs-bucket
-# Бакет десктоп-сборок — один раз, тем же сервисом с другим именем бакета:
-#   docker compose -f compose.main.yaml --env-file .env run --rm -e BUCKET=cg-desktop cg-rustfs-bucket
-#
-# Наружу через обратный прокси владельца (Caddy/Arcane во внешней сети proxy, не наша забота)
-# открыты три маршрута:
-#   https://<домен>          → cg-api:3000          (сайт, /rpc, /stream/<id>/)
-#   https://<домен>/agent*   → cg-orchestrator:3001 (WebSocket агентов, /agent/tunnel, обмен кода,
-#                                                     /agent/install.sh — WebSocket включён)
-#   https://<хост S3>        → cg-rustfs:9000       (профили; отдельный хост — S3 плохо живёт под
-#                                                     префиксом пути)
-# Порты на хост не публикуются. Relay стрима оркестратора (RELAY_PORT, 3002) — внутренний: в
-# маршруты прокси его не добавлять. Docker не делит порты контейнера по сетям, так что в сети
-# proxy relay тоже слушается; поэтому каждый запрос к нему несёт общий секрет api и оркестратора
-# (RELAY_SECRET, заголовок x-cg-relay-secret), без него relay отвечает 403.
+# Маршруты прокси: https://<домен> → cg-api:3000, https://<домен>/agent* → cg-orchestrator:3001
+# (с WebSocket), https://<хост S3> → cg-rustfs:9000 (отдельный хост: S3 плохо живёт под префиксом).
+# Relay (RELAY_PORT 3002) в прокси не добавлять. Docker не делит порты по сетям, поэтому relay
+# слышен и в сети proxy — его защищает RELAY_SECRET (заголовок x-cg-relay-secret, иначе 403).
 name: cloud-gaming
 
-# Ротация логов docker: без неё json-file растёт без ограничений.
+# Без ротации json-file растёт без ограничений.
 x-logging: &logging
   driver: json-file
   options:
     max-size: "10m"
     max-file: "3"
 
-# Один образ приложения на api, оркестратор и агента (разные `command`); CG_COMMIT и CG_VERSION
-# зашиты в него (deploy/Dockerfile).
 x-app-image: &app-image ${CG_REGISTRY:-registry.imtechnologies.ru/gamecrate/imt-cloud-gaming}/cg-app:${CG_VERSION:?CG_VERSION is required}
 
 services:
@@ -36,8 +18,7 @@ services:
     image: *app-image
     container_name: cg-api
     restart: unless-stopped
-    # Только нужные api переменные, а не весь .env: POSTGRES_PASSWORD сюда не попадает
-    # (пароль уже внутри DATABASE_URL). Значения подставляются из --env-file .env.
+    # Явный список, а не весь .env: лишние секреты (POSTGRES_PASSWORD) в api не попадают.
     environment:
       PUBLIC_URL: ${PUBLIC_URL:?PUBLIC_URL is required}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
@@ -63,22 +44,16 @@ services:
       OAUTH_HOSTS_YANDEX: ${OAUTH_HOSTS_YANDEX:-}
       OAUTH_HOSTS_POCKET_ID: ${OAUTH_HOSTS_POCKET_ID:-}
       OAUTH_HOSTS_TELEGRAM: ${OAUTH_HOSTS_TELEGRAM:-}
-      # Прокси стрима /stream/<id>/ ходит в relay оркестратора (а тот — по тоннелю агента в
-      # Selkies сессии); в сети cg-sessions api больше нет.
       ORCHESTRATOR_RELAY_URL: http://cg-orchestrator:${RELAY_PORT:-3002}
-      # Общий секрет с relay (тот же у cg-orchestrator), не короче 32 символов.
+      # Тот же, что у cg-orchestrator, не короче 32 символов.
       RELAY_SECRET: ${RELAY_SECRET:?RELAY_SECRET is required}
-      # Раздача десктоп-приложения (/download/desktop/*): бакет cg-desktop в cg-rustfs. API и
-      # раздаёт файлы, и принимает их выкладку из GitHub Actions (PUT, RustFS снаружи не виден),
-      # поэтому ключу нужны чтение и запись cg-desktop. По умолчанию — корневые ключи RustFS;
-      # можно завести отдельного пользователя RustFS с доступом только к cg-desktop/* и задать
-      # его DESKTOP_S3_ACCESS_KEY/DESKTOP_S3_SECRET_KEY.
+      # API и раздаёт десктоп-сборки, и принимает их выкладку (PUT), поэтому ключу нужны чтение
+      # и запись бакета cg-desktop.
       DESKTOP_S3_ENDPOINT: ${DESKTOP_S3_ENDPOINT:-http://cg-rustfs:9000}
       DESKTOP_S3_BUCKET: ${DESKTOP_S3_BUCKET:-cg-desktop}
       DESKTOP_S3_ACCESS_KEY: ${DESKTOP_S3_ACCESS_KEY:-${RUSTFS_ACCESS_KEY}}
       DESKTOP_S3_SECRET_KEY: ${DESKTOP_S3_SECRET_KEY:-${RUSTFS_SECRET_KEY}}
-      # Токен выкладки сборок (PUT /download/desktop/*, тот же — секрет GitHub DESKTOP_UPLOAD_TOKEN).
-      # Пусто — выкладка выключена (PUT → 404), раздача работает.
+      # Совпадает с секретом GitHub DESKTOP_UPLOAD_TOKEN; пусто — выкладка выключена (PUT → 404).
       DESKTOP_UPLOAD_TOKEN: ${DESKTOP_UPLOAD_TOKEN:-}
     mem_limit: 512m
     logging: *logging
@@ -89,7 +64,7 @@ services:
       cg-postgres:
         condition: service_healthy
     healthcheck:
-      # В образе нет curl/wget — используем встроенный fetch через `bun -e`.
+      # В образе нет curl/wget.
       test:
         - "CMD"
         - "bun"
@@ -100,11 +75,6 @@ services:
       retries: 5
       start_period: 20s
 
-  # Оркестратор: планировщик и таймеры сессий; на ORCHESTRATOR_PORT (3001) — WebSocket /agent
-  # агентов игровых серверов (токен сервера в Authorization: Bearer), тоннели стрима
-  # /agent/tunnel/<id>, обмен кода подключения /agent/enroll, конфиг /agent/config и файлы
-  # установки /agent/install.sh и др. — это маршрут прокси https://<домен>/agent*, поэтому он в
-  # сети proxy. На RELAY_PORT (3002) — relay стрима для cg-api (только с RELAY_SECRET, см. шапку).
   cg-orchestrator:
     image: *app-image
     container_name: cg-orchestrator
@@ -113,36 +83,30 @@ services:
     environment:
       ORCHESTRATOR_PORT: ${ORCHESTRATOR_PORT:-3001}
       RELAY_PORT: ${RELAY_PORT:-3002}
-      # Relay пускает только запросы с этим секретом (заголовок x-cg-relay-secret от cg-api).
       RELAY_SECRET: ${RELAY_SECRET:?RELAY_SECRET is required}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      # Публичный адрес главного (https://<домен>): из него адрес WebSocket агентов
-      # (wss://<домен>/agent) в ответе обмена кода и адрес в скрипте установки.
+      # https://<домен> без /agent: из него строятся wss://<домен>/agent и адрес в скрипте установки.
       ORCHESTRATOR_PUBLIC_URL: ${ORCHESTRATOR_PUBLIC_URL:?ORCHESTRATOR_PUBLIC_URL is required}
-      # Версия релиза, которую ставят новые игровые серверы (тот же тег, что у образа).
+      # Эту версию ставят новые игровые серверы.
       CG_VERSION: ${CG_VERSION}
-      # Хранилище профилей, как его видят игровые серверы (GET /agent/config): публичный адрес
-      # cg-rustfs (https://<хост S3>; на стенде — http://cg-rustfs:9000), бакет и корневые ключи
-      # RustFS.
+      # Адрес cg-rustfs, как его видят игровые серверы (публичный, не внутренний).
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:?S3_PUBLIC_ENDPOINT is required}
       S3_BUCKET: ${S3_BUCKET:-cg-profiles}
       S3_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required}
       S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
-      # Ключ шифрования профилей (base64 ровно 32 байт): только оркестратору, агенты получают
-      # его через /agent/config.
+      # base64 ровно 32 байт; агенты получают его через /agent/config.
       PROFILE_KEY: ${PROFILE_KEY:?PROFILE_KEY is required}
-      # Ключ шифрования посеянных входов Steam в БД (steam_login_seeds), base64 ровно 32 байт.
+      # Шифрует посеянные входы Steam в БД (steam_login_seeds); base64 ровно 32 байт.
       SEED_KEY: ${SEED_KEY:?SEED_KEY is required}
-      # Реестр образов для агентов (токен только на чтение): все три или ни одной.
+      # Токен только на чтение; задаются все три или ни одной.
       REGISTRY_SERVER: ${REGISTRY_SERVER:-}
       REGISTRY_USERNAME: ${REGISTRY_USERNAME:-}
       REGISTRY_PASSWORD: ${REGISTRY_PASSWORD:-}
-      # Метка установки облака Selectel (прод и стенд в одном проекте — разные метки). По
-      # умолчанию — хост ORCHESTRATOR_PUBLIC_URL.
+      # Прод и стенд в одном проекте Selectel — у них должны быть разные метки. Пусто — хост
+      # ORCHESTRATOR_PUBLIC_URL.
       CLOUD_INSTALL_TAG: ${CLOUD_INSTALL_TAG:-}
-      # Облако Selectel (автомасштабирование GPU-серверов, deploy/README.md «Облако Selectel»):
-      # сервисный пользователь по паролю (все четыре) или токен (SELECTEL_TOKEN + SELECTEL_PROJECT_ID,
-      # только для отладки); не задано вовсе — облако выключено.
+      # Пароль сервисного пользователя (все четыре) или токен (SELECTEL_TOKEN + SELECTEL_PROJECT_ID,
+      # только для отладки); пусто — облако выключено.
       SELECTEL_ACCOUNT_ID: ${SELECTEL_ACCOUNT_ID:-}
       SELECTEL_PROJECT_ID: ${SELECTEL_PROJECT_ID:-}
       SELECTEL_USERNAME: ${SELECTEL_USERNAME:-}
@@ -157,8 +121,7 @@ services:
     depends_on:
       cg-postgres:
         condition: service_healthy
-      # api и оркестратор оба применяют миграции при старте; api healthy = его миграции
-      # уже прошли, так они не идут параллельно.
+      # Оба применяют миграции при старте; ждём healthy api, чтобы миграции не шли параллельно.
       cg-api:
         condition: service_healthy
     healthcheck:
@@ -172,11 +135,7 @@ services:
       retries: 5
       start_period: 20s
 
-  # Хранилище профилей (S3-совместимое): зашифрованные архивы profiles/<userId>/<uuid>.cgp в
-  # бакете S3_BUCKET. Пишут и читают агенты игровых серверов по маршруту прокси https://<хост S3>
-  # (поэтому сеть proxy). Проверено на образе 1.0.3: S3 API на :9000, данные в /data
-  # (RUSTFS_VOLUMES), ключи — RUSTFS_ACCESS_KEY/RUSTFS_SECRET_KEY, процесс — пользователь rustfs
-  # (10001).
+  # В сети proxy: профили читают и пишут агенты игровых серверов снаружи.
   cg-rustfs:
     image: rustfs/rustfs:1.0.3
     container_name: cg-rustfs
@@ -184,8 +143,7 @@ services:
     environment:
       RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?RUSTFS_ACCESS_KEY is required}
       RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
-      # Пусто — лог в stdout (docker logs с ротацией x-logging), а не в файл /logs
-      # в слое контейнера (по умолчанию в образе RUSTFS_OBS_LOG_DIRECTORY=/logs).
+      # Пусто — лог в stdout с ротацией, а не в файл /logs в слое контейнера (умолчание образа).
       RUSTFS_OBS_LOG_DIRECTORY: ""
     mem_limit: 512m
     logging: *logging
@@ -195,7 +153,6 @@ services:
       - cg
       - proxy
     healthcheck:
-      # В образе есть curl; /health отвечает 200, когда S3 API готов.
       test:
         [
           "CMD",
@@ -210,10 +167,7 @@ services:
       retries: 6
       start_period: 10s
 
-  # Одноразовый: создать бакет профилей, если его нет (`docker compose … run --rm
-  # cg-rustfs-bucket`, по `up` не стартует — профиль tools). Имя бакета — переменная BUCKET
-  # (по умолчанию S3_BUCKET); бакет десктоп-сборок — `run --rm -e BUCKET=cg-desktop …`. Пиннутый AWS CLI в сети cg; ключи —
-  # через окружение, в аргументы и вывод не попадают.
+  # Одноразовый (`run --rm`), бакет из BUCKET; ключи только через окружение, не в аргументах.
   cg-rustfs-bucket:
     image: amazon/aws-cli:2.38.4
     profiles: ["tools"]
@@ -256,12 +210,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-    # Порты наружу не публикуются и сеть proxy не подключена — только внутренняя cg.
 
 networks:
   cg:
     name: cg
-  # Сеть обратного прокси владельца (создаётся им; на brofrong — ingressi).
+  # Создаёт владелец прокси.
   proxy:
     external: true
 

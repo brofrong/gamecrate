@@ -1,0 +1,15 @@
+// `partner` — подписка у партнёра без цен.
+import { useBrand } from "@/brands";
+import { BrandSlot } from "@/shared/brand/BrandSlot";
+import { PartnerPlansPage } from "./PartnerPlansPage";
+import { PlansPage } from "./PlansPage";
+
+export function PlansRouteView() {
+  const { monetization } = useBrand();
+  return (
+    <BrandSlot
+      name="plansPage"
+      fallback={monetization.kind === "own" ? PlansPage : PartnerPlansPage}
+    />
+  );
+}

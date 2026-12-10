@@ -1,31 +1,23 @@
-// `/launch/$appId`: новая игра, пока прошлая сессия игрока ещё завершается (её
-// остановили, но она ещё активна — у обеих один профиль Steam). Экран загрузки с
-// «Завершаем прошлую сессию…»; как только живой поток `activeSessionAtom` скажет, что
-// прошлой нет (или она не завершается), — один раз `session.start` и переход на новую
-// сессию. Пока прошлая жива, `session.start` не зовём: сервер вернул бы её же.
+// Новая игра, пока прошлая сессия ещё завершается (у обеих один профиль Steam). Пока прошлая
+// жива, `session.start` не зовём: сервер вернул бы её же.
 import { type CloudStatus, isFinishing, type SessionView } from "@cg/rpc";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { createRoute, Navigate, useNavigate } from "@tanstack/react-router";
+import { createRoute, useNavigate } from "@tanstack/react-router";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
-import { LoadingScreen } from "@/components/LoadingScreen";
-import { reportStartError } from "@/lib/usePlaySession";
+import { LoadingScreen, reportStartError } from "@/features/session";
+import { authGuard } from "@/features/auth";
+import { gameAtom } from "@/features/library/rpc";
 import {
   activeSessionAtom,
-  errorTag,
-  gameAtom,
-  resultErrorTag,
   startSessionArgs,
   startSessionAtom,
-} from "@/rpc";
+} from "@/features/session/rpc";
+import { errorTag } from "@/shared/rpc";
 import { rootRoute } from "./__root";
 
-/**
- * Синтетическая сессия для `LoadingScreen`, пока настоящей ещё нет: `queued` без
- * очереди; `installExpected` — игра ещё не установлена в облаке. Остальные поля
- * нейтральные — только для отрисовки.
- */
+/** Для `LoadingScreen`, пока настоящей сессии нет; поля, кроме `installExpected`, нейтральные. */
 export function pendingLaunchView(game: {
   appId: number;
   name: string;
@@ -64,10 +56,9 @@ function LaunchPage() {
   const start = useAtomSet(startSessionAtom, { mode: "promiseExit" });
   const [openedAt] = useState(() => Date.now());
 
-  // Поток повторяет состояние раз в несколько секунд, StrictMode запускает эффекты
-  // дважды — `session.start` всё равно один раз за визит на каждый appId. TanStack
-  // переиспользует компонент при смене params — храним appId, а не флаг. После
-  // «Отменить» или ухода со страницы — ни запуска, ни перехода.
+  // Поток повторяет состояние, StrictMode запускает эффекты дважды, а TanStack переиспользует
+  // компонент при смене params — поэтому храним appId, а не флаг: один `session.start` на визит.
+  // `left`: после «Отменить» или ухода со страницы — ни запуска, ни перехода.
   const startedAppId = useRef<number | null>(null);
   const left = useRef(false);
   useEffect(() => {
@@ -101,7 +92,8 @@ function LaunchPage() {
     });
   }, [canStart, start, appId, navigate]);
 
-  if (resultErrorTag(active) === "Unauthorized") return <Navigate to="/" />;
+  const guard = authGuard(active, { home: "/" });
+  if (guard) return guard;
 
   const view = pendingLaunchView(
     AsyncResult.isSuccess(game)

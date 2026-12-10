@@ -1,20 +1,14 @@
 // Клиент Docker Engine API (v1.47) поверх unix-сокета: `fetch(url, { unix })` Bun.
-// Только то, что нужно агенту: контейнеры сессий и помощников, exec, логи,
-// список по метке, overlay-тома, архивы файлов контейнера (профиль), статистика
-// и процессы контейнера сессии (замеры ресурсов игры).
 import { Context, Duration, Effect, Layer, Schema, Stream } from "effect";
 import { AgentConfig } from "./config";
 
-/** Версия API в пути запросов. Docker 25+ (минимум API 1.44) её поддерживает. */
+/** Docker 25+ (минимум API 1.44) эту версию поддерживает. */
 export const DOCKER_API_VERSION = "v1.47";
 
 /** Таймаут одного запроса к dockerd (у `stop` — плюс время остановки). */
 const REQUEST_TIMEOUT = Duration.seconds(60);
 
-/**
- * Ошибка Docker API. `status` — HTTP-статус ответа dockerd (нет — сокет
- * недоступен или таймаут); `message` — текст ошибки dockerd.
- */
+/** Нет `status` — сокет недоступен или таймаут. */
 export class DockerError extends Schema.TaggedError<DockerError>()(
   "DockerError",
   {
@@ -28,41 +22,35 @@ export class DockerError extends Schema.TaggedError<DockerError>()(
 export const isGone = (error: DockerError) =>
   error.status === 404 || error.status === 409;
 
-/** Именованный том в контейнере (`HostConfig.Mounts`, `Type: volume`). */
 export interface VolumeMount {
   readonly volume: string;
   readonly target: string;
   readonly readOnly?: boolean;
 }
 
-/** Что создаёт `create` (переводится в тело `POST /containers/create`). */
 export interface ContainerSpec {
   readonly name: string;
   readonly image: string;
   readonly env: Readonly<Record<string, string>>;
   readonly labels: Readonly<Record<string, string>>;
-  /** Docker-сеть (`NetworkMode` + единственный endpoint). */
   readonly network: string;
-  /** UDP-порты, публикуемые наружу 1:1 (`-p P:P/udp`). */
+  /** Публикуются наружу 1:1. */
   readonly udpPorts: ReadonlyArray<number>;
-  /** `-v`: bind-монты, `источник:цель[:ro]`. */
+  /** `источник:цель[:ro]`. */
   readonly binds: ReadonlyArray<string>;
-  /** `--mount type=volume`: именованные тома (в т.ч. вложенные один в другой). */
+  /** Тома могут быть вложены один в другой. */
   readonly mounts: ReadonlyArray<VolumeMount>;
-  /** `--runtime`. */
   readonly runtime: string;
-  /** `--gpus all`. */
   readonly gpus: boolean;
   readonly shmSizeBytes: number;
-  /** `--security-opt`, напр. `no-new-privileges:true`. */
   readonly securityOpt: ReadonlyArray<string>;
-  /** `--tmpfs`: точка монтирования → опции (`mode=1777,size=64k`). */
+  /** Точка монтирования → опции (`mode=1777,size=64k`). */
   readonly tmpfs: Readonly<Record<string, string>>;
-  /** `--entrypoint` (нет — entrypoint образа). */
+  /** Нет — entrypoint образа. */
   readonly entrypoint?: ReadonlyArray<string>;
-  /** Аргументы entrypoint (нет — `CMD` образа). */
+  /** Нет — `CMD` образа. */
   readonly cmd?: ReadonlyArray<string>;
-  /** `--user` (нет — `USER` образа). */
+  /** Нет — `USER` образа. */
   readonly user?: string;
 }
 
@@ -107,10 +95,9 @@ export interface ContainerInfo {
   readonly labels: Readonly<Record<string, string>>;
   readonly running: boolean;
   /**
-   * `KEY=VALUE` строки окружения контейнера, которым он был создан (итоговое
-   * ревью, Important I3: переусыновление читает отсюда `PASSWD` сессии).
-   * Только у результата `inspect` (API списка контейнеров `Config.Env` не
-   * отдаёт, у `listByLabel` поля нет вовсе — не настоящее «пусто окружение»).
+   * `KEY=VALUE`, с которыми контейнер создан: переусыновление берёт отсюда
+   * `PASSWD` сессии. Есть только у `inspect`; у `listByLabel` поля нет вовсе
+   * (список `Config.Env` не отдаёт), и это не пустое окружение.
    */
   readonly env?: ReadonlyArray<string>;
 }
@@ -139,10 +126,8 @@ export interface RequestOptions {
 }
 
 /**
- * Строка журнала контейнера потоком (`logLines`, Task 6: хвосты для
- * `LogSink`) — после demux кадра и разбора префикса времени `timestamps=1`.
- * `at` — RFC3339Nano от dockerd; пустая строка — кадр пришёл без метки
- * времени (не должно случаться при `timestamps=1`, но парсер не роняет поток).
+ * `at` — RFC3339Nano от dockerd; пустая — строка пришла без метки (при
+ * `timestamps=1` не должно случаться, но поток из-за этого не падает).
  */
 export interface DockerLogLine {
   readonly stream: "stdout" | "stderr";
@@ -150,109 +135,92 @@ export interface DockerLogLine {
   readonly text: string;
 }
 
-/** Параметры `logLines` — окно и режим чтения `GET …/logs`. */
 export interface LogLinesOptions {
   readonly follow: boolean;
-  /** Unix-секунды (можно с дробью) — `since`/`until` фильтра dockerd. */
+  /** Unix-секунды, можно с дробью. */
   readonly since?: number;
   readonly until?: number;
   readonly tail?: number;
 }
 
 export interface DockerClientShape {
-  /** Создать контейнер, не запуская; id контейнера. */
   readonly create: (spec: ContainerSpec) => Effect.Effect<string, DockerError>;
-  /** Запустить созданный контейнер; уже запущен — успех. */
+  /** Уже запущен — успех. */
   readonly start: (name: string) => Effect.Effect<void, DockerError>;
-  /** Создать и запустить контейнер; id контейнера. Старт не удался — созданный удаляется. */
+  /** Старт не удался — созданный контейнер удаляется. */
   readonly createAndStart: (
     spec: ContainerSpec,
   ) => Effect.Effect<string, DockerError>;
-  /** Дождаться выхода контейнера (до 10 мин); код выхода. */
+  /** Ждёт выхода до 10 мин; возвращает код выхода. */
   readonly wait: (name: string) => Effect.Effect<number, DockerError>;
-  /** `docker stop -t`; уже остановлен или нет такого — успех. */
+  /** Уже остановлен или нет такого — успех. */
   readonly stop: (
     name: string,
     timeoutSec: number,
   ) => Effect.Effect<void, DockerError>;
-  /** `docker rm -f` (тома не трогает); нет такого — успех. */
+  /** Тома не трогает; нет такого — успех. */
   readonly remove: (name: string) => Effect.Effect<void, DockerError>;
-  /**
-   * `docker exec` без TTY: код выхода и stdout (stderr отбрасывается).
-   * `timeout` — сколько ждать завершения команды (по умолчанию 60 с).
-   */
+  /** Без TTY, stderr отбрасывается. `timeout` по умолчанию 60 с. */
   readonly exec: (
     name: string,
     cmd: ReadonlyArray<string>,
     options?: RequestOptions,
   ) => Effect.Effect<ExecResult, DockerError>;
-  /** `docker logs` целиком: stdout и stderr вперемешку, в порядке записи. */
+  /** stdout и stderr вперемешку, в порядке записи. */
   readonly logs: (name: string) => Effect.Effect<string, DockerError>;
-  /** Контейнер по имени; нет такого — `undefined`. */
+  /** Нет такого — `undefined`. */
   readonly inspect: (
     name: string,
   ) => Effect.Effect<ContainerInfo | undefined, DockerError>;
-  /** Все контейнеры (и остановленные) с меткой `label`. */
+  /** Включая остановленные. */
   readonly listByLabel: (
     label: string,
   ) => Effect.Effect<ReadonlyArray<ContainerInfo>, DockerError>;
-  /** `POST /volumes/create`: overlay-том `local`. */
   readonly createVolume: (
     spec: OverlayVolumeSpec,
   ) => Effect.Effect<void, DockerError>;
-  /** `docker volume rm`; нет такого — успех, используется контейнером — ошибка (409). */
+  /** Нет такого — успех; используется контейнером — ошибка 409. */
   readonly removeVolume: (name: string) => Effect.Effect<void, DockerError>;
   readonly volumeExists: (name: string) => Effect.Effect<boolean, DockerError>;
-  /** Тома с меткой `label`. */
   readonly listVolumes: (
     label: string,
   ) => Effect.Effect<ReadonlyArray<VolumeInfo>, DockerError>;
   /**
-   * `PUT /containers/{id}/archive`: распаковать tar в каталог `path` контейнера
-   * (можно в созданный, ещё не запущенный). Владелец файлов — из заголовков tar;
-   * недостающих родителей записей Docker создаёт от root.
+   * Работает и в созданном, ещё не запущенном контейнере. Владелец файлов — из
+   * заголовков tar; недостающих родителей записей Docker создаёт от root.
    */
   readonly putArchive: (
     name: string,
     path: string,
     tar: Uint8Array,
   ) => Effect.Effect<void, DockerError>;
-  /** `GET /containers/{id}/archive`: tar с `path` (и в остановленном контейнере). */
+  /** Работает и в остановленном контейнере. */
   readonly getArchive: (
     name: string,
     path: string,
     options?: RequestOptions,
   ) => Effect.Effect<Uint8Array, DockerError>;
-  /**
-   * `HEAD /containers/{id}/archive`: размер файла `path` в байтах (заголовок
-   * `X-Docker-Container-Path-Stat`), без выгрузки; и в остановленном контейнере.
-   */
+  /** Размер в байтах из `X-Docker-Container-Path-Stat`, без выгрузки; работает и в остановленном контейнере. */
   readonly archiveSize: (
     name: string,
     path: string,
   ) => Effect.Effect<number, DockerError>;
   /**
-   * `GET /containers/{id}/stats?stream=false&one-shot=true`: память и счётчики
-   * CPU (см. `ContainerStats`); `one-shot` — без ожидания второго цикла сбора
-   * dockerd (~1–2 с): дельту CPU считает вызывающий по двум снимкам.
+   * `one-shot` не ждёт второго цикла сбора dockerd (~1–2 с), поэтому дельту
+   * CPU считает вызывающий по двум снимкам.
    */
   readonly stats: (name: string) => Effect.Effect<ContainerStats, DockerError>;
-  /** `GET /containers/{id}/top`: PID процессов контейнера в пространстве хоста. */
+  /** PID в пространстве хоста. */
   readonly top: (
     name: string,
   ) => Effect.Effect<ReadonlyArray<number>, DockerError>;
-  /**
-   * `GET /containers/{id}/logs?stdout=1&stderr=1&timestamps=1` потоком —
-   * хвосты (Task 6): demux кадров, строки с разбором временной метки, перенос
-   * недописанной строки между кадрами. Нет контейнера (404) — пустой поток.
-   */
+  /** Нет контейнера (404) — пустой поток. */
   readonly logLines: (
     name: string,
     opts: LogLinesOptions,
   ) => Stream.Stream<DockerLogLine, DockerError>;
 }
 
-/** Тело `POST /containers/create` для спецификации. */
 export const createBody = (spec: ContainerSpec) => {
   const ports = spec.udpPorts.map((port) => [`${port}/udp`, port] as const);
   return {
@@ -272,8 +240,8 @@ export const createBody = (spec: ContainerSpec) => {
         Source: mount.volume,
         Target: mount.target,
         ReadOnly: mount.readOnly ?? false,
-        // Наши тома никогда не наполняются содержимым образа: старый
-        // cg-home-* только читается, overlay-тома — это клиент Steam и библиотека.
+        // Тома не наполняются содержимым образа: старый cg-home-* только
+        // читается, overlay-тома — клиент Steam и библиотека.
         VolumeOptions: { NoCopy: true },
       })),
       PortBindings: Object.fromEntries(
@@ -294,7 +262,6 @@ export const createBody = (spec: ContainerSpec) => {
   };
 };
 
-/** Тело `POST /volumes/create` для overlay-тома. */
 export const volumeBody = (spec: OverlayVolumeSpec) => ({
   Name: spec.name,
   Driver: "local",
@@ -307,9 +274,8 @@ export const volumeBody = (spec: OverlayVolumeSpec) => ({
 });
 
 /**
- * Разбор мультиплексированного потока Docker (exec/logs без TTY): кадры
- * `[поток, 0, 0, 0, длина u32 BE] + данные`, поток 1 — stdout, 2 — stderr.
- * Не похоже на кадры (TTY) — весь поток считается stdout.
+ * Кадры без TTY: `[поток, 0, 0, 0, длина u32 BE] + данные`, поток 1 — stdout,
+ * 2 — stderr. Не похоже на кадры (TTY) — весь поток считается stdout.
  */
 export const demux = (bytes: Uint8Array) => {
   const decoder = new TextDecoder();
@@ -335,17 +301,11 @@ export const demux = (bytes: Uint8Array) => {
   return { stdout: text(stdout), combined: text(all) };
 };
 
-/** Номер потока в кадре demux: 1 — stdout, 2 — stderr. */
 type StreamNo = 1 | 2;
 const streamName = (streamNo: StreamNo): "stdout" | "stderr" =>
   streamNo === 1 ? "stdout" : "stderr";
 
-/**
- * Разбор строки `logLines` после снятия кадра: dockerd (`timestamps=1`)
- * ставит перед каждой строкой `<RFC3339Nano метка><пробел>`. Нет метки (не
- * должно случаться) — вся строка идёт в `text`, `at` пустая. Пустая строка
- * (нет и метки, и текста) — не строка, `undefined`.
- */
+/** С `timestamps=1` dockerd ставит перед строкой `<RFC3339Nano><пробел>`. */
 const timestampPrefixRe = /^(\S+)[ \t]/;
 const parseLogLine = (
   streamNo: StreamNo,
@@ -363,17 +323,16 @@ const parseLogLine = (
 };
 
 /**
- * Накопленное между вызовами `demuxStep`: недочитанный хвост кадра,
- * недописанная строка на поток и свой `TextDecoder` на поток — кадр может
- * разрезать многобайтовый UTF-8 символ посередине, декодер должен копить его
- * байты между вызовами (`{ stream: true }`), а не терять их.
+ * Свой `TextDecoder` на поток: кадр может разрезать многобайтовый UTF-8 символ,
+ * и декодер с `{ stream: true }` копит его байты до следующего кадра, а не
+ * превращает в U+FFFD.
  */
 interface DemuxState {
   readonly buffer: Uint8Array;
   readonly partial: Readonly<Record<StreamNo, string>>;
   readonly decoders: Readonly<Record<StreamNo, TextDecoder>>;
 }
-/** Фабрика начального состояния: свежие декодеры на каждую подписку, чтобы параллельные потоки логов не делили декодер. */
+/** Свежие декодеры на каждую подписку: параллельные потоки логов не должны делить декодер. */
 const emptyDemuxState = (): DemuxState => ({
   buffer: new Uint8Array(0),
   partial: { 1: "", 2: "" },
@@ -388,7 +347,6 @@ const concatBytes = (a: Uint8Array, b: Uint8Array): Uint8Array => {
   return out;
 };
 
-/** Хвост на поток разбить по `\n`: завершённые строки — разобрать, последний (возможно пустой) кусок — новый partial. */
 const splitLines = (
   streamNo: StreamNo,
   partial: string,
@@ -405,11 +363,8 @@ const splitLines = (
 };
 
 /**
- * Шаг `Stream.mapAccum` для `logLines`: снимает из накопленного буфера все
- * целиком пришедшие кадры (кадр не целиком — остаток ждёт в `buffer` со
- * следующим кусочком), делит payload каждого на строки. Байт потока кадра не
- * 1/2 (TTY, без демультиплексирования) — не наш случай (контейнеры агента
- * без TTY), остаток буфера дальше не разбирается.
+ * Неполный кадр ждёт в `buffer` следующего куска. Байт потока не 1/2 означает
+ * TTY; у контейнеров агента TTY нет, и остаток буфера не разбирается.
  */
 export const demuxStep = (
   state: DemuxState,
@@ -431,8 +386,6 @@ export const demuxStep = (
     const size = view.getUint32(offset + 4);
     if (offset + 8 + size > buffer.length) break;
     const payload = buffer.subarray(offset + 8, offset + 8 + size);
-    // `{ stream: true }` — хвост многобайтового символа на границе кадра
-    // остаётся в декодере до следующего вызова, а не превращается в U+FFFD.
     const text = state.decoders[streamByte].decode(payload, { stream: true });
     if (streamByte === 1) {
       const [tail, newLines] = splitLines(1, partial1, text);
@@ -455,7 +408,7 @@ export const demuxStep = (
   ];
 };
 
-/** `onHalt` для `Stream.mapAccum`: конец потока — сбросить декодеры (на случай незавершённого символа) и отдать недописанные строки как есть. */
+/** В конце потока недописанные строки отдаются как есть. */
 const flushDemuxPartial = (state: DemuxState): ReadonlyArray<DockerLogLine> => {
   const lines: Array<DockerLogLine> = [];
   const final1 = state.partial[1] + state.decoders[1].decode();
@@ -467,7 +420,6 @@ const flushDemuxPartial = (state: DemuxState): ReadonlyArray<DockerLogLine> => {
   return lines;
 };
 
-/** Разбор RFC3339Nano в (секунды, наносекунды) — некорректная строка → (0, 0). */
 const parseDockerTs = (
   ts: string,
 ): readonly [seconds: number, nanos: number] => {
@@ -479,9 +431,8 @@ const parseDockerTs = (
 };
 
 /**
- * Сравнение временных меток dockerd (RFC3339Nano) по (секунды, наносекунды),
- * не по строке: Go может отдавать разное число дробных знаков, обычное
- * сравнение строк в этом случае ошибается.
+ * Сравнивает по числу, а не по строке: Go отдаёт RFC3339Nano с разным числом
+ * дробных знаков, и сравнение строк ошибается.
  */
 export const compareDockerTs = (a: string, b: string): number => {
   const [aSec, aNanos] = parseDockerTs(a);
@@ -501,8 +452,7 @@ const ContainerInspect = Schema.Struct({
   Name: Schema.String,
   Config: Schema.Struct({
     Labels: Schema.NullOr(Schema.Record(Schema.String, Schema.String)),
-    // Опционально: старые тестовые фикстуры (и в принципе API) могут не
-    // прислать ключ вовсе, а не только `null`.
+    // Ключа может не быть вовсе, а не только `null`.
     Env: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
   }),
   State: Schema.Struct({ Running: Schema.Boolean }),
@@ -539,22 +489,16 @@ const TopResponse = Schema.Struct({
   Processes: Schema.NullOr(Schema.Array(Schema.Array(Schema.String))),
 });
 
-/** Сколько ждать выхода контейнера-помощника (`wait`). */
+/** Выход контейнера-помощника. */
 const WAIT_TIMEOUT = Duration.minutes(10);
 
-/** Клиент Docker API на unix-сокете `socketPath`. */
 export const make = (socketPath: string): DockerClientShape => {
-  /**
-   * Запрос к dockerd. Статусы из `ok` — успех (тело), прочие — `DockerError`
-   * с `message` из JSON-ответа dockerd.
-   */
   const request = (
     operation: string,
     method: "GET" | "HEAD" | "POST" | "PUT" | "DELETE",
     path: string,
     options: {
       readonly body?: unknown;
-      /** Тело-tar (`application/x-tar`) вместо JSON. */
       readonly tar?: Uint8Array;
       readonly ok?: ReadonlyArray<number>;
       readonly timeout?: Duration.Input | undefined;
@@ -566,7 +510,7 @@ export const make = (socketPath: string): DockerClientShape => {
           `http://docker/${DOCKER_API_VERSION}${path}`,
           {
             unix: socketPath,
-            // Ответ dockerd с редиректом — не наш dockerd: никуда не идти.
+            // Редирект — значит, отвечает не наш dockerd: не следовать.
             redirect: "error",
             method,
             signal,
@@ -614,7 +558,7 @@ export const make = (socketPath: string): DockerClientShape => {
           )
             message = parsed.message;
         } catch {
-          // Не JSON — в message остаётся текст ответа как есть.
+          // Не JSON — остаётся текст ответа.
         }
         return Effect.fail(
           new DockerError({
@@ -733,10 +677,8 @@ export const make = (socketPath: string): DockerClientShape => {
         { ok: [200] },
       ).pipe(Effect.map(({ bytes }) => demux(bytes).combined)),
 
-    // Потоковый вариант (Task 6, хвосты): свой fetch вместо `request` — тело
-    // читается постепенно (`response.body`), а не целиком в память, follow
-    // держит соединение открытым сколько нужно вызывающему (таймаут — не
-    // здесь, а снаружи, в `tails.ts#finish`).
+    // Свой fetch вместо `request`: тело читается потоком, а не целиком, и
+    // follow держит соединение сколько нужно. Таймаут снаружи, в `tails.ts#finish`.
     logLines: (name, opts) =>
       Stream.unwrap(
         Effect.gen(function* () {
@@ -825,8 +767,7 @@ export const make = (socketPath: string): DockerClientShape => {
             name: (container.Names[0] ?? "").replace(/^\//, ""),
             labels: container.Labels ?? {},
             running: container.State === "running",
-            // Список контейнеров не отдаёт `Config.Env` — только `inspect`
-            // (поле опционально и здесь просто не заполняется).
+            // Список не отдаёт `Config.Env`, поэтому `env` не заполняется.
           })),
         ),
       ),
@@ -929,7 +870,7 @@ export const make = (socketPath: string): DockerClientShape => {
             memoryBytes: Math.max(0, memory.usage - inactive),
             cpuNanos: cpu.cpu_usage.total_usage,
             systemNanos: cpu.system_cpu_usage,
-            // Старые dockerd без `online_cpus`: длина `percpu_usage` (так велит API).
+            // У старых dockerd нет `online_cpus`: тогда длина `percpu_usage`, как велит API.
             onlineCpus:
               cpu.online_cpus ?? cpu.cpu_usage.percpu_usage?.length ?? 1,
           });
@@ -955,7 +896,6 @@ export class DockerClient extends Context.Service<
   DockerClientShape
 >()("@cg/agent/DockerClient") {
   static readonly make = make;
-  /** Клиент на сокете `DOCKER_SOCKET` из конфига. */
   static readonly layer: Layer.Layer<DockerClient, never, AgentConfig> =
     Layer.effect(
       DockerClient,
