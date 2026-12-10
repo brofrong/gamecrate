@@ -1,5 +1,3 @@
-// `admin.ping`, настройки сессий (`admin.settings.*`) и включатель магазина
-// Epic Games Store (`admin.egs.*`).
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
 import { EgsSettings } from "../egs";

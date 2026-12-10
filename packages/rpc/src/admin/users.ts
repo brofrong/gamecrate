@@ -1,4 +1,3 @@
-// Пользователи, их тарифы и привязки (`admin.users.*`).
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
 import { Role } from "../auth";
@@ -6,7 +5,7 @@ import { EpicAccountState } from "../egs";
 import { Tariff } from "../tariffs";
 import { IntBetween, NonNegativeInt } from "./common";
 
-/** Привязанный аккаунт Epic Games; `syncedAt` — `null`, синхронизации ещё не было. */
+/** `syncedAt: null` — синхронизации ещё не было. */
 export const AdminUserEpic = Schema.Struct({
   displayName: Schema.String,
   state: EpicAccountState,
@@ -119,7 +118,6 @@ export const usersRpcs = {
     payload: Schema.Struct({ userId: Schema.String }),
     success: Schema.Literals(["ok", "none"]),
   }),
-  // Ручное начисление минут с комментарием.
   addMinutes: Rpc.make("admin.users.addMinutes", {
     payload: Schema.Struct({
       userId: Schema.String,

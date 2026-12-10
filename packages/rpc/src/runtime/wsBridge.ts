@@ -1,6 +1,5 @@
-// Мост WebSocket ↔ WebSocket: перекачка кадров одной стороны в другую и
-// перенос кода закрытия. Общий для прокси стрима api (браузер ↔ Selkies или
-// relay) и relay оркестратора (api ↔ канал тоннеля агента).
+// Общий для прокси стрима api (браузер ↔ Selkies или relay) и relay оркестратора
+// (api ↔ канал тоннеля агента).
 import { Effect } from "effect";
 import * as Socket from "effect/socket/Socket";
 
@@ -12,10 +11,8 @@ export const sendableCloseCode = (code: number, browserApi: boolean) =>
     ((code >= 1001 && code <= 1003) || (code >= 1007 && code <= 1014)));
 
 /**
- * Закрытие для второй стороны, когда первая закрылась или упала. `browserApi` —
- * сторона за WebSocket-клиентом (`globalThis.WebSocket`): его `close()`
- * принимает только 1000 и 3000–4999. Серверная сторона (апгрейд Bun)
- * отправляет и 1001–1003, 1007–1014.
+ * `browserApi` — сторона за `globalThis.WebSocket`: его `close()` принимает только 1000 и
+ * 3000–4999. Серверная сторона (апгрейд Bun) отправляет и 1001–1003, 1007–1014.
  */
 export const closeFor = (error: Socket.SocketError, browserApi: boolean) => {
   const reason = error.reason;

@@ -1,48 +1,24 @@
-// Настройки и статус облака Selectel (план «Автомасштабирование», решение
-// владельца — облако Selectel, цикл `CloudScaler`): хранятся в таблице
-// `settings` (`@cg/db`) под ключами `cloudSettingsKey`/`cloudStatusKey`, как
-// `SessionSettings`/`sessionSettingsKey` в `settings.ts` — читает и api
-// (админка), и оркестратор, отсюда общие схемы в `@cg/rpc`, а функции
-// чтения/записи — в `@cg/db` (`loadCloudSettings` и т. д.), а не в apps/api.
+// Схемы здесь, а не в apps/api: настройки и статус облака Selectel в таблице `settings`
+// читают и api (админка), и оркестратор.
 import { Effect, Schema } from "effect";
 import { cloudServerStates } from "./literals";
 
-/** Ключ настроек облака в таблице `settings`. */
 export const cloudSettingsKey = "cloud";
-/** Ключ статуса облака (последняя проверка Selectel) в таблице `settings`. */
 export const cloudStatusKey = "cloudStatus";
 
-/** Целое в диапазоне, инклюзивно с обеих сторон (как в `tariffs.ts`/`admin.ts`). */
+/** Обе границы включительно. */
 const IntBetween = (minimum: number, maximum: number) =>
   Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 /**
- * Настройки автомасштабирования облака Selectel (админка, вкладка «Серверы»,
- * блок «Облако Selectel»):
- * - `enabled` — автомасштабирование включено; выключено — создание новых
- *   серверов останавливается, существующие облачные удаляются по тем же
- *   правилам, как если бы минимум был 0.
- * - `minServers`/`maxServers`/`spareSlots` — минимум и максимум облачных
- *   серверов и запас свободных мест сверх очереди (0–11 — квота плавающих IP
- *   минус один служебный).
- * - `imageId`/`flavorId`/`volumeType`/`volumeGb` — образ диска (печатает
- *   `deploy/selectel/build-image.sh`), флейвор и тип/размер диска нового
- *   сервера.
- * - `deleteWindowStartMinute`/`deleteWindowEndMinute` — окно минут часа
- *   (0–59), когда разрешено удалять лишний сервер (конец уже оплаченного
- *   часа — удаление раньше не экономит).
- * - `activeTimeoutMinutes` — сколько ждать, что сервер станет ACTIVE у
- *   Selectel, прежде чем считать создание неудачным (`failed`).
- * - `enrollTimeoutMinutes` — сколько ждать подключения агента по
- *   одноразовому коду после ACTIVE (= TTL кода подключения облачного
- *   сервера, `enrollCloudWorker` в `@cg/db`).
- * - `pricePerHourRub` — цена сервера в час для оценки расхода в админке
- *   (биллинг Selectel ролью member недоступен).
- * - `classId`/`regionId` — класс и регион, которые получают новые облачные
- *   серверы; `null` — не настроено, создание не начнётся.
- *
- * `minServers <= maxServers` и `deleteWindowStartMinute <= deleteWindowEndMinute`
- * проверяются самой схемой (иначе бессмысленные настройки прошли бы в БД).
+ * - `enabled: false` — новые не создаются, существующие удаляются как при минимуме 0.
+ * - Предел 11 — квота плавающих IP минус один служебный; `spareSlots` — запас мест сверх
+ *   очереди.
+ * - `imageId` печатает `deploy/selectel/build-image.sh`.
+ * - Окно удаления — минуты часа: конец оплаченного часа, удалять раньше не выгоднее.
+ * - `enrollTimeoutMinutes` — ожидание агента после ACTIVE, он же TTL кода подключения.
+ * - `pricePerHourRub` задаётся вручную: биллинг Selectel ролью member недоступен.
+ * - `classId`/`regionId: null` — создание не начнётся.
  */
 export const CloudSettings = Schema.Struct({
   enabled: Schema.Boolean,
@@ -80,7 +56,6 @@ export const CloudSettings = Schema.Struct({
 );
 export type CloudSettings = typeof CloudSettings.Type;
 
-/** Значения по умолчанию, применяются, когда в `settings` нет записи `"cloud"`. */
 export const defaultCloudSettings: CloudSettings = {
   enabled: false,
   minServers: 0,
@@ -99,23 +74,13 @@ export const defaultCloudSettings: CloudSettings = {
   regionId: null,
 };
 
-/**
- * Дополняет сохранённое значение недостающими полями по умолчанию перед
- * декодированием — как `withSessionSettingsDefaults` (`settings.ts`): запись
- * прежней версии сохраняет заданные администратором поля, а не откатывается
- * целиком к значениям по умолчанию. Не объект — как есть.
- */
+/** Запись прежней версии сохраняет поля админа, а не откатывается целиком к умолчаниям. */
 export const withCloudSettingsDefaults = (value: unknown): unknown =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? { ...defaultCloudSettings, ...value }
     : value;
 
-/**
- * Однократная инфраструктура облака (сеть, подсеть, роутер с внешним шлюзом,
- * группа безопасности) — цикл автомасштабирования находит эти объекты по
- * имени с меткой установки и создаёт недостающие при включении, id
- * кэшируются в статусе облака, чтобы не искать их на каждом тике.
- */
+/** Ищется по имени с меткой установки, недостающее создаётся; id кэшируются в статусе. */
 export const CloudInfra = Schema.Struct({
   networkId: Schema.String,
   subnetId: Schema.String,
@@ -126,29 +91,11 @@ export const CloudInfra = Schema.Struct({
 export type CloudInfra = typeof CloudInfra.Type;
 
 /**
- * Статус облака — последняя проверка Selectel циклом автомасштабирования, для
- * админки (блок «Облако Selectel»). Названо `CloudProviderStatus`, а не
- * `CloudStatus` — это имя уже занято в `library.ts` (статус установки игры
- * на сервере стриминга, другой смысл «облака»).
- * - `checkedAt` — момент последней проверки.
- * - `error` — последняя ошибка Selectel (нет ресурсов, квота, ошибка API);
- *   `null` — её нет.
- * - `pausedUntil` — создание серверов приостановлено до этого момента
- *   (нарастающая задержка после ошибки); `null` — не приостановлено.
- * - `tokenExpiresAt` — когда истекает текущий токен Keystone/панели.
- * - `floatingIpQuota` — квота плавающих IP проекта; `null` — не узнавали.
- * - `infra` — id однократной инфраструктуры (`CloudInfra`); `null` — ещё не
- *   создана.
- * - `createFailures` — сколько созданий подряд провалилось (шаг нарастающей
- *   задержки `pausedUntil`: после n-й ошибки пауза min(30 с × 2^(n−1),
- *   10 мин)); сбрасывается в 0, когда какой-нибудь сервер становится `ready`.
- *   Нет в записи прежней версии — 0.
- * - `errorKind` — вид ошибки Selectel из `error` (`auth`, `quota`,
- *   `capacity`, `notConfigured`, `api`); `null` — ошибки нет или она не от
- *   Selectel (не задан образ, класс и т. п.). По нему цикл облака и
- *   планировщик решают, может ли облако сейчас создавать серверы
- *   (`cloudCanCreate`: после `auth`/`quota`/`notConfigured` — нет). Нет в
- *   записи прежней версии — `null`.
+ * Последняя проверка Selectel. Не `CloudStatus`: имя занято в `library.ts` с другим смыслом.
+ * - `pausedUntil` — пауза создания после ошибки: min(30 с × 2^(n−1), 10 мин), n =
+ *   `createFailures`; счётчик сбрасывается, когда любой сервер становится `ready`.
+ * - `errorKind: null` — ошибки нет или она не от Selectel; после `auth`/`quota`/
+ *   `notConfigured` облако не создаёт серверы (`cloudCanCreate`).
  */
 export const CloudProviderStatus = Schema.Struct({
   checkedAt: Schema.String,
@@ -167,14 +114,9 @@ export const CloudProviderStatus = Schema.Struct({
 export type CloudProviderStatus = typeof CloudProviderStatus.Type;
 
 /**
- * Состояния облачного сервера (решение исполнителя спеки): `requested`
- * (запись создана, Selectel ещё не вызван) → `creating` (сервер заказан) →
- * `booting` (сервер ACTIVE, ждём подключения агента) → `ready` (агент
- * подключился, сервер берёт сессии/установки) → `draining` (помечен на
- * удаление, новые сессии/установки не берёт) → `deleting` (идёт удаление в
- * Selectel) → `deleted` (удалён, строка остаётся для истории); `failed` —
- * сбой на любом шаге (причина — отдельное поле), дальше тоже удаление.
- * Тот же список — колонка `cloud_servers.state`.
+ * `requested` (Selectel ещё не вызван) → `creating` → `booting` (ACTIVE, ждём агента) →
+ * `ready` → `draining` (новых не берёт) → `deleting` → `deleted` (строка для истории);
+ * `failed` — с любого шага, дальше тоже удаление. Тот же список — `cloud_servers.state`.
  */
 export const CloudServerState = Schema.Literals(cloudServerStates);
 export type CloudServerState = typeof CloudServerState.Type;

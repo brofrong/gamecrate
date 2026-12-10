@@ -1,14 +1,11 @@
-// Облако Selectel (`admin.cloud.*`).
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
 import { CloudProviderStatus, CloudServerState, CloudSettings } from "../cloud";
 
 /**
- * Облачный сервер Selectel. `workerId` — `null`, пока сервер только
- * `requested`. `busy` — держит слот сессии, резерв под установку или ведёт
- * установку: такой сервер «Удалить сейчас» удаляет только после конца этой
- * работы. `deleteRequested` — повторный запрос не ошибка. Строки — «живые» и
- * удалённые за последние 7 дней.
+ * `workerId: null`, пока сервер `requested`. `busy` — держит слот сессии, резерв под установку
+ * или ведёт установку: «Удалить сейчас» удалит его только после этой работы. Строки — «живые»
+ * и удалённые за последние 7 дней.
  */
 export const AdminCloudServer = Schema.Struct({
   id: Schema.String,
@@ -26,9 +23,8 @@ export const AdminCloudServer = Schema.Struct({
 export type AdminCloudServer = typeof AdminCloudServer.Type;
 
 /**
- * Блок «Облако Selectel». `status` — `null`, пока автомасштабирование не
- * проверило Selectel ни разу. `spend` — оценка по своему прайсу
- * (`billedHours`) за сегодня и месяц по Москве, не счёт: биллинг Selectel
+ * `status: null` — автомасштабирование ещё ни разу не проверило Selectel. `spend` — оценка
+ * по своему прайсу (`billedHours`) за сегодня и месяц по Москве, не счёт: биллинг Selectel
  * ролью member недоступен.
  */
 export const AdminCloudView = Schema.Struct({

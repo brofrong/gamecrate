@@ -42,8 +42,7 @@ describe("maskSecrets", () => {
     expect(maskSecrets(`WORKER_TOKEN=${"a".repeat(10)}`)).toBe(
       "WORKER_TOKEN=***",
     );
-    // Текущие правила: ключ должен сразу продолжаться `:`/`=` — "password"
-    // внутри "passwordless" не считается ключом, это поведение не менялось.
+    // Ключ должен сразу продолжаться `:`/`=`, поэтому "passwordless" — не ключ.
     expect(maskSecrets("passwordless=true")).toBe("passwordless=true");
   });
 

@@ -1,16 +1,13 @@
-// Сессии в админке (`admin.sessions.*`).
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
 import { SessionStage, SessionState } from "../session";
 import { NonNegativeInt } from "./common";
 
 /**
- * Сессия для админки, без биллинга и стримов (они есть в `SessionView`); почту
- * пользователя не отдаём. `workerId`/`slot` — `null`, пока сессия не размещена
- * на воркере. `queuePosition` — `null`, если сессия не в очереди или оценка
- * ещё не считалась. `steamDialog` — заголовок открытого модального окна Steam
- * внутри сессии, `null` — окна нет (независимо от `state`, в отличие от
- * `SessionView.steamDialog`).
+ * Почту пользователя не отдаём. `workerId`/`slot: null` — сессия не размещена.
+ * `queuePosition: null` — не в очереди или оценка ещё не считалась. `steamDialog` —
+ * заголовок модального окна Steam, `null` — окна нет; в отличие от
+ * `SessionView.steamDialog`, не зависит от `state`.
  */
 export const AdminSession = Schema.Struct({
   id: Schema.String,
@@ -41,8 +38,8 @@ export const sessionsRpcs = {
       recent: Schema.Array(AdminSession),
     }),
   }),
-  // Остановить любую сессию без проверки владельца. Существующая сессия
-  // (активная или уже завершённая) — `true`, неизвестный id — `false`.
+  // Без проверки владельца. Существующая сессия (даже завершённая) — `true`,
+  // неизвестный id — `false`.
   stop: Rpc.make("admin.sessions.stop", {
     payload: Schema.Struct({ sessionId: Schema.String }),
     success: Schema.Boolean,

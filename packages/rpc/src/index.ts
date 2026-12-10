@@ -1,5 +1,5 @@
-// Пакет @cg/rpc: схемы RPC-групп auth/library/admin/session/streamSettings, общие для
-// сервера и SPA, и протокол агента `AgentRpcs` (только оркестратор, не входит в `AppRpcs`).
+// Контракт RPC, общий для сервера и SPA. `AgentRpcs` — протокол агента, только для
+// оркестратора, в `AppRpcs` не входит.
 import { AdminRpcs } from "./admin";
 import { AuthRpcs, PublicAuthRpcs } from "./auth";
 import { EpicRpcs } from "./egs";
