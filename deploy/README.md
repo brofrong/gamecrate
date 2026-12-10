@@ -8,7 +8,7 @@
 `beeline.srv5.wbrofrong.ru`), игровой сервер — **brofrong** (только агент). Прежний стенд brofrong
 (`game.brofrong.ru`, главный и игровой на одной машине) выключен — раздел «Стенд brofrong» оставлен
 как история; его файлы `compose.stand.yaml` и `deploy-stand.sh` удалены из репозитория (последняя
-версия — в коммите `ecc320b`).
+версия — в коммите `8c35721`).
 
 ## Что здесь
 
@@ -413,7 +413,7 @@ brofrong sudo нет — там правила не применяются.
 > `cg-postgres`, `cg-rustfs`) удалены, тома `cg-postgres-data` и `cg-rustfs-data` оставлены;
 > маршрут `game.brofrong.ru` в Ingressi выключен (`enabled=false`). brofrong теперь игровой сервер
 > srv5 (раздел «Прод: srv5»). `compose.stand.yaml` и `deploy-stand.sh` удалены из репозитория
-> (последняя версия — `git show ecc320b:deploy/deploy-stand.sh`). Ниже — как было.
+> (последняя версия — `git show 8c35721:deploy/deploy-stand.sh`). Ниже — как было.
 
 `~/cloud-gaming` на brofrong: `.env`, `compose.main.yaml`, `compose.worker.yaml`,
 `compose.stand.yaml` (копирует `deploy-stand.sh`; старая копия репозитория от прежнего `deploy.sh`
