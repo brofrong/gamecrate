@@ -387,7 +387,7 @@ describe("DockerClient", () => {
     expect(await run(docker.inspect("cg-session-b"))).toBeUndefined();
   });
 
-  // Итоговое ревью, Important I3: переусыновление (`adoptRunning`) читает
+  // Переусыновление (`adoptRunning`) читает
   // пароль сессии (`PASSWD`) отсюда, чтобы замаскировать его в логах после
   // перезапуска агента.
   it("inspect exposes Config.Env", async () => {
@@ -685,9 +685,9 @@ describe("DockerClient", () => {
   });
 
   it("compareDockerTs compares numerically, not by string, when fractional digit counts differ", () => {
-    // ".5Z" (1 знак) короче ".123456789Z" (9 знаков) как строка больше,
-    // но как момент времени раньше: 05.5 = 05.500000000 < 05.123456789 неверно —
-    // на самом деле 05.5 > 05.123456789, проверяем именно числовое сравнение.
+    // RFC3339Nano Docker (Go) обрезает хвостовые нули дроби, длина дроби у меток разная:
+    // 05.5 = 05.500000000 > 05.123456789. Эта пара и строкой сравнивается верно, строковое
+    // сравнение ломается на «05Z»/«05.1Z» или «05.5Z»/«05.50001Z» ('Z' больше '.' и цифр).
     const earlier = "2026-12-07T10:00:05.123456789Z";
     const later = "2026-12-07T10:00:05.5Z";
     expect(compareDockerTs(earlier, later)).toBeLessThan(0);

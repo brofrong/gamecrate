@@ -128,7 +128,7 @@ const Handlers = AgentRpcs.toLayer(
           if (server.hangLogs > 0) {
             server.hangLogs--;
             // Никогда не отвечает — имитирует связь, которая обрывается
-            // прямо во время этого RPC-вызова (finding #1: прерывание в полёте).
+            // прямо во время этого RPC-вызова (прерывание в полёте).
             return Effect.never;
           }
           if (server.rejectLogs > 0) {
@@ -697,8 +697,8 @@ describe("OrchestratorLink", () => {
           message,
         });
         // r1..r3 — в первой (отклонённой) попытке; r4/r5 — добавляются в sink
-        // уже во время 5-секундной паузы перед повтором (finding #5: должны
-        // уйти следом за r1..r3, в своём порядке, без дублей).
+        // уже во время 5-секундной паузы перед повтором и должны уйти следом
+        // за r1..r3, в своём порядке, без дублей.
         for (const m of ["r1", "r2", "r3"]) sink.push(line(m));
         const before = server.logs.length;
         server.rejectLogs = 1;
@@ -836,8 +836,8 @@ describe("OrchestratorLink", () => {
         yield* buildWithSink(sink);
         yield* waitUntil(() => server.streams.length > beforeStreams);
         yield* waitUntil(() => server.logsAttempts > beforeAttempts);
-        // Обрыв соединения прямо во время зависшего RPC-вызова — take→send
-        // был атомарен относительно прерывания, строки должны вернуться в
+        // Обрыв соединения прямо во время зависшего RPC-вызова: take→send
+        // атомарен относительно прерывания, строки должны вернуться в
         // sink (putBack), а не потеряться.
         yield* Queue.end(server.streams.at(-1)!);
         yield* waitUntil(() => server.streams.length > beforeStreams + 1, 8000);

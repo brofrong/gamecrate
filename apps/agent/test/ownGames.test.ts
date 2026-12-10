@@ -1,4 +1,4 @@
-// Тесты сканирования пакетов своих игр (`GAMES_DIR`, Task 5).
+// Сканирование пакетов своих игр в `GAMES_DIR`.
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

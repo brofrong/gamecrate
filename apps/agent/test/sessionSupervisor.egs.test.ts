@@ -1,6 +1,5 @@
-// Тесты сессии EGS-игры (Task 5, план «Epic Games Store»): `sessionSpec`,
-// `gameCommands` и жизненный цикл сессии (старт, этапы, выход игры) на
-// фейковом dockerd. По образцу `test/supervisor/ownGame.test.ts`, но с
+// Сессия EGS-игры: `sessionSpec`, `gameCommands` и жизненный цикл сессии (старт, этапы,
+// выход игры) на фейковом dockerd. По образцу `supervisor/ownGame.test.ts`, но с
 // `command.egs` вместо `command.ownGame`: код обмена кладётся
 // `putArchive` под holdVolumes до `docker.start`, Steam не трогается (ни вход, ни параметры
 // запуска, ни выгрузка облака), игру заканчивает `cg-egs-close`/обёртка
@@ -75,7 +74,7 @@ const tarEntry = (tar: Uint8Array) => {
   };
 };
 
-/** Искусственный appId EGS-игры (план «Epic Games Store», диапазон 1.8e9–1.9e9). */
+/** Искусственный appId EGS-игры (диапазон `EGS_APP_ID_MIN`–`EGS_APP_ID_MAX` из @cg/rpc). */
 const EGS_APP_ID = 1_800_000_777;
 
 /** Запуск EGS-игры (`StartSession.egs`): аккаунт Epic и одноразовый код обмена. */
@@ -133,8 +132,8 @@ describe("sessionSpec for egs", () => {
   it("Steam sessionSpec is unchanged", () => {
     const config = testConfig({});
     const spec = sessionSpec(config, start, "pw");
-    // Полный снимок env/labels (база до ветки EGS, commit 76efe53) — EGS не
-    // должна была задеть ни одного поля Steam-сессии.
+    // Полный снимок env/labels Steam-сессии: поддержка EGS не должна задевать
+    // ни одного её поля.
     expect(spec.env).toEqual({
       CG_APP_ID: String(EGS_APP_ID),
       SELKIES_WEBRTC_UDP_MUX_PORT: "59001",
@@ -175,7 +174,7 @@ describe("gameCommands for egs", () => {
     ]);
     expect(cmd.closeGame).toEqual(["/usr/local/bin/cg-egs-close"]);
     expect(cmd.stage).toEqual(["/usr/local/bin/cg-session-stage", "--egs"]);
-    // Steam-игра (нет ownGame/egs) — команды по appId, как раньше.
+    // Steam-игра (нет ownGame/egs) — команды по appId.
     const steamTarget = {
       name: "cg-session-s1",
       appId: 1794680,
@@ -368,9 +367,8 @@ const makeFake = () => {
               exitCode: state.game ? 0 : 1,
               stdout: state.game ? "42\n" : "",
             });
-          // EGS-сессия никогда не выгружает облако Steam, но счётчик должен
-          // быть настоящим (а не просто неинкрементируемым полем) — на случай,
-          // если регрессия когда-нибудь заставит код снова дёрнуть grep.
+          // EGS-сессия никогда не выгружает облако Steam, но счётчик настоящий:
+          // регрессия, которая дёрнет grep, будет видна в `cloudChecks`.
           case "grep":
             state.cloudChecks++;
             return Effect.succeed({ exitCode: 1, stdout: "0\n" });
@@ -532,7 +530,7 @@ const run = (
 
 /**
  * `run`, но с настоящим каталогом EGS-игры на диске — с ним `start()` проходит
- * новую проверку `egsGameDir` (Ruling L, второй пункт). `withGame: false` —
+ * проверку `egsGameDir`. `withGame: false` —
  * каталог не создаётся, для проверки обратного случая.
  */
 const runEgs = async (

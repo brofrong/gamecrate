@@ -72,7 +72,7 @@ export const unusedDocker: DockerClientShape = {
 export const tarOfFile = (name: string, data: Uint8Array) =>
   singleFileTar(name, data, { uid: 1000, gid: 1000, mode: 0o644, mtime: 0 });
 
-/** Вход для посева (Task 3): токен и имя аккаунта — тестовые секреты. */
+/** Вход для посева в Steam: токен и имя аккаунта — тестовые секреты. */
 export const testSteamLogin = (
   patch: Partial<{
     readonly accountName: string;

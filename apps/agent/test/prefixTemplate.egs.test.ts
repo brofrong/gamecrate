@@ -1,6 +1,5 @@
-// Тесты шаблона префикса GE-Proton для EGS-игры (Task 5, план «Epic Games
-// Store»): egsTemplateBuildSpec (чистая функция) и PrefixTemplates.ensure на
-// фейковом dockerd — по образцу test/prefixTemplate.test.ts, но с каталогом
+// Шаблон префикса GE-Proton для EGS-игры: egsTemplateBuildSpec (чистая функция) и
+// PrefixTemplates.ensure на фейковом dockerd — по образцу prefixTemplate.test.ts, но с каталогом
 // EGS-игры (`.cg-egs/app.json`) вместо манифеста и Proton Steam.
 import { describe, expect, it } from "bun:test";
 import {
@@ -35,7 +34,7 @@ import {
 } from "../src/PrefixTemplate";
 import { testConfig, unusedDocker } from "./fakes";
 
-/** Искусственный appId EGS-игры (план «Epic Games Store», диапазон 1.8e9–1.9e9). */
+/** Искусственный appId EGS-игры (диапазон `EGS_APP_ID_MIN`–`EGS_APP_ID_MAX` из @cg/rpc). */
 const APP = 1_800_000_123;
 const APP_NAME = "epic-mock-game";
 const GiB = 1024 * 1024 * 1024;
@@ -47,7 +46,7 @@ const write = (base: string, files: Record<string, string>) => {
   }
 };
 
-/** Запись агента об установленной EGS-игре (`EGS_APP_FILE`, Task 4). */
+/** Запись агента об установленной EGS-игре (`EGS_APP_FILE`). */
 const egsAppRecord = (appId: number, appName: string, version: string) =>
   JSON.stringify({ appId, appName, version });
 
@@ -304,7 +303,7 @@ describe("PrefixTemplates.ensure for an EGS game", () => {
             expect(existsSync(join(dir, path))).toBe(true);
           // Дать фоновому финализатору `ensure` снять запись из `inFlight`
           // (иначе второй вызов получит кэшированный результат первого, как
-          // в test/prefixTemplate.test.ts "ensure is single-flight per app").
+          // в prefixTemplate.test.ts "ensure is single-flight per app").
           for (let i = 0; i < 50; i++) yield* Effect.yieldNow;
           // Второй раз шаблон уже свежий — ни одного обращения к Docker.
           h.fake.state.dockerCalls = 0;
