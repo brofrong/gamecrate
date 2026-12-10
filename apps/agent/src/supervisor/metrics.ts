@@ -1,4 +1,3 @@
-// Замеры ресурсов игры сессии (`SessionMetrics`).
 import { Clock, Duration, Effect } from "effect";
 import type { ContainerStats } from "../DockerClient";
 import { parseGpuProcesses, parseNvidiaSmi } from "../hostProbe";
@@ -17,7 +16,7 @@ export const makeMetrics = ({
   probe,
   emit,
 }: Pick<SupervisorBase, "docker" | "probe" | "emit">) => {
-  /** Занятая память и загрузка первой GPU по `nvidia-smi`; не ответил — `null`. */
+  /** Первая GPU; `nvidia-smi` не ответил — `null`. */
   const gpuNow = probe.nvidiaSmi.pipe(
     Effect.map((csv) => {
       const gpu = csv === undefined ? undefined : parseNvidiaSmi(csv)[0];
@@ -28,7 +27,6 @@ export const makeMetrics = ({
     }),
   );
 
-  /** Снимок `docker stats`; сбой — `undefined` и причина в `failed`. */
   const statsOf = (session: Session, failed: Array<string>) =>
     docker.stats(session.name).pipe(
       Effect.map((stats): ContainerStats | undefined => stats),
@@ -41,12 +39,9 @@ export const makeMetrics = ({
     );
 
   /**
-   * Один замер контейнера сессии. Сбой любого источника — `null` в его полях;
-   * сессию это не трогает. Предупреждение — только когда набор сбойных
-   * источников сменился (`state.failing`): иначе постоянный сбой (например,
-   * `nvidia-smi -d PIDS` на драйвере 595) давал строку каждые 10 с. CPU в
-   * ядрах — разность с прошлым снимком `state.prev`
-   * (`Δcpu / Δsystem × ядер`).
+   * Сбой источника — `null` в его полях. Предупреждение — только при смене набора
+   * сбойных источников: постоянный сбой (`nvidia-smi -d PIDS` на драйвере 595) давал
+   * строку каждые 10 с. CPU в ядрах: `Δcpu / Δsystem × ядер`.
    */
   const takeSample = (
     session: Session,
@@ -109,10 +104,7 @@ export const makeMetrics = ({
       ...metrics.acc.snapshot(),
     });
 
-  /**
-   * Итоговый `SessionMetrics` (игра закрылась или остановка): хвост игры после
-   * последнего замера идёт во время, замеры сессии на этом кончаются.
-   */
+  /** Хвост игры после последнего замера тоже идёт во время. */
   const finalMetrics = (session: Session) =>
     Effect.gen(function* () {
       const metrics = session.metrics;
@@ -125,12 +117,9 @@ export const makeMetrics = ({
     });
 
   /**
-   * Замеры, пока игра идёт: база `gpu_total` (занятая на карте память) — на
-   * старте игры, затем замер по сетке METRICS_SAMPLE от старта игры (время
-   * самого замера — docker и два nvidia-smi — не сдвигает сетку; замер дольше
-   * периода — следующий сразу) и отчёт, как только с прошлого прошло
-   * METRICS_REPORT (по часам, а не по числу замеров). Прерывается вместе с
-   * `watchGame` (scope `lifecycle`).
+   * База `gpu_total` (занятая на карте память) снимается на старте игры. Замеры идут
+   * по сетке от старта: их длительность не сдвигает сетку, а отчёты — по часам, не по
+   * числу замеров.
    */
   const sampleGame = (session: Session, metrics: GameMetrics) =>
     Effect.gen(function* () {

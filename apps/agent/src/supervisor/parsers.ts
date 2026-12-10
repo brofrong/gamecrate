@@ -1,11 +1,8 @@
-// Разбор ответов скриптов образа: конец игры и этап запуска.
 import { type GameEnd, type GameEndReason, SessionStage } from "@cg/rpc";
 
 /**
- * Строка `cg-game-exit` → чем закончилась игра: `code 0` — `quit`, `code n`
- * — `error`, но `code 128+n` при сигнале n в 1..64 (так bash отдаёт смерть
- * от сигнала; `code 255` и прочие выше 192 — обычный код ошибки) и
- * `signal n` — `crash`; иначе `unknown`.
+ * `code 128+n` при n в 1..64 — так bash отдаёт смерть от сигнала, это `crash`;
+ * `code 255` и прочие выше 192 — обычный код ошибки.
  */
 export const parseGameExit = (
   text: string,
@@ -18,16 +15,9 @@ export const parseGameExit = (
   return n >= 129 && n <= 192 ? "crash" : "error";
 };
 
-/**
- * Код выхода `cg-egs-launch`, когда Legendary не вошёл в Epic Games кодом обмена
- * (код пуст или вход не удался, контракт образа).
- */
+/** Код выхода `cg-egs-launch`: Legendary не вошёл в Epic кодом обмена (контракт образа). */
 export const EGS_LOGIN_EXIT_CODE = 3;
 
-/**
- * Строка `cg-game-exit` EGS-игры → особая причина выхода: `code 3` —
- * `epicLogin` (вход в Epic внутри сессии не удался); иначе причины нет.
- */
 export const parseEgsExitReason = (text: string): GameEndReason | undefined =>
   text.trim() === `code ${EGS_LOGIN_EXIT_CODE}` ? "epicLogin" : undefined;
 

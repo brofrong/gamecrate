@@ -1,5 +1,3 @@
-// Конец сессии: сохранить профиль, убрать или оставить контейнер со слоями,
-// повторять зависшую уборку и сообщить итог.
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -57,7 +55,7 @@ export const makeCleanup = ({
   Pick<Checks, "exec" | "cloudCount" | "awaitGameExit"> &
   Pick<Metrics, "finalMetrics"> &
   Pick<Watchers, "waitCloud">) => {
-  /** Убрать слои; не вышло — только лог (при старте агента уберутся как осиротевшие). */
+  /** Сбой — только лог: при старте агента слои уберутся как осиротевшие. */
   const cleanupLogged = (overlays: Overlays) =>
     cleanup(overlays).pipe(
       withServices,
@@ -71,9 +69,8 @@ export const makeCleanup = ({
     );
 
   /**
-   * Контейнер остановлен и остаётся вместе со слоями: снять с них метку
-   * `volatile`, чтобы `docker start` смонтировал их снова. Не вышло — только лог
-   * (при старте агент повторит для всех остановленных сессий).
+   * Без снятия `volatile` `docker start` не смонтирует слои снова. Сбой — только лог:
+   * при старте агент повторит для всех остановленных сессий.
    */
   const keepStopped = (sessionId: string, overlays: Overlays) =>
     unmarkVolatile(overlays).pipe(
@@ -88,14 +85,9 @@ export const makeCleanup = ({
     );
 
   /**
-   * Убрать пароль сессии, главный ключ Selkies и токены владельца из
-   * маскирования (`LogSink.removeSecret`) — после `tails.finish` они больше
-   * не нужны (строки уже маскированы при вставке), а держать их в списке
-   * секретов — лишний риск и лишняя работа `maskSecrets` на каждой будущей
-   * строке другой сессии (итоговое ревью, Important I3; задача 4 — тот же
-   * принцип для `masterToken`/`access.tokens`).
-   * Нет сервиса логов, или у сессии не было известного секрета — no-op;
-   * `removeSecret` сам по себе не падает на повторном вызове (retry `cleanupOnce`).
+   * Только после `tails.finish`: строки хвостов маскируются при вставке. Лишние секреты
+   * в списке — риск и работа `maskSecrets` на каждой строке других сессий.
+   * Повторный `removeSecret` (повтор `cleanupOnce`) безопасен.
    */
   const removeSessionSecret = (session: Session) =>
     Effect.serviceOption(LogSink).pipe(
@@ -110,11 +102,7 @@ export const makeCleanup = ({
       }),
     );
 
-  /**
-   * Одна попытка убрать контейнер (`CleanupMode`); `false` — не вышло (лог).
-   * `remove`: `rm -f` (kill + remove) → тома и scratch; `stop`: штатный `stop`
-   * → снять `volatile` со слоёв (сбой этого — только лог, см. `keepStopped`).
-   */
+  /** `false` — не вышло (лог), `settle` повторит. */
   const cleanupOnce = (session: Session, mode: CleanupMode) =>
     (mode === "remove"
       ? (session.tails?.finish ?? Effect.void).pipe(
@@ -140,17 +128,12 @@ export const makeCleanup = ({
     );
 
   /**
-   * Конец сессии: убрать контейнер (`mode`) и сообщить итог `report`. Первая
-   * попытка удалась — сессия уходит из `sessions`, затем `report`. Нет —
-   * `report` сразу с `cleanupPending: true` (игрок видит конец сессии), а
-   * попытки повторяются каждые `CLEANUP_RETRY`, после `CLEANUP_GIVE_UP` — лог
-   * `session-container-stuck` (один раз) и попытки каждые `CLEANUP_STUCK_RETRY`,
-   * пока контейнер не уберётся: всё это время сессия в `sessions` — её называет
-   * heartbeat, и оркестратор держит слот (порт и GPU ещё у контейнера).
-   * Убрали — сессия уходит из `sessions`, ближайший heartbeat без неё выпускает
-   * слот. Proton создавал префикс игры (`compatdata/<appId>` в upper слоя apps)
-   * и контейнер удалён после `Stopped` — в фоне проверяется шаблон префикса этой
-   * игры (`PrefixTemplates.ensure`: нет или устарел — собрать).
+   * Первая попытка удалась — сессия уходит из `sessions` до `report`. Нет — `report`
+   * сразу с `cleanupPending: true` (игрок видит конец сессии), а сессия остаётся в
+   * `sessions`, пока контейнер не уберётся: её называет heartbeat, и оркестратор
+   * держит слот (порт и GPU ещё у контейнера).
+   * `compatdata/<appId>` в upper слоя apps значит, что Proton создавал префикс:
+   * после удаления контейнера в фоне проверяется шаблон префикса игры.
    */
   const settle = (session: Session, mode: CleanupMode, report: Outcome) =>
     Effect.gen(function* () {
@@ -194,14 +177,11 @@ export const makeCleanup = ({
       if (done && protonUsed)
         yield* Effect.forkIn(templates.ensure(session.appId), scope);
     }).pipe(
-      // Закрыть собственный скоуп сессии на любом исходе — форкнутые в него
-      // хвосты журналов останавливаются вместе с ним (ревью Task 6, Issue
-      // #2), в т.ч. на пути adoptSaved, который вызывает settle напрямую,
-      // минуя lifecycle.
+      // Скоуп сессии (с хвостами журналов) закрывается и здесь, не только в
+      // lifecycle: adoptSaved вызывает settle напрямую.
       Effect.ensuring(Scope.close(session.scope, Exit.void)),
     );
 
-  /** Метка `profile-saved`; не записалась — только предупреждение. */
   const markProfileSaved = (sessionId: string) =>
     Effect.try(() =>
       writeFileSync(profileSavedMarker(config, sessionId), ""),
@@ -215,29 +195,21 @@ export const makeCleanup = ({
     );
 
   /**
-   * Остановка: облако (если игра шла) → профиль → метка `profile-saved` →
-   * штатный stop (его сбой — только лог) → `settle` в режиме `remove` (контейнер
-   * и слои) → `Stopped`. Профиль не сохранён (в том числе коммит отклонён: база
-   * устарела) — `settle` в режиме `stop`: контейнер только останавливается и
-   * вместе со слоями остаётся (`profile-unsaved` в логе), следующая сессия
-   * получит предыдущую версию профиля. Зависшую остановку повторяет `settle`.
-   * Своя игра: без облака и без Steam — закрыть игру и сразу снять профиль.
+   * Порядок: облако → профиль → метка `profile-saved` → stop → `settle` remove → `Stopped`.
+   * Профиль не сохранён (в том числе база устарела) — контейнер со слоями остаётся
+   * остановленным, следующая сессия получит предыдущую версию профиля.
    */
   const finish = (session: Session) =>
     Effect.gen(function* () {
       session.phase = "stopping";
-      // Явная остановка (StopSession подхвачен гонкой) против игры, которая
-      // вышла сама (watchGame завершился первым) — для лога.
       const stopRequested = yield* Deferred.isDone(session.stopRequested);
       const reason = stopRequested ? "stopRequested" : "gameExited";
       let cloudSynced = false;
       if (session.gameRunning) {
-        // Остановка посреди игры — итог замеров (игра закрылась сама — его уже
-        // отправил watchGame).
+        // Если игра закрылась сама, итог замеров уже отправил watchGame.
         yield* finalMetrics(session);
-        // StopSession посреди игры: база — прямо перед SIGTERM (всё выгруженное
-        // во время игры уже в ней), затем закрыть игру штатно, тогда Steam выгрузит
-        // сохранения («AC Exit»). У своей игры и у EGS-игры облака нет.
+        // База облака — прямо перед SIGTERM: штатно закрытая игра заставляет Steam
+        // выгрузить сохранения («AC Exit»). У своей и EGS-игры облака нет.
         if (!isOwn(session) && !isEgs(session))
           session.cloudBaseline = yield* cloudCount(session);
         yield* exec(session, gameCommands(session).closeGame).pipe(
@@ -248,9 +220,7 @@ export const makeCleanup = ({
             }),
           ),
         );
-        // Своя игра дописывает сохранения по SIGTERM; EGS-игру `cg-egs-close`
-        // просто прибивает (`wineserver -k`), без гарантии сохранения. В обоих
-        // случаях профиль снимаем только после выхода обёртки `cg-game-exit`.
+        // Профиль снимаем только после выхода обёртки `cg-game-exit`.
         if (isOwn(session) || isEgs(session)) yield* awaitGameExit(session);
       }
       if (session.cloudBaseline !== undefined)
@@ -324,11 +294,6 @@ export const makeCleanup = ({
       }
     });
 
-  /**
-   * Сбой: контейнер и слои убрать (слот и UDP-порт свободны), затем `Failed`.
-   * После готовности стрима пользователь мог играть: такой контейнер только
-   * останавливается и остаётся вместе со слоями. Зависшую уборку повторяет `settle`.
-   */
   const fail = (session: Session, abort: Abort) =>
     Effect.gen(function* () {
       // После готовности стрима в upper-слоях могут быть несохранённые данные игры.
@@ -352,8 +317,8 @@ export const makeCleanup = ({
         return yield* settle(session, "stop", failed);
       }
       if (session.created) return yield* settle(session, "remove", failed);
-      // Слои убираем, только если контейнера с этим именем нет вовсе: иначе
-      // они его (например, остановленного с несохранённым профилем).
+      // Слои с тем же именем могут принадлежать чужому остановленному контейнеру
+      // с несохранённым профилем.
       const existing = yield* docker
         .inspect(session.name)
         .pipe(Effect.orElseSucceed(() => "unknown" as const));

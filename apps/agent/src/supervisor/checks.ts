@@ -1,4 +1,3 @@
-// Проверки внутри контейнера сессии: exec, игра, облако, готовность Selkies.
 import { Effect } from "effect";
 import { isGone } from "../DockerClient";
 import { commands, gameCommands } from "./commands";
@@ -60,12 +59,7 @@ export const makeChecks = ({ docker }: Pick<SupervisorBase, "docker">) => {
       ),
     );
 
-  /**
-   * Своя игра после SIGTERM, EGS-игра после `cg-egs-close` (`wineserver -k`):
-   * ждёт, пока обёртка `cg-game-exit` уйдёт (игра вышла и конец записан), не
-   * дольше `GAME_EXIT_TIMEOUT` — иначе предупреждение. Контейнера нет — ждать
-   * нечего; сбой проверки — опрос продолжается.
-   */
+  /** Уход обёртки `cg-game-exit` значит, что игра вышла и конец записан. */
   const awaitGameExit = (session: Session) =>
     Effect.gen(function* () {
       while (
@@ -91,9 +85,7 @@ export const makeChecks = ({ docker }: Pick<SupervisorBase, "docker">) => {
   /** Ждёт ответа Selkies; строка про GPU в логе или таймаут — `Abort`. */
   const waitReady = (session: Session) =>
     Effect.gen(function* () {
-      // Защищённая сессия: проба шлёт главный ключ (`$SELKIES_MASTER_TOKEN`
-      // из окружения контейнера, не литерал аргумента `docker exec`) — иначе
-      // Selkies в secure mode ответит на /api/status отказом.
+      // Selkies в secure mode без главного ключа отвечает на /api/status отказом.
       const probeCommand =
         session.masterToken !== undefined
           ? commands.probeWithKey

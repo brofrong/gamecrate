@@ -1,6 +1,3 @@
-// Общее, что `make` раздаёт швам надзора: сервисы агента, карта сессий и
-// очередь отчётов. Швы получают отсюда только нужные поля (`Pick`), функции
-// соседних швов — отдельными полями своего объекта зависимостей.
 import type { AgentReport } from "@cg/rpc";
 import type { Effect, Scope } from "effect";
 import type { AgentConfig, AgentConfigValues } from "../config";
@@ -12,7 +9,6 @@ import type { ProfileStore } from "../profile/ProfileStore";
 import type { HostProbeShape } from "../WorkerMonitor";
 import type { Session } from "./session";
 
-/** Сервисы, на которых работают функции профиля и слоёв (их же использует установщик). */
 export type AgentServices =
   AgentConfig | DockerClient | ProfileStore | ProfileCommitter;
 

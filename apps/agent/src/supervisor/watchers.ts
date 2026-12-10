@@ -1,5 +1,3 @@
-// Наблюдатели идущей сессии: процесс игры, этапы запуска, посеянный вход,
-// выгрузка облака.
 import type { GameEnd, GameEndReason, SessionStage } from "@cg/rpc";
 import { Clock, Duration, Effect, Ref } from "effect";
 import { isGone } from "../DockerClient";
@@ -46,10 +44,7 @@ export const makeWatchers = ({
 }: Pick<SupervisorBase, "docker" | "emit"> &
   Pick<Checks, "exec" | "gameAlive" | "cloudCount"> &
   Pick<Metrics, "finalMetrics" | "sampleGame">) => {
-  /**
-   * Чем закончилась игра: файл `cg-game-exit`; нет или не прочитался —
-   * `unknown`. У EGS-игры ещё и особая причина (`parseEgsExitReason`).
-   */
+  /** Файл `cg-game-exit` не прочитался — `unknown`. */
   const gameEnd = (
     session: Session,
   ): Effect.Effect<{ end: GameEnd; endReason?: GameEndReason }> =>
@@ -67,11 +62,6 @@ export const makeWatchers = ({
       Effect.orElseSucceed(() => ({ end: "unknown" as const })),
     );
 
-  /**
-   * Следит за процессом игры, пока он не завершится (после запуска). С
-   * запуском игры начинаются замеры её ресурсов (`sampleGame`), итог замеров
-   * уходит перед `GameState` о выходе.
-   */
   const watchGame = (session: Session) =>
     Effect.gen(function* () {
       while (true) {
@@ -84,17 +74,13 @@ export const makeWatchers = ({
           ),
         );
         if (alive !== session.gameRunning) {
-          // Игра закрылась сама: обёртка уже записала код (её процесс — потомок
-          // `reaper`, по которому pgrep видит игру).
+          // Обёртка уже записала код: pgrep видит игру по её процессу.
           const end = alive ? undefined : yield* gameEnd(session);
           const now = yield* Clock.currentTimeMillis;
-          // Состояние и отчёт — без точки прерывания между ними: StopSession в этот
-          // момент видит уже запущенную игру (и закроет её, и подождёт облако).
-          // Игра запущена — этап не раньше `prepare`, даже если скрипт этапов
-          // молчит (старый образ): иначе сайт показывал бы «Запускаем Steam» поверх игры.
-          // У своей игры Steam нет: обёртка жива — сразу `loading`.
-          // Итог замеров — до `GameState` о выходе (строка замеров уже есть,
-          // когда оркестратор узнаёт о конце игры).
+          // Без точки прерывания между состоянием и отчётом: StopSession в этот момент
+          // видит уже запущенную игру (закроет её и подождёт облако). Этап не раньше
+          // `prepare`, даже если скрипт этапов молчит (старый образ): иначе сайт показал
+          // бы «Запускаем Steam» поверх игры. Итог замеров уходит до `GameState` о выходе.
           yield* Effect.uninterruptible(
             Effect.suspend(() => {
               session.gameRunning = alive;
@@ -123,19 +109,14 @@ export const makeWatchers = ({
           });
           if (!alive) return;
         }
-        // Игра идёт: база облака — на этот опрос. Прервано остановкой — базу снимет
-        // finish прямо перед SIGTERM. У своей игры и у EGS-игры облака нет.
+        // Прервано остановкой — базу снимет finish прямо перед SIGTERM.
         if (alive && !isOwn(session) && !isEgs(session))
           session.cloudBaseline = yield* cloudCount(session);
         yield* Effect.sleep(GAME_POLL);
       }
     });
 
-  /**
-   * Отчёт об этапе, если он дальше отправленного (этапы только вперёд).
-   * `dialog` — явно включить поле `SessionStage.dialog` в этот отчёт (задача
-   * 4, окно Steam-клиента на `visible`); нет — поле не шлётся (как раньше).
-   */
+  /** Этапы только вперёд. `dialog` не задан — поле `SessionStage.dialog` не шлётся. */
   const reportStage = (
     session: Session,
     stage: SessionStage,
@@ -160,14 +141,8 @@ export const makeWatchers = ({
     });
 
   /**
-   * Обновляет сглаженное окно Steam-клиента (`Session.dialog`) по наблюдению
-   * этого опроса и логирует появление/исчезновение (задача 4). На `visible`
-   * с окном, которое ещё не сброшено сглаживанием, — один отчёт `SessionStage`
-   * с `dialog: null` вместо отдельного «пропало» (Review Focus 4); иначе —
-   * обычный `reportStage`, и, если `current` сменился на этом опросе, но этап
-   * не продвинулся вперёд, — отдельный отчёт мимо проверки «только вперёд»
-   * (используется уже известный этап сессии, а до первого известного этапа —
-   * этап этого самого опроса).
+   * Смена окна без продвижения этапа уходит отдельным отчётом мимо проверки «только
+   * вперёд» (с уже известным этапом сессии, а до него — с этапом этого опроса).
    */
   const updateStage = (
     session: Session,
@@ -178,8 +153,7 @@ export const makeWatchers = ({
       const dialog = nextDialog(session.dialog, observedDialog);
       const prevCurrent = session.dialog.current;
       const movesForward = stageRank(stage) > stageRank(session.stage);
-      // `visible` закрывает ещё не сглаженное окно сразу, одним отчётом —
-      // не дожидаясь 2 опросов подряд без окна (Review Focus 4).
+      // `visible` закрывает окно сразу, одним отчётом, не дожидаясь 2 опросов без окна.
       const forcedClose =
         movesForward && stage === "visible" && dialog.current !== null;
       session.dialog = forcedClose ? initialDialogState : dialog;
@@ -202,10 +176,8 @@ export const makeWatchers = ({
         return changeLog.pipe(
           Effect.andThen(reportStage(session, "visible", null)),
         );
-      // На `visible` поле `dialog` шлём всегда (даже без изменения этой
-      // сессии): после перезапуска агента `current` снова `null`, и если
-      // оркестратор ещё держит прошлый заголовок — без явного `null` здесь
-      // он никогда не узнает, что окно закрыто (Review F3).
+      // На `visible` `dialog: null` шлём всегда: после перезапуска агента `current`
+      // снова `null`, и оркестратор иначе так и держал бы прошлый заголовок.
       if (movesForward)
         return changeLog.pipe(
           Effect.andThen(
@@ -231,20 +203,12 @@ export const makeWatchers = ({
     });
 
   /**
-   * Опрос этапа запуска до `visible`; этап долго не меняется — реже. Сбой
-   * проверки (таймаут, код выхода, непонятный ответ) — предупреждение, опрос
-   * продолжается. Скрипта нет или он не исполняемый (код 126/127, старый
-   * образ) — одно предупреждение, и опрос
-   * заканчивается: этап `prepare` (своя игра — `loading`) тогда сообщит
-   * `watchGame`. Контейнера нет — опрос молча заканчивается: сбой сессии
-   * решают проверки Selkies и игры. Своя игра и EGS-игра: `cg-session-stage
-   * --own`/`--egs` печатают и `computer` (обёртки ещё нет) — это ответ, а не
-   * сбой. Код 2 на `--own` (непонятный аргумент) — образ сессии без своих
-   * игр: его `cg-launch` не знает `CG_GAME` и запускает Steam, игры не будет —
-   * `Abort` (`ownGameMissing`). Код 2 на `--egs` по той же причине — у скрипта
-   * нет ветки `--egs` (старый образ без поддержки EGS), он пробует разобрать
-   * `--egs` как числовой appid и падает на этом — `Abort` (`egsUnsupported`).
-   * У Steam-игры код 2 — обычный сбой проверки.
+   * Код 126/127 — скрипта нет (старый образ): опрос кончается, этап сообщит `watchGame`.
+   * Контейнера нет — молча кончается: сбой сессии решают проверки Selkies и игры.
+   * `computer` от `--own`/`--egs` — ответ (обёртки ещё нет), а не сбой. Код 2 на `--own`
+   * — образ без своих игр: его `cg-launch` не знает `CG_GAME` и запустит Steam. Код 2
+   * на `--egs` — старый образ разбирает `--egs` как числовой appid. У Steam-игры код 2 —
+   * обычный сбой проверки.
    */
   const watchStage = (session: Session) =>
     Effect.gen(function* () {
@@ -339,12 +303,9 @@ export const makeWatchers = ({
     });
 
   /**
-   * Посеянный вход: Steam не принял его (`awaitSteamLogon` — `notAccepted`) —
-   * то же предупреждение, что у установщика (по нему ищут в логах), без имени
-   * аккаунта и токена. Сессию не трогает. Сбой чтения журнала — предупреждение,
-   * опрос продолжается, но само предупреждение — не чаще раза за наблюдение
-   * (иначе при застрявшем контейнере оно сыпалось бы раз в `LOGIN_LOG_POLL` до
-   * `SEEDED_LOGIN_TIMEOUT`); контейнера нет — наблюдение молча кончается.
+   * Отказ во входе — то же предупреждение, что у установщика (по нему ищут в логах),
+   * без имени аккаунта и токена; сессию не трогает. Сбой чтения журнала логируется раз
+   * за наблюдение: при застрявшем контейнере он сыпался бы каждый опрос.
    */
   const watchSeededLogin = (session: Session, offset: number) =>
     Effect.gen(function* () {
@@ -387,10 +348,7 @@ export const makeWatchers = ({
       Effect.catchTag("DockerError", () => Effect.void),
     );
 
-  /**
-   * Маркер облака вырос относительно базы (ждём до CLOUD_TIMEOUT). База неизвестна —
-   * сравнивать не с чем: ждём всё время (Steam успеет выгрузить) и сообщаем `false`.
-   */
+  /** База неизвестна — ждём весь таймаут (Steam успеет выгрузить) и сообщаем `false`. */
   const waitCloud = (session: Session, baseline: CloudCount) =>
     Effect.gen(function* () {
       if (baseline === "unknown") return yield* Effect.never;
