@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Печатает правила iptables/ip6tables для сети cg-sessions (deploy/README.md). */
+/** Печатает правила iptables/ip6tables для сети cg-sessions. */
 const script = join(import.meta.dir, "../session-isolation.sh");
 
 const print = (args: string[]) =>
@@ -24,7 +24,6 @@ const BASE_ARGS = [
   "172.29.0.5",
 ];
 
-/** Индекс первого совпадения строки `needle` среди строк вывода; -1, если не нашлось. */
 const lineIndex = (stdout: string, needle: string) =>
   stdout.split("\n").findIndex((l) => l === needle);
 
