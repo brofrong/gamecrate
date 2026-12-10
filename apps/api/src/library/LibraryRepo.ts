@@ -1,4 +1,3 @@
-// Запросы библиотеки к БД: состояние синхронизации пользователя, игры, тиры ProtonDB.
 import { Db, games, user, userGames } from "@cg/db";
 import { EGS_APP_ID_MIN } from "@cg/rpc";
 import {
@@ -15,7 +14,6 @@ import {
 } from "drizzle-orm";
 import { Array as Arr, Effect } from "effect";
 
-/** Игра из Steam для записи в библиотеку. */
 export interface OwnedGame {
   readonly appId: number;
   readonly name: string;
@@ -25,7 +23,7 @@ export interface OwnedGame {
 /** Размер пачки upsert: 500 строк × ≤4 параметра — далеко от лимита Postgres (65535). */
 const batchSize = 500;
 
-/** Состояние библиотеки пользователя; нет такого пользователя — undefined. */
+/** Нет такого пользователя — undefined. */
 export const libraryState = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -50,11 +48,6 @@ export const markPrivate = (userId: string) =>
       .where(eq(user.id, userId));
   });
 
-/**
- * Заменяет библиотеку пользователя списком из Steam в одной транзакции:
- * upsert `games` (имя) и `userGames` пачками, удаление игр, которых больше нет,
- * `librarySyncedAt = now`, `libraryPrivate = false`.
- */
 export const replaceLibrary = (
   userId: string,
   owned: ReadonlyArray<OwnedGame>,
@@ -97,9 +90,8 @@ export const replaceLibrary = (
               },
             });
         }
-        // Все строки этой синхронизации получили syncedAt = now; остальные Steam-игры —
-        // игр больше нет. Строки EGS (appId >= EGS_APP_ID_MIN) синхронизация Steam не
-        // трогает — это отдельная библиотека (план «Epic Games Store», задача 3).
+        // Все строки этой синхронизации получили syncedAt = now; остальных Steam-игр
+        // больше нет. Строки EGS (appId >= EGS_APP_ID_MIN) — отдельная библиотека, не трогаем.
         yield* tx
           .delete(userGames)
           .where(
@@ -117,11 +109,7 @@ export const replaceLibrary = (
     );
   });
 
-/**
- * Steam-игры пользователя: по убыванию времени в игре, затем по имени.
- * Игры EGS (`appId >= EGS_APP_ID_MIN`) сюда не попадают — у них свои строки
- * библиотеки, без тира ProtonDB (`EgsRepo.libraryEntries`).
- */
+/** Игры EGS исключены: у них свои строки без тира ProtonDB (`EgsRepo.libraryEntries`). */
 export const listEntries = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -144,7 +132,6 @@ export const listEntries = (userId: string) =>
       );
   });
 
-/** appId игр пользователя. */
 export const ownedAppIds = (userId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -155,11 +142,7 @@ export const ownedAppIds = (userId: string) =>
     return rows.map((row) => row.appId);
   });
 
-/**
- * Из `appIds` — игры, тир которых не проверялся или проверялся раньше
- * `checkedBefore`. Игры EGS (`appId >= EGS_APP_ID_MIN`) не проверяются —
- * ProtonDB про них не знает, их тир в библиотеке всегда `"pending"`.
- */
+/** Игры EGS не проверяются: ProtonDB про них не знает, их тир всегда `"pending"`. */
 export const staleTierAppIds = (
   appIds: ReadonlyArray<number>,
   checkedBefore: Date,
@@ -183,7 +166,6 @@ export const staleTierAppIds = (
     return rows.map((row) => row.appId);
   });
 
-/** Сохраняет тир ProtonDB и время проверки. */
 export const setTier = (appId: number, tier: string, checkedAt: Date) =>
   Effect.gen(function* () {
     const db = yield* Db;

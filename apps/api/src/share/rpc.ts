@@ -1,5 +1,3 @@
-// Хендлеры группы `share.*` (сторона владельца сессии, спека «Ссылка на
-// сессию»): представление владельца, создание/отзыв ссылки, права гостей.
 import type { Db } from "@cg/db";
 import {
   CurrentGuest,
@@ -23,17 +21,12 @@ import * as ShareRepo from "./ShareRepo";
 /** Как часто `share.watch` перечитывает сессию без уведомлений (`pending`, `guests[].online`). */
 const watchRefresh = "5 seconds";
 
-/** Одинаковые ли представления для `Stream.changesWith` — `ShareOwnerView` целиком сравнимо. */
 const sameOwnerView = (a: ShareOwnerView, b: ShareOwnerView) =>
   JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * Поток представления владельца: подписка на `session_changed` (общий канал
- * с `session.watch` — покрывает и правки `sessions`, и `session_guests`,
- * см. комментарий таблицы в `packages/db/src/schema/sessions.ts`) оформляется
- * до чтения текущего состояния, дальше — перечитывание по уведомлению с этим
- * id и по таймеру; одинаковые подряд не повторяются. Чужая, нет такой, или
- * терминальная сессия — `SessionNotFound` сразу, поток не начинается.
+ * `session_changed` несёт правки и `sessions`, и `session_guests`. Подписка — до первого
+ * чтения, чтобы не потерять изменение между ними.
  */
 const watch = (
   ownerId: string,
@@ -130,20 +123,12 @@ export const ShareRpcHandlers = ShareRpcs.toLayer(
   }),
 );
 
-/** Одинаковые ли представления гостя для `Stream.changesWith` — `ShareGuestView` целиком сравнимо. */
 const sameGuestView = (a: ShareGuestView, b: ShareGuestView) =>
   JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * Поток представления гостя своей сессии (задача 8): подписка на
- * `session_changed` до чтения текущего состояния (как `watch` у владельца
- * выше) — этот канал несёт и правки `session_guests` (его собственные
- * `slot`/`keyboard`/`mouse`/`kickedAt`), и правки `sessions` (`share_code` отзыва,
- * `stream_url`/`stream_protected` готовности стрима, см. комментарий
- * триггеров в `packages/db/src/schema/sessions.ts`), так что `revoke` и
- * `kick` долетают до гостя тем же путём, что и до владельца. Строка гостя
- * (или сессии) исчезла — невозможный путь при живом RPC-соединении
- * (`session_guests` не удаляют отдельно от каскада сессии) — эффект роняет.
+ * Как `watch`: тот же канал доносит до гостя и `revoke`, и `kick`. Исчезнувшая строка
+ * гостя — невозможный путь (удаляются только каскадом с сессией), поэтому `die`.
  */
 const watchGuest = (
   guestId: string,

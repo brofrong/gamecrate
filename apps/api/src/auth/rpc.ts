@@ -1,4 +1,3 @@
-// Хендлеры группы `auth.*` (приватные) и публичного `auth.providers`.
 import { AuthRpcs, CurrentUser, PublicAuthRpcs } from "@cg/rpc";
 import { Effect } from "effect";
 import { AppConfig } from "../config";

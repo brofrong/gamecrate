@@ -42,10 +42,8 @@ export class SessionEvents extends Context.Service<
     SessionEvents,
     Effect.gen(function* () {
       const db = yield* Db;
-      // Ограниченный буфер с вытеснением старых: уведомление — лишь сигнал
-      // «перечитай сейчас», а каждый `session.watch` и так перечитывает сессию
-      // раз в 5 с. Медленный подписчик теряет старые id вместо того, чтобы
-      // копить в памяти все изменения всех сессий.
+      // Вытеснение старых: уведомление — лишь сигнал «перечитай», а `session.watch`
+      // и так перечитывает раз в 5 с. Медленный подписчик теряет старые id, а не копит память.
       const pubsub = yield* Effect.acquireRelease(
         PubSub.sliding<string>(notificationBuffer),
         PubSub.shutdown,

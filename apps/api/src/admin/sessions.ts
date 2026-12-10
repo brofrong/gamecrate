@@ -1,6 +1,5 @@
-// Сессии для админки: журнал (активные + недавние). Остановка (`adminStop`)
-// живёт в `SessionRepo` — та же логика `stopRequestedAt`, что у `requestStop`
-// (разница только в проверке владельца), здесь просто реэкспортируется.
+// `adminStop` живёт в `SessionCommands` рядом с `requestStop`: логика
+// `stopRequestedAt` общая, отличается только проверка владельца.
 import {
   Db,
   games,
@@ -16,11 +15,9 @@ import { isActive, terminalStates } from "../session/SessionRepo";
 
 export { adminStop } from "../session/SessionRepo";
 
-/** Окно «недавних» сессий и предел их числа (спека §«Сессии»). */
 const recentWindowMs = 7 * 24 * 60 * 60 * 1000;
 const recentLimit = 50;
 
-/** Столбцы `AdminSession` одним select'ом с join `user`/`games` (без N+1). */
 const adminSessionColumns = {
   id: sessions.id,
   userId: sessions.userId,
@@ -39,7 +36,6 @@ const adminSessionColumns = {
   steamDialogTitle: sessions.steamDialogTitle,
 };
 
-/** Строка `adminSessionColumns`, когда она гарантированно есть (строка сессии нашлась). */
 type AdminSessionRow = {
   readonly id: string;
   readonly userId: string;
@@ -58,7 +54,6 @@ type AdminSessionRow = {
   readonly steamDialogTitle: string | null;
 };
 
-/** `AdminSessionRow` → `AdminSession` (используется и для сессий на воркере в `workers.ts`). */
 export const toAdminSession = (row: AdminSessionRow): AdminSession => ({
   id: row.id,
   userId: row.userId,
@@ -77,12 +72,7 @@ export const toAdminSession = (row: AdminSessionRow): AdminSession => ({
   steamDialog: row.steamDialogTitle,
 });
 
-/**
- * Активные и недавние (завершённые за 7 дней от `now`, новые сверху, не
- * больше `recentLimit`) сессии. `failedOnly` — показать только `failed`
- * (активных `failed` не бывает — `isActive` их уже исключает, поэтому
- * список активных в этом режиме пуст, что и ожидается).
- */
+/** При `failedOnly` список активных пуст: `isActive` уже исключает `failed`. */
 export const listSessions = (
   failedOnly: boolean,
   now: Date,
@@ -102,8 +92,7 @@ export const listSessions = (
       .where(
         failedOnly ? and(isActive, eq(sessions.state, "failed")) : isActive,
       )
-      // Без ORDER BY порядок строк не гарантирован — список прыгал бы между
-      // опросами админки.
+      // Без ORDER BY список прыгал бы между опросами админки.
       .orderBy(desc(sessions.createdAt));
 
     const recentCutoff = new Date(now.getTime() - recentWindowMs);

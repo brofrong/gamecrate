@@ -1,7 +1,3 @@
-// HTTP-роутер: /healthz, Better Auth (/api/auth/*), Effect RPC по WebSocket (/rpc),
-// прокси стрима (/stream/<id>/*), раздача десктоп-сборок (/download/desktop/*),
-// статика SPA (`index.html` по витрине хоста, brand/route.ts). Перед всеми — общий страж тела
-// (bodyLimit.ts): 1 МиБ и только с Content-Length, кроме `PUT /download/desktop/*`.
 import { AppRpcs } from "@cg/rpc";
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -33,7 +29,6 @@ const HealthRoute = HttpRouter.add(
   HttpServerResponse.text("ok"),
 );
 
-/** Все запросы `/api/auth/*` (GET и POST) обрабатывает Better Auth. */
 const AuthRoute = HttpRouter.use((router) =>
   BetterAuth.use((auth) =>
     router.add("*", "/api/auth/*", (request) =>
@@ -48,7 +43,7 @@ const AuthRoute = HttpRouter.use((router) =>
   ),
 );
 
-/** Хендлеры всех RPC-групп `AppRpcs` и мидлвары. Новая группа: добавить её хендлеры сюда. */
+/** Новая RPC-группа: добавить её хендлеры сюда. */
 export const RpcHandlers = Layer.mergeAll(
   AuthRpcHandlers,
   PublicAuthRpcHandlers,
@@ -68,14 +63,11 @@ export const RpcHandlers = Layer.mergeAll(
 export { rpcAllowedOrigins } from "./config";
 
 /**
- * WebSocket-протокол RPC на `GET /rpc` с проверкой Origin на HTTP-апгрейде.
- *
  * Защита от cross-site WebSocket hijacking: cookie сессии SameSite=Lax уходит и с
  * соседних поддоменов (*.brofrong.ru — тот же site), поэтому чужой Origin (или его
- * отсутствие) → 403 до апгрейда. Проверять можно только здесь: заголовки RPC-сообщений
- * контролирует клиент — RpcServer склеивает `upgradeHeaders.concat(message.headers)`,
- * и клиент может подменить любой заголовок в каждом сообщении, так что AuthMiddleware
- * не может доверять Origin.
+ * отсутствие) → 403 до апгрейда. Только здесь: RpcServer склеивает
+ * `upgradeHeaders.concat(message.headers)`, и клиент может подменить любой заголовок
+ * в сообщении, так что AuthMiddleware Origin доверять не может.
  */
 const RpcWebsocketProtocol = Layer.effect(
   RpcServer.Protocol,
@@ -100,7 +92,6 @@ const RpcWebsocketProtocol = Layer.effect(
   }),
 );
 
-/** Effect RPC по WebSocket на `/rpc` (сериализация NDJSON). */
 const RpcRoute = RpcServer.layer(AppRpcs).pipe(
   Layer.provide(RpcWebsocketProtocol),
   Layer.provide(RpcHandlers),
@@ -108,10 +99,8 @@ const RpcRoute = RpcServer.layer(AppRpcs).pipe(
 );
 
 /**
- * Раздача десктоп-сборок `/download/desktop/*` — публично; выкладка (`PUT`) — по
- * `DESKTOP_UPLOAD_TOKEN`. Хранилище и токен берёт из окружения само (`DESKTOP_S3_*`, без ключей —
- * 404), поэтому в `HttpApp` они не входят зависимостью и остальным тестам/деплоям ничего нового
- * не нужно.
+ * Хранилище и токен выкладки маршрут берёт из окружения сам (`DESKTOP_S3_*`, без ключей — 404),
+ * поэтому в `HttpApp` они не входят зависимостью и тестам/деплоям ничего нового не нужно.
  */
 const DesktopDownloadRoute = DesktopRoutes.pipe(
   Layer.provide(DesktopReleases.layer),

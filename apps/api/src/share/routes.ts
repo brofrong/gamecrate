@@ -1,14 +1,5 @@
-// HTTP-вход гостя по ссылке на сессию (спека «Ссылка на сессию» §4, задача 8):
-//   GET /api/share/:code        — состояние ссылки (без входа): понять, можно
-//                                  ли показать «Войти» и что показать (игра,
-//                                  владелец — только самому владельцу).
-//   POST /api/share/:code/join  — войти по ссылке, получить cookie гостя
-//                                  (`cg_guest`) и `sessionId` для подключения
-//                                  к стриму.
-// Данные владельца (userId, email, имя) никогда не попадают в эти ответы —
-// только `ownerSessionId`, когда запрос пришёл от самого владельца (его
-// Better Auth cookie совпадает с `userId` сессии); остальным гостям та же
-// ссылка отвечает без этого поля.
+// HTTP-вход гостя по ссылке: `GET /api/share/:code` (состояние) и `POST .../join` (cookie
+// `cg_guest`). Данные владельца сюда не попадают; `ownerSessionId` — только самому владельцу.
 import { Db } from "@cg/db";
 import { normalizeShareCode } from "@cg/rpc";
 import { Effect, Option } from "effect";
@@ -26,7 +17,7 @@ import * as ShareRepo from "./ShareRepo";
 const getPath = /^\/api\/share\/([^/?#]+)\/?$/;
 const joinPath = /^\/api\/share\/([^/?#]+)\/join\/?$/;
 
-/** Декодирует сегмент пути; кривой `%`-escape (а не просто неизвестный код) — `undefined`. */
+/** Кривой `%`-escape — `undefined`. */
 const decodeSegment = (value: string): string | undefined => {
   try {
     return decodeURIComponent(value);
@@ -49,7 +40,7 @@ const codeFromUrl = (
 const json = (body: unknown, status: number) =>
   HttpServerResponse.jsonUnsafe(body, { status });
 
-/** Тело `POST /join` ({name?: string}); пустое/кривое тело — как без имени. */
+/** Пустое или кривое тело — как без имени. */
 const readJoinName = (request: HttpServerRequest.HttpServerRequest) =>
   HttpServerRequest.toWeb(request).pipe(
     Effect.flatMap((web) =>
@@ -66,29 +57,16 @@ const readJoinName = (request: HttpServerRequest.HttpServerRequest) =>
   );
 
 /**
- * Маршруты `GET /api/share/:code` и `POST /api/share/:code/join` (сторона
- * гостя задачи 8). Origin на `POST` — та же проверка, что `/rpc` в
- * `http.ts` (`rpcAllowedOrigins`), захваченная один раз при построении
- * маршрута, как там; чужой или отсутствующий Origin — 403 до любой работы с
- * базой. `Db` тоже берём один раз здесь и прибиваем к обработчикам через
- * `Effect.provideService` (как `auth`/`allowedOrigins`) — иначе `Db` в типе
- * хендлера всплывает наружу как требование самого маршрута (HttpRouter v2
- * помечает его `Request.From<"Requires", ...>`, которое снимается только
- * мидлварой роутера, а не обычным `Layer.provide`), и собранный `HttpApp`
- * перестаёт типизироваться как не требующий контекста в тестах/`toWebHandler`.
+ * Origin на `POST` — как у `/rpc`, 403 до базы. `Db` берём при построении и даём хендлерам
+ * через `provideService`: иначе HttpRouter помечает его `Request.From<"Requires">`, которое
+ * снимает только мидлвара роутера, и `HttpApp` перестаёт типизироваться без контекста.
  */
 export const ShareRoute = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const auth = yield* BetterAuth;
     const allowedOrigins = rpcAllowedOrigins(yield* AppConfig);
     const db = yield* Db;
-    // Подбор короткого кода: адрес с исчерпанным лимитом промахов получает
-    // «ссылка не действует» на любой код, без обращения к базе.
     const misses = makeShareMissLimiter();
-    // Флуд новых гостей по одной (валидной) ссылке: адрес с исчерпанным
-    // лимитом новых входов за окно получает «busy» на новый вход, но
-    // повторный вход своих же (живая cookie) всё равно проходит (см.
-    // `ShareRepo.join`).
     const joins = makeShareJoinLimiter();
     const revokedBody = { state: "revoked", game: null, joined: false };
 
@@ -101,7 +79,7 @@ export const ShareRoute = HttpRouter.use((router) =>
         const session = yield* auth.currentUser(request.headers);
         const userId = Option.isSome(session) ? session.value.id : null;
         const info = yield* ShareRepo.shareInfo(code, userId, cookie);
-        // `revoked` — кода нет в базе (отзыв стирает код) или он кривой: промах.
+        // Отзыв стирает код, так что `revoked` — всегда промах.
         if (info.state === "revoked") misses.miss(ip);
         return json(
           {

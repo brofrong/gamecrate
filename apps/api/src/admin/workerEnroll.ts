@@ -1,11 +1,6 @@
-// Подключение игровых серверов для админки (спека §3 «Подключение игрового
-// сервера к главному»): создание записи сервера с одноразовым кодом
-// подключения, перевыпуск кода для уже заведённого сервера, отзыв токена.
-// Сам код/токен виден вызывающему только в момент выдачи — в БД остаётся
-// только его SHA-256 (`sha256Hex` из `@cg/db`), восстановить обратно нельзя.
-// По образцу `classes.ts` (строковые литералы результатов, нарушения
-// ограничений БД различаем по имени constraint'а, а не отдельным
-// `select`-check).
+// Код подключения и токен видны только в момент выдачи: в БД остаётся лишь
+// SHA-256 (`sha256Hex`). Нарушения ограничений различаются по имени constraint'а
+// на самой записи, а не отдельным `select`.
 import {
   Db,
   ENROLL_CODE_TTL_MS,
@@ -19,22 +14,17 @@ import { eq } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import { isUuid, violatedConstraint } from "../dbErrors";
 
-/** `workers.id` — первичный ключ без явного имени, Postgres называет его так (см. `violatedConstraint` в `../dbErrors`). */
+/** Первичный ключ без явного имени: так его называет Postgres. */
 const WORKERS_PKEY_CONSTRAINT = "workers_pkey";
 /** FK `workers.region_id → regions.id` (имя из миграции `multi_server`). */
 export const WORKERS_REGION_FK_CONSTRAINT = "workers_region_id_regions_id_fkey";
 
-/** Код + момент истечения для ответа админке. */
 type EnrollCode = { readonly code: string; readonly expiresAt: string };
 
 /**
- * Выпустить новый код подключения для сервера, у которого уже есть строка
- * `workers` (сама по себе, без проверки, что сервер существует — вызывающие
- * ниже это уже проверили). `upsert` по `workerId` — у старых воркеров (до
- * этой задачи) строки `worker_credentials` могло не быть; при перевыпуске
- * трогаем только `enroll_code_hash`/`enroll_expires_at`, оставляя
- * `token_hash`/`revoked_at` как есть — текущий токен, если он уже выдан,
- * продолжает действовать, пока код не обменяли на новый.
+ * Существование сервера проверяют вызывающие. `upsert`: у воркеров, заведённых до
+ * появления `worker_credentials`, строки может не быть. `token_hash` не трогается:
+ * выданный токен действует, пока новый код не обменяли.
  */
 const issueEnrollCode = (
   workerId: string,
@@ -56,23 +46,11 @@ const issueEnrollCode = (
   }).pipe(Effect.orDie);
 
 /**
- * Завести сервер: `workers(id, publicIp: "", slots: 0, regionId)` — реальные
- * `publicIp`/`slots` сервер сообщит сам при первом подключении (Task 3) —
- * и код подключения, одной транзакцией. Id не по `WORKER_ID_PATTERN` —
- * `"invalid"` (проверяем до похода в БД); занятый id — `"idTaken"`, ловим
- * нарушение первичного ключа на самом `insert` (не отдельным
- * `select`-check — та же гонка, что в `classes.ts`/`createClass`). Регион
- * не uuid (до БД) или его нет (нарушение FK на том же `insert`, например
- * регион удалили, пока открыт диалог) — `"regionNotFound"`.
- *
- * `insert` воркера — в своей вложенной транзакции (`db.transaction` внутри
- * `db.transaction` даёт `SAVEPOINT` у `@effect/sql`): Postgres считает всю
- * транзакцию «в ошибке» после нарушения constraint'а, пока явно не
- * откатить именно до этой точки — поймать ошибку `Effect.catch`'ем без
- * вложенной транзакции оставило бы внешнюю транзакцию в этом состоянии, и
- * следующий `insert` (кода подключения) или финальный `COMMIT` упали бы
- * дефектом «current transaction is aborted» вместо документированного
- * `"idTaken"`.
+ * Настоящие `publicIp`/`slots` сервер сообщит сам при первом подключении.
+ * `insert` воркера во вложенной транзакции (`SAVEPOINT` у `@effect/sql`): после
+ * нарушения constraint'а Postgres держит всю транзакцию «в ошибке», и без отката
+ * до точки сохранения следующий `insert` или `COMMIT` упал бы с «current
+ * transaction is aborted» вместо `"idTaken"`.
  */
 export const createWorker = (
   id: string,
@@ -109,11 +87,6 @@ export const createWorker = (
     );
   }).pipe(Effect.orDie);
 
-/**
- * Новый код подключения для существующего сервера. Нет сервера —
- * `"notFound"`; иначе — `issueEnrollCode` (текущий токен, если есть,
- * продолжает действовать до обмена кода).
- */
 export const issueCode = (
   workerId: string,
 ): Effect.Effect<EnrollCode | "notFound", never, Db> =>
@@ -128,10 +101,8 @@ export const issueCode = (
   }).pipe(Effect.orDie);
 
 /**
- * Отозвать токен и код подключения сервера: `token_hash`/`enroll_code_hash
- * = null`, `revoked_at = now` — оркестратор (Task 3) рвёт соединение этого
- * воркера. Есть строка `worker_credentials` — `true`, нет (сервер только
- * заведён до этой задачи, кода/токена никогда не было) — `false`.
+ * По `revoked_at` оркестратор рвёт соединение воркера. `false` — у сервера
+ * никогда не было кода и токена (нет строки `worker_credentials`).
  */
 export const revoke = (workerId: string): Effect.Effect<boolean, never, Db> =>
   Effect.gen(function* () {

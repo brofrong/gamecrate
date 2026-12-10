@@ -1,5 +1,4 @@
-// Статус облачной версии игры (установка хотя бы на одном игровом сервере), облачный
-// профиль Steam (MVP-3) и время последней сессии — для `library.list`.
+// «В облаке» — игра установлена хотя бы на одном игровом сервере.
 import {
   Db,
   gamestoreApps,
@@ -12,7 +11,7 @@ import { type CloudStatus, isOwnAppId } from "@cg/rpc";
 import { and, eq, inArray, max, ne } from "drizzle-orm";
 import { Effect } from "effect";
 
-/** Процент загрузки: неизвестен, если размер ещё не определён (`bytesTotal` null). */
+/** `null` — размер ещё не определён. */
 const installPercent = (
   bytesDownloaded: number | null,
   bytesTotal: number | null,
@@ -22,15 +21,10 @@ const installPercent = (
     : Math.round(((bytesDownloaded ?? 0) / bytesTotal) * 100);
 
 /**
- * Статус облака для каждой из `appIds`: `Ready` — игра есть в `gamestore_apps`
- * хотя бы одного сервера (библиотека своя у каждого сервера, спека 2026-11-09
- * §5; «в облаке» — стоит где-нибудь); иначе `Installing`, если есть активная
- * (`queued`/`running`) задача установки на каком-нибудь сервере (их может быть
- * несколько — по одной на сервер, процент берётся у первой попавшейся); иначе `Missing`
- * (в карту не попадает — см. `cloudStatusOf`). Свои игры (`isOwnAppId`)
- * всегда `Ready`: их пакет не ставится через Steam, а раскатан на воркеры
- * (есть ли он на подходящем воркере — забота `gameAvailable`). Пустой список
- * Steam-игр — без запроса к БД.
+ * `Missing` в карту не попадает (см. `cloudStatusOf`). Активных установок может
+ * быть несколько, по одной на сервер, — процент берётся у первой попавшейся.
+ * Свои игры всегда `Ready`: пакет раскатан на воркеры, а не ставится через
+ * Steam; есть ли он на подходящем воркере, проверяет `gameAvailable`.
  */
 export const cloudStatuses = (
   appIds: ReadonlyArray<number>,
@@ -77,13 +71,12 @@ export const cloudStatuses = (
     return status;
   }).pipe(Effect.orDie);
 
-/** `Missing`, если статус игры не попал в карту `cloudStatuses`. */
 export const cloudStatusOf = (
   statuses: ReadonlyMap<number, CloudStatus>,
   appId: number,
 ): CloudStatus => statuses.get(appId) ?? { _tag: "Missing" };
 
-/** Есть ли у пользователя облачный профиль Steam (сохранения и настройки, MVP-3). */
+/** Облачный профиль Steam — сохранения и настройки. */
 export const hasSteamProfile = (
   userId: string,
 ): Effect.Effect<boolean, never, Db> =>
@@ -96,10 +89,6 @@ export const hasSteamProfile = (
     return rows.length > 0;
   }).pipe(Effect.orDie);
 
-/**
- * Время последней не-failed сессии пользователя для каждой из `appIds`
- * (ISO 8601); игры без такой сессии в карту не попадают.
- */
 export const lastPlayedAt = (
   userId: string,
   appIds: ReadonlyArray<number>,

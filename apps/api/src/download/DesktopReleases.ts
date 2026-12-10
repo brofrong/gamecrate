@@ -1,7 +1,6 @@
-// Хранилище десктоп-сборок: бакет `cg-desktop` в `cg-rustfs` (S3, path-style, как
-// `apps/agent/src/profile/ProfileStore.ts`). API раздаёт объекты и кладёт новые (выкладка из
-// GitHub Actions через `PUT /download/desktop/*`: RustFS снаружи docker-сети не виден). Ключи
-// объектов: `latest.json` (манифест updater) и `<версия>/<файл>` (установщики, `.sig`).
+// Бакет `cg-desktop` в `cg-rustfs` (S3, path-style). Выкладка из GitHub Actions идёт через
+// `PUT /download/desktop/*`, потому что RustFS снаружи docker-сети не виден. Ключи:
+// `latest.json` (манифест updater) и `<версия>/<файл>` (установщики, `.sig`).
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { desktopConfig } from "../config";
 
@@ -74,10 +73,7 @@ export type DesktopReleasesOptions = {
   readonly secretAccessKey: string;
 };
 
-/**
- * Клиент на `Bun.S3Client`: размер из HEAD, тело — поток (в память файл не читаем). Запись из
- * потока Bun ведёт multipart-загрузкой частями по 5 МиБ (малый файл — одним PUT).
- */
+/** Запись из потока Bun ведёт multipart-загрузкой частями по 5 МиБ (малый файл — одним PUT). */
 export const make = (options: DesktopReleasesOptions): DesktopReleasesShape => {
   const client = new Bun.S3Client({
     endpoint: options.endpoint,
@@ -86,7 +82,7 @@ export const make = (options: DesktopReleasesOptions): DesktopReleasesShape => {
     secretAccessKey: options.secretAccessKey,
     virtualHostedStyle: false,
   });
-  /** HEAD объекта; `null` — его (или бакета) нет. */
+  /** `null` — нет объекта или бакета. */
   const stat = (key: string) =>
     client
       .file(key)
@@ -133,7 +129,7 @@ export class DesktopReleases extends Context.Service<
 >()("@cg/api/DesktopReleases") {
   static readonly make = make;
 
-  /** Без ключей S3: ничего не раздаём (маршруты отвечают 404), API при этом стартует как прежде. */
+  /** Без ключей S3 маршруты отвечают 404, но API стартует. */
   static readonly disabled: Layer.Layer<DesktopReleases> = Layer.succeed(
     DesktopReleases,
     {
@@ -149,7 +145,6 @@ export class DesktopReleases extends Context.Service<
     },
   );
 
-  /** Из окружения (`desktopConfig`): ключи заданы — `Bun.S3Client`, нет — `disabled`. */
   static readonly layer: Layer.Layer<DesktopReleases> = Layer.unwrap(
     desktopConfig.pipe(
       Effect.orDie,

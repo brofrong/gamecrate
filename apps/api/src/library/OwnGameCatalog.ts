@@ -1,7 +1,6 @@
-// Каталог своих игр (спека 2026-11-03 «Свои игры»): манифесты
-// `games/<slug>/game.json` из репозитория. При старте api читает их,
-// синхронизирует в БД (`syncOwnGames`) и держит в памяти — для страницы игры
-// (описание, управление, скриншоты), которой в БД нет.
+// Манифесты своих игр `games/<slug>/game.json` из репозитория: при старте
+// синхронизируются в БД и держатся в памяти — описания, управления и
+// скриншотов для страницы игры в БД нет.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Db, syncOwnGames } from "@cg/db";
@@ -14,12 +13,7 @@ const decodeManifest = Schema.decodeUnknownSync(OwnGameManifest);
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-/**
- * Манифесты `<dir>/<каталог>/game.json` по имени каталога; каталоги без
- * `game.json` пропускаются. Не декодируется по `OwnGameManifest`, `slug` не равен имени
- * каталога, повтор `appId` или `slug` — исключение с путём к файлу (api с
- * таким каталогом не стартует). Нет самого `dir` — тоже исключение.
- */
+/** Любая ошибка манифеста — исключение с путём к файлу: api с таким каталогом не стартует. */
 export const loadOwnGameManifests = (
   dir: string,
 ): ReadonlyArray<OwnGameManifest> => {
@@ -73,7 +67,6 @@ const make = (list: ReadonlyArray<OwnGameManifest>) => {
   };
 };
 
-/** Манифесты своих игр, загруженные при старте api. */
 export class OwnGameCatalog extends Context.Service<
   OwnGameCatalog,
   {
@@ -81,11 +74,7 @@ export class OwnGameCatalog extends Context.Service<
     readonly byAppId: (appId: number) => OwnGameManifest | undefined;
   }
 >()("@cg/api/OwnGameCatalog") {
-  /**
-   * Загрузка из `dir` и `syncOwnGames` (имя, пакет, требования — в БД;
-   * `published` выключается у игр, которых в `dir` больше нет). Сбой
-   * загрузки — ошибка слоя.
-   */
+  /** `syncOwnGames` выключает `published` у игр, которых в `dir` больше нет. */
   static readonly fromDir = (
     dir: string,
   ): Layer.Layer<OwnGameCatalog, OwnGameCatalogError, Db> =>
@@ -106,10 +95,7 @@ export class OwnGameCatalog extends Context.Service<
       }),
     );
 
-  /**
-   * `fromDir(ownGamesDir)` из конфига. Строится после миграций (main.ts);
-   * сбой загрузки — api не стартует.
-   */
+  /** Строится после миграций (main.ts). */
   static readonly layer: Layer.Layer<
     OwnGameCatalog,
     OwnGameCatalogError,

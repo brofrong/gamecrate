@@ -1,8 +1,5 @@
-// Требования игры к железу и замеры по моделям GPU для админки (страница игры,
-// спека §5.2): три поля требований + таблица замеров, сгруппированная по
-// `gpu_name` (p95 — `percentile_cont(0.95)` в SQL). Предложение требований и
-// подсказки о падениях считаются на фронте из этих данных (`requirementsSuggest.ts`),
-// здесь только числа.
+// Здесь только числа: предложение требований и подсказки о падениях считает
+// фронт (`requirementsSuggest.ts`).
 import {
   Db,
   gameRequirements,
@@ -18,10 +15,9 @@ import type {
 import { and, eq, gte, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
-/** Сессия считается в замерах, только если игра шла не меньше этого (спека §5.2). */
+/** Сессия считается в замерах, только если игра шла не меньше этого. */
 export const MIN_GAME_SECONDS = 300;
 
-/** Сколько сессий этой игры прошло и сколько p95 по всем GPU вместе (без группировки). */
 const sessionsSql = sql<number>`count(*)::int`;
 const vramP95Sql = sql<
   number | null
@@ -36,13 +32,11 @@ const gpuUtilP95Sql = sql<
   number | null
 >`percentile_cont(0.95) within group (order by ${sessionMetrics.gpuUtilP95})`;
 /**
- * Доля сессий группы с нужным `game_end`: `count(*) filter`, а не `avg` по
- * булеву — `game_end is null` (ещё не известен) не должен выпадать из
- * знаменателя, а `avg` проигнорировал бы такие строки целиком.
+ * `count(*) filter`, а не `avg` по булеву: строки с `game_end is null` (ещё не
+ * известен) должны оставаться в знаменателе, а `avg` их пропустил бы.
  */
 const crashShareSql = sql<number>`(count(*) filter (where ${sessionMetrics.gameEnd} = 'crash'))::float / count(*)`;
 const otherShareSql = sql<number>`(count(*) filter (where ${sessionMetrics.gameEnd} in ('error', 'unknown')))::float / count(*)`;
-/** Самый частый класс воркеров этой модели GPU среди сессий группы; нет класса у всех — `null`. */
 const classNameSql = sql<
   string | null
 >`mode() within group (order by ${workerClasses.name})`;
@@ -53,7 +47,7 @@ const qualifyingSessions = (appId: number) =>
     gte(sessionMetrics.gameSeconds, MIN_GAME_SECONDS),
   );
 
-/** Текущие требования игры (`null` — нет строки, «данных нет», спека §2.3). */
+/** `null` — «данных нет». */
 export const getRequirements = (
   appId: number,
 ): Effect.Effect<Requirements | null, never, Db> =>
@@ -70,10 +64,7 @@ export const getRequirements = (
     return row ?? null;
   }).pipe(Effect.orDie);
 
-/**
- * Сохранить (`requirements` не `null`, upsert) или удалить (`requirements:
- * null`) строку `game_requirements`; `updatedBy` — текущий админ.
- */
+/** `requirements: null` удаляет строку. */
 export const setRequirements = (
   appId: number,
   updatedBy: string,
@@ -98,9 +89,8 @@ export const setRequirements = (
   }).pipe(Effect.orDie);
 
 /**
- * Видеопамять на слот по модели GPU (спека §5.2): `workers.hardware.gpus[0].memoryBytes
- * / session_metrics.slots` для каждой сессии группы, максимум по группе (воркеры могли
- * заменить карту); нет ни одного известного железа в группе — `null`.
+ * Максимум по группе, потому что на воркере могли заменить карту. `null` — ни у
+ * одной сессии группы железо неизвестно.
  */
 const perSlotVramByGpu = (
   appId: number,
@@ -130,11 +120,7 @@ const perSlotVramByGpu = (
     return result;
   }).pipe(Effect.orDie);
 
-/**
- * Требования и замеры игры (вкладка «Игры» → игра, спека §5.2): `rows` —
- * сгруппированные по `gpu_name` (только сессии дольше `MIN_GAME_SECONDS`),
- * `overall` — те же p95 по всем сессиям вместе, для предложения требований.
- */
+/** `overall` — те же p95 по всем GPU вместе, для предложения требований. */
 export const adminGameRequirements = (
   appId: number,
 ): Effect.Effect<AdminGameRequirements, never, Db> =>

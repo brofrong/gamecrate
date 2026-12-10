@@ -1,4 +1,3 @@
-// Текущий пользователь RPC и реализации мидлваров AuthMiddleware / AdminMiddleware / GuestMiddleware.
 import { Db } from "@cg/db";
 import {
   AdminMiddleware,
@@ -17,8 +16,8 @@ import { BetterAuth } from "./auth";
 export { CurrentUser, type CurrentUserShape } from "@cg/rpc";
 
 /**
- * Сессия Better Auth по заголовкам RPC-запроса. По WebSocket это заголовки
- * запроса апгрейда (в т. ч. cookie), их RpcServer добавляет к каждому сообщению.
+ * По WebSocket заголовки — это заголовки запроса апгрейда (с cookie), RpcServer
+ * добавляет их к каждому сообщению.
  */
 export const AuthMiddlewareLive: Layer.Layer<
   AuthMiddleware,
@@ -40,7 +39,6 @@ export const AuthMiddlewareLive: Layer.Layer<
   ),
 );
 
-/** Роль не admin → Forbidden. */
 export const AdminMiddlewareLive: Layer.Layer<AdminMiddleware> = Layer.succeed(
   AdminMiddleware,
   AdminMiddleware.of((effect) =>
@@ -51,14 +49,9 @@ export const AdminMiddlewareLive: Layer.Layer<AdminMiddleware> = Layer.succeed(
 );
 
 /**
- * Cookie гостя (`cg_guest`) из заголовков RPC-запроса → `CurrentGuest` (задача
- * 8). `Db` захватывается при построении слоя (а не внутри замыкания
- * запроса): `GuestMiddleware` объявляет только `provides: CurrentGuest`, так
- * что замыкание ничего больше не должно требовать — обращение к
- * `ShareRepo.guestByCookie` внутри него закрывается через
- * `Effect.provideService` с уже захваченным `db`. Нет cookie, кривая, или
- * секрет не совпал ни с одной строкой — `Unauthorized`; выгнанного гостя
- * `guestByCookie` возвращает как обычного — решает об этом сам хендлер
+ * `Db` захватывается при построении слоя: `GuestMiddleware` объявляет только
+ * `provides: CurrentGuest`, и замыкание запроса не может требовать ничего ещё.
+ * Выгнанного гостя `guestByCookie` возвращает как обычного — решает хендлер
  * (`share.watchGuest`/`share.guestHeartbeat`), не мидлвар.
  */
 export const GuestMiddlewareLive: Layer.Layer<GuestMiddleware, never, Db> =
@@ -87,7 +80,6 @@ export const GuestMiddlewareLive: Layer.Layer<GuestMiddleware, never, Db> =
     }),
   );
 
-/** Все RPC-мидлвары приложения. */
 export const RpcMiddlewares: Layer.Layer<
   AuthMiddleware | AdminMiddleware | GuestMiddleware,
   never,

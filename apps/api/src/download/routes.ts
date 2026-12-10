@@ -1,19 +1,10 @@
-// Раздача десктоп-сборок (публично, без входа):
-//   GET /download/desktop/latest.json        — манифест updater Tauri (`no-cache`);
-//   GET /download/desktop/<версия>/<файл>    — установщик или `.sig` потоком из бакета.
-// Выкладка (джоб `publish` в `.github/workflows/desktop.yml`; RustFS снаружи docker-сети не виден):
-//   PUT /download/desktop/latest.json, PUT /download/desktop/<версия>/<файл>
-//   с `Authorization: Bearer <DESKTOP_UPLOAD_TOKEN>` → 201. Нет токена в конфиге — 404, неверный
-//   или нет заголовка — 401, тело больше `maxUploadBytes` — 413, пустое тело — 400. Файл версии,
-//   который уже выложен, — 409 (выложенная версия неизменна, у её файлов кэш `immutable`);
-//   `latest.json` перезаписывается. Тело идёт в бакет потоком. Большое и chunked тело можно только
-//   здесь — остальным маршрутам общий страж (bodyLimit.ts) оставляет 1 МиБ. Сам токен никуда не
-//   пишется (в логе — только ключ объекта и текст ошибки S3).
-// Версия — только `X.Y.Z`, файл — только `[A-Za-z0-9._-]+`, не `.`/`..`: путь в бакете строится
-// из этих двух сегментов, так что выйти из префикса или попасть в чужой объект нельзя. Версионные
-// файлы неизменны (новая версия — новый путь), поэтому кэш `immutable`. Нет объекта или
-// хранилище не настроено — 404; сбой хранилища — 502. Всё остальное под `/download/desktop/` —
-// тоже 404, иначе его подхватил бы SPA-фолбэк статики (200 с `index.html` вместо файла).
+// GET — публично, без входа. PUT — выкладка из джоба `publish` (`.github/workflows/desktop.yml`)
+// с `Authorization: Bearer <DESKTOP_UPLOAD_TOKEN>`. Выложенный файл версии неизменен (повтор —
+// 409, кэш `immutable`), `latest.json` перезаписывается. Большое и chunked тело разрешено только
+// здесь — остальным маршрутам `bodyLimit.ts` оставляет 1 МиБ. Токен не логируется.
+// Версия — только `X.Y.Z`, файл — `[A-Za-z0-9._-]+`, не `.`/`..`: ключ в бакете строится из этих
+// сегментов, так что выйти из префикса нельзя. Всё прочее под `/download/desktop/` — явный 404,
+// иначе его подхватил бы SPA-фолбэк статики (200 с `index.html` вместо файла).
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Context, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -33,12 +24,10 @@ export type DesktopUploadShape = {
   readonly maxBytes: number;
 };
 
-/** Настройки выкладки сборок через API. */
 export class DesktopUpload extends Context.Service<
   DesktopUpload,
   DesktopUploadShape
 >()("@cg/api/DesktopUpload") {
-  /** Из окружения (`DESKTOP_UPLOAD_TOKEN`), лимит — `maxUploadBytes`. */
   static readonly layer: Layer.Layer<DesktopUpload> = Layer.effect(
     DesktopUpload,
     desktopConfig.pipe(
@@ -50,7 +39,6 @@ export class DesktopUpload extends Context.Service<
     ),
   );
 
-  /** Выкладка выключена. */
   static readonly none: Layer.Layer<DesktopUpload> = Layer.succeed(
     DesktopUpload,
     { token: Option.none(), maxBytes: maxUploadBytes },
@@ -82,7 +70,6 @@ const decode = (value: string): string | undefined => {
   }
 };
 
-/** Объект `key` из бакета ответом: 200 потоком, 404, если нет, 502 при сбое хранилища. */
 const serve = (
   releases: DesktopReleasesShape,
   key: string,
@@ -118,8 +105,8 @@ const sha256 = (value: string): Buffer =>
   createHash("sha256").update(value, "utf8").digest();
 
 /**
- * `Authorization: Bearer <токен>` совпадает с ожидаемым. Сравниваются SHA-256 обоих значений
- * за постоянное время: ни длина, ни общий префикс по времени ответа не угадываются.
+ * Сравниваются SHA-256 обоих значений за постоянное время: ни длина, ни общий префикс по времени
+ * ответа не угадываются.
  */
 const bearerMatches = (
   header: string | undefined,
@@ -130,7 +117,6 @@ const bearerMatches = (
   return timingSafeEqual(sha256(match[1]), sha256(Redacted.value(token)));
 };
 
-/** Длина из `Content-Length`; `undefined` — нет или не число. */
 const declaredLength = (header: string | undefined): number | undefined => {
   if (header === undefined || !/^\d+$/.test(header)) return undefined;
   return Number(header);
@@ -139,10 +125,7 @@ const declaredLength = (header: string | undefined): number | undefined => {
 const status = (text: string, code: number) =>
   HttpServerResponse.text(text, { status: code });
 
-/**
- * Поток `body`, если в нём есть хоть один байт, иначе `undefined` (пустое chunked-тело). Пустые
- * куски в начале пропускаются, первый непустой возвращается в поток, остальное читается дальше.
- */
+/** `undefined` — в теле нет ни байта (пустое chunked-тело без `Content-Length`). */
 const nonEmpty = async (
   body: ReadableStream<Uint8Array>,
 ): Promise<ReadableStream<Uint8Array> | undefined> => {
@@ -174,11 +157,7 @@ const nonEmpty = async (
   );
 };
 
-/**
- * Принять тело `PUT` в бакет под ключом `key`. Порядок: выкладка выключена → 404; токен → 401;
- * путь → 404; размер → 413; файл версии уже есть → 409; пустое тело → 400; тело потоком в
- * хранилище → 201 (сбой хранилища — 502).
- */
+/** Токен проверяется раньше пути и размера: без токена не узнать, какие пути существуют. */
 const receive = (
   releases: DesktopReleasesShape,
   upload: DesktopUploadShape,
@@ -239,7 +218,6 @@ const receive = (
     );
   });
 
-/** Ключ объекта по пути запроса; `undefined` — путь не по шаблону (→ 404). */
 const objectKey = (
   request: HttpServerRequest.HttpServerRequest,
 ): string | undefined => {

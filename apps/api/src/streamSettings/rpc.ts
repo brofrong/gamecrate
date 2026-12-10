@@ -1,4 +1,3 @@
-// Хендлер группы `streamSettings.*`: настройки стрима текущего пользователя (спека §4).
 import { CurrentUser, StreamSettingsRpcs } from "@cg/rpc";
 import { Effect } from "effect";
 import { loadStreamSettings, saveStreamSettings } from "./StreamSettingsRepo";

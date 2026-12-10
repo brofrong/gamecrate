@@ -1,4 +1,3 @@
-// Сводка игрового времени за месяц для главной /app: группа `time.*`.
 import { Db, games, playSegments, sessions } from "@cg/db";
 import type { TimeSummary } from "@cg/rpc";
 import { and, eq, gte, inArray, lt } from "drizzle-orm";
@@ -7,11 +6,7 @@ import { Effect } from "effect";
 /** Москва — фиксированный UTC+3, без перехода на летнее время. */
 const moscowOffsetMillis = 3 * 60 * 60 * 1000;
 
-/**
- * Границы месяца `YYYY-MM` в `Europe/Moscow`, выраженные как UTC-моменты:
- * `from` — 00:00 первого числа месяца по Москве, `to` — то же для следующего
- * месяца (половина интервала открыта: `[from, to)`).
- */
+/** Полуоткрытый интервал `[from, to)` месяца `YYYY-MM` по Москве, в UTC-моментах. */
 export const monthRangeMoscow = (month: string): { from: Date; to: Date } => {
   const [yearStr, monthStr] = month.split("-");
   const year = Number(yearStr);
@@ -34,12 +29,8 @@ const zeroSummary = (month: string): TimeSummary => ({
 });
 
 /**
- * Сводка времени пользователя за месяц `month` (`YYYY-MM`): учитываются
- * `play_segments` с `billable = true` и `open = false`, у которых
- * `started_at` попадает в границы месяца по Москве (см. `monthRangeMoscow`).
- * Минуты сегмента = `floor((ended_at − started_at) / 60s)`, суммируются по
- * игре (`byGame`, по убыванию минут, затем по имени) и по сессии
- * (`sessions`, по убыванию `startedAt` = `created_at` сессии).
+ * Сегмент целиком относится к месяцу своего `started_at`; минуты округляются вниз по каждому
+ * сегменту до суммирования. `startedAt` сессии в ответе — её `created_at`.
  */
 export const monthSummary = (
   userId: string,
@@ -115,8 +106,7 @@ export const monthSummary = (
       }))
       .sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name));
 
-    // `sessionId` взят из `segmentRows`, ссылающихся на `sessions` по внешнему
-    // ключу — сессия всегда найдена; запасной вариант нужен только типам.
+    // `play_segments.session_id` — внешний ключ, сессия всегда найдена; запасной вариант — для типов.
     const sessionsSummary = [...minutesBySession.entries()]
       .map(([sessionId, minutes]) => {
         const session = sessionById.get(sessionId) ?? {

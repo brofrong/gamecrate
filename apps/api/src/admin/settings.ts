@@ -1,5 +1,4 @@
-// Настройки сессий в таблице `settings` под ключом `"session"`: чтение (с
-// откатом на значения по умолчанию) и запись. Оркестратор читает их же на лету.
+// Оркестратор читает эти настройки на лету, без перезапуска.
 import { Db, settings } from "@cg/db";
 import {
   defaultSessionSettings,
@@ -13,9 +12,8 @@ import { Effect, Schema } from "effect";
 const decodeSettings = Schema.decodeUnknownEffect(SessionSettings);
 
 /**
- * Настройки сессий. Записи нет — значения по умолчанию; недостающие поля
- * (запись прежней версии) — дополняются значениями по умолчанию; запись не проходит
- * схему — тоже по умолчанию, с предупреждением в логе. Ошибки БД — дефекты.
+ * Недостающие поля (запись прежней версии схемы) дополняются значениями по
+ * умолчанию; запись, не прошедшая схему, целиком заменяется ими с предупреждением.
  */
 export const loadSessionSettings: Effect.Effect<SessionSettings, never, Db> =
   Effect.gen(function* () {
@@ -39,7 +37,6 @@ export const loadSessionSettings: Effect.Effect<SessionSettings, never, Db> =
     );
   });
 
-/** Сохраняет настройки (значение уже проверено схемой RPC) и возвращает их. */
 export const saveSessionSettings = (
   value: SessionSettings,
 ): Effect.Effect<SessionSettings, never, Db> =>

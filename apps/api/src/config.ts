@@ -16,11 +16,8 @@ import {
 const httpUrlPattern = /^https?:\/\/[^\s/?#]+/;
 
 /**
- * Пара переменных окружения, которые должны быть заданы вместе (id/secret
- * OAuth-провайдера): `None`, если обе не заданы —
- * пустая строка (`${VAR:-}` в docker compose) и отсутствие переменной для
- * `ConfigProvider.fromEnv`/`fromUnknown` равнозначны, обе уже трактуются как
- * «нет значения» — и `ConfigError`, если задана только одна.
+ * `None`, если не задана ни одна, `ConfigError` — если только одна. Пустая
+ * строка (`${VAR:-}` в docker compose) для `ConfigProvider` — то же «нет значения».
  */
 const pairOrNone = <A, B>(
   a: Config.Config<A>,
@@ -73,7 +70,6 @@ const oauthHostsOf = (name: string): Config.Config<ReadonlySet<string>> =>
     }),
   );
 
-/** Описание переменных окружения сервера. */
 export const appConfig = Config.all({
   port: Config.Port("PORT").pipe(Config.withDefault(3000)),
   /** Публичный адрес приложения, он же `baseURL` Better Auth. */
@@ -128,11 +124,9 @@ export const appConfig = Config.all({
     telegram: oauthHostsOf("OAUTH_HOSTS_TELEGRAM"),
   }),
   /**
-   * Адрес relay оркестратора (спека §4): прокси стрима (`/stream/<id>/…`,
-   * `session/streamProxy.ts`) ходит сюда (`<orchestratorRelayUrl>/relay/<id>/…`),
-   * а не в сеть `cg-sessions` напрямую — многосерверный деплой разносит api и
-   * сессии по разным хостам. Без схемы `http(s)://` — ConfigError при старте;
-   * завершающий `/` обрезается, иначе в пути апстрима вышел бы двойной слэш.
+   * Прокси стрима ходит в relay оркестратора, а не в сеть `cg-sessions` напрямую:
+   * api и сессии живут на разных хостах. Завершающий `/` обрезается, иначе в пути
+   * апстрима вышел бы двойной слэш.
    */
   orchestratorRelayUrl: Config.String("ORCHESTRATOR_RELAY_URL").pipe(
     Config.withDefault("http://cg-orchestrator:3002"),
@@ -151,11 +145,8 @@ export const appConfig = Config.all({
     ),
   ),
   /**
-   * Общий секрет с relay оркестратора (`RELAY_SECRET`, не короче 32
-   * символов, тот же, что у оркестратора): прокси стрима ставит его в
-   * заголовок `x-cg-relay-secret` каждого запроса и открытия WebSocket к
-   * relay, без него relay отвечает 403. Нет или короче — ConfigError без
-   * значения.
+   * Тот же, что у оркестратора: прокси стрима ставит его в `x-cg-relay-secret`
+   * каждого запроса и открытия WebSocket к relay, без него relay отвечает 403.
    */
   relaySecret: Config.schema(
     Schema.Redacted(Schema.String.check(Schema.isMinLength(32))),
@@ -218,13 +209,9 @@ export const appConfig = Config.all({
 });
 
 /**
- * Раздача десктоп-сборок (`download/`): бакет `cg-desktop` в `cg-rustfs`. API отдаёт файлы и
- * принимает выкладку из GitHub Actions (`PUT`, только с `DESKTOP_UPLOAD_TOKEN`), поэтому ключу
- * нужны чтение и запись `cg-desktop/*`.
- * Отдельно от `appConfig`: переменные необязательные — на деплое без ключей API стартует как
- * раньше, а `/download/desktop/*` отвечает 404 (`DesktopReleases.disabled`). Ключи — парой:
- * `Some` только если заданы оба, одиночный ключ — ConfigError (как у OAuth-провайдеров).
- * Нет `DESKTOP_UPLOAD_TOKEN` (или он пуст) — `PUT` отвечает 404, раздача работает.
+ * API и отдаёт файлы, и принимает выкладку из GitHub Actions — ключу нужны чтение и запись
+ * `cg-desktop/*`. Отдельно от `appConfig`: переменные необязательные — без ключей API стартует,
+ * а `/download/desktop/*` отвечает 404. Нет `DESKTOP_UPLOAD_TOKEN` — 404 только на `PUT`.
  */
 export const desktopConfig = Config.all({
   endpoint: Config.String("DESKTOP_S3_ENDPOINT").pipe(
@@ -250,7 +237,6 @@ export const desktopConfig = Config.all({
 
 export type AppConfigValues = Config.Success<typeof appConfig>;
 
-/** Сервис с прочитанной конфигурацией. */
 export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()(
   "@cg/api/AppConfig",
 ) {

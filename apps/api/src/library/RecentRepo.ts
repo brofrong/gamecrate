@@ -9,10 +9,8 @@ import { coverUrl } from "./LibraryService";
 import { shownToPlayers } from "./OwnGamesRepo";
 
 /**
- * Сколько последних (не-failed) сессий пользователя просматриваем, сворачивая
- * до уникальных игр. Больше, чем разумное число повторных запусков одной игры
- * подряд, прежде чем встретится следующая — для `limit` (обычно 3) этого
- * достаточно.
+ * Сколько последних не-failed сессий сворачиваем до уникальных игр: с запасом
+ * на повторные запуски одной игры подряд при `limit` около 3.
  */
 const sessionWindow = 50;
 
@@ -20,9 +18,8 @@ const minutesBetween = (start: Date, end: Date) =>
   Math.floor((end.getTime() - start.getTime()) / 60_000);
 
 /**
- * Длительность сессии: сумма закрытых (`open = false`) отрезков в минутах
- * (округление вниз общей суммы), а если их нет — от начала сессии до её
- * конца или, если она ещё идёт, до `now`.
+ * Минуты: вниз округляется общая сумма закрытых отрезков, не каждый отрезок.
+ * Без закрытых отрезков — от начала сессии до её конца или до `now`.
  */
 export const sessionDurationMinutes = (
   session: { readonly createdAt: Date; readonly endedAt: Date | null },
@@ -42,13 +39,6 @@ export const sessionDurationMinutes = (
   return Math.floor(totalMillis / 60_000);
 };
 
-/**
- * Последние `limit` игр пользователя: для каждого `appId` — самая свежая по
- * `created_at` сессия в состоянии, отличном от `failed`; порядок — по
- * `created_at` этой сессии, новые первыми. `lastPlayedAt` = `ended_at ??
- * created_at`. Игра без такой сессии не попадает в список, скрытая своя
- * игра — тоже (`shownToPlayers`).
- */
 export const recentGames = (
   userId: string,
   limit = 3,
@@ -75,8 +65,7 @@ export const recentGames = (
       .orderBy(desc(sessions.createdAt))
       .limit(sessionWindow);
 
-    // Сессии уже отсортированы по created_at (новые первыми) — первое
-    // попадание appId в этом порядке и есть его самая свежая сессия.
+    // Сессии отсортированы новые первыми: первое попадание appId — его самая свежая сессия.
     const latest: Array<(typeof recentSessions)[number]> = [];
     const seenAppIds = new Set<number>();
     for (const session of recentSessions) {
@@ -129,9 +118,7 @@ export const recentGames = (
     return latest.map((session) => ({
       appId: session.appId,
       name: nameByAppId.get(session.appId) ?? "",
-      // Обложка EGS — из каталога Epic (не Steam CDN, гарантированный 404 для
-      // appId EGS: `coverUrl` в `LibraryService` рассчитан на Steam/свои
-      // игры, см. I2 code review); нет обложки в каталоге — пустая строка.
+      // `coverUrl` ведёт на Steam CDN — для appId EGS там гарантированный 404.
       coverUrl: isEgsAppId(session.appId)
         ? egsCovers.get(session.appId) ?? ""
         : coverUrl(session.appId),

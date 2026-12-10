@@ -1,4 +1,3 @@
-// Прокси стрима: кто открывает стрим сессии и с каким токеном идти к Selkies.
 import { Db, sessionGuests, sessions } from "@cg/db";
 import { isSessionId } from "@cg/rpc";
 import { and, eq } from "drizzle-orm";
@@ -7,28 +6,17 @@ import { isActive } from "../session/SessionRepo";
 import type { GuestCookie } from "./guestCookie";
 import { guestByCookie } from "./ShareGuest";
 
-/** Доступ к стриму сессии: адрес Selkies из БД и токен человека для Selkies. */
 export type StreamAccess = {
   readonly streamUrl: string;
-  /** `Authorization: Bearer` и `client_token` HELLO; `null` — незащищённая сессия, как раньше. */
+  /** `Authorization: Bearer` и `client_token` HELLO; `null` — незащищённая сессия. */
   readonly bearer: string | null;
-  /**
-   * Гость: его место геймпада в базе (`slot`, 2–4 или `null` — без места);
-   * прокси пускает в HELLO только это место, иначе `client_slot: -1`.
-   * Владелец — `null` (его HELLO не трогается).
-   */
+  /** `null` — владелец (HELLO не трогается); `slot` гостя — 2–4 или `null` без места. */
   readonly guest: { readonly slot: number | null } | null;
 };
 
 /**
- * Кто открывает стрим сессии `sessionId` (спека «Ссылка на сессию» §5).
- * Сначала владелец активной сессии с готовым стримом (`userId` — Better
- * Auth): его `stream_token`, если стрим защищён, иначе `bearer: null` (как
- * до «Поделиться»). Иначе гость этой сессии по cookie `cg_guest` (секрет
- * совпал — `guestByCookie`), не выгнан, ссылка не отозвана (`share_code` не
- * `null`), стрим защищён — его собственный `stream_token`. Вошедший на сайт
- * не владелец с cookie гостя пускается как этот гость. Иначе `null` (403).
- * Ничего не пишет (ни `client_seen_at`, ни `last_seen_at` гостя).
+ * Гость пускается только в защищённую сессию с неотозванной ссылкой; вошедший на сайт
+ * не владелец с cookie гостя — как этот гость. `null` — 403. Ничего не пишет.
  */
 export const streamAccessOf = (
   userId: string | null,

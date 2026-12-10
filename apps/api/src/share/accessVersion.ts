@@ -1,10 +1,9 @@
-// Общая для сторон владельца и гостя правка доступа: любое изменение
-// состава или прав гостей бьёт версию доступа сессии.
+// Любое изменение состава или прав гостей обязано поднять версию доступа сессии:
+// по ней оркестратор синхронизирует доступ к стриму (`syncAccess`).
 import { Db, sessions } from "@cg/db";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
-/** `sessions.access_version = access_version + 1` — общее выражение правок доступа. */
 export const bumpAccessVersion = (sessionId: string) =>
   Effect.gen(function* () {
     const db = yield* Db;

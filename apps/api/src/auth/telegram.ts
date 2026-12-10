@@ -1,16 +1,13 @@
-// OIDC-вход через Telegram (generic OAuth): discovery `oauth.telegram.org`,
-// Authorization Code + PKCE. Userinfo-эндпоинта у Telegram нет, профиль берём
-// из ID-токена; его подпись и nonce проверяет сама библиотека по JWKS из
-// discovery до вызова `getUserInfo` (`requireIdTokenVerification`). Почты
-// Telegram не отдаёт — выдаём синтетическую, поэтому автосклейки по почте нет,
-// только ручная привязка в профиле.
+// Userinfo-эндпоинта у Telegram нет — профиль берём из ID-токена; подпись и
+// nonce библиотека проверяет по JWKS до `getUserInfo` (`requireIdTokenVerification`).
+// Почты Telegram не отдаёт — выдаём синтетическую, поэтому автосклейки по
+// почте нет, только ручная привязка в профиле.
 import type { GenericOAuthConfig } from "better-auth/plugins/generic-oauth";
 import { Schema } from "effect";
 
 /** Домен синтетической почты Telegram-пользователей: `tg_<id>@telegram.invalid`. */
 export const TELEGRAM_EMAIL_DOMAIN = "telegram.invalid";
 
-/** Интересующие нас claims ID-токена Telegram (scope `openid profile`). */
 export const TelegramClaims = Schema.Struct({
   sub: Schema.String,
   name: Schema.optional(Schema.String),
@@ -52,7 +49,6 @@ const decodeJwtPayload = (token: string): unknown => {
   }
 };
 
-/** generic-oauth конфиг провайдера «telegram». */
 export const telegramProvider = (
   clientId: string,
   clientSecret: string,
