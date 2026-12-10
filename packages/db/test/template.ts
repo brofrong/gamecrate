@@ -22,6 +22,17 @@ const TEMPLATE_PREFIX = "cg_template_";
  */
 const BUILD_LOCK_KEY = 7_316_401_529;
 
+/** Сколько ждать чужую сборку: миграции идут секунды, дольше — сборщик завис. */
+const BUILD_LOCK_WAIT_MS = 120_000;
+const BUILD_LOCK_POLL_MS = 250;
+
+/**
+ * Шаблоны других миграций живут столько: соседние ветки с другим набором
+ * миграций гоняют тесты на том же сервере, и удаление свежих чужих шаблонов
+ * заставило бы их пересобирать шаблоны по кругу.
+ */
+const TEMPLATE_KEEP_MS = 3 * 24 * 60 * 60 * 1000;
+
 /** URL той же базы-сервера, но с другим именем базы. */
 export const withDatabase = (
   serverUrl: Redacted.Redacted<string>,
@@ -43,10 +54,18 @@ const listFiles = (dir: string, prefix = ""): ReadonlyArray<string> =>
 
 let cachedName: string | undefined;
 
-/** Имя шаблона для текущего содержимого каталога миграций (считается один раз на процесс). */
+/**
+ * Имя шаблона для текущего содержимого каталога миграций (считается один раз
+ * на процесс). В хеш входит и версия drizzle-orm: от неё зависит формат
+ * журнала миграций в базе.
+ */
 const templateName = (): string => {
   if (cachedName === undefined) {
     const hash = createHash("sha256");
+    const manifest: { dependencies?: Record<string, string> } = JSON.parse(
+      readFileSync(join(migrationsFolder, "../package.json"), "utf8"),
+    );
+    hash.update(manifest.dependencies?.["drizzle-orm"] ?? "").update("\0");
     for (const file of listFiles(migrationsFolder)) {
       hash.update(file).update("\0");
       hash.update(readFileSync(join(migrationsFolder, file))).update("\0");
@@ -65,6 +84,34 @@ const databaseExists = (admin: Admin, name: string) =>
       [name],
     )
     .pipe(Effect.map((rows) => rows.length > 0));
+
+const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
+const tryBuildLock = (admin: Admin) =>
+  admin
+    .unsafe<{ readonly locked: boolean }>(
+      "SELECT pg_try_advisory_lock($1) AS locked",
+      [BUILD_LOCK_KEY],
+    )
+    .pipe(Effect.map((rows) => rows[0]?.locked === true));
+
+/** Ждёт лок опросом, а не `pg_advisory_lock`: зависший сборщик даёт понятную ошибку, а не таймаут теста. */
+const acquireBuildLock = (
+  admin: Admin,
+  leftMs = BUILD_LOCK_WAIT_MS,
+): Effect.Effect<void, SqlError> =>
+  Effect.gen(function* () {
+    if (yield* tryBuildLock(admin)) return;
+    if (leftMs <= 0) {
+      return yield* Effect.die(
+        new Error(
+          `шаблон тестовой базы: лок сборки занят дольше ${BUILD_LOCK_WAIT_MS / 1000} с`,
+        ),
+      );
+    }
+    yield* Effect.sleep(BUILD_LOCK_POLL_MS);
+    return yield* acquireBuildLock(admin, leftMs - BUILD_LOCK_POLL_MS);
+  });
 
 /** Прогоняет миграции в базу `database`; пул закрывается до выхода. */
 const migrateDatabase = (
@@ -88,7 +135,8 @@ const migrateDatabase = (
  * Собирает шаблон под advisory lock. Готовность — само имя шаблона: миграции
  * идут в базу `<шаблон>_build`, и только после них она переименовывается.
  * Упавшая посреди миграций сборка оставляет лишь `_build`, которую удалит
- * следующий сборщик.
+ * следующий сборщик. Время сборки хранится в комментарии к базе: по нему
+ * удаляются шаблоны старых миграций.
  */
 const buildTemplate = (
   admin: Admin,
@@ -98,29 +146,37 @@ const buildTemplate = (
   Effect.scoped(
     Effect.gen(function* () {
       // Сессионный лок на единственном соединении admin: снимется и при падении процесса.
-      yield* Effect.acquireRelease(
-        admin.unsafe("SELECT pg_advisory_lock($1)", [BUILD_LOCK_KEY]),
-        () =>
-          admin
-            .unsafe("SELECT pg_advisory_unlock($1)", [BUILD_LOCK_KEY])
-            .pipe(Effect.orDie),
+      yield* Effect.acquireRelease(acquireBuildLock(admin), () =>
+        admin
+          .unsafe("SELECT pg_advisory_unlock($1)", [BUILD_LOCK_KEY])
+          .pipe(Effect.orDie),
       );
       if (yield* databaseExists(admin, name)) return;
 
-      const stale = yield* admin.unsafe<{ readonly datname: string }>(
-        "SELECT datname FROM pg_database WHERE starts_with(datname, $1) AND datname <> $2",
+      const others = yield* admin.unsafe<{
+        readonly datname: string;
+        readonly builtAt: string | null;
+      }>(
+        `SELECT datname, shobj_description(oid, 'pg_database') AS "builtAt"
+         FROM pg_database WHERE starts_with(datname, $1) AND datname <> $2`,
         [TEMPLATE_PREFIX, name],
       );
-      for (const { datname } of stale) {
-        // Имена из pg_database с нашим префиксом состоят из [a-z0-9_].
+      const keepSince = Date.now() - TEMPLATE_KEEP_MS;
+      for (const { datname, builtAt } of others) {
+        // Под локом любая `_build` — остаток упавшей сборки. Шаблон без
+        // отметки времени сборки считается старым.
+        const fresh =
+          !datname.endsWith("_build") && Number(builtAt) > keepSince;
+        if (fresh) continue;
         yield* admin.unsafe(
-          `DROP DATABASE IF EXISTS "${datname}" WITH (FORCE)`,
+          `DROP DATABASE IF EXISTS ${quoted(datname)} WITH (FORCE)`,
         );
       }
 
       const build = `${name}_build`;
       yield* admin.unsafe(`CREATE DATABASE "${build}"`);
       yield* migrateDatabase(serverUrl, build);
+      yield* admin.unsafe(`COMMENT ON DATABASE "${build}" IS '${Date.now()}'`);
       // Без подключений к шаблону его не трогает и autovacuum, а копирование
       // не упадёт с «source database is being accessed by other users».
       yield* admin.unsafe(
