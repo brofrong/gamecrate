@@ -1,13 +1,6 @@
-// Хвосты файлов журналов Steam и вывода контейнера — в LogSink, с
-// дочитыванием до конца перед удалением контейнера (Task 6, спека
-// 2026-12-07 «Логи в админке» §«Хвосты файлов Steam и вывода контейнеров»).
-// Файлы Steam (`content_log`, `connection_log`, `cloud_log`) опрашиваются
-// раз в `TAIL_POLL` — Steam не умеет сигнализировать о новых строках сам;
-// вывод контейнера — `DockerClient.logLines` (follow). Это журналирование
-// по природе best-effort: без сервиса `LogSink` (агент без центральных
-// логов) `startTails` ничего не делает, а любая ошибка внутри поглощается
-// (один `Effect.logWarning`, не падение) — установку или сессию уронить
-// хвост не может.
+// Хвосты дочитываются до конца перед удалением контейнера. Журналирование —
+// best-effort: без `LogSink` ничего не делает, а ошибка внутри — только
+// предупреждение, уронить установку или сессию хвост не может.
 import { open as openAsync, stat as statAsync } from "node:fs/promises";
 import { join } from "node:path";
 import type { LogLine } from "@cg/rpc";
@@ -29,43 +22,34 @@ import {
 import type { Overlays } from "../Overlay";
 import { LogSink } from "./LogSink";
 
-/** Файлы журнала Steam по роли: у установки нет `cloud_log` (нет синхронизации облака). */
+/** У установки нет `cloud_log`: облако не синхронизируется. */
 export const STEAM_LOG_FILES = {
   install: ["content_log", "connection_log"],
   session: ["content_log", "connection_log", "cloud_log"],
 } as const;
 
-/** Опрос файлов — раз в секунду: Steam не даёт знать о новых строках сам. */
+/** Опрос: Steam не даёт знать о новых строках сам. */
 export const TAIL_POLL: Duration.Input = "1 second";
 
-/**
- * `handle.finish` — не дольше этого: зависший `docker logs` или чтение файла
- * не должны держать удаление контейнера/сессии дольше разумного.
- */
+/** Зависший `docker logs` или чтение файла не должны держать удаление контейнера. */
 export const TAIL_FINISH_TIMEOUT: Duration.Input = Duration.seconds(10);
 
 /**
- * Пауза перед новым follow вывода контейнера после обрыва потока (прод
- * 2026-12-08: «The operation timed out.» после ~5 мин тишины в stdout — без
- * переподключения весь дальнейший вывод контейнера терялся).
+ * Пауза перед новым follow после обрыва: поток рвётся «The operation timed out.»
+ * после ~5 мин тишины в stdout, без переподключения дальнейший вывод теряется.
  */
 export const TAIL_RECONNECT: Duration.Input = "5 seconds";
 
 export interface FileTailState {
   readonly offset: number;
   readonly partial: string;
-  /** Неполный хвост многобайтового UTF-8 символа на границе чтения — ждёт следующего чтения, не декодируется как есть. Нет хвоста — не задано. */
+  /** Неполный многобайтовый символ UTF-8 на границе чтения: ждёт следующего чтения. */
   readonly pendingBytes?: Uint8Array;
 }
 
 const noTail: FileTailState = { offset: 0, partial: "" };
 
-/**
- * `FileTailState` с `pendingBytes` — только когда он есть: при
- * `exactOptionalPropertyTypes` само присутствие ключа со значением
- * `undefined` не соответствует необязательному полю (его нужно не задавать
- * вовсе, а не задавать `undefined`).
- */
+/** При `exactOptionalPropertyTypes` ключ со значением `undefined` не годится для необязательного поля. */
 const tailState = (
   offset: number,
   partial: string,
@@ -76,17 +60,14 @@ const tailState = (
     : { offset, partial, pendingBytes };
 
 /**
- * Сколько байт в конце `buf` — неполный хвост многобайтового UTF-8 символа
- * (0, если конец валиден: ASCII-байт или завершённая многобайтовая
- * последовательность). Решает Issue #3: `toString("utf8")` на обрезанном
- * хвосте превращает его в U+FFFD, а `offset` при этом утекает за эти байты —
- * символ теряется навсегда, даже когда файл дописывает его следующим опросом.
+ * `toString("utf8")` превращает обрезанный символ в U+FFFD, а `offset` уходит
+ * за его байты: символ терялся бы навсегда, даже когда файл его допишет.
  */
 const incompleteUtf8TailLength = (buf: Uint8Array): number => {
   if (buf.length === 0) return 0;
   let i = buf.length - 1;
   let continuations = 0;
-  // Байты-продолжения — 0b10xxxxxx; у UTF-8 их максимум 3 (4-байтовый символ).
+  // Байты-продолжения — 0b10xxxxxx, у UTF-8 их не больше 3.
   while (i >= 0 && continuations < 3 && (buf[i]! & 0xc0) === 0x80) {
     i--;
     continuations++;
@@ -115,18 +96,13 @@ const statSafe = (
     () => undefined,
   );
 
-/** Размер файла, нет файла — 0. */
 const sizeOf = (path: string): Effect.Effect<number> =>
   Effect.promise(async () => (await statSafe(path))?.size ?? 0);
 
 /**
- * Новые строки файла `path` с `state.offset`. Нет файла — пусто, состояние
- * не меняется. Файл стал короче `offset` (Steam начал журнал заново) —
- * читать с начала, старый `partial` отбрасывается (относился к прежнему
- * файлу). Неполная последняя строка ждёт в `state.partial` до следующего
- * вызова. Файл есть, но прочитать не удалось (гонка с удалением и т. п.) —
- * пусто, состояние без изменений (считается, что строк не было — следующий
- * опрос попробует снова c тем же `offset`).
+ * Файл короче `offset` — Steam начал журнал заново: читаем с начала, старый
+ * `partial` отбрасываем. Сбой чтения (гонка с удалением) — состояние без
+ * изменений, следующий опрос попробует снова.
  */
 export const readNew = (
   path: string,
@@ -180,11 +156,7 @@ export const readNew = (
     }
   });
 
-/**
- * Начальный `offset` того же файла в lower (после copy-up upper получает
- * ровно это содержимое шаблона байт-в-байт) — так строки шаблона не
- * повторяются как «новые». Нет файла в lower — 0.
- */
+/** После copy-up файл в upper байт-в-байт равен lower: строки шаблона не повторяются как новые. */
 export const initialOffset = (lowerPath: string): Effect.Effect<number> =>
   sizeOf(lowerPath);
 
@@ -195,21 +167,20 @@ export interface TailSpec {
   readonly container: string;
   readonly overlays: Overlays;
   readonly files: ReadonlyArray<string>;
-  /** Привязка строк (спека §1: `LogLine.sessionId`/`installJobId`). */
   readonly meta: {
     readonly sessionId?: string;
     readonly installJobId?: string;
   };
-  /** Сессия подхвачена после рестарта агента — файлы с текущего размера, контейнер с `since = сейчас`. */
+  /** Сессия подхвачена после рестарта агента: читаем только новое. */
   readonly fromNow: boolean;
 }
 
 export interface TailHandle {
-  /** Остановить опрос/follow, дочитать до конца, отдать в `LogSink`. Безопасно звать дважды. */
+  /** Дочитывает до конца. Безопасно звать дважды. */
   readonly finish: Effect.Effect<void>;
 }
 
-/** Только определённые поля — `Schema.optional` не ждёт ключ со значением `undefined`. */
+/** `Schema.optional` не ждёт ключ со значением `undefined`. */
 const metaFields = (
   meta: TailSpec["meta"],
 ): Pick<LogLine, "sessionId" | "installJobId"> => ({
@@ -220,13 +191,8 @@ const metaFields = (
 });
 
 /**
- * Исход неудачной настройки хвостов (`startTails`): чистое прерывание
- * (вызывающий фибер — `lifecycle`/`download` в `Installer.ts` или
- * `SessionSupervisor.ts` — отменён, пока настройка ещё шла) — не глушить и
- * отдать `Cause` дальше: иначе отмена установки/сессии сама тихо
- * потеряется (ревью Task 6, Issue #2). Настоящие ошибки/дефекты —
- * best-effort: журналирование — не то, ради чего можно уронить установку
- * или сессию.
+ * Чистое прерывание (вызывающий отменён во время настройки) пробрасывается,
+ * иначе отмена установки или сессии тихо потеряется. Прочие сбои глушатся.
  */
 export const recoverFromSetupFailure = (
   cause: Cause.Cause<never>,
@@ -239,7 +205,6 @@ export const recoverFromSetupFailure = (
         error: String(cause),
       }).pipe(Effect.as({ finish: Effect.void }));
 
-/** Хвосты файлов Steam контейнера и его вывода в `LogSink`, пока не позвали `finish`. */
 export const startTails = (
   spec: TailSpec,
 ): Effect.Effect<TailHandle, never, Scope.Scope | DockerClient> =>
@@ -262,7 +227,7 @@ export const startTails = (
       fileStates.set(file, { offset, partial: "" });
     }
 
-    /** Время последней отданной строки контейнера — для `since`/отсечения в `finish`. */
+    /** Для `since` и отсечения уже отданных строк. */
     let lastContainerAt: string | undefined;
 
     const pushFileLine = (file: string, text: string) =>
@@ -305,8 +270,7 @@ export const startTails = (
       { discard: true },
     );
 
-    // Первый опрос — сразу при форке (без ожидания первого TAIL_POLL): тесты
-    // и подхваченные после рестарта сессии не должны ждать секунду вслепую.
+    // Первый опрос сразу: подхваченные после рестарта сессии и тесты не ждут вслепую.
     const filesFiber = yield* Effect.forkIn(
       pollFilesOnce.pipe(
         Effect.andThen(Effect.sleep(TAIL_POLL)),
@@ -322,9 +286,8 @@ export const startTails = (
     );
 
     const since = spec.fromNow ? Date.now() / 1000 : undefined;
-    // Одно соединение follow; после обрыва — с последней отданной строки:
-    // `since` у Docker — целые секунды, поэтому строки не новее последней
-    // (они уже отданы) отсекаем, как и в `finish`.
+    // `since` у Docker — целые секунды: строки не новее последней отданной
+    // отсекаем, как и в `finish`.
     const followOnce = Effect.suspend(() => {
       const after = lastContainerAt;
       const from =
@@ -407,10 +370,8 @@ export const startTails = (
             error: String(cause),
           }),
         ),
-        // `flushDropped` на каждый ключ — всегда, а не только если тело выше
-        // успело дойти до конца: таймаут/ошибка посередине иначе оставляли бы
-        // пропущенным `flushDropped` для необработанных ключей, а с ним —
-        // висящее состояние ограничителя скорости по ним (Issue #4).
+        // Всегда, даже после таймаута или ошибки: иначе по оставшимся ключам
+        // повисло бы состояние ограничителя скорости.
         Effect.ensuring(
           Effect.sync(() => {
             for (const file of spec.files) sink.flushDropped(fileKey(file));

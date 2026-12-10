@@ -1,10 +1,6 @@
-// LogSink: буфер строк лога агента перед отправкой оркестратору (`agent.logs`,
-// спека 2026-12-07 «Логи в админке» §«Доставка с агента»). Своя строка агента
-// (`push`, из `agentLogger`) не ограничена по скорости; хвост файла/контейнера
-// (`pushTailed`, Task 6) — да, иначе зависший процесс или спам в stdout
-// переполнит канал к оркестратору. Все строки маскируются (`maskSecrets` с
-// секретами конфига агента) и обрезаются (`truncateLine`) здесь, один раз,
-// независимо от источника.
+// Буфер логов перед `agent.logs`. Хвосты файлов и контейнеров ограничены по
+// скорости, иначе зависший процесс или спам в stdout переполнит канал к
+// оркестратору. Маскирование и обрезка — здесь, одно место для всех источников.
 import {
   droppedMessage,
   LogBuffer,
@@ -23,62 +19,45 @@ import {
   TAIL_RATE_PER_SOURCE,
 } from "./rateLimit";
 
-/** Буфер в памяти — не больше стольки строк и стольки байт. */
 export const LOG_BUFFER_MAX_LINES = 20_000;
 export const LOG_BUFFER_MAX_BYTES = 8 * 1024 * 1024;
 
-/** Единый ключ ограничителя общего потолка (хвосты всех источников вместе). */
+/** Общий потолок — один ключ на хвосты всех источников. */
 const SERVER_KEY = "*";
 
 export interface LogSinkShape {
-  /** Своя строка агента (из `agentLogger`): без потолка скорости. */
+  /** Строка самого агента: без потолка скорости. */
   readonly push: (line: LogLine) => void;
   /** Строка хвоста файла/контейнера: 200/с на `key`, 500/с суммарно по всем ключам. */
   readonly pushTailed: (key: string, line: LogLine) => void;
   /**
-   * Ещё одно точное значение секрета для маскирования (например, посеянный
-   * вход Steam или пароль сессии). Дедуплицирует — повторный `addSecret` с
-   * тем же значением не плодит дублей в списке (итоговое ревью, Important
-   * I3: пароль сессии добавляется и убирается на каждый `launch`/`cleanup`,
-   * а при переусыновлении (`adoptRunning`) после перезапуска агента — ещё
-   * раз тем же значением; без дедупликации список рос бы без предела на
-   * долго живущем агенте).
+   * Дедуплицирует: пароль сессии добавляется на каждый `launch` и ещё раз при
+   * `adoptRunning`, без этого список рос бы без предела на долго живущем агенте.
    */
   readonly addSecret: (value: string) => void;
   /**
-   * Убрать ранее добавленный через `addSecret` секрет — пароль сессии после
-   * её завершения больше не нужен для маскирования (строки уже маскируются
-   * при вставке, не при чтении), и держать его в списке — лишний риск и
-   * лишняя работа `maskSecrets` на каждой строке.
+   * Строки маскируются при вставке, а не при чтении, поэтому после сессии её
+   * пароль в списке — лишний риск и лишняя работа на каждой строке.
    */
   readonly removeSecret: (value: string) => void;
   readonly take: (max: number) => Array<LogLine>;
   readonly putBack: (lines: ReadonlyArray<LogLine>) => void;
   readonly pending: () => number;
   /**
-   * Немедленно вставить маркер пропуска (`droppedMessage`) по `key`, если
-   * потолок скорости что-то выбросил по нему — иначе он ждал бы следующую
-   * пропущенную строку этого ключа, которой может и не быть (хвост
-   * закончился, Task 6: контейнер/файл перестал писать). Также забывает
-   * внутреннее состояние по `key` целиком (окно ограничителя скорости,
-   * метаданные source/stream) — без этого оно росло бы неограниченно по
-   * числу уникальных ключей хвостов (ревью round 1, finding #2).
+   * Зовётся, когда хвост закончился: иначе маркер пропуска ждал бы следующей
+   * строки ключа, которой не будет. Забывает состояние ключа, иначе оно росло бы
+   * по числу уникальных хвостов.
    */
   readonly flushDropped: (key: string) => void;
-  /**
-   * Текущий список точных секретов для маскирования (тот же, что получает
-   * `maskSecrets`/`safeFields` изнутри `push`) — нужен `agentLogger`, чтобы
-   * маскировать `fields`, а не только текст сообщения; живой, то есть видит
-   * секреты, добавленные позже через `addSecret`.
-   */
+  /** Живой список (видит позже добавленные): `agentLogger` маскирует им `fields`. */
   readonly secrets: () => ReadonlyArray<string>;
 }
 
-/** Размер строки для предела буфера — как у DbLogger оркестратора, без похода в полный JSON.stringify. */
+/** Как у DbLogger оркестратора: без `JSON.stringify` всей строки. */
 const lineBytes = (line: LogLine): number =>
   line.message.length + (line.fields ? JSON.stringify(line.fields).length : 0);
 
-/** Секреты конфигурации агента — все значения `Redacted` (токен сервера, ключи S3, ключ профиля). */
+/** Все `Redacted` конфига: токен сервера, ключи S3, ключ профиля. */
 const configSecrets = (config: AgentConfigValues): ReadonlyArray<string> =>
   Object.values(config)
     .filter((value): value is Redacted.Redacted<string> =>
@@ -95,7 +74,7 @@ export class LogSink extends Context.Service<LogSink, LogSinkShape>()(
       Effect.map(AgentConfig, (config) => LogSink.make(configSecrets(config))),
     );
 
-  /** Для тестов и `layer`: `now` — часы ограничителя скорости (детерминизм тестов 200/с и 500/с). */
+  /** `now` — часы ограничителя скорости, подменяются в тестах. */
   static readonly make = (
     secrets: ReadonlyArray<string> = [],
     now: () => number = Date.now,
@@ -103,9 +82,9 @@ export class LogSink extends Context.Service<LogSink, LogSinkShape>()(
     const secretList = [...secrets];
     const sourceLimiter = new RateLimiter(TAIL_RATE_PER_SOURCE);
     const serverLimiter = new RateLimiter(TAIL_RATE_PER_SERVER);
-    /** Сколько строк выбросил общий потолок по ключу (у serverLimiter свой ключ один на всех). */
+    /** У `serverLimiter` один ключ на всех, поэтому его отказы по ключам хвостов считаются здесь. */
     const serverDropsByKey = new Map<string, number>();
-    /** `source`/`stream` последней строки ключа — маркер пропуска идёт с тем же. */
+    /** Маркер пропуска идёт с `source`/`stream` последней строки ключа. */
     const tailMeta = new Map<
       string,
       { readonly source: LogSource; readonly stream?: string }
@@ -128,13 +107,7 @@ export class LogSink extends Context.Service<LogSink, LogSinkShape>()(
       message: truncateLine(maskSecrets(line.message, secretList)),
     });
 
-    /**
-     * Только вставить маркер пропуска, если есть что вставлять — без
-     * забывания состояния по `key`. Используется `pushTailed` перед каждой
-     * прошедшей строкой (хвост ещё жив, окно скорости должно жить дальше);
-     * внешний `flushDropped` оборачивает её же, дополнительно забывая `key`
-     * (см. ниже).
-     */
+    /** Без забывания ключа: из `pushTailed` хвост ещё жив, окно скорости нужно дальше. */
     const emitDroppedMarker = (key: string): void => {
       const n =
         sourceLimiter.takeDropped(key) + (serverDropsByKey.get(key) ?? 0);
@@ -152,11 +125,7 @@ export class LogSink extends Context.Service<LogSink, LogSinkShape>()(
 
     const flushDropped = (key: string): void => {
       emitDroppedMarker(key);
-      // Забываем ключ полностью: serverLimiter — один общий ключ на всех
-      // источников, его не трогаем, а всё, что привязано именно к этому
-      // key (окно sourceLimiter, метаданные source/stream) — забываем, хвост
-      // по нему закончился (иначе `windows`/`tailMeta` росли бы вечно по
-      // числу уникальных ключей — ревью round 1, finding #2).
+      // Общий ключ `serverLimiter` не трогаем: он один на все источники.
       sourceLimiter.forget(key);
       tailMeta.delete(key);
     };
@@ -194,16 +163,9 @@ export class LogSink extends Context.Service<LogSink, LogSinkShape>()(
 }
 
 /**
- * Logger агента в буфер: уровни ниже Info — не копим (как у DbLogger
- * оркестратора — `Debug`/`Trace` в проде не нужны, а объём только растёт).
- * `sessionId`/`jobId` (→ `installJobId`) — из полей сообщения, если они там
- * есть (большинство строк агента их несёт — сессии, установки). Маскирование
- * текста и обрезка — внутри `sink.push` (одно место для всех источников);
- * `fields` маскируются здесь же, через `sink.secrets()` (ревью round 1,
- * finding #3) — без этого поля получали только общую regex-маскировку
- * (`maskSecrets` без `extra`), а не точное значение секрета. `secrets()`
- * читается на каждый вызов — подхватывает секреты, добавленные позже через
- * `addSecret`.
+ * Ниже Info не копим, как DbLogger оркестратора. `fields` маскируются здесь
+ * точными секретами `sink.secrets()` (иначе только общей regex-маскировкой);
+ * список читается на каждый вызов, чтобы видеть позже добавленные.
  */
 export const agentLogger = (sink: LogSinkShape): Logger.Logger<unknown, void> =>
   Logger.make((options) => {
@@ -226,11 +188,7 @@ export const agentLogger = (sink: LogSinkShape): Logger.Logger<unknown, void> =>
     });
   });
 
-/**
- * Логгер агента поверх консольного (спека: «логи всех слоёв» — ставится в
- * `main.ts` до построения прочих слоёв, чтобы и их фоновые fiber попадали в
- * буфер).
- */
+/** Ставится в `main.ts` до прочих слоёв, чтобы в буфер попадали и их фоновые fiber. */
 export const loggerLayer: Layer.Layer<never, never, LogSink> = Logger.layer(
   [Effect.map(LogSink, agentLogger)],
   { mergeWithExisting: true },
