@@ -1,6 +1,4 @@
-// Сборка четырёх файлов, которыми клиент Steam внутри контейнера узнаёт о
-// готовом входе (спека §4, проверено пробой на brofrong 2026-10-23). Чистые
-// функции: чтение/запись контейнера — дело вызывающего (Task 3).
+// Четыре файла, по которым клиент Steam в контейнере узнаёт о готовом входе.
 import { createCipheriv, createDecipheriv, createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 import { formatVdf, parseVdf, setPath, type VdfNode } from "./vdf";
@@ -14,25 +12,22 @@ export const LOGIN_FILES = {
 } as const;
 
 /**
- * Ключ записи `ConnectCache`: CRC-32 (IEEE) от `accountName`, hex строчными,
- * **без** дополнения нулями слева, плюс `"1"`. Вариант с ведущим нулём клиент
- * Steam проигнорировал (проба) — поэтому паддинг не добавляется никогда.
+ * CRC-32 (IEEE) от `accountName` строчным hex **без** ведущих нулей, плюс `"1"`:
+ * ключ с ведущим нулём клиент Steam игнорирует.
  */
 export const connectCacheKey = (accountName: string): string =>
   `${crc32(accountName).toString(16)}1`;
 
-/** `K = SHA-256(accountName)` — ключ AES-256 для обеих стадий шифрования. */
+/** `K = SHA-256(accountName)` — ключ AES-256 для обеих стадий. */
 const deriveKey = (accountName: string) =>
   createHash("sha256").update(accountName, "utf8").digest();
 
 const IV_LENGTH = 16;
 
 /**
- * `hex(accountName, token)` по формату §4: `AES-256-ECB(K)(IV) ‖
- * AES-256-CBC(K, IV, PKCS7(token))`. ECB здесь шифрует сам IV одним блоком
- * (без паддинга — он уже 16 байт), чтобы клиент мог восстановить IV для CBC
- * без отдельного канала; `iv` — обычно случайный, но параметр фиксируется в
- * тестах.
+ * Формат клиента Steam: `hex(AES-256-ECB(K)(IV) ‖ AES-256-CBC(K, IV, PKCS7(token)))`.
+ * ECB без паддинга шифрует сам IV (ровно блок), чтобы клиент восстановил его без
+ * отдельного канала.
  */
 export const encryptConnectCache = (
   accountName: string,
@@ -51,7 +46,7 @@ export const encryptConnectCache = (
   return Buffer.concat([encryptedIv, body]).toString("hex");
 };
 
-/** Обратное преобразование `encryptConnectCache` — только для тестов/проверки. */
+/** Только для тестов и проверки. */
 export const decryptConnectCache = (
   accountName: string,
   hex: string,
@@ -74,11 +69,9 @@ export const decryptConnectCache = (
   return token.toString("utf8");
 };
 
-/** Разобрать файл или начать с пустого дерева — нечитаемый не бросает исключение. */
 const parseOrEmpty = (text: string | undefined): ReadonlyArray<VdfNode> =>
   (text !== undefined ? parseVdf(text) : undefined) ?? [];
 
-/** `setPath` для нескольких полей одного блока за один проход. */
 const setFields = (
   nodes: ReadonlyArray<VdfNode>,
   fields: Record<string, string>,
@@ -97,7 +90,6 @@ interface Seed {
 const findChild = (nodes: ReadonlyArray<VdfNode>, key: string) =>
   nodes.find((node) => node.key.toLowerCase() === key.toLowerCase());
 
-/** `local.vdf`: запись ConnectCache этого аккаунта; остальное — как было. */
 const applyLocalVdf = (text: string | undefined, seed: Seed): string =>
   formatVdf(
     setPath(
@@ -114,10 +106,6 @@ const applyLocalVdf = (text: string | undefined, seed: Seed): string =>
     ),
   );
 
-/**
- * `loginusers.vdf`: блок `users/<steamId>` — автологин этого аккаунта;
- * у остальных пользователей `MostRecent`/`AutoLogin` сбрасываются в `"0"`.
- */
 const applyLoginUsers = (
   text: string | undefined,
   seed: Seed,
@@ -178,7 +166,6 @@ const applyLoginUsers = (
   return formatVdf(updated);
 };
 
-/** `config.vdf`: `SteamID` аккаунта; остальное — как было. */
 const applyConfig = (text: string | undefined, seed: Seed): string =>
   formatVdf(
     setPath(
@@ -196,7 +183,6 @@ const applyConfig = (text: string | undefined, seed: Seed): string =>
     ),
   );
 
-/** `registry.vdf`: автологин этого аккаунта. */
 const applyRegistry = (text: string | undefined, seed: Seed): string => {
   const base = parseOrEmpty(text);
   const withUser = setPath(
@@ -214,10 +200,8 @@ const applyRegistry = (text: string | undefined, seed: Seed): string => {
 };
 
 /**
- * Собирает все четыре файла входа (спека §4) из текущего содержимого (может
- * отсутствовать — пустой дом, или не парситься — повреждён, в обоих случаях
- * файл создаётся с нуля без исключения) и посеянного входа. Нечитаемый
- * `config.vdf` вызывающий (`seedSteamLogin`) не записывает — оставляет как был.
+ * Отсутствующий или нечитаемый файл собирается с нуля. Нечитаемый `config.vdf`
+ * вызывающий (`seedSteamLogin`) не записывает: оставляет как был.
  */
 export const applyLoginSeed = (
   current: Partial<Record<keyof typeof LOGIN_FILES, string>>,
@@ -232,7 +216,6 @@ export const applyLoginSeed = (
 
 type LoginFile = keyof typeof LOGIN_FILES;
 
-/** `local.vdf`: пустой `ConnectCache` (стирание входа, спека §4); остальное — как было. */
 const clearLocalVdf = (nodes: ReadonlyArray<VdfNode>): ReadonlyArray<VdfNode> =>
   setPath(
     nodes,
@@ -240,11 +223,10 @@ const clearLocalVdf = (nodes: ReadonlyArray<VdfNode>): ReadonlyArray<VdfNode> =>
     [],
   );
 
-/** `loginusers.vdf`: пустой блок `users` — все записи автологина убраны. */
 const clearLoginUsers = (nodes: ReadonlyArray<VdfNode>): ReadonlyArray<VdfNode> =>
   setPath(nodes, ["users"], []);
 
-/** `config.vdf`: пустой блок `Accounts`; остальное (в т.ч. `CompatToolMapping`) — как было. */
+/** `CompatToolMapping` и прочие настройки в `config.vdf` сохраняются. */
 const clearConfig = (nodes: ReadonlyArray<VdfNode>): ReadonlyArray<VdfNode> =>
   setPath(
     nodes,
@@ -252,7 +234,6 @@ const clearConfig = (nodes: ReadonlyArray<VdfNode>): ReadonlyArray<VdfNode> =>
     [],
   );
 
-/** `registry.vdf`: автологин выключен — `AutoLoginUser` пуст, `RememberPassword` сброшен. */
 const clearRegistry = (nodes: ReadonlyArray<VdfNode>): ReadonlyArray<VdfNode> => {
   const withoutUser = setPath(
     nodes,
@@ -277,18 +258,11 @@ const CLEARERS: Record<
 };
 
 /**
- * Стирает вход §4 из каждого файла, который есть (нет файла — он просто
- * отсутствует в результате, вызывающий решает, что с этим делать). Разобрался —
- * чистится как обычно, остальное содержимое — как было. Не разобрался:
- * `localVdf`/`loginUsers`/`registry` всё равно пересобираются с нуля (пустое
- * дерево → `CLEARERS`) — наш парсер строже клиента Steam (не понимает
- * неэкранированные токены и условия вида `[$WIN32]`), и файл, который мы не
- * смогли прочитать, может всё равно содержать токен в `ConnectCache`;
- * `config.vdf` при этом не трогаем — в нём только карта аккаунт→SteamID (без
- * токена) и прочие настройки клиента, которые нельзя восстановить с нуля не
- * читая. Чистая функция: чтение/запись контейнера (и предупреждение в лог про
- * нечитаемый файл) — дело вызывающего (`clearSteamLogin`, через общее чтение
- * `readLoginFiles`).
+ * Неразобранные `localVdf`/`loginUsers`/`registry` пересобираются с нуля: наш
+ * парсер строже клиента Steam (неэкранированные токены, условия `[$WIN32]`), а
+ * в непрочитанном файле может остаться токен в `ConnectCache`. Неразобранный
+ * `config.vdf` не трогаем: токена в нём нет, а прочие настройки клиента с нуля
+ * не восстановить.
  */
 export const clearLogin = (
   current: Partial<Record<LoginFile, string>>,
@@ -299,8 +273,6 @@ export const clearLogin = (
     if (text === undefined) continue;
     const nodes = parseVdf(text);
     if (nodes === undefined) {
-      // config.vdf не содержит токена; не разобрав его, безопаснее оставить
-      // как был, чем потерять прочие настройки клиента, которых мы не видим.
       if (key === "config") continue;
       result[key] = formatVdf(CLEARERS[key]([]));
       continue;
