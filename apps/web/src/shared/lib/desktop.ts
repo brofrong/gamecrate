@@ -1,7 +1,6 @@
-// Мост сайта к десктоп-приложению (Tauri). «Мы в приложении» определяем по наличию моста
-// `window.__TAURI_INTERNALS__`, не по User-Agent. Команды зовём напрямую через `invoke`, без
-// пакета `@tauri-apps/api`: сайт не тянет зависимость Tauri. В браузере всё — no-op, ошибки
-// моста проглатываются (приложение не должно ломать страницу игры).
+// «Мы в приложении» — по наличию `window.__TAURI_INTERNALS__`, не по User-Agent. `invoke`
+// напрямую, без `@tauri-apps/api`: сайт не тянет зависимость Tauri. Ошибки моста
+// проглатываются — приложение не должно ломать страницу игры.
 
 type TauriInternals = {
   readonly invoke: (cmd: string, args?: Record<string, unknown>) => unknown;
@@ -13,7 +12,6 @@ declare global {
   }
 }
 
-/** Состояние для трея приложения. */
 export type DesktopStatus =
   | { kind: "idle" }
   | {
@@ -33,10 +31,9 @@ export type DesktopInfo = {
 const bridge = (): TauriInternals | undefined =>
   typeof window === "undefined" ? undefined : window.__TAURI_INTERNALS__;
 
-/** Открыт ли сайт внутри десктоп-приложения. */
 export const isDesktop = (): boolean => bridge() !== undefined;
 
-/** Домашняя страница: в приложении лендинга нет, сразу библиотека. */
+/** В приложении лендинга нет, сразу библиотека. */
 export const homePath = (): "/" | "/app" => (isDesktop() ? "/app" : "/");
 
 /** Вызов команды: вне приложения — `undefined`, ошибки (в т.ч. синхронные) — тоже. */
@@ -75,9 +72,9 @@ export const desktopExitGameFullscreen = async (): Promise<void> => {
 };
 
 /**
- * DOM-событие приложения о входе в игровой полный экран и выходе из него (в т.ч. средствами
- * ОС: зелёная кнопка, Ctrl+Cmd+F): `detail` — `true`/`false`. Его шлёт Rust
- * (`fullscreen::event_script`) через `eval` — не событие Tauri, чтобы не расширять права сайта.
+ * Приходит и при полном экране средствами ОС (зелёная кнопка, Ctrl+Cmd+F); `detail` — boolean.
+ * Шлёт Rust (`fullscreen::event_script`) через `eval`, а не событием Tauri, чтобы не расширять
+ * права сайта.
  */
 export const GAME_FULLSCREEN_EVENT = "gamecrate:game-fullscreen";
 
@@ -93,10 +90,8 @@ export const onDesktopGameFullscreen = (
   return () => window.removeEventListener(GAME_FULLSCREEN_EVENT, onEvent);
 };
 
-/**
- * Открыть адрес в системном браузере: `true` — приложение открыло, `false` — вне приложения или
- * отказ (например, не https). Не бросает, как и остальные обёртки.
- */
+/** `false` — вне приложения или отказ (например, не https). Не бросает. */
+
 export const desktopOpenExternal = async (url: string): Promise<boolean> => {
   const b = bridge();
   if (b === undefined) return false;

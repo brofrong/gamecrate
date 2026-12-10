@@ -1,6 +1,3 @@
-// Форматирование времени и дат для главной `/app`: длительность сессии,
-// суммарное время в игре, относительная дата последней игры и подпись/сдвиг месяца.
-// Чистая логика, без React и без обращений к сети.
 
 const MONTHS_SHORT = [
   "янв",
@@ -66,14 +63,13 @@ export function formatHoursInGame(min: number): string {
   return hours > 0 ? `${hours} ч в игре` : `${min} мин в игре`;
 }
 
-/** «41 ч», «38 мин», пусто при нуле — компактное значение на плитке игры (спека 2026-10-27 §3.3). */
+/** «41 ч», «38 мин», пусто при нуле — для плитки игры. */
 export function formatHoursShort(min: number): string {
   if (min <= 0) return "";
   const hours = Math.floor(min / 60);
   return hours > 0 ? `${hours} ч` : `${min} мин`;
 }
 
-/** Полночь местного дня — для сравнения календарных дат без учёта времени суток. */
 function startOfLocalDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
@@ -105,7 +101,6 @@ export function formatMonth(month: string): string {
   return `${MONTHS_FULL[index]} ${year}`;
 }
 
-/** Сдвигает `"YYYY-MM"` на `delta` месяцев, перенося год на границе января/декабря. */
 export function monthShift(month: string, delta: -1 | 1): string {
   const [yearStr, monthStr] = month.split("-");
   let year = Number(yearStr);
@@ -120,7 +115,8 @@ export function monthShift(month: string, delta: -1 | 1): string {
   return `${year}-${String(m).padStart(2, "0")}`;
 }
 
-/** Текущий месяц по местному времени в формате `"YYYY-MM"`. */
+/** По местному времени. */
+
 export function currentMonth(now: Date): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }

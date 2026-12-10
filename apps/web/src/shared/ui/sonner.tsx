@@ -3,10 +3,8 @@ import { createPortal } from "react-dom";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
 /**
- * Куда рендерить тосты: элемент в полном экране страницы (полный экран
- * показывает только его поддерево — тост в `body` не виден, например
- * «Вася подключился» над `<main>` плеера) или `body`. iframe в полном экране
- * своих детей не показывает — тогда `body`. Обновляется по `fullscreenchange`.
+ * Полный экран показывает только поддерево своего элемента — тост в `body` не виден. iframe в
+ * полном экране своих детей не показывает — тогда `body`.
  */
 export function useToastContainer(): HTMLElement | null {
   const [container, setContainer] = useState<HTMLElement | null>(null);
@@ -27,11 +25,10 @@ export function useToastContainer(): HTMLElement | null {
 }
 
 /**
- * Тосты (shadcn/ui sonner); тема всегда тёмная — светлой темы у приложения нет.
- * Порталом в `useToastContainer`: один `Toaster` на страницу, видимый и в
- * полном экране. При смене контейнера `Toaster` монтируется заново: тосты,
- * открытые в этот момент, пропадают (sonner держит их в состоянии `Toaster`).
+ * Тема всегда тёмная — светлой у приложения нет. При смене контейнера `Toaster` монтируется
+ * заново, и открытые тосты пропадают: sonner держит их в своём состоянии.
  */
+
 const Toaster = (props: ToasterProps) => {
   const container = useToastContainer();
   if (container === null) return null;
