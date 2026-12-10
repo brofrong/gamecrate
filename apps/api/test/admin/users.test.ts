@@ -387,7 +387,6 @@ describe("admin.users.setBlocked", () => {
 
 describe("admin.users.resetSteamLogin", () => {
   it("marks the user", async () => {
-    const now = new Date();
     const result = await run(
       Effect.gen(function* () {
         const db = yield* Db;

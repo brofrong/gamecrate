@@ -1160,7 +1160,6 @@ describe("CloudScaler.tick", () => {
   it("ACTIVE step fails: associateFloatingIp error leaves row creating until timeout", () =>
     runCloud((hub, sel) =>
       Effect.gen(function* () {
-        const db = yield* Db;
         yield* setup({ activeTimeoutMinutes: 3 });
         yield* seedUsers("u1");
         yield* requestServer("sel-timeout-test");
@@ -1249,7 +1248,6 @@ describe("CloudScaler.tick", () => {
   it("slow server becomes ACTIVE after timeout but step succeeds → booting not failed", () =>
     runCloud((hub, sel) =>
       Effect.gen(function* () {
-        const db = yield* Db;
         yield* setup({ activeTimeoutMinutes: 3 });
         yield* seedUsers("u1");
         yield* requestServer("sel-slow-boot");
@@ -1276,7 +1274,6 @@ describe("CloudScaler.tick", () => {
   it("after timeout, fatal Selectel error (auth) is not swallowed but ends tick", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
-        const db = yield* Db;
         yield* setup({ activeTimeoutMinutes: 1 });
         yield* seedUsers("u1");
         yield* requestServer("sel-auth-fail");

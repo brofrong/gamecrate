@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { Db, egsGames, epicAccounts, games, user, userGames } from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Redacted, type Scope } from "effect";
+import { Effect, Layer, type Scope } from "effect";
 import {
   EpicClient,
   type EpicAsset,
@@ -48,27 +48,6 @@ const seedUser = (id: string) =>
       name: id,
       email: `${id}@example.invalid`,
       emailVerified: true,
-    });
-  });
-
-/** Строка каталога EGS (`egs_games`); заводит также `games`, на которую ссылается `appId`. */
-const seedEgsGame = (
-  appId: number,
-  overrides: Partial<typeof egsGames.$inferInsert> = {},
-) =>
-  Effect.gen(function* () {
-    const db = yield* Db;
-    yield* db
-      .insert(games)
-      .values({ appId, name: overrides.title ?? `game-${appId}` });
-    yield* db.insert(egsGames).values({
-      appId,
-      appName: `app-${appId}`,
-      namespace: `ns-${appId}`,
-      catalogItemId: `cat-${appId}`,
-      title: `game-${appId}`,
-      buildVersion: "1",
-      ...overrides,
     });
   });
 

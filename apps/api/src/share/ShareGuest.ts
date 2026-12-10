@@ -222,7 +222,6 @@ export const join = (
  */
 export const guestView = (
   guestId: string,
-  now: Date,
 ): Effect.Effect<ShareGuestView | undefined, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;

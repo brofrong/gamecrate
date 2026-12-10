@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   type AgentCommand,
   type AgentReport,
@@ -45,7 +45,7 @@ import {
   egsInstallSpec,
   parseLegendaryLine,
 } from "../../src/egs/EgsGames";
-import { DiskSpaceError, FreeSpace } from "../../src/DiskSpace";
+import { FreeSpace } from "../../src/DiskSpace";
 import { TRASH_DIR } from "../../src/GameRemoval";
 import {
   Installer,

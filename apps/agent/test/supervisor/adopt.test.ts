@@ -275,7 +275,7 @@ describe("SessionSupervisor", () => {
     const sink = LogSink.make();
     return run(
       (h) =>
-        Effect.gen(function* () {
+        Effect.sync(() => {
           expect(h.fake.state.calls).toContain("inspect cg-session-a");
           expect(h.fake.state.calls).toContain(
             "logLines cg-session-a follow=true",
@@ -306,7 +306,7 @@ describe("SessionSupervisor", () => {
   it("startup unmarks stopped session containers", () =>
     run(
       (h) =>
-        Effect.gen(function* () {
+        Effect.sync(() => {
           // Агент мог упасть между остановкой и снятием метки.
           expect(
             callsFrom(h.fake, "remove cg-s-old-unmark").slice(0, 5),
@@ -334,7 +334,7 @@ describe("SessionSupervisor", () => {
   it("startup removes leftover helpers before unmarking stopped sessions", () =>
     run(
       (h) =>
-        Effect.gen(function* () {
+        Effect.sync(() => {
           // Агент упал посреди старта: тома ещё держит помощник hold. Метку
           // снимать можно только с размонтированных томов.
           const calls = h.fake.state.calls;
