@@ -14,8 +14,8 @@ import {
 import { type AdminSession, type AdminWorker, WORKER_ONLINE_MS } from "@cg/rpc";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { isUuid, violatedConstraint } from "../dbErrors";
 import { isActive } from "../session/SessionRepo";
-import { isUuid, violatedConstraint } from "./dbErrors";
 import { toAdminSession } from "./sessions";
 import { WORKERS_REGION_FK_CONSTRAINT } from "./workerEnroll";
 
@@ -175,7 +175,7 @@ export const setClass = (
 /**
  * Привязать воркер к региону (`null` — без региона); нет воркера — `false`.
  * Нет региона — тоже `false`: не uuid — до БД, удалённый — по нарушению FK на
- * самом `update` (не отдельным `select`-check, см. `./dbErrors`).
+ * самом `update` (не отдельным `select`-check, см. `../dbErrors`).
  */
 export const setRegion = (
   workerId: string,

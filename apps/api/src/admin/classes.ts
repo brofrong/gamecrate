@@ -5,7 +5,7 @@ import { Db, workerClasses, workers } from "@cg/db";
 import type { AdminWorkerClass } from "@cg/rpc";
 import { asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { violatedConstraint } from "./dbErrors";
+import { violatedConstraint } from "../dbErrors";
 
 /**
  * Временный ранг для обмена местами двух классов под уникальным индексом
@@ -13,7 +13,7 @@ import { violatedConstraint } from "./dbErrors";
  */
 const TEMP_RANK = -2147483648;
 
-/** Имена constraint'ов, по которым различаем Postgres-нарушения ниже (см. `violatedConstraint` в `./dbErrors`). */
+/** Имена constraint'ов, по которым различаем Postgres-нарушения ниже (см. `violatedConstraint` в `../dbErrors`). */
 const NAME_UNIQUE_CONSTRAINT = "worker_classes_name_key";
 const WORKERS_CLASS_ID_FK_CONSTRAINT =
   "workers_class_id_worker_classes_id_fkey";

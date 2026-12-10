@@ -10,9 +10,9 @@ import { Db, regions, REGION_CODE_PATTERN, workers } from "@cg/db";
 import type { AdminRegion } from "@cg/rpc";
 import { asc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { violatedConstraint } from "./dbErrors";
+import { violatedConstraint } from "../dbErrors";
 
-/** Имена constraint'ов, по которым различаем Postgres-нарушения ниже (см. `violatedConstraint` в `./dbErrors`). */
+/** Имена constraint'ов, по которым различаем Postgres-нарушения ниже (см. `violatedConstraint` в `../dbErrors`). */
 const CODE_UNIQUE_CONSTRAINT = "regions_code_key";
 const WORKERS_REGION_ID_FK_CONSTRAINT = "workers_region_id_regions_id_fkey";
 

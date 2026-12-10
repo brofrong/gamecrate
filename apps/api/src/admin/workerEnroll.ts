@@ -17,9 +17,9 @@ import {
 } from "@cg/db";
 import { eq } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
-import { isUuid, violatedConstraint } from "./dbErrors";
+import { isUuid, violatedConstraint } from "../dbErrors";
 
-/** `workers.id` — первичный ключ без явного имени, Postgres называет его так (см. `violatedConstraint` в `./dbErrors`). */
+/** `workers.id` — первичный ключ без явного имени, Postgres называет его так (см. `violatedConstraint` в `../dbErrors`). */
 const WORKERS_PKEY_CONSTRAINT = "workers_pkey";
 /** FK `workers.region_id → regions.id` (имя из миграции `multi_server`). */
 export const WORKERS_REGION_FK_CONSTRAINT = "workers_region_id_regions_id_fkey";

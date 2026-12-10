@@ -13,7 +13,7 @@ import {
 } from "@cg/rpc";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
-import { violatedConstraint } from "../admin/dbErrors";
+import { violatedConstraint } from "../dbErrors";
 import { isActive } from "../session/SessionRepo";
 import { bumpAccessVersion } from "./accessVersion";
 import { newShareCode } from "./tokens";

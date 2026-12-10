@@ -37,7 +37,7 @@ import {
 } from "drizzle-orm";
 import { Effect } from "effect";
 import { randomBytes } from "node:crypto";
-import { isUuid } from "./dbErrors";
+import { isUuid } from "../dbErrors";
 
 /** Москва — фиксированный UTC+3, без перехода на летнее время (как в `TimeRepo.ts`). */
 const MOSCOW_OFFSET_MS = 3 * 60 * 60 * 1000;
