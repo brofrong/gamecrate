@@ -1,6 +1,4 @@
-// Настройки стрима (спека §4): локальное состояние меню, debounced-сохранение в аккаунт.
-// `useStreamSettingsState` — чистая логика (тестируется без атомов/сети); `useStreamSettings` —
-// её обёртка над RPC-атомами `streamSettings.*`.
+// `useStreamSettingsState` отделена от атомов, чтобы тестироваться без сети.
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { defaultStreamSettings, type StreamSettings } from "@cg/rpc";
 import { Option } from "effect";
@@ -25,16 +23,11 @@ export type StreamSettingsControl = {
 };
 
 /**
- * `loaded` — значение из `streamSettings.get` (ещё не пришло — `undefined`); принимается
- * в состояние ровно один раз (дальнейшая реактивность запроса не должна перетирать то, что
- * игрок уже успел поменять в меню до её прихода — правки накапливаются отдельно и
- * подмешиваются поверх). До принятия правки только применяются к стриму и в аккаунт не
- * пишутся: сохранить можно лишь целую запись, а без загруженной она собралась бы из
- * умолчаний и молча перетёрла бы сохранённые настройки. При принятии, если правки были,
- * сохраняется один раз `{ ...loaded, ...правки }`; загрузка так и не пришла — правки
- * действуют до конца страницы, но не запоминаются (спека §4). `save` — промис; отказ не
- * бросает исключение и не откатывает настройку (она уже применена к стриму) — только
- * предупреждение в консоли без значений.
+ * `loaded` (`undefined` — ещё не пришло) принимается один раз: реактивность запроса не должна
+ * перетирать правки игрока. До принятия правки в аккаунт не пишутся — сохраняется только целая
+ * запись, и из умолчаний она молча перетёрла бы сохранённое; при принятии — один раз
+ * `{ ...loaded, ...правки }`. Загрузка не пришла — правки живут до конца страницы. Отказ `save`
+ * не откатывает настройку (она уже у стрима) — только предупреждение в консоли без значений.
  */
 export function useStreamSettingsState(
   loaded: StreamSettings | undefined,
@@ -66,8 +59,6 @@ export function useStreamSettingsState(
     timerRef.current = setTimeout(flush, SAVE_DEBOUNCE_MS);
   }, [flush]);
 
-  // Загруженное значение принимается один раз, с учётом правок, сделанных до его прихода;
-  // были правки — сохраняем объединённое (до этого момента они не сохранялись).
   useEffect(() => {
     if (loaded === undefined || adoptedRef.current) return;
     adoptedRef.current = true;
@@ -102,7 +93,8 @@ export function useStreamSettingsState(
   return { settings, loaded: isLoaded, update };
 }
 
-/** Обёртка `useStreamSettingsState` над атомами `streamSettings.*`: ошибка загрузки — умолчания. */
+/** Ошибка загрузки — умолчания. */
+
 export function useStreamSettings(): StreamSettingsControl {
   const result = useAtomValue(streamSettingsAtom);
   const save = useAtomSet(saveStreamSettingsAtom, { mode: "promise" });

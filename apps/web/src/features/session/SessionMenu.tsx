@@ -1,9 +1,5 @@
-// Содержимое меню сессии (спека §2.3): шапка с игрой и игровым временем, «Качество» (Авто / битрейт / разрешение), «Отладка»,
-// «Клавиатура» (печатать на своей раскладке), подсказка про захват мыши (§2.5), «Поделиться» (спека
-// «Ссылка на сессию» §7, только если маршрут подал `share`) и «Закончить игру». Правки применяются сразу через `onChange`; ползунок — по отпусканию;
-// разрешение только сохраняется — применится со следующего запуска (§4.1). Обход меню (правка
-// владельца 2026-11-05): по разделу за шаг — подсвечен, остальные приглушены, под ним короткая фраза,
-// «Пропустить» и «Дальше»; шаг ведёт `SessionControls`.
+// Правки применяются сразу через `onChange`, ползунок — по отпусканию; разрешение только
+// сохраняется и применится со следующего запуска. Шаг обхода меню ведёт `SessionControls`.
 import {
   capResolution,
   type DebugMode,
@@ -24,12 +20,7 @@ import { SharePanel, type ShareController } from "@/features/share";
 
 const resolutions: ReadonlyArray<StreamResolution> = ["720p", "1080p", "1440p"];
 
-/**
- * Потолок качества тарифа (дизайн §6/§8): разрешения выше `maxResolution` показаны
- * с замком («Доступно в тарифе выше»), ползунок битрейта не поднимается выше
- * `maxBitrateMbps`. Плана ещё нет — вызывающий (`Player`) подставляет верхнюю границу
- * без ограничения («Базовый» тариф по умолчанию: `1440p`, `maxBitrateMbps` глобальный).
- */
+/** Потолок качества тарифа. Плана ещё нет — `Player` подставляет `noQualityLimits`. */
 export type QualityLimits = {
   readonly maxResolution: StreamResolution;
   readonly maxBitrateMbps: number;
@@ -48,7 +39,7 @@ const debugModes: ReadonlyArray<{ value: DebugMode; label: string }> = [
 
 type TourSection = "quality" | "keyboard" | "mouse" | "end";
 
-/** Шаги обхода меню: какой раздел подсвечен и что про него сказать. «Отладку» не объясняем. */
+/** «Отладку» в обходе не объясняем. */
 export const menuTour: ReadonlyArray<{ section: TourSection; text: string }> = [
   {
     section: "quality",
@@ -65,7 +56,7 @@ export const menuTour: ReadonlyArray<{ section: TourSection; text: string }> = [
   { section: "end", text: "Игра закроется, сохранения останутся." },
 ];
 
-/** Плашка шага обхода под подсвеченным разделом. «Дальше» берёт фокус — без мыши тоже пройти. */
+/** «Дальше» берёт фокус, чтобы обход проходился без мыши. */
 function TourCallout({
   step,
   onStep,
@@ -118,9 +109,8 @@ const pick = <T extends string>(
 ): T | undefined => options.find((option) => option === value);
 
 /**
- * Игровое время сессии для шапки меню: `seconds` с сервера (`SessionView.playedSeconds`),
- * пришедшее в момент `at` (`Date.now()`); `running` — время идёт, между обновлениями
- * досчитываем сами.
+ * `seconds` с сервера (`SessionView.playedSeconds`), пришедшее в момент `at` (`Date.now()`);
+ * при `running` между обновлениями досчитываем сами.
  */
 export type PlayedClock = { seconds: number; at: number; running: boolean };
 
@@ -168,7 +158,7 @@ export function SessionMenu({
   played: PlayedClock;
   settings: StreamSettings;
   onChange: (patch: Partial<StreamSettings>) => void;
-  /** «Закончить игру» — дальше подтверждение (его показывает вызывающий). */
+  /** Подтверждение показывает вызывающий. */
   onEndGame: () => void;
   /** Потолок качества тарифа; план не загрузился — без ограничения (`noQualityLimits`). */
   limits?: QualityLimits;
@@ -183,7 +173,6 @@ export function SessionMenu({
   // Значение под пальцем, пока ползунок тянут; отпустили — `null`, на экране снова `settings`.
   const [dragMbps, setDragMbps] = useState<number | null>(null);
   const manual = settings.quality === "manual";
-  // Слайдер не выше потолка тарифа (дизайн §6); разрешения выше потолка — с замком.
   const sliderMaxMbps = Math.min(globalMaxBitrateMbps, limits.maxBitrateMbps);
   const lockedResolution = (resolution: StreamResolution) =>
     capResolution(resolution, limits.maxResolution) !== resolution;
@@ -191,7 +180,6 @@ export function SessionMenu({
   const debugOptions = debugModes.map((mode) => mode.value);
   const touring =
     tourStep === null ? null : (menuTour[tourStep]?.section ?? null);
-  // Раздел в обходе: текущий — с кольцом и плашкой шага, остальные приглушены.
   const spot = (section: TourSection | "debug" | "share") =>
     touring === null
       ? undefined
@@ -355,7 +343,8 @@ export function SessionMenu({
         {callout("keyboard")}
       </section>
 
-      {/* Захват мыши (спека §2.5): в окне — только сочетанием Selkies, в полном экране — кликом. */}
+      {/* В окне мышь захватывается только сочетанием Selkies, в полном экране — кликом. */}
+
       <section
         className={cn("grid gap-2", spot("mouse"))}
         aria-labelledby={`${ids}-mouse`}
