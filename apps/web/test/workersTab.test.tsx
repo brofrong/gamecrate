@@ -1,8 +1,8 @@
 // Вкладка «Серверы» (`/admin?tab=workers`, Task 9): серверы сгруппированы по регионам
-// в порядке `position`, «Без региона» — последняя группа. `../src/rpc` подменяется
-// целиком (приём как в `adminGames.test.tsx`): полный набор экспортов, которые
+// в порядке `position`, «Без региона» — последняя группа. RPC-модули фич подменяются
+// целиком через `mockRpc` (приём как в `adminGames.test.tsx`): полный набор экспортов, которые
 // транзитивно тянет `routes/admin.tsx` (все вкладки импортируются в нём статически).
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import type { AdminRegion, AdminWorker, CurrentUserShape } from "@cg/rpc";
 import { render, screen } from "@testing-library/react";
 import {
@@ -12,7 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider } from "@effect/atom-react";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 type InitialValue =
   NonNullable<
@@ -34,8 +34,7 @@ const adminRegionsAtom = Atom.make(
   AsyncResult.initial<Array<AdminRegion>, { readonly _tag: string }>(),
 );
 
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   meAtom,
   adminPingAtom,
   adminWorkersAtom,
@@ -102,7 +101,7 @@ function renderWorkers(
 
 describe("WorkersTab", () => {
   it('groups workers by region in position order with "Без региона" last', async () => {
-    // `admin.regions.list` отдаёт регионы `position asc` (см. комментарий в `rpc.ts`) —
+    // `admin.regions.list` отдаёт регионы `position asc` (см. комментарий в `features/admin/rpc.ts`) —
     // `RegionsCard` (как и `ClassesCard`) показывает список, как он пришёл, без своей
     // пересортировки; порядок здесь — как от настоящего API.
     const regions: ReadonlyArray<AdminRegion> = [

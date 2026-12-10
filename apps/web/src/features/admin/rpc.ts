@@ -1,215 +1,17 @@
-// Effect RPC-клиент по WebSocket на `/rpc` (NDJSON, как на сервере) и атомы для React.
-import {
-  AppRpcs,
-  type CloudSettings,
-  type EgsSettings,
-  type HourPackInput,
-  type Requirements,
-  type Role,
-  type StreamSettings,
-  type TariffInput,
+// Атомы RPC админки (`admin.*`).
+import type {
+  CloudSettings,
+  EgsSettings,
+  HourPackInput,
+  Requirements,
+  Role,
+  TariffInput,
 } from "@cg/rpc";
-import { BrowserSocket } from "@effect/platform-browser";
-import { Cause, Effect, Layer, Option, Stream } from "effect";
-import { AsyncResult, Atom, AtomRpc } from "effect/reactivity";
-import { RpcClient, RpcSerialization } from "effect/rpc";
-import { retryStreamUnless } from "@/lib/retryStream";
-
-/** `ws(s)://<тот же хост>/rpc`: cookie сессии уходит с апгрейдом сам (same origin). */
-const rpcUrl = () => {
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.host}/rpc`;
-};
-
-export class Api extends AtomRpc.Service<Api>()("@cg/web/Api", {
-  group: AppRpcs,
-  protocol: (_get) =>
-    RpcClient.layerProtocolSocket({ retryTransientErrors: true }).pipe(
-      Layer.provide(BrowserSocket.layerWebSocket(rpcUrl())),
-      Layer.provide(RpcSerialization.layerNdjson),
-    ),
-}) {}
-
-/** Ключ реактивности библиотеки: `library.refresh` после успеха перезапрашивает `library.list`. */
-const libraryKeys = ["library"] as const;
-
-/** Пользователь сессии; `Unauthorized` — не вошёл. */
-export const meAtom = Api.query("auth.me", undefined);
-
-/** Какие способы входа включены на сервере — доступно без сессии. */
-export const providersAtom = Api.query("auth.providers", undefined);
-
-/** Библиотека из БД (сервер сам синхронизирует её при первом обращении). */
-export const libraryAtom = Api.query("library.list", undefined, {
-  reactivityKeys: libraryKeys,
-});
-
-/** Синхронизировать библиотеку со Steam сейчас. */
-export const refreshLibraryAtom = Api.mutation("library.refresh");
-export const refreshLibraryArgs = {
-  payload: undefined,
-  reactivityKeys: libraryKeys,
-} as const;
-
-/** Блок «Запускал недавно» на главной `/app`. */
-export const recentAtom = Api.query("library.recent", undefined, {
-  reactivityKeys: libraryKeys,
-});
-
-/** Блок «В тренде» на главной `/app`: сейчас и за неделю. */
-export const trendingAtom = Api.query("library.trending", undefined);
-
-/** Сводка времени за месяц (`"YYYY-MM"`) для страницы «Время». */
-export const timeSummaryAtom = Atom.family((month: string) =>
-  Api.query("time.summary", { month }),
-);
-
-/** Страница игры `/app/game/<appId>` (`library.game`); обновляется вместе с библиотекой. */
-export const gameAtom = Atom.family((appId: number) =>
-  Api.query("library.game", { appId }, { reactivityKeys: libraryKeys }),
-);
+import { Atom } from "effect/reactivity";
+import { Api } from "@/shared/rpc";
 
 /** Проверка доступа к `admin.*` (только роль admin). */
 export const adminPingAtom = Api.query("admin.ping", undefined);
-
-/** Ключ реактивности сессий: `session.start` перезапрашивает `account.plan` (минуты могли измениться). */
-const sessionKeys = ["session"] as const;
-
-/**
- * Активная сессия пользователя (не `ended`/`failed`) или `null` — живой поток
- * `session.watchActive`: сервер сам присылает новое значение при каждом изменении
- * (сессия началась на другом устройстве/вкладке, сменила состояние, закончилась) —
- * без ручных перезапросов атома. `Unauthorized` (гость или истёкшая сессия) не
- * повторяется — сразу `Failure`; любая другая причина сбоя, включая обрыв сокета,
- * временный сбой сервера, и `Interrupt`/defect (сервер шлёт `Exit` при штатном
- * деплое/перезапуске — `retryStreamUnless`, `lib/retryStream.ts`) — переподписка
- * через 3 с. `keepAlive`: подписка держится, даже когда карточку сессии никто не
- * рисует (её компонент размонтирован), чтобы `QueueWatcher` в `__root.tsx` не терял
- * обновления сессии, запущенной на другом устройстве.
- */
-export const activeSessionAtom = Atom.keepAlive(
-  Api.runtime.atom(
-    retryStreamUnless(
-      () =>
-        Stream.unwrap(
-          Api.use((client) =>
-            Effect.succeed(client("session.watchActive", undefined)),
-          ),
-        ),
-      (error) => error._tag === "Unauthorized",
-    ),
-  ),
-);
-
-/**
- * Тариф, остаток минут и каталог тарифов/пакетов часов текущего игрока (карточка
- * `/app`, страница тарифов `/app/plans`, спека §2/§7). Ключ реактивности `session` —
- * после `session.start` (и остановки) остаток минут мог измениться.
- */
-export const accountPlanAtom = Api.query("account.plan", undefined, {
-  reactivityKeys: sessionKeys,
-});
-
-/** Запустить игру (или получить уже активную сессию). */
-export const startSessionAtom = Api.mutation("session.start");
-export const startSessionArgs = (appId: number) =>
-  ({ payload: { appId }, reactivityKeys: sessionKeys }) as const;
-
-/**
- * Поток `session.watch`: последнее представление сессии. Пока поток идёт — `Success`
- * с `waiting`; после терминального состояния поток завершается — `Success` без `waiting`.
- * Обрыв сокета — `Failure` (с прошлым значением): переподписка — `useAtomRefresh`.
- * Атом не keepAlive: ушли со страницы — подписка отменяется.
- */
-export const sessionWatchAtom = Atom.family((sessionId: string) =>
-  Api.runtime.atom(
-    Stream.unwrap(
-      Api.use((client) =>
-        Effect.succeed(client("session.watch", { sessionId })),
-      ),
-    ),
-  ),
-);
-
-/**
- * «Поделиться» владельца (спека «Ссылка на сессию» §7): поток `share.watch` — ссылка, гости
- * и `pending`; сервер шлёт новое значение при каждом изменении и раз в 5 с. Обрыв сокета и
- * перезапуск сервера — переподписка через 3 с (`retryStreamUnless`, как `activeSessionAtom`);
- * `SessionNotFound` (сессия кончилась) и `Unauthorized` — без повтора. Не keepAlive: ушли со
- * страницы сессии — подписка отменяется.
- */
-export const shareWatchAtom = Atom.family((sessionId: string) =>
-  Api.runtime.atom(
-    retryStreamUnless(
-      () =>
-        Stream.unwrap(
-          Api.use((client) =>
-            Effect.succeed(client("share.watch", { sessionId })),
-          ),
-        ),
-      (error) =>
-        error._tag === "SessionNotFound" || error._tag === "Unauthorized",
-    ),
-  ),
-);
-
-/** Завести ссылку (первое «Скопировать ссылку»). */
-export const shareCreateAtom = Api.mutation("share.create");
-
-/**
- * Права гостя: геймпад, клавиатура (может быть у нескольких гостей сразу)
- * и/или мышь (не больше одного гостя — забирает её у прежнего держателя).
- */
-export const shareSetGuestAtom = Api.mutation("share.setGuest");
-
-/** Выгнать гостя (✕ в строке). */
-export const shareKickAtom = Api.mutation("share.kick");
-
-/** «Вернуть себе» — только мышь у всех гостей; клавиатуру гостей не трогает. */
-export const shareTakeBackAtom = Api.mutation("share.takeBackInput");
-
-/** Heartbeat страницы сессии (`inputAgeMs` — мс с последнего ввода). */
-export const heartbeatAtom = Api.mutation("session.heartbeat");
-
-/** Попросить остановить сессию («Выйти из игры»). */
-export const stopSessionAtom = Api.mutation("session.stop");
-
-/** Завести новую попытку входа в Steam по QR (отменяет прежнюю активную). */
-export const startSteamLoginAtom = Api.mutation("steamLogin.start");
-
-/** Текущее состояние попытки входа в Steam по QR — опрашивается вручную, не атомом-запросом. */
-export const steamLoginStatusAtom = Api.mutation("steamLogin.status");
-
-/** Ключ реактивности аккаунта Epic Games: отвязка/обновление библиотеки обновляют `epic.status`. */
-const epicKeys = ["epic"] as const;
-
-/** Включён ли магазин Epic Games и привязанный аккаунт игрока (строка «Epic Games» в профиле). */
-export const epicStatusAtom = Api.query("epic.status", undefined, {
-  reactivityKeys: epicKeys,
-});
-
-/** Завести попытку привязки аккаунта Epic (device code). */
-export const startEpicLoginAtom = Api.mutation("epic.linkStart");
-
-/** Текущее состояние попытки привязки Epic — опрашивается вручную, не атомом-запросом. */
-export const epicLoginStatusAtom = Api.mutation("epic.linkStatus");
-
-/** Отменить попытку привязки Epic (диалог закрыли, пока код ещё не подтверждён). */
-export const cancelEpicLoginAtom = Api.mutation("epic.linkCancel");
-
-/** Отвязать аккаунт Epic («Отключить» в профиле). */
-export const unlinkEpicAtom = Api.mutation("epic.unlink");
-export const unlinkEpicArgs = {
-  payload: undefined,
-  reactivityKeys: epicKeys,
-} as const;
-
-/** Синхронизировать библиотеку Epic сейчас («Обновить библиотеку» в профиле). */
-export const refreshEpicAtom = Api.mutation("epic.refresh");
-export const refreshEpicArgs = {
-  payload: undefined,
-  reactivityKeys: [...epicKeys, ...libraryKeys],
-} as const;
 
 /** Ключ реактивности настроек сессий в админке. */
 const settingsKeys = ["settings"] as const;
@@ -375,19 +177,6 @@ export const adminInstallsAtom = Api.query("admin.installs.list", undefined, {
   reactivityKeys: adminKeys,
 });
 
-/** Ключ реактивности настроек стрима: `save` перезапрашивает `get` следующей сессией. */
-const streamSettingsKeys = ["streamSettings"] as const;
-
-/** Настройки стрима из аккаунта (качество, битрейт, разрешение, отладка, спека §4). */
-export const streamSettingsAtom = Api.query("streamSettings.get", undefined, {
-  reactivityKeys: streamSettingsKeys,
-});
-
-/** Сохранить настройки стрима (меню сессии, с debounce — `useStreamSettings`). */
-export const saveStreamSettingsAtom = Api.mutation("streamSettings.save");
-export const saveStreamSettingsArgs = (settings: StreamSettings) =>
-  ({ payload: settings, reactivityKeys: streamSettingsKeys }) as const;
-
 /** Попросить отменить активную задачу установки («Отменить» на вкладке «Установки»). */
 export const adminCancelInstallAtom = Api.mutation("admin.installs.cancel");
 export const adminCancelInstallArgs = (jobId: string) =>
@@ -547,14 +336,3 @@ export const adminUpdateEgsArgs = (settings: EgsSettings) =>
  * состоянии самой вкладки (`LogsTab.tsx`), `reactivityKeys` ей не нужны.
  */
 export const adminLogsListAtom = Api.mutation("admin.logs.list");
-
-/** `_tag` типизированной ошибки RPC (`Unauthorized`, `Forbidden`, `SteamUnavailable`, `RpcClientError`…). */
-export const errorTag = (cause: Cause.Cause<{ readonly _tag: string }>) =>
-  Option.getOrUndefined(
-    Option.map(Cause.findErrorOption(cause), (error) => error._tag),
-  );
-
-/** `_tag` ошибки неуспешного `AsyncResult`, иначе `undefined`. */
-export const resultErrorTag = <A, E extends { readonly _tag: string }>(
-  result: AsyncResult.AsyncResult<A, E>,
-) => (AsyncResult.isFailure(result) ? errorTag(result.cause) : undefined);

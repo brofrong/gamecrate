@@ -10,7 +10,7 @@ import { ServerUnreachable } from "@/components/ServerUnreachable";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatMinutes } from "@/lib/planFormat";
 import { useStalled } from "@/lib/useStalled";
-import { accountPlanAtom } from "@/rpc";
+import { accountPlanAtom } from "@/features/plans/rpc";
 
 function YourPlan({ plan }: { plan: PlayerPlan }) {
   const remaining =

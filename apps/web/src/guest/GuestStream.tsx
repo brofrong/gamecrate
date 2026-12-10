@@ -21,7 +21,7 @@ import { StreamFrame } from "@/components/Player";
 import { Button } from "@/components/ui/button";
 import { focusStream, useIsFullscreen } from "@/lib/fullscreen";
 import { type InputActivity, useInputActivity } from "@/lib/inputActivity";
-import { resultErrorTag } from "@/rpc";
+import { resultErrorTag } from "@/shared/rpc";
 import { guestHeartbeatAtom, guestWatchAtom } from "./GuestApi";
 
 /** Период heartbeat гостя (онлайн — моложе 15 с). */

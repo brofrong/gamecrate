@@ -14,7 +14,7 @@ import { authErrorMessage } from "@/lib/authErrors";
 import type { Level, PROVIDER_TINT } from "@/lib/cubeAssembly";
 import { homePath } from "@/lib/desktop";
 import { safeNext } from "@/lib/safeNext";
-import { meAtom, providersAtom } from "@/rpc";
+import { meAtom, providersAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 
 /** `next` из query — только относительный путь на этом же origin, иначе `/app`. */

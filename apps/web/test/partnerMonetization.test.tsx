@@ -7,7 +7,7 @@ import { RegistryProvider } from "@effect/atom-react";
 import { RouterProvider } from "@tanstack/react-router";
 import { render, screen, within } from "@testing-library/react";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { authStub, rpcStub } from "./moduleStubs";
+import { authStub, mockRpc } from "./moduleStubs";
 import { testRouter } from "./router";
 
 mock.module("../src/auth", authStub);
@@ -202,7 +202,7 @@ describe("страница тарифов /app/plans", () => {
     const accountPlanAtom = Atom.make(
       AsyncResult.success<PlayerPlan, { readonly _tag: string }>(plan),
     );
-    mock.module("../src/rpc", () => ({ ...rpcStub(), accountPlanAtom }));
+    mockRpc(() => ({ accountPlanAtom }));
     const { PlansRouteView } =
       await import("../src/components/app/PlansRouteView");
     return render(

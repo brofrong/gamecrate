@@ -20,10 +20,10 @@ import { currentBrand } from "@/brands";
 import type { LibraryPlay } from "@/lib/cardAction";
 import {
   activeSessionAtom,
-  errorTag,
   startSessionArgs,
   startSessionAtom,
-} from "@/rpc";
+} from "@/features/session/rpc";
+import { errorTag } from "@/shared/rpc";
 
 /**
  * Тост (или уход на вход) по `_tag` ошибки `session.start`:

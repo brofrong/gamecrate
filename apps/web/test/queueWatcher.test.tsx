@@ -6,16 +6,16 @@
 // вернётся в очередь после установки) — не «сервер готов»: ревью задачи 11, раунд 1,
 // нашло ложное уведомление «Сервер готов» ровно на `queued → ended`.
 //
-// `../src/rpc` открывает реальный WebSocket, поэтому он подменяется целиком через
-// `mock.module` (как в `myGamesPage.test.tsx`) — `rpcStub()` даёт все имена настоящего
-// модуля, поверх — свои атомы этого файла.
+// Клиент RPC открывает реальный WebSocket, поэтому RPC-модули фич подменяются целиком
+// через `mockRpc` (как в `myGamesPage.test.tsx`) — `rpcStubs` даёт все имена настоящих
+// модулей, поверх — свои атомы этого файла.
 import { afterEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
 import type { SessionState, SessionView } from "@cg/rpc";
 import { act, render } from "@testing-library/react";
 import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 const sessionId = "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b";
 
@@ -73,8 +73,7 @@ const heartbeatAtom = Atom.fn(
   },
 );
 
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   meAtom,
   activeSessionAtom,
   sessionWatchAtom,

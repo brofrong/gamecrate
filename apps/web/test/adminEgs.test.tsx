@@ -3,13 +3,13 @@
 // аккаунты игроков — плюс строка о риске (неофициальный путь, как у входа Epic,
 // см. `EpicLogin.tsx`). Тестируем `EgsSettingsCard` напрямую (приём как в
 // `adminCloud.test.tsx`), без похода через весь маршрут `/admin`.
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import type { EgsSettings } from "@cg/rpc";
 import { RegistryProvider } from "@effect/atom-react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 type InitialValue =
   NonNullable<
@@ -28,8 +28,7 @@ const adminUpdateEgsAtom = Atom.fn((arg: unknown) => {
   return Effect.succeed({ enabled: true } satisfies EgsSettings);
 });
 
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   adminEgsAtom,
   adminUpdateEgsAtom,
   adminUpdateEgsArgs: (settings: EgsSettings) => ({

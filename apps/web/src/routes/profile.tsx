@@ -22,14 +22,13 @@ import { isDesktop } from "@/lib/desktop";
 import { useStalled } from "@/lib/useStalled";
 import {
   epicStatusAtom,
-  meAtom,
-  providersAtom,
   refreshEpicArgs,
   refreshEpicAtom,
-  resultErrorTag,
   unlinkEpicArgs,
   unlinkEpicAtom,
-} from "@/rpc";
+} from "@/features/account/rpc";
+import { meAtom, providersAtom } from "@/features/auth/rpc";
+import { resultErrorTag } from "@/shared/rpc";
 import { rootRoute } from "./__root";
 
 /**

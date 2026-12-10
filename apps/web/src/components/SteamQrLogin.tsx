@@ -12,7 +12,11 @@ import { useEffect, useRef, useState } from "react";
 import { SteamGuardHint } from "@/components/SteamGuardHint";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { errorTag, startSteamLoginAtom, steamLoginStatusAtom } from "@/rpc";
+import {
+  startSteamLoginAtom,
+  steamLoginStatusAtom,
+} from "@/features/account/rpc";
+import { errorTag } from "@/shared/rpc";
 
 /** Между опросами статуса попытки («раз в 1 с», спека §5.5). */
 const POLL_MS = 1_000;
@@ -47,7 +51,7 @@ export type SteamLoginStatusResult =
  * Логика и разметка экрана; `start`/`status` — вызовы RPC как простые функции (а не
  * атомы), чтобы тест мог подменить их фейком без настоящего сокета. `SteamQrLogin`
  * ниже просто подключает сюда настоящие `steamLogin.*` — так эта вьюшка тестируется
- * прямо, без атомов `@/rpc`.
+ * прямо, без атомов `@/features/account/rpc`.
  */
 export function SteamQrLoginView({
   title,
@@ -225,7 +229,10 @@ export type SteamQrLoginComponent = (props: {
   onDone: () => void;
 }) => React.ReactElement;
 
-/** Обёртка для приложения: `start`/`status` — настоящие `steamLogin.*` из `@/rpc`. */
+/**
+ * Обёртка для приложения: `start`/`status` — настоящие `steamLogin.*` из
+ * `@/features/account/rpc`.
+ */
 export const SteamQrLogin: SteamQrLoginComponent = ({ title, onDone }) => {
   const startCall = useAtomSet(startSteamLoginAtom, { mode: "promiseExit" });
   const statusCall = useAtomSet(steamLoginStatusAtom, { mode: "promiseExit" });

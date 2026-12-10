@@ -26,7 +26,7 @@ import {
   adminGameRequirementsAtom,
   adminSetGameRequirementsArgs,
   adminSetGameRequirementsAtom,
-} from "@/rpc";
+} from "@/features/admin/rpc";
 
 const GiB = 1024 ** 3;
 

@@ -11,14 +11,13 @@ import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { reportStartError } from "@/lib/usePlaySession";
+import { gameAtom } from "@/features/library/rpc";
 import {
   activeSessionAtom,
-  errorTag,
-  gameAtom,
-  resultErrorTag,
   startSessionArgs,
   startSessionAtom,
-} from "@/rpc";
+} from "@/features/session/rpc";
+import { errorTag, resultErrorTag } from "@/shared/rpc";
 import { rootRoute } from "./__root";
 
 /**

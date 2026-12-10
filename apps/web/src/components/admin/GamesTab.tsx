@@ -46,7 +46,7 @@ import {
   adminSetEgsBlockedAtom,
   adminSetOwnGamePublishedArgs,
   adminSetOwnGamePublishedAtom,
-} from "@/rpc";
+} from "@/features/admin/rpc";
 
 /** «5,5 ГБ · 12 шт.» — игры и служебные пакеты вместе, как в заголовке блока. */
 function headerSummary(value: AdminGames): string {

@@ -19,7 +19,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatShortDate } from "@/lib/adminFormat";
-import { adminCreateWorkerArgs, adminCreateWorkerAtom } from "@/rpc";
+import {
+  adminCreateWorkerArgs,
+  adminCreateWorkerAtom,
+} from "@/features/admin/rpc";
 
 const inputClass =
   "h-8 rounded-md border bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";

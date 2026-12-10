@@ -19,7 +19,8 @@ import { TrendingPage } from "@/components/app/TrendingPage";
 import { ServerUnreachable } from "@/components/ServerUnreachable";
 import { parseSearch, toSearch } from "@/lib/libraryFilters";
 import { useStalled } from "@/lib/useStalled";
-import { meAtom, resultErrorTag } from "@/rpc";
+import { meAtom } from "@/features/auth/rpc";
+import { resultErrorTag } from "@/shared/rpc";
 import { rootRoute } from "./__root";
 
 function AppLayout() {

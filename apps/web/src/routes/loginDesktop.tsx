@@ -33,7 +33,7 @@ import {
   takeDesktopState,
   validState,
 } from "@/lib/desktopLogin";
-import { providersAtom } from "@/rpc";
+import { providersAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 
 const NO_PROVIDER =

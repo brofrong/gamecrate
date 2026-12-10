@@ -40,7 +40,7 @@ import {
   adminCancelInstallArgs,
   adminCancelInstallAtom,
   adminInstallsAtom,
-} from "@/rpc";
+} from "@/features/admin/rpc";
 
 /** Действие активной строки: `cancelRequested` — бейдж «Отменяется…», иначе кнопка. */
 function CancelCell({

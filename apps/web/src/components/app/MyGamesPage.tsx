@@ -52,18 +52,17 @@ import {
 import { usePlaySession } from "@/lib/usePlaySession";
 import { usePolling } from "@/lib/usePolling";
 import { useStalled } from "@/lib/useStalled";
+import { epicStatusAtom } from "@/features/account/rpc";
+import { meAtom } from "@/features/auth/rpc";
 import {
-  accountPlanAtom,
-  activeSessionAtom,
-  epicStatusAtom,
-  errorTag,
   libraryAtom,
-  meAtom,
   recentAtom,
   refreshLibraryArgs,
   refreshLibraryAtom,
-  timeSummaryAtom,
-} from "@/rpc";
+} from "@/features/library/rpc";
+import { accountPlanAtom, timeSummaryAtom } from "@/features/plans/rpc";
+import { activeSessionAtom } from "@/features/session/rpc";
+import { errorTag } from "@/shared/rpc";
 import { appIndexRoute } from "@/routes/app";
 
 const SECTION_TITLES: Record<Section, string> = {

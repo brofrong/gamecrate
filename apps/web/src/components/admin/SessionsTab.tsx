@@ -18,7 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatShortDate, sessionStageLabel } from "@/lib/adminFormat";
 import { usePolling } from "@/lib/usePolling";
 import { cn } from "@/lib/utils";
-import { adminSessionsAtom } from "@/rpc";
+import { adminSessionsAtom } from "@/features/admin/rpc";
 
 /** Статус строки истории: `failed` — причина красным бейджем, иначе — этап нейтральным. */
 function HistoryStatus({ session }: { session: AdminSession }) {

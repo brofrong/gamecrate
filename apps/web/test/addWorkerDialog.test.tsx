@@ -1,12 +1,13 @@
 // Диалог «Добавить сервер» (вкладка «Серверы», спека §3/§7): форма → команда установки
-// с кодом. `../src/rpc` подменяется целиком (приём как в `adminClasses.test.tsx`).
-import { describe, expect, it, mock, spyOn } from "bun:test";
+// с кодом. RPC-модули фич подменяются целиком через `mockRpc` (приём как в
+// `adminClasses.test.tsx`).
+import { describe, expect, it, spyOn } from "bun:test";
 import type { AdminRegion } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Effect } from "effect";
 import { Atom } from "effect/reactivity";
 import { toast } from "sonner";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 const createCalls: Array<unknown> = [];
 /** Меняется перед каждым тестом — читает её замыкание `Atom.fn` ниже при вызове. */
@@ -21,8 +22,7 @@ const adminCreateWorkerAtom = Atom.fn((arg: unknown) => {
   return Effect.succeed(createResult);
 });
 
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   adminCreateWorkerAtom,
   adminCreateWorkerArgs: (id: string, regionId: string) => ({
     payload: { id, regionId },

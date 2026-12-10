@@ -3,10 +3,10 @@
 // `activeSessionAtom` скажет, что прошлой больше нет (или она не завершается), ровно
 // один раз; «Отменить» уходит в `/app` без запуска.
 //
-// `../src/rpc` подменяется целиком (`mock.module` глобален на прогон — полный набор
-// имён из `rpcStub()`, см. `moduleStubs.ts`). `activeSessionAtom` — писуемый атом:
+// RPC-модули фич подменяются целиком через `mockRpc` (`mock.module` глобален на прогон —
+// полный набор имён из `rpcStubs`, см. `moduleStubs.ts`). `activeSessionAtom` — писуемый атом:
 // `Driver` пушит в него новые значения, как это делал бы поток `session.watchActive`.
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import type { GameView, SessionView } from "@cg/rpc";
 import {
   act,
@@ -25,7 +25,7 @@ import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { StrictMode } from "react";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 type Active = AsyncResult.AsyncResult<
   SessionView | null,
@@ -45,8 +45,7 @@ const startSessionAtom = Atom.fn((arg: unknown) => {
     : Effect.succeed({ id: "new-session" });
 });
 
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   activeSessionAtom,
   gameAtom,
   startSessionAtom,

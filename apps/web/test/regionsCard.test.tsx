@@ -1,13 +1,14 @@
 // Блок «Регионы» на вкладке «Серверы» (спека §6/§7): список, добавление, переименование,
-// порядок, удаление. `../src/rpc` подменяется целиком (приём как в `adminClasses.test.tsx`).
-import { describe, expect, it, mock, spyOn } from "bun:test";
+// порядок, удаление. RPC-модули фич подменяются целиком через `mockRpc` (приём как в
+// `adminClasses.test.tsx`).
+import { describe, expect, it, spyOn } from "bun:test";
 import type { AdminRegion } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider } from "@effect/atom-react";
 import { toast } from "sonner";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 type InitialValue =
   NonNullable<
@@ -54,8 +55,7 @@ const adminDeleteRegionAtom = Atom.fn((arg: unknown) => {
   return Effect.succeed(deleteResult);
 });
 
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   adminRegionsAtom,
   adminCreateRegionAtom,
   adminCreateRegionArgs: (code: string, name: string) => ({

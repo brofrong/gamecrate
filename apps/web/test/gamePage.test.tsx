@@ -1,10 +1,10 @@
 // Страница игры `/app/game/<appId>` (спека 2026-10-27 §3.5): шапка с чипами и
 // кнопкой, совместимость, факты, сессии, состояния без описания и `GameNotFound`.
 //
-// `../src/rpc` открывает реальный WebSocket, поэтому подменяется целиком через
-// `mock.module` — тот же набор имён, что в `myGamesPage.test.tsx` (см. комментарий там),
+// Клиент RPC открывает реальный WebSocket, поэтому RPC-модули фич подменяются целиком
+// через `mockRpc` — тот же набор имён, что в `myGamesPage.test.tsx` (см. комментарий там),
 // плюс `gameAtom`. Значения атомов на каждый тест — через `RegistryProvider`.
-import { describe, expect, it, mock, spyOn } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import {
   accessDeniedReason,
   type CurrentUserShape,
@@ -19,12 +19,12 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { Cause, Effect, Option } from "effect";
+import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider } from "@effect/atom-react";
 import { toast } from "sonner";
 import { testRouter } from "./router";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 const meAtom = Atom.make(
   AsyncResult.initial<CurrentUserShape, { readonly _tag: string }>(),
@@ -87,16 +87,7 @@ const updateSessionSettingsAtom = Atom.fn((_arg: unknown) =>
   Effect.succeed(undefined),
 );
 
-const errorTag = (cause: Cause.Cause<{ readonly _tag: string }>) =>
-  Option.getOrUndefined(
-    Option.map(Cause.findErrorOption(cause), (error) => error._tag),
-  );
-const resultErrorTag = <A, E extends { readonly _tag: string }>(
-  result: AsyncResult.AsyncResult<A, E>,
-) => (AsyncResult.isFailure(result) ? errorTag(result.cause) : undefined);
-
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   meAtom,
   providersAtom,
   libraryAtom,
@@ -124,8 +115,6 @@ mock.module("../src/rpc", () => ({
     payload,
     reactivityKeys: ["settings"],
   }),
-  errorTag,
-  resultErrorTag,
 }));
 
 const { GamePage } = await import("../src/components/app/game/GamePage");

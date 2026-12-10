@@ -78,13 +78,12 @@ import {
   adminStopSessionArgs,
   adminStopSessionAtom,
   adminWorkersAtom,
-  errorTag,
-  meAtom,
-  resultErrorTag,
   sessionSettingsAtom,
   updateSessionSettingsArgs,
   updateSessionSettingsAtom,
-} from "@/rpc";
+} from "@/features/admin/rpc";
+import { meAtom } from "@/features/auth/rpc";
+import { errorTag, resultErrorTag } from "@/shared/rpc";
 import { rootRoute } from "./__root";
 
 function PocketIdButton({ variant }: { variant?: "default" | "outline" }) {

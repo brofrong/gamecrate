@@ -2,15 +2,16 @@
 // фильтром сессии (follow выключен, когда в адресе есть `to`), «следить» опрашивает
 // `afterId`, пустой период, ссылка «Логи» в строке сессии.
 //
-// `adminLogsListAtom` в этом файле — не реактивный запрос (как остальные в `rpcStub()`),
-// а вызываемая вручную мутация (`useAtomSet(…, { mode: "promiseExit" })`, см. `rpc.ts`).
+// `adminLogsListAtom` в этом файле — не реактивный запрос (как остальные в `rpcStubs`),
+// а вызываемая вручную мутация (`useAtomSet(…, { mode: "promiseExit" })`, см.
+// `features/admin/rpc.ts`).
 // Поэтому свой `Atom.fn`, который запоминает переданные запросы в `logsCalls` (для
 // проверки `sessionId`/`from`/`to`) и отвечает тем, что положили в `nextPage`.
 //
 // `setInterval`/`clearInterval` спаим тем же приёмом, что и «polls the shared…» в
 // `adminSessions.test.tsx`: перехватываем только вызовы с нужным таймаутом
 // (`LOGS_FOLLOW_INTERVAL_MS`), остальное — настоящим таймерам.
-import { describe, expect, it, mock, spyOn } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import type {
   AdminLogLine,
   AdminLogsPage,
@@ -32,10 +33,10 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { RegistryProvider } from "@effect/atom-react";
-import { Cause, Effect, Option } from "effect";
+import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { LOGS_FOLLOW_INTERVAL_MS } from "../src/components/admin/logsSearch";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 type InitialValue =
   NonNullable<
@@ -69,7 +70,7 @@ let pendingLogsCalls: Array<{
 }> = [];
 // `useAtomSet(…)(arg)` передаёт в `Atom.fn` весь `{ payload, reactivityKeys }`, не
 // только `payload` — как и настоящий `Api.mutation` (см. `adminStopSessionArgs` и т.п.
-// в `rpc.ts`, вызываемые через такой же объект).
+// в `features/admin/rpc.ts`, вызываемые через такой же объект).
 const adminLogsListAtom = Atom.fn((arg: { payload: AdminLogsQuery }) => {
   logsCalls.push(arg.payload);
   if (!manualLogsResponses) return Effect.sync(() => nextPage);
@@ -81,22 +82,11 @@ const adminLogsListAtom = Atom.fn((arg: { payload: AdminLogsQuery }) => {
   );
 });
 
-const errorTag = (cause: Cause.Cause<{ readonly _tag: string }>) =>
-  Option.getOrUndefined(
-    Option.map(Cause.findErrorOption(cause), (error) => error._tag),
-  );
-const resultErrorTag = <A, E extends { readonly _tag: string }>(
-  result: AsyncResult.AsyncResult<A, E>,
-) => (AsyncResult.isFailure(result) ? errorTag(result.cause) : undefined);
-
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   meAtom,
   adminPingAtom,
   adminSessionsAtom,
   adminLogsListAtom,
-  errorTag,
-  resultErrorTag,
 }));
 
 const { adminRoute } = await import("../src/routes/admin");

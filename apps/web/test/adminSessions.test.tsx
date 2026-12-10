@@ -2,8 +2,8 @@
 // и пустым состоянием, «История за 7 дней» с переключателем «Только сбои» (у сбоя —
 // причина красным бейджем, тумблер переключается туда и обратно).
 //
-// `../src/rpc` подменяется целиком (см. комментарий в `appPages.test.tsx` про
-// `mock.module`). `adminSessionsAtom` — семейный атом (`Atom.family`), поэтому для него,
+// RPC-модули фич подменяются целиком через `mockRpc` (см. комментарий в
+// `appPages.test.tsx` про `mock.module`). `adminSessionsAtom` — семейный атом (`Atom.family`), поэтому для него,
 // как для `timeSummaryAtom` в `appPages.test.tsx`, нужен `Atom.keepAlive`: без него узел
 // для `failedOnly: true` (который тест засевает заранее, пока вкладка показывает
 // `failedOnly: false`) снимается сразу после монтажа без подписчика, и засеянное
@@ -16,7 +16,7 @@
 // тем же приёмом, что и тест 30-секундного опроса в `appPages.test.tsx`: перехватываем
 // только вызовы с `timeout === 5000` (`usePolling`'s default), остальные — настоящим
 // таймерам (их использует сама `@testing-library` внутри `findByText`/`waitFor`).
-import { describe, expect, it, mock, spyOn } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import type { AdminSession, CurrentUserShape } from "@cg/rpc";
 import { fireEvent, render, screen } from "@testing-library/react";
 import {
@@ -24,10 +24,10 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { Cause, Effect, Option } from "effect";
+import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider } from "@effect/atom-react";
-import { rpcStub } from "./moduleStubs";
+import { mockRpc } from "./moduleStubs";
 
 /** Элемент `initialValues` у `RegistryProvider` — без своего `any` в этом файле. */
 type InitialValue =
@@ -59,16 +59,7 @@ const updateSessionSettingsAtom = Atom.fn((_arg: unknown) =>
   Effect.succeed(undefined),
 );
 
-const errorTag = (cause: Cause.Cause<{ readonly _tag: string }>) =>
-  Option.getOrUndefined(
-    Option.map(Cause.findErrorOption(cause), (error) => error._tag),
-  );
-const resultErrorTag = <A, E extends { readonly _tag: string }>(
-  result: AsyncResult.AsyncResult<A, E>,
-) => (AsyncResult.isFailure(result) ? errorTag(result.cause) : undefined);
-
-mock.module("../src/rpc", () => ({
-  ...rpcStub(),
+mockRpc(() => ({
   meAtom,
   adminPingAtom,
   adminSessionsAtom,
@@ -156,8 +147,6 @@ mock.module("../src/rpc", () => ({
     payload: { userId },
     reactivityKeys: ["admin"],
   }),
-  errorTag,
-  resultErrorTag,
 }));
 
 const { adminRoute } = await import("../src/routes/admin");

@@ -62,8 +62,8 @@ import {
   adminSetRoleArgs,
   adminSetRoleAtom,
   adminUsersAtom,
-  meAtom,
-} from "@/rpc";
+} from "@/features/admin/rpc";
+import { meAtom } from "@/features/auth/rpc";
 
 // Дублирует `METHOD_LABELS` из `components/profile/LoginMethods.tsx` — тот тянет
 // `SteamQrLogin` (вход Steam по QR) со своими RPC-атомами, которые тут ни при чём, а

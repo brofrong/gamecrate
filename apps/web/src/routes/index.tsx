@@ -9,7 +9,7 @@ import { AsyncResult } from "effect/reactivity";
 import { BrandSlot } from "@/components/brand/BrandSlot";
 import { LandingPage } from "@/components/landing/LandingPage";
 import { isDesktop } from "@/lib/desktop";
-import { meAtom } from "@/rpc";
+import { meAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 
 /** Вошёл ли пользователь по состоянию `auth.me`: только успешный ответ, всё остальное — нет. */

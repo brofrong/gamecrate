@@ -24,7 +24,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { adminCreateTariffArgs, adminCreateTariffAtom, adminUpdateTariffArgs, adminUpdateTariffAtom } from "@/rpc";
+import {
+  adminCreateTariffArgs,
+  adminCreateTariffAtom,
+  adminUpdateTariffArgs,
+  adminUpdateTariffAtom,
+} from "@/features/admin/rpc";
 
 const inputClass =
   "h-9 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";

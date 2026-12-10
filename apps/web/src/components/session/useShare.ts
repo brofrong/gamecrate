@@ -9,13 +9,13 @@ import { AsyncResult } from "effect/reactivity";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import {
-  errorTag,
   shareCreateAtom,
   shareKickAtom,
   shareSetGuestAtom,
   shareTakeBackAtom,
   shareWatchAtom,
-} from "@/rpc";
+} from "@/features/share/rpc";
+import { errorTag } from "@/shared/rpc";
 
 export type ShareController = {
   /** Последнее значение `share.watch`; `null` — ещё не пришло (или сессии уже нет). */

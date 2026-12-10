@@ -11,8 +11,9 @@
 // эффекта (один — завести попытку по `[open]`, другой — опрос по `[open, generation]`)
 // срабатывали в одном коммите при открытии, и `epic.linkStart` уходил на сервер дважды
 // (найдено в код-ревью, round 1). `EpicLoginDialog` теперь только подключает настоящие
-// атомы `@/rpc` к `EpicLoginScreen` и управляет модальным окном (монтирование/размонтирование
-// самого экрана при открытии/закрытии — это и заводит/отменяет попытку).
+// атомы `@/features/account/rpc` к `EpicLoginScreen` и управляет модальным окном
+// (монтирование/размонтирование самого экрана при открытии/закрытии — это и
+// заводит/отменяет попытку).
 import { type EpicLoginView, epicLoginRetryReason } from "@cg/rpc";
 import { useAtomRefresh, useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
@@ -25,10 +26,10 @@ import {
   cancelEpicLoginAtom,
   epicLoginStatusAtom,
   epicStatusAtom,
-  errorTag,
-  libraryAtom,
   startEpicLoginAtom,
-} from "@/rpc";
+} from "@/features/account/rpc";
+import { libraryAtom } from "@/features/library/rpc";
+import { errorTag } from "@/shared/rpc";
 
 /** Между опросами попытки привязки («раз в 1 с», как у Steam). */
 const POLL_MS = 1_000;
@@ -272,11 +273,12 @@ export function EpicLoginScreen({
 }
 
 /**
- * Модальное окно «Подключите Epic Games»: подключает настоящие атомы `@/rpc` к
- * `EpicLoginScreen` и управляет модальным окном. `EpicLoginScreen` монтируется только
- * пока `open` — так открытие диалога заводит попытку, а закрытие (чем бы оно ни было
- * вызвано: «Отмена», Escape или родитель) отменяет её, без отдельного эффекта на `open`
- * в этом компоненте (см. комментарий у `EpicLoginScreen` — там же обнаружилась ошибка I1).
+ * Модальное окно «Подключите Epic Games»: подключает настоящие атомы
+ * `@/features/account/rpc` к `EpicLoginScreen` и управляет модальным окном.
+ * `EpicLoginScreen` монтируется только пока `open` — так открытие диалога заводит
+ * попытку, а закрытие (чем бы оно ни было вызвано: «Отмена», Escape или родитель)
+ * отменяет её, без отдельного эффекта на `open` в этом компоненте (см. комментарий
+ * у `EpicLoginScreen` — там же обнаружилась ошибка I1).
  * «Готово» обновляет статус Epic и библиотеку (`epicStatusAtom`/`libraryAtom`), чтобы
  * профиль и библиотека увидели итог без лишнего клика «Обновить».
  */

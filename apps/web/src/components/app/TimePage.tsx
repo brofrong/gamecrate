@@ -13,7 +13,7 @@ import {
   formatRelativeDate,
   monthShift,
 } from "@/lib/formatTime";
-import { timeSummaryAtom } from "@/rpc";
+import { timeSummaryAtom } from "@/features/plans/rpc";
 import { appTimeRoute } from "@/routes/app";
 
 /** Сколько сессий видно до клика «показать ещё N». */
