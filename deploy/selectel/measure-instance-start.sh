@@ -1,36 +1,15 @@
 #!/usr/bin/env bash
-# Замер запуска GPU-сервера в облаке Selectel (OpenStack, регион ru-6): сколько секунд проходит от
-# запроса «создать сервер» до готовности машины (ssh, драйвер NVIDIA, docker), сколько идёт
-# скачивание образа сессии и с какой скоростью качает Steam. Нужен для автомасштабирования
-# воркеров: сколько игроку ждать, пока поднимается новый сервер.
-#
+# Замер запуска GPU-сервера Selectel: от «создать сервер» до ssh/NVIDIA/docker, docker pull образа
+# сессии и скорость Steam (анонимно TF2 dedicated, app 232250).
 #   OS_TOKEN_FILE=~/.cache/cg-selectel/token ./deploy/selectel/measure-instance-start.sh [--yes]
 #     [--flavor GL10.8-32768-0-1GPU] [--image <id>] [--zone ru-6a] [--disk 100] [--keep]
 #     [--no-pull] [--no-steam] [--steam-seconds 120]
 #   ./deploy/selectel/measure-instance-start.sh --cleanup <файл-состояния>
-#
-# Авторизация (одно из):
-# - OS_TOKEN / OS_TOKEN_FILE — готовый X-Auth-Token проекта (например, из сессии панели
-#   my.selectel.ru: живёт ~24 ч);
-# - SEL_ACCOUNT (номер аккаунта), SEL_USER, SEL_PASSWORD (сервисный пользователь), SEL_PROJECT_ID —
-#   скрипт сам получит токен в Keystone (cloud.api.selcloud.ru/identity/v3).
-# Для замера скачивания образа сессии — REGISTRY_USER и REGISTRY_PASS (read-токен реестра);
-# пароль уходит на сервер через stdin ssh, не в аргументах.
-#
-# Что делает:
-# 1. Печатает цену конфигурации в ₽/ч (по прайсу на 2026-12) и без --yes спрашивает подтверждение.
-# 2. Создаёт инфраструктуру с префиксом cg-measure-<время>: ssh-ключ (генерируется локально в
-#    ~/.cache/cg-selectel/), сеть 10.77.0.0/24, роутер во внешнюю сеть, группу безопасности
-#    (входящие: ssh и icmp). Это делается один раз и для автомасштабирования, поэтому время
-#    печатается отдельно.
-# 3. Создаёт сервер с загрузочным сетевым диском из образа (GL-флейворы без локального диска),
-#    вешает публичный IP и отмечает стадии от запроса на создание: ACTIVE, IP, ssh, cloud-init,
-#    nvidia-smi, docker; затем — сведения о CPU/GPU/драйвере, запись на диск, docker pull образа
-#    сессии, скорость Steam (steamcmd, анонимная загрузка выделенного сервера TF2, app 232250).
-# 4. Удаляет всё созданное (и замеряет время удаления сервера), если не задан --keep.
-#    Список созданного пишется в файл состояния; если скрипт прервался — `--cleanup <файл>`.
-#
-# Сервер стоит денег, пока существует: замер целиком — 15–25 минут.
+# Авторизация: OS_TOKEN/OS_TOKEN_FILE или SEL_ACCOUNT+SEL_USER+SEL_PASSWORD+SEL_PROJECT_ID.
+# Пароль реестра (REGISTRY_USER/REGISTRY_PASS) идёт на сервер через stdin ssh, не в аргументах.
+# Время сети/роутера печатается отдельно: при автомасштабировании они создаются один раз.
+# GL-флейворы без локального диска — загрузочный том сетевой.
+# Сервер стоит денег, пока существует (замер — 15–25 мин); прервался — `--cleanup <файл>`.
 set -euo pipefail
 
 API="${SEL_API:-https://ru-6.cloud.api.selcloud.ru}"
@@ -94,7 +73,6 @@ get_token() {
   [ -n "$TOKEN" ] || die "Keystone не выдал токен (проверьте SEL_*)"
 }
 
-# api METHOD PATH [JSON] — печатает тело ответа; при коде >= 400 — ошибка с телом.
 # Nova 2.67 — для volume_type в block_device_mapping_v2.
 api() {
   local method="$1" path="$2" data="${3:-}" out code
@@ -171,8 +149,7 @@ flavor_id="$(jq -r .id <<<"$flavor_json")"
 vcpus="$(jq -r .vcpus <<<"$flavor_json")"
 ram_gb="$(jq -r '.ram / 1024' <<<"$flavor_json")"
 gpus="$(sed -E 's/.*-([0-9]+)GPU$/\1/' <<<"$flavor")"
-# Месячный прайс Selectel (ru-6, 2026-12), час = месяц / 730: RTX 4090, vCPU, ГБ RAM, ГБ
-# universal2, публичный IP, роутер.
+# Месячный прайс Selectel ru-6, час = месяц / 730: RTX 4090, vCPU, ГБ RAM, ГБ universal2, IP, роутер.
 price="$(perl -e "printf '%.1f', (55040.83*$gpus + 735*$vcpus + 267*$ram_gb + 10.5*$disk + 189.57 + 200)/730")"
 log "конфигурация: $flavor ($vcpus vCPU, $ram_gb ГБ, ${gpus}× RTX 4090), диск $disk ГБ universal2, $zone"
 log "оценка цены: ~$price ₽/ч, пока сервер существует (тарификация Selectel — по факту потребления)"
@@ -217,9 +194,8 @@ infra_s="$(perl -e "printf '%.1f', $(now) - $T_INFRA")"
 log "инфраструктура готова за $infra_s с"
 
 # --- сервер -------------------------------------------------------------------------------------
-# user_data: sshd дополнительно слушает $SSH_PORT (bootcmd — в начале загрузки; в Ubuntu 26.04 sshd
-# запускается через ssh.socket, порты берутся из sshd_config при daemon-reload); runcmd запускает
-# instance-report.sh — отчёт сервера о себе в последовательную консоль (см. этот файл).
+# sshd слушает и $SSH_PORT. В Ubuntu 26.04 sshd идёт через ssh.socket и берёт порты из sshd_config
+# при daemon-reload — поэтому bootcmd, в начале загрузки. Отчёт сервера — в последовательную консоль.
 report_b64="$(base64 <"$(dirname "$0")/instance-report.sh" | tr -d '\n')"
 steam_arg="$steam_seconds"; [ "$do_steam" = 1 ] || steam_arg=0
 user_data="$(cat <<EOF | base64 | tr -d '\n'
@@ -274,8 +250,7 @@ fip="$(jq -r .floatingip.id <<<"$fip_json")"; ip="$(jq -r .floatingip.floating_i
 remember fip "$fip"
 stage "публичный IP ($ip)"
 
-# Отчёт сервера читается из консоли; параллельно — проверка входящего доступа снаружи (TCP
-# $SSH_PORT). Строки «stage <unix-время> <название>» переводятся в секунды от запроса на создание.
+# Строки консоли «stage <unix-время> <название>» → секунды от запроса на создание.
 console_out() {
   api POST "compute/v2.1/servers/$server/action" '{"os-getConsoleOutput":{"length":3000}}' |
     jq -r .output | tr -d '\r' || true
