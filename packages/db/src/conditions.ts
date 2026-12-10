@@ -12,7 +12,6 @@ import {
 /** Терминальные состояния сессии (см. `isTerminalSessionState` в `@cg/rpc`). */
 export const terminalStates: Array<SessionState> = ["ended", "failed"];
 
-/** Условие «сессия активна» (не `ended`/`failed`). */
 export const isActive = notInArray(sessions.state, terminalStates);
 
 /**
@@ -25,13 +24,11 @@ export const holdsSlot = and(
   isNull(sessions.slotReleasedAt),
 );
 
-/** Активные состояния задачи установки. */
 export const activeInstallStates: Array<InstallJobState> = [
   "queued",
   "running",
 ];
 
-/** Условие «задача установки активна» (`queued`/`running`). */
 export const isActiveInstallJob = inArray(
   installJobs.state,
   activeInstallStates,

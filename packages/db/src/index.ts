@@ -1,4 +1,3 @@
-// Пакет @cg/db: схема БД, Effect-сервис Db и миграции.
 export { Db, type Database } from "./Db";
 export * from "./cloud";
 export * from "./cloudGate";

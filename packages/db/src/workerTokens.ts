@@ -1,28 +1,18 @@
-// Токены серверов и одноразовые коды подключения (спека §3, план, «Global
-// Constraints»): общие хелперы для api (выдача в админке, Task 2) и
-// оркестратора (проверка `Authorization: Bearer` при подключении агента,
-// Task 3) — отсюда и место в `@cg/db`, а не в `apps/api`. Секреты в БД
-// хранятся только как SHA-256 hex (`worker_credentials.token_hash`/
-// `enroll_code_hash`), сам код/токен виден вызывающему только один раз,
-// в момент выдачи.
+// Токены серверов и коды подключения: выдаёт api, проверяет оркестратор, поэтому
+// здесь, а не в `apps/api`. В БД только SHA-256 hex; сам секрет виден один раз, при выдаче.
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Db } from "./Db";
 import { workerCredentials } from "./schema";
 
-/** SHA-256 значения в hex — то, что хранится в БД и с чем сравнивают присланный секрет. */
 export const sha256Hex = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
 
 /**
- * Сервер, которому принадлежит действующий токен с хэшем `tokenHash`
- * (`sha256Hex` присланного токена): хэш совпал и токен не отозван
- * (`revoked_at is null`). Единственное определение «действующего токена» у
- * оркестратора — им пользуются и `WorkerAuth.workerOfToken` (апгрейд
- * `GET /agent`, `/agent/config`, фоновая проверка отзыва), и сверка
- * `agent.connect` в хабе (хаб не может зависеть от `WorkerAuth`: фоновая
- * проверка отзыва сама зависит от хаба). Сбой БД — дефект.
+ * Единственное определение «действующего токена»: здесь, а не в `WorkerAuth`,
+ * потому что хаб не может зависеть от `WorkerAuth` (его проверка отзыва сама
+ * зависит от хаба).
  */
 export const workerOfTokenHash = (
   tokenHash: string,
@@ -41,30 +31,19 @@ export const workerOfTokenHash = (
     return Option.fromNullishOr(row?.workerId);
   }).pipe(Effect.orDie);
 
-/** Постоянный токен сервера: `cgw_` + 43 символа base64url (32 случайных байта). */
+/** `cgw_` + 43 символа base64url (32 случайных байта). */
 export const newWorkerToken = (): string =>
   `cgw_${randomBytes(32).toString("base64url")}`;
 
-/**
- * Алфавит одноразового кода подключения: без символов, которые легко
- * спутать при ручном наборе (нет `0`/`O`, `1`/`I`). 32 символа —
- * специально степень двойки, чтобы ниже не нужен был `% length`, который
- * сместил бы частоты символов для алфавита произвольной длины.
- */
+/** Без легко путаемых при ручном наборе `0`/`O`, `1`/`I`. */
 const ENROLL_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ENROLL_CODE_LENGTH = 24;
 
-/** Код подключения живёт 24 часа — см. `worker_credentials.enroll_expires_at`. */
 export const ENROLL_CODE_TTL_MS = 86_400_000;
 
 /**
- * Одноразовый код подключения: 24 символа `ENROLL_CODE_ALPHABET`. Отбор с
- * отбрасыванием (rejection sampling), а не `byte % alphabet.length`: при
- * алфавите длиной не степень двойки `%` сместил бы частоты символов
- * (некоторые индексы алфавита получали бы больше значений байта, чем
- * другие) — здесь длина алфавита (32) делит 256 без остатка, так что
- * смещения не было бы и без отбора, но код написан не завязанным на это
- * совпадение.
+ * Rejection sampling, а не голый `byte % length`: при длине алфавита не делителе
+ * 256 частоты символов сместились бы. Сейчас 32 делит 256, но код на это не завязан.
  */
 export const newEnrollCode = (): string => {
   const limit =
@@ -80,8 +59,8 @@ export const newEnrollCode = (): string => {
   return code;
 };
 
-/** Id сервера (`workers.id`, `WORKER_ID` в конфиге агента). */
+/** `workers.id`, он же `WORKER_ID` в конфиге агента. */
 export const WORKER_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,31}$/;
 
-/** Короткий код региона (`regions.code`), например `spb`, `msk`. */
+/** `regions.code`, например `spb`. */
 export const REGION_CODE_PATTERN = /^[a-z][a-z0-9-]{1,15}$/;

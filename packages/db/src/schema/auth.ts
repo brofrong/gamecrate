@@ -32,13 +32,11 @@ export const user = pgTable("user", {
   role: text("role", { enum: roles }).notNull().default("player"),
   librarySyncedAt: timestamptz("library_synced_at"),
   libraryPrivate: boolean("library_private").notNull().default(false),
-  // Админ заблокировал вход в игру (`admin.users.setBlocked`); сайт логин не
-  // трогает, только живую сессию (`SessionRepo.startSession`). Не в
-  // `additionalFields` Better Auth — пользователь не должен задавать её сам.
+  // Блокирует только запуск игры, не вход на сайт. Не в `additionalFields`
+  // Better Auth — пользователь не должен задавать её сам.
   blockedAt: timestamptz("blocked_at"),
-  // Админ попросил сбросить вход Steam в контейнере (`admin.users.resetSteamLogin`);
-  // `steam_id`/строки `account` не трогает — только отметка для оркестратора
-  // (Task 3). Не в `additionalFields` Better Auth.
+  // Сброс входа Steam в контейнере — отметка для оркестратора, `steam_id` и
+  // `account` не трогает. Не в `additionalFields` Better Auth.
   steamLoginResetAt: timestamptz("steam_login_reset_at"),
 });
 
@@ -84,9 +82,8 @@ export const account = pgTable(
   },
   (t) => [
     index("account_user_id_idx").on(t.userId),
-    // Один внешний аккаунт — не больше одного пользователя сайта
-    // (Task 4: Steam-вход по QR проверяет это сам, но без индекса гонка
-    // между двумя попытками могла привязать один SteamID к двум строкам).
+    // Steam-вход по QR проверяет это и сам, но без индекса гонка двух попыток
+    // привязала бы один SteamID к двум пользователям.
     uniqueIndex("account_provider_account_idx").on(t.providerId, t.accountId),
   ],
 );

@@ -48,24 +48,16 @@ export const DbTest: Layer.Layer<Db> = Db.layerFromPgClient.pipe(
   Layer.orDie,
 );
 
-/**
- * Db на чистой временной базе без единой миграции — тест сам решает, когда
- * и какие миграции прогнать (`migrateUpTo`, затем `runMigrations` на
- * остаток), чтобы проверить поведение миграции с бэкфиллом на промежуточном
- * состоянии схемы.
- */
+/** Без миграций: для проверки бэкфилла на промежуточной схеме (`migrateUpTo`, затем остаток). */
 export const DbTestUnmigrated: Layer.Layer<Db> = Db.layerFromPgClient.pipe(
   Layer.provide(testPgClient(false)),
   Layer.orDie,
 );
 
 /**
- * Прогоняет миграции только до каталога `name` включительно (сортировка по
- * имени, как в `readMigrationFiles` самого drizzle). Копирует нужные
- * каталоги во временную папку и чистит её по выходу из scope — отдельная
- * папка нужна, потому что drizzle сканирует всю `migrationsFolder` целиком.
- * Таблица `__drizzle_migrations` общая с `runMigrations`, так что второй
- * прогон (на полной папке) применит только то, что ещё не применено.
+ * Копирует миграции до `name` во временную папку: drizzle сканирует всю
+ * `migrationsFolder`. Журнал `__drizzle_migrations` общий, так что прогон на
+ * полной папке потом применит только остаток.
  */
 export const migrateUpTo = (
   name: string,

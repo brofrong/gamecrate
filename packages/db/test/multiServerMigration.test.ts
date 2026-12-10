@@ -1,8 +1,6 @@
-// Миграция «регионы, учётные данные серверов, библиотека игр по серверам»
-// (Task 1, спека §5): библиотека (`gamestore_apps`) становится своей у
-// каждого сервера, а не общей. Проверяем бэкфилл `worker_id` на реальном
-// переходе схемы — накатываем миграции до предыдущей, вставляем данные в
-// старую форму таблицы, затем докатываем остаток и смотрим на результат.
+// Миграция, делающая `gamestore_apps` своей у каждого сервера. Бэкфилл
+// `worker_id` проверяется на реальном переходе: миграции до предыдущей, данные
+// в старую форму таблицы, затем остаток миграций.
 import { describe, expect, it } from "bun:test";
 import { sql } from "drizzle-orm";
 import { Effect, Exit, type Scope } from "effect";
@@ -10,7 +8,7 @@ import { Db, gamestoreApps, installJobs, user } from "../src/index";
 import { runMigrations } from "../src/migrate";
 import { DbTestUnmigrated, migrateUpTo } from "./testDb";
 
-/** Последняя миграция, существовавшая до этой задачи. */
+/** Последняя миграция перед проверяемой. */
 const PREV_MIGRATION = "20261105090640_play_segments_user_idx";
 
 const run = <A, E>(eff: Effect.Effect<A, E, Db | Scope.Scope>) =>
