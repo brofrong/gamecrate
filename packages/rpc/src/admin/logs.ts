@@ -8,7 +8,8 @@ import { IntBetween } from "./common";
 const LogId = Schema.String.check(Schema.isMaxLength(64));
 
 /**
- * Фильтр и страница логов. `minLevel` — нижняя граница уровня. `from`/`to`
+ * Фильтр и страница логов. `minLevel` — нижняя граница уровня (`Info` — все,
+ * `Warn` — Warn/Error/Fatal, `Error` — Error/Fatal). `from`/`to`
  * не парсятся или `from > to` — пустая страница, а не ошибка; период длиннее
  * 31 дня обрезается до 31 дня до `to`. `before` — более старая страница,
  * `afterId` — дозагрузка новых строк (зеркало `LogQuery` из `@cg/db`).

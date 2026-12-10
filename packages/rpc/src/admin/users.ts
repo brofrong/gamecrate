@@ -21,7 +21,8 @@ export type AdminUserEpic = typeof AdminUserEpic.Type;
  * время за всё время, как в `TimeRepo`. `blockedAt` — блокировка запрещает не
  * вход на сайт, а только игровую сессию. `steamLoginResetPending` — ждёт
  * сброса входа Steam в контейнере оркестратором. `tariffName` — последняя
- * действующая выдача, иначе тариф по умолчанию, иначе «Базовый».
+ * действующая выдача, иначе тариф по умолчанию, иначе «Базовый». `steamId` —
+ * SteamID64, без Steam — `null`. `lastSessionAt` — `max(sessions.created_at)`.
  */
 export const AdminUser = Schema.Struct({
   id: Schema.String,
