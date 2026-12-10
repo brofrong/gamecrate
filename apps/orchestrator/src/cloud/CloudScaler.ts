@@ -49,7 +49,7 @@ import {
   SCHEDULER_INTERVAL,
   userBlocked,
   waitingInQueue,
-} from "../Scheduler";
+} from "../sessions/queueConditions";
 import { captureBootConsole } from "./bootConsole";
 import {
   type CloudRow,

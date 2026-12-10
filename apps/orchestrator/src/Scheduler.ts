@@ -22,7 +22,6 @@ import {
   loadEgsSettings,
   ownGames,
   sessions,
-  user,
 } from "@cg/db";
 import {
   egsNotRunnableReason,
@@ -38,14 +37,10 @@ import {
 } from "@cg/rpc";
 import {
   and,
-  asc,
-  desc,
   eq,
   inArray,
   isNotNull,
-  isNull,
   type SQL,
-  sql,
 } from "drizzle-orm";
 import { Cause, DateTime, Effect, Layer, Redacted, Result, Schedule } from "effect";
 import { AgentHub, type WorkerInfo } from "./AgentHub";
@@ -55,10 +50,24 @@ import { EpicTokens, exchangeCodeWithin } from "./epic/EpicTokens";
 import * as InstallRepo from "./InstallRepo";
 import * as SessionRepo from "./SessionRepo";
 import { holdsSlot } from "./SessionRepo";
+import {
+  ownerFree,
+  placeableGame,
+  queueOrder,
+  SCHEDULER_INTERVAL,
+  userBlocked,
+  waitingInQueue,
+} from "./sessions/queueConditions";
 import { SteamLoginSeeds } from "./SteamLoginSeeds";
 
-/** Период планировщика. */
-export const SCHEDULER_INTERVAL = "2 seconds";
+export {
+  ownerFree,
+  placeableGame,
+  queueOrder,
+  SCHEDULER_INTERVAL,
+  userBlocked,
+  waitingInQueue,
+};
 
 /** Наименьший свободный слот `0..slots-1` или `undefined`. */
 const lowestFreeSlot = (slots: number, busy: ReadonlySet<number>) => {
@@ -123,24 +132,6 @@ type Outcome =
   | { readonly _tag: "Retry" };
 
 /**
- * У игры сессии есть строка каталога своих игр (спека 2026-11-03 «Свои игры»):
- * это своя игра (фанатский ПК-порт вне Steam), а не Steam-приложение, —
- * независимо от `published`. Такая сессия никогда не уходит в установку
- * (`placeOne`): пакет раскатывается на воркеры заранее, а не задачей
- * установки; непубликованную `placeOne` даже не просматривает.
- */
-const ownGameRow: SQL = sql`exists (select 1 from ${ownGames} where ${ownGames.appId} = ${sessions.appId})`;
-
-/** Строка каталога своей игры сессии есть и открыта игрокам (`published`). */
-const ownGamePublished: SQL = sql`exists (select 1 from ${ownGames} where ${ownGames.appId} = ${sessions.appId} and ${ownGames.published})`;
-
-/**
- * Игру сессии можно запустить: Steam-игра или открытая игрокам своя игра
- * (`placeOne` просматривает только такие сессии).
- */
-export const placeableGame: SQL = sql`(${ownGamePublished} or not ${ownGameRow})`;
-
-/**
  * Игры, у которых есть активная (`queued`/`running`) задача установки (на
  * любом сервере), которую админ попросил отменить (`cancel_requested_at`).
  * `startInstall` (`InstallRepo.lockActiveJob`) мог бы присоединить новую
@@ -164,44 +155,8 @@ const installCancellingApps = () =>
     return new Set(rows.map((r) => r.appId));
   });
 
-/**
- * У пользователя сессии нет активной (`queued`/`running`) задачи установки,
- * которую качают его Steam-профилем. Иначе сессия ждёт в очереди её конца:
- * профиль пользователя в каждый момент держит ровно один процесс (спека §6),
- * иначе выгрузка установщика сделала бы выгрузку сессии устаревшей.
- */
-export const ownerFree: SQL = sql`not exists (select 1 from ${installJobs} where ${installJobs.userId} = ${sessions.userId} and ${installJobs.state} in ('queued', 'running'))`;
-
-/**
- * Пользователь сессии заблокирован админом (`user.blocked_at`). api проверяет
- * это при создании сессии, но админ мог заблокировать уже после — такую сессию
- * не размещаем и не ставим в установку, а валим (`blockedFailure`).
- */
-export const userBlocked: SQL<boolean> = sql<boolean>`exists (select 1 from ${user} where ${user.id} = ${sessions.userId} and ${user.blockedAt} is not null)`;
-
 /** Не больше стольких `queued`-сессий за один проход `placeOne`. */
 export const PLACE_SCAN = 50;
-
-/**
- * Сессия ждёт в очереди: `queued` без запроса остановки, пользователь не
- * владеет активной задачей установки (`ownerFree`).
- */
-export const waitingInQueue: SQL = and(
-  eq(sessions.state, "queued"),
-  isNull(sessions.stopRequestedAt),
-  ownerFree,
-)!;
-
-/**
- * Порядок размещения (спека 2026-11-10 §5): приоритет тарифа по убыванию,
- * затем время входа в очередь (`created_at`; после установки сессия его
- * сохраняет и не уходит в хвост), при равенстве — `id` (как `rankQueue`).
- */
-export const queueOrder = [
-  desc(sessions.queuePriority),
-  asc(sessions.createdAt),
-  asc(sessions.id),
-] as const;
 
 /**
  * До `limit` первых по `queueOrder` сессий очереди (`waitingInQueue`) под
