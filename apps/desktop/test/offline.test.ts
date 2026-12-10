@@ -1,5 +1,4 @@
-// Заглушка без сети (offline/retry.js) и инварианты конфига приложения. Тесты Rust
-// (src-tauri, nav.rs) — `bun run test:rust`: в CI GitLab нет cargo, поэтому `test` — только bun.
+// Тесты Rust (src-tauri) — `bun run test:rust`: в CI GitLab нет cargo, поэтому `test` — только bun.
 import { describe, expect, test } from "bun:test";
 import { reachable, retryTarget } from "../offline/retry.js";
 
