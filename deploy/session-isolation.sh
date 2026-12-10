@@ -1,73 +1,23 @@
 #!/usr/bin/env bash
-# Правила iptables/ip6tables для сети cg-sessions игрового сервера. На `brofrong` (стенд) нет sudo,
-# там правила не применяются — только deploy/check-session-isolation.sh показывает состояние.
-#
-# Контейнеры сессий и установщиков должны видеть интернет (Steam, игры), но не адреса хоста,
-# локальную сеть и другие контейнеры моста cg-sessions, кроме cg-agent -> :8080 (агент сам ходит
-# в Selkies сессии и гонит стрим по тоннелю на главный, спека 2026-11-09 §4; раньше это делал
-# cg-api, теперь его в сети cg-sessions нет). Ответы на уже установленные соединения
-# (ESTABLISHED,RELATED) разрешены всегда — иначе сломается и сам интернет-трафик сессий.
-# DNS-серверы хоста (`--resolver`, их находит `detect`) открыты для :53 — встроенный DNS Docker
-# (127.0.0.11) шлёт внешние запросы из сети контейнера, и без этого исключения DNS сессий
-# ломается, если сервер в частной сети (10/8, 192.168/16, 169.254/16…). Подробности — спека §4.4
-# (docs/superpowers/specs/2026-10-27-kiosk-image-design.md).
-#
-#   ./deploy/session-isolation.sh apply-local [--agent-ip <ip>]
-#     на самом сервере, от root. IP cg-agent в cg-sessions закреплён (compose.worker.yaml,
-#     `ipv4_address: ${CG_AGENT_IP}`; сеть создаётся с фиксированной подсетью и ip-range, из
-#     которого Docker раздаёт адреса контейнерам сессий, а адрес агента вне его) — поэтому он
-#     берётся из `--agent-ip`, иначе из переменной CG_AGENT_IP, иначе 172.31.240.2, и должен быть
-#     внутри подсети сети. Подсеть, мост и DNS определяются на этом хосте (как в `detect`), затем:
-#     правила (`iptables-restore -n`, при IPv6-подсети — и `ip6tables-restore -n`), переход из
-#     INPUT первым правилом (с `-C`, без дублей) и сохранение на перезагрузку:
-#     `netfilter-persistent save`; нет его — ставит пакет iptables-persistent без вопросов
-#     (debconf: autosave_v4/v6 = false, `apt-get install --no-remove` — если apt хочет что-то
-#     удалить, например ufw, отказ). Сохранить не удалось — код 1 (правила уже действуют, но
-#     до перезагрузки). deploy/worker/install.sh запускает его до старта cg-agent: адрес известен
-#     заранее, и агент не берёт сессии ни секунды без изоляции.
-#
-#   ./deploy/session-isolation.sh detect [ssh-хост=brofrong]
-#     только читает (ничего не меняет и не применяет) `docker network inspect cg-sessions`,
-#     `docker inspect cg-agent` (настоящий адрес агента) и DNS-серверы хоста (`/run/systemd/resolve/resolv.conf`, если он
-#     есть, иначе `/etc/resolv.conf`; 127.x и ::1 пропускаются — их Docker спрашивает из сети
-#     хоста, IPv6-серверы тоже, с предупреждением) на сервере по ssh; печатает готовую строку
-#     аргументов для `print`.
-#
-#   ./deploy/session-isolation.sh print --subnet <cidr> --bridge <ifname> --agent-ip <ip> \
-#       [--resolver <ipv4>]… [--subnet6 <cidr>]
-#     печатает в stdout фрагмент дампа `iptables-save` (таблица `filter`, цепочки `DOCKER-USER`
-#     и `CG-SESSIONS-IN`) и в комментарии — команду перехода из INPUT в CG-SESSIONS-IN (см. шаг
-#     3б); сам ничего не применяет. Неверный или неполный набор аргументов — код 2, stdout пуст.
-#
-# Применить вручную (с машины с ssh-доступом; на игровом сервере это уже сделал install.sh —
-# там проще `sudo /opt/cloud-gaming/session-isolation.sh apply-local`):
-#   1. ./deploy/session-isolation.sh detect <хост>            — узнать подсеть/мост/IP cg-agent/DNS;
-#   2. ./deploy/session-isolation.sh print <аргументы detect> — посмотреть правила глазами;
-#   3. применить:
-#      а) цепочки:
-#        ./deploy/session-isolation.sh print <аргументы> \
-#          | sed "/^# ip6tables/,\$d" | ssh <хост> sudo iptables-restore -n
-#        # если detect напечатал --subnet6 — вторая часть вывода (после строки "# ip6tables"):
-#        ./deploy/session-isolation.sh print <аргументы> \
-#          | sed -n "/^# ip6tables/,\$p" | tail -n +2 | ssh <хост> sudo ip6tables-restore -n
-#      б) переход из INPUT — первым правилом, чтобы разрешения хоста (ufw, `--dport 22 -j ACCEPT`
-#         и т. п.) не срабатывали раньше; `-C` не даёт ему задвоиться при повторном применении:
-#        ssh <хост> 'sudo iptables -C INPUT -i <мост> -j CG-SESSIONS-IN 2>/dev/null \
-#          || sudo iptables -I INPUT 1 -i <мост> -j CG-SESSIONS-IN'
-#        # и так же `ip6tables`, если есть --subnet6.
-#      `-n` (noflush) не трогает остальные таблицы и встроенные цепочки хоста, но объявленная в
-#      дампе пользовательская цепочка (`:DOCKER-USER`, `:CG-SESSIONS-IN`) очищается целиком и
-#      заполняется заново. Поэтому повторное применение не копит дублей, но СТИРАЕТ любые другие
-#      правила в DOCKER-USER: эта цепочка общая для всех сетей docker на хосте — если на сервере
-#      появятся свои правила в ней, их нужно дописать в этот дамп руками до применения.
-#   4. сохранить после перезагрузки (Debian/Ubuntu, пакет iptables-persistent):
-#        sudo apt install iptables-persistent && sudo netfilter-persistent save
-#      (или вручную: sudo sh -c 'iptables-save > /etc/iptables/rules.v4' и так же для ip6tables);
-#   5. проверить: ./deploy/check-session-isolation.sh <хост> → код 0, все «закрыто» — закрыто.
-#
-# Адрес cg-agent закреплён, пересоздание агента правила не ломает. Если сменились DNS-серверы
-# хоста или сеть cg-sessions пересоздана — повторить apply-local (или шаги 1–3): цепочки
-# перезапишутся целиком, переход из INPUT останется один.
+# Сессиям — интернет, но не хост, LAN и соседи по cg-sessions; исключение — cg-agent → сессия :8080
+# (тоннель стрима). ESTABLISHED,RELATED разрешены всегда, иначе ломается интернет сессий.
+# DNS-серверы хоста открыты для :53: встроенный DNS Docker шлёт внешние запросы из сети
+# контейнера, и на сервере в частной сети без исключения DNS сессий ломается.
+#   apply-local [--agent-ip <ip>]  — на сервере от root; install.sh зовёт его до старта cg-agent,
+#                                    чтобы агент ни секунды не брал сессии без изоляции.
+#   detect [ssh-хост=brofrong]     — только читает факты по ssh и печатает аргументы для print.
+#   print --subnet <cidr> --bridge <if> --agent-ip <ip> [--resolver <ipv4>]… [--subnet6 <cidr>]
+# Применить вручную (на игровом сервере это уже сделал install.sh), аргументы — из detect:
+#   print … | sed "/^# ip6tables/,\$d" | ssh <хост> sudo iptables-restore -n
+#   print … | sed -n "/^# ip6tables/,\$p" | tail -n +2 | ssh <хост> sudo ip6tables-restore -n  # если есть --subnet6
+#   ssh <хост> 'sudo iptables -C INPUT -i <мост> -j CG-SESSIONS-IN 2>/dev/null \
+#     || sudo iptables -I INPUT 1 -i <мост> -j CG-SESSIONS-IN'   # и так же ip6tables при --subnet6
+#   ssh <хост> 'sudo apt install iptables-persistent && sudo netfilter-persistent save'
+# `*tables-restore -n` очищает объявленные цепочки целиком: повтор не копит дублей, но СТИРАЕТ
+# чужие правила в DOCKER-USER (она общая для всех сетей docker хоста).
+# Переход из INPUT — первым правилом, иначе разрешения хоста (ufw, `--dport 22 -j ACCEPT`)
+# сработают раньше. Сменились DNS хоста или пересоздана cg-sessions — повторить apply-local.
+# Проверка: deploy/check-session-isolation.sh.
 set -euo pipefail
 
 usage() {
@@ -96,7 +46,7 @@ is_ipv4_cidr() {
 }
 
 is_ipv6_cidr() {
-  # Упрощённо: hex-группы и ":", префикс 0–128 — достаточно, чтобы отличить от опечатки/IPv4.
+  # Упрощённо: только отличить от опечатки и IPv4.
   [[ "$1" =~ ^([0-9A-Fa-f:]+)/([0-9]{1,3})$ ]] || return 1
   [[ "${BASH_REMATCH[1]}" == *:* ]] || return 1
   [ "${BASH_REMATCH[2]}" -le 128 ]
@@ -113,8 +63,7 @@ cmd_print() {
   while [ $# -gt 0 ]; do
     case "$1" in
     --subnet | --bridge | --agent-ip | --subnet6 | --resolver)
-      # Флаг без значения: `shift 2` при единственном оставшемся аргументе под `set -e` уронит
-      # скрипт с кодом 1 без сообщения — проверяем заранее и даём код 2, как остальным ошибкам.
+      # `shift 2` на последнем аргументе под `set -e` молча роняет скрипт с кодом 1.
       if [ $# -lt 2 ]; then
         echo "ОШИБКА: у $1 нет значения" >&2
         exit 2
@@ -179,8 +128,7 @@ cmd_print() {
     }
   done
 
-  # DNS хоста: в DOCKER-USER (сервер в сети/LAN) — до DROP частных диапазонов; в CG-SESSIONS-IN
-  # (сервер — сам хост) — до DROP. Порядок `-A` в цепочке = порядок проверки.
+  # Разрешения DNS должны идти до DROP: порядок `-A` = порядок проверки.
   local dns_forward="" dns_input="" proto
   for resolver in ${resolvers[@]+"${resolvers[@]}"}; do
     for proto in udp tcp; do
@@ -189,10 +137,8 @@ cmd_print() {
     done
   done
 
-  # Объявление пользовательской цепочки при `*tables-restore -n` очищает её — повторное
-  # применение перезаписывает DOCKER-USER и CG-SESSIONS-IN целиком (и стирает чужие правила в
-  # DOCKER-USER). Встроенная INPUT в дампе не объявлена и не трогается: переход в CG-SESSIONS-IN
-  # ставится отдельной командой с `-C` (в дампе `-I INPUT 1` задваивался бы при каждом повторе).
+  # INPUT в дампе не объявлена: `-I INPUT 1` в дампе задваивался бы при каждом повторе, поэтому
+  # переход ставится отдельной командой с `-C`.
   cat <<RULES
 *filter
 :DOCKER-USER - [0:0]
@@ -213,9 +159,7 @@ COMMIT
 RULES
 
   if [ -n "${subnet6}" ]; then
-    # Без отдельного IPv6-адреса cg-agent (--agent-ip — только IPv4, см. детект): бридж-бридж по
-    # v6 закрыт целиком — cg-agent -> сессии ходит по v4, это не хуже, чем изоляция, которую просят.
-    # DNS-серверы — только IPv4 (`--resolver`), по v6 исключений нет.
+    # По v6 мост закрыт целиком без исключений: cg-agent ходит к сессиям и DNS работает по v4.
     cat <<RULES6
 # ip6tables
 *filter
@@ -234,8 +178,7 @@ RULES6
   fi
 }
 
-# Сбор фактов на сервере (выполняется там: по ssh для detect, локально для apply-local): строка
-# сети cg-sessions и DNS-серверы хоста. Одинарные кавычки нарочно: $ раскроет bash на сервере.
+# Выполняется на сервере (ssh для detect, локально для apply-local): $ раскрывает bash там.
 # shellcheck disable=SC2016
 COLLECT_SCRIPT='
 set -euo pipefail
@@ -248,28 +191,24 @@ conf=/etc/resolv.conf
 awk "\$1 == \"nameserver\" { printf \"%s \", \$2 }" "${conf}"
 echo
 '
-# detect: то же плюс настоящий адрес cg-agent третьей строкой.
 # shellcheck disable=SC2016
 DETECT_AGENT_SCRIPT='
 docker inspect cg-agent -f "{{(index .NetworkSettings.Networks \"cg-sessions\").IPAddress}}"
 '
 
-# IPv4 → число (для проверки «адрес в подсети»).
 ipv4_int() {
   local IFS=. a b c d
   read -r a b c d <<<"$1"
   echo $(((a << 24) + (b << 16) + (c << 8) + d))
 }
 
-# Адрес $1 внутри IPv4-подсети $2 (`a.b.c.d/n`).
 ipv4_in_cidr() {
   local net="${2%/*}" bits="${2#*/}" mask
   mask=$(((0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF))
   [ $(($(ipv4_int "$1") & mask)) = $(($(ipv4_int "${net}") & mask)) ]
 }
 
-# Вывод COLLECT_SCRIPT ($1) → строка аргументов для `print` в stdout; $2 — где собирали (для
-# сообщения об ошибке), $3 — IP cg-agent.
+# $1 — вывод COLLECT_SCRIPT, $2 — где собирали (для ошибки), $3 — IP cg-agent.
 parse_collected() {
   local out="$1" where="$2" agent_ip="$3"
   local net_line net_id options_json subnets subnet="" subnet6="" s
@@ -289,8 +228,7 @@ parse_collected() {
   done
   IFS='|' read -r net_id options_json subnets <<<"${net_line}"
 
-  # {{json .Options}} — валидный JSON ({} если опций нет); извлекаем ключ без jq (его на
-  # сервере может не быть).
+  # Без jq: на сервере его может не быть.
   local bridge
   bridge="$(printf '%s' "${options_json}" |
     sed -n 's/.*"com\.docker\.network\.bridge\.name":"\([^"]*\)".*/\1/p')"
@@ -334,7 +272,6 @@ cmd_detect() {
     "$(printf '%s\n' "${out}" | sed -n '3p')"
 }
 
-# Значение флага `name` из строки аргументов detect (`--bridge br-x …` → `br-x`), пусто — нет.
 arg_value() {
   local name="$1" prev="" a
   shift
@@ -347,8 +284,7 @@ arg_value() {
   done
 }
 
-# Сохранить правила на перезагрузку: netfilter-persistent, при необходимости — поставить
-# iptables-persistent без вопросов. Не вышло — код 1 с сообщением.
+# Не сохранилось — код 1: правила уже действуют, но только до перезагрузки.
 persist_rules() {
   if ! command -v netfilter-persistent >/dev/null 2>&1; then
     if ! command -v apt-get >/dev/null 2>&1 || ! command -v debconf-set-selections >/dev/null 2>&1; then
@@ -356,16 +292,13 @@ persist_rules() {
       return 1
     fi
     echo "==> iptables-persistent (правила изоляции переживут перезагрузку)"
-    # Не сохранять при установке текущие правила (их сохраняем ниже сами) и не спрашивать.
     printf '%s\n' \
       'iptables-persistent iptables-persistent/autosave_v4 boolean false' \
       'iptables-persistent iptables-persistent/autosave_v6 boolean false' |
       debconf-set-selections
-    # --no-remove: если пакет потребует удалить другой (ufw конфликтует с iptables-persistent),
-    # apt откажется, а не снесёт файрвол хоста. Короткий таймаут без повторов в update:
-    # сторонние репозитории в образе (Docker, NVIDIA) из Selectel не открываются, и apt ждал
-    # их ~1,5 мин на каждом новом сервере (2026-12-07); их сбой apt пропускает с
-    # предупреждением, а пакет берётся из репозитория Ubuntu.
+    # --no-remove: iptables-persistent конфликтует с ufw — apt откажется, а не снесёт файрвол
+    # хоста. Короткий таймаут update: репозитории Docker и NVIDIA из Selectel не открываются
+    # (apt ждал их ~1,5 мин), а пакет всё равно берётся из репозитория Ubuntu.
     if ! DEBIAN_FRONTEND=noninteractive apt-get update -qq \
       -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=0 ||
       ! DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-remove iptables-persistent; then
@@ -407,7 +340,7 @@ cmd_apply_local() {
   local out args rules bridge
   out="$(bash -c "${COLLECT_SCRIPT}")"
   args="$(parse_collected "${out}" "этом сервере" "${agent_ip}")"
-  # Строка аргументов из своих же проверенных значений — word splitting намеренный.
+  # Word splitting намеренный: аргументы — свои проверенные значения.
   # shellcheck disable=SC2086
   rules="$(cmd_print ${args})"
   # shellcheck disable=SC2086

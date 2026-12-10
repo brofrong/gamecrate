@@ -1,22 +1,8 @@
 #!/usr/bin/env bash
-# Сборка образа сессии cg-session:<версия драйвера> на воркере (по умолчанию brofrong).
-#
-#   ./deploy/build-session-image.sh [ssh-хост] [суффикс]
-#
-# Суффикс — тег cg-session:<версия>-<суффикс> (например kiosk: новый образ рядом с рабочим, который
-# агент берёт по SESSION_IMAGE); без суффикса — cg-session:<версия>, как раньше.
-#
-# 1. rsync images/session -> <хост>:~/cg-session-image (каталог nv/ на воркере не трогается).
-# 2. Версия драйвера = nvidia-smi --query-gpu=driver_version на воркере.
-# 3. Если библиотек этой версии ещё нет: скачать NVIDIA-Linux-x86_64-<ver>.run и распаковать
-#    (--extract-only) в nv/x. Скачанный .run и распаковка кешируются в ~/cg-session-image/nv.
-# 4. docker build --build-arg NV_VER=<ver> -t cg-session:<ver>[-<суффикс>].
-#
-# Место распаковки (nv/x относительно images/session) — то же, что у deploy/ci/build-session-images.sh
-# (CI, сборка по тегу релиза): отличие только в источнике версии (nvidia-smi хоста здесь, против
-# drivers.txt там). Поведение для brofrong этот файл не меняет.
-#
-# Ничего, кроме своего каталога и своего образа, на воркере не меняет; sudo не нужен.
+# Сборка cg-session на воркере под версию драйвера его хоста (nvidia-smi).
+#   ./deploy/build-session-image.sh [ssh-хост=brofrong] [суффикс тега]
+# Суффикс даёт образ рядом с рабочим, не подменяя тот, что агент берёт по SESSION_IMAGE.
+# Библиотеки распаковываются в nv/x, как в deploy/ci/build-session-images.sh — Dockerfile ждёт их там.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

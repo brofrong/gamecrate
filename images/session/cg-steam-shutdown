@@ -1,11 +1,7 @@
 #!/bin/bash
-# Штатно закрыть клиент Steam перед снятием профиля (агент: `docker exec`): `steam -shutdown`
-# в окружении процесса сессии (его находит cg-session-exec) и ожидание выхода клиента до 30 с.
-# Клиент не запущен — сразу 0. Не вышел за 30 с — 1 (агент только предупреждает в логе и всё
-# равно снимает профиль).
-#
-# `docker exec` идёт без окружения сессии: без DISPLAY/XAUTHORITY Steam падает с «Unable to open
-# X11 display», поэтому переменные берёт cg-session-exec из /proc/<pid клиента>/environ.
+# Штатно закрыть Steam перед снятием профиля: `steam -shutdown` через cg-session-exec — без
+# DISPLAY/XAUTHORITY Steam падает с «Unable to open X11 display». Ждём до 30 с; не вышел — 1,
+# агент лишь предупреждает и всё равно снимает профиль.
 set -u
 
 timeout_sec=30

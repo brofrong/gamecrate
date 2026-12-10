@@ -1,20 +1,11 @@
 # check=skip=SecretsUsedInArgOrEnv
 # (SELKIES_ENABLE_BASIC_AUTH=false — не секрет, а выключатель)
-#
-# EGS (план «Epic Games Store», 2026-12-07): версии Legendary и GE-Proton — общий ARG для стадии
-# сборки GE-Proton (ge-proton-builder, сразу ниже) и основного образа (ARG должен быть объявлен
-# до первого FROM, где он нужен — поэтому здесь, а не рядом с NV_VER).
+# Общий ARG для стадии ge-proton-builder и основного образа объявляется до первого FROM.
 ARG GE_PROTON=GE-Proton11-17
 ARG LEGENDARY=0.21.1
 
-# GE-Proton собирается отдельной стадией, не в основном образе: архив релиза — ~600 МБ, и слой с
-# ним и распакованными файлами остался бы в истории образа навсегда, даже после `rm` архива внутри
-# того же RUN. В основной образ (COPY --from=ge-proton-builder ниже) попадает только готовый
-# /opt/ge-proton — без .tar.gz и без промежуточного слоя распаковки.
-#
-# Имя файла релиза — с суффиксом архитектуры (${GE_PROTON}-x86_64.tar.gz, не просто ${GE_PROTON} —
-# как в версии GitHub-релиза); верхний каталог архива — тоже с этим суффиксом, поэтому снимается
-# один уровень вслепую (--strip-components=1), а не подставляется по шаблону версии.
+# GE-Proton — отдельной стадией: архив ~600 МБ иначе остался бы в истории образа. Верхний каталог
+# архива — с суффиксом -x86_64, поэтому --strip-components=1, а не путь по версии.
 FROM debian:bookworm-slim AS ge-proton-builder
 ARG GE_PROTON
 ADD --checksum=sha256:2ea856b78585da26858095001c2f41daae4b418c024d26aa752e7b260fe94c78 \
@@ -25,18 +16,13 @@ RUN mkdir -p /opt/ge-proton \
     && rm /tmp/ge-proton.tar.gz \
     && test -x /opt/ge-proton/proton && test -f /opt/ge-proton/version
 #
-# Образ сессии — киоск: Selkies 2.0 base (WebRTC + NVENC, Wayland zero-copy, без рабочего стола) +
-# вложенный композитор labwc + Steam; игра стартует сама (cg-launch из автостарта labwc).
-# Собирается на воркере под версию драйвера хоста: deploy/build-session-image.sh [хост] [суффикс] →
-# cg-session:<NV_VER>[-<суффикс>]. Прежний образ на KDE Plasma (selkies-egl-desktop:26.04) — в
-# истории git; при замене рабочего тега этим образом (Task 9) прежний сохраняется на воркере как
-# cg-session:<NV_VER>-kde для отката.
+# Образ сессии — киоск: Selkies 2.0 base + labwc + Steam; игра стартует из автостарта labwc.
+# Собирается под версию драйвера хоста (deploy/build-session-image.sh) → cg-session:<NV_VER>[-<суффикс>].
 # Контекст сборки: этот каталог + nv/x — распакованный NVIDIA-Linux-x86_64-<NV_VER>.run (--extract-only).
 #
 # Контракт окружения контейнера (задаёт агент):
 #   CG_APP_ID                     appid игры для автозапуска (пусто — cg-launch ничего не запускает)
-#   CG_GAME                       путь к run своей игры в /opt/cg-game (план «свои игры»; вместо
-#                                  CG_APP_ID, Steam не запускается)
+#   CG_GAME                       путь к run своей игры в /opt/cg-game (вместо CG_APP_ID, без Steam)
 #   CG_MODE=install               установщик: только клиент Steam, без игры
 #   SELKIES_WEBRTC_UDP_MUX_PORT   UDP-порт слота (публикуется наружу 1:1)
 #   SELKIES_WEBRTC_PUBLIC_IP      публичный IP воркера
@@ -46,26 +32,17 @@ RUN mkdir -p /opt/ge-proton \
 # агент кладёт в созданный контейнер до старта и снимает cg-profile-pack при остановке.
 # На Debian в контейнер пробрасывается GBM-бэкенд NVIDIA (libnvidia-allocator), см. README.md.
 #
-# База закреплена по digest: ghcr.io/selkies-project/selkies/base:2.0.0-ubuntu26.04 — тот же
-# Selkies 2.0, что в selkies-egl-desktop:26.04, но без KDE Plasma (служб рабочего стола в ней нет
-# вовсе) и без Steam. Проба на brofrong (драйвер 550): docs/superpowers/specs/2026-10-27-kiosk-image-design.md,
-# «Результаты» → «Проба киоска».
+# База по digest: ghcr.io/selkies-project/selkies/base:2.0.0-ubuntu26.04 — без рабочего стола и Steam.
 FROM ghcr.io/selkies-project/selkies/base@sha256:191428b47ee11e6670547a5012a2a939c1b4df257a0a5293c226ab337c8a4723
 ARG NV_VER=550.163.01
-# EGS: GE_PROTON/LEGENDARY объявлены общим ARG до первого FROM (см. начало файла) — здесь просто
-# переобъявляем без значения, чтобы Dockerfile сделал ARG видимым инструкциям этой стадии (он не
-# наследуется в стадию автоматически без повторного ARG).
+# Глобальный ARG не виден стадии без повторного объявления.
 ARG GE_PROTON
 ARG LEGENDARY
 USER root
 
-# Общая клавиатура в ссылке на сессию (спека 2026-12-09-shared-keyboard-design.md): наш патч
-# Selkies 2.0.0 — клавиатуру держат несколько токенов (`kb_control` в таблице /api/tokens), мышь —
-# один (`mk_control`). Накладывается на установленный пакет selkies (/usr/bin/python3 базы, им
-# запускается /usr/local/bin/selkies) и сразу проверяется своим тестом; не наложился (в том числе
-# повторно) или тест упал — сборка падает. `git apply`, а не `patch`: patch в базе нет, а git есть;
-# git apply без fuzz и атомарный (при любой несовпавшей части не меняет ни одного файла).
-# При смене base (digest или версия Selkies) патч надо перенести — images/session/README.md, «selkies/».
+# Наш патч Selkies 2.0.0: клавиатура у нескольких токенов (`kb_control`), мышь у одного
+# (`mk_control`). Не наложился или тест упал — сборка падает. `git apply`: patch в базе нет, а git
+# apply без fuzz и атомарный. При смене base патч надо перенести (README.md, «selkies/»).
 COPY selkies/ /tmp/selkies-patch/
 RUN set -eu; \
     pkg="$(python3 -B -c 'import os, selkies; print(os.path.dirname(selkies.__file__))')"; \
@@ -76,28 +53,20 @@ RUN set -eu; \
     rm -rf /tmp/selkies-patch
 LABEL ru.gamecrate.selkies.shared-keyboard="1"
 
-# Steam из репозитория Valve (steam-launcher, как в selkies-egl-desktop:26.04): Debian
-# steam-installer из multiverse перед первым запуском висит на диалоге zenity и ставит клиент в
-# ~/.steam/debian-installation, а не в ~/.local/share/Steam. Ключ apt (публичный) и строка
-# источника — vendor/ (взяты из selkies-egl-desktop:26.04, README.md «Файлы»).
+# Steam из репозитория Valve: steam-installer из multiverse висит на диалоге zenity и ставит клиент
+# в ~/.steam/debian-installation, а не в ~/.local/share/Steam.
 COPY --chmod=0644 vendor/steam.gpg /usr/share/keyrings/steam.gpg
 COPY --chmod=0644 vendor/steam-stable.list /etc/apt/sources.list.d/steam-stable.list
 
-# proot + proot-bwrap — замена bwrap для pressure-vessel и steamwebhelper без user namespaces
-# (в контейнере их нет). proot из apt этой базы (5.4.0) не годится: proot-bwrap требует ≥ 5.5.0
-# (старые оставляют свой временный файл в AT_EXECFN, и многофункциональные coreutils Ubuntu 25.10+
-# не узнают себя) — поэтому proot 5.5.0 тоже из vendor/. proot-bwrap ищет proot рядом с собой.
+# proot-bwrap заменяет bwrap для pressure-vessel и steamwebhelper: user namespaces в контейнере нет.
+# proot из apt (5.4.0) не годится — старый оставляет свой файл в AT_EXECFN, и многофункциональные
+# coreutils Ubuntu 25.10+ не узнают себя; нужен ≥ 5.5.0. proot-bwrap ищет proot рядом с собой.
 COPY --chmod=0755 vendor/proot vendor/proot-bwrap /usr/local/bin/
 
-# python3-gi + gir1.2-glib-2.0 — для cg-nm-stub (без них `No module named 'gi'`); libfakechroot
-# (обе архитектуры) — запасной режим proot-bwrap (им идёт steamwebhelper); libtalloc2 — для proot.
-# Всё остальное, что нужно скриптам, в базе уже есть: i386, python3-dbus, системная шина (служба
-# s6 dbus; dbus-daemon/dbus-send — и для сессионной шины), xdotool, x11-utils, curl, procps.
-# /usr/bin/steam и /usr/bin/steamdeps уводятся dpkg-divert (как в selkies-egl-desktop:26.04) и
-# заменяются обёртками из vendor/: steam — с BWRAP=/usr/local/bin/proot-bwrap, steamdeps — exit 0
-# (зависимости уже стоят, ставить их некому и нечем).
-# xterm приходит зависимостью steam-launcher (терминал для steamdeps, который здесь заглушка) —
-# киоску терминал не нужен, удаляется с --force-depends (apt в готовом образе никто не запускает).
+# python3-gi — для cg-nm-stub; libfakechroot (обе архитектуры) — запасной режим proot-bwrap, им идёт
+# steamwebhelper; libtalloc2 — для proot. steam и steamdeps уводятся dpkg-divert: steam — с
+# BWRAP=proot-bwrap, steamdeps — exit 0 (ставить зависимости некому). xterm — зависимость
+# steam-launcher, удаляется с --force-depends: apt в готовом образе никто не запускает.
 RUN apt-get update -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
          steam-launcher steam-libs-amd64 steam-libs-i386:i386 \
@@ -132,38 +101,30 @@ COPY nv/x/32/libGLX_nvidia.so.${NV_VER} \
 COPY nv/x/32/libvdpau_nvidia.so.${NV_VER} /usr/lib/i386-linux-gnu/vdpau/
 RUN ldconfig && ls -l /usr/lib/i386-linux-gnu/libGLX_nvidia.so.0
 
-# Автозапуск игры — автостарт сессии labwc (/etc/xdg/labwc/autostart): только там есть
-# LD_PRELOAD интерпозера ввода Selkies (без него Steam не видит геймпад) и DISPLAY Xwayland;
-# он же поднимает сессионную шину D-Bus по фиксированному адресу ${XDG_RUNTIME_DIR}/bus
-# (его же ставит cg-session-exec, когда источник — labwc). Конфиг labwc — без рамок, меню и
-# горячих клавиш композитора, обычные окна разворачиваются на весь экран. Оба в /etc/xdg/labwc, не в ~/.config (там профиль игрока).
+# Игра стартует из автостарта labwc: только там есть LD_PRELOAD интерпозера ввода Selkies (без него
+# Steam не видит геймпад) и DISPLAY Xwayland. Сессионная шина — по фиксированному адресу
+# ${XDG_RUNTIME_DIR}/bus, его же ставит cg-session-exec. Конфиг — в /etc/xdg, ~/.config — профиль игрока.
 COPY --chmod=0755 cg-launch /usr/local/bin/cg-launch
 COPY --chmod=0755 labwc/autostart /etc/xdg/labwc/autostart
 COPY --chmod=0644 labwc/rc.xml /etc/xdg/labwc/rc.xml
 
-# Профиль: снятие (cg-profile-pack) и штатное закрытие Steam перед ним (cg-steam-shutdown,
-# через cg-session-exec — окружение процесса сессии) — агент зовёт их `docker exec`.
+# Агент зовёт их `docker exec`: штатное закрытие Steam, затем снятие профиля.
 COPY --chmod=0755 cg-profile-pack cg-steam-shutdown cg-session-exec /usr/local/bin/
 
-# Этап запуска игры (экран загрузки, план §4.1/§4.2) — агент зовёт его `docker exec` раз в 2 с.
+# Этап запуска для экрана загрузки — агент зовёт `docker exec` раз в 2 с.
 COPY --chmod=0755 cg-session-stage /usr/local/bin/
 
-# Обёртка процесса игры: пишет код выхода в /tmp/cg-game-exit (спека «требования к железу» §4.2);
-# Steam зовёт её через LaunchOptions, которые агент пишет в localconfig.vdf перед стартом.
+# Код выхода игры → /tmp/cg-game-exit; Steam зовёт обёртку через LaunchOptions из localconfig.vdf.
 COPY --chmod=0755 cg-game-exit /usr/local/bin/
 
-# 64-битный клиент Steam (steamrt64) живёт под fakechroot (proot-bwrap) и запускает игру через
-# `steam-runtime-launch-client` поиском по PATH=/usr/bin:/bin вызовом execvpe. Его libfakechroot не
-# перехватывает (только execv/execve/execvp/posix_spawn*), и ядро ищет программу в настоящем корне
-# контейнера: без этой ссылки игра закрывается сразу после старта — «Failed to execute process: 2»
-# в logs/console-linux.txt (проверено на Megabonk, Selectel, клиент 1794536281). Ссылка висит,
-# пока клиент не установлен, — это безвредно; 32-битный клиент её не использует.
+# steamrt64 под fakechroot зовёт steam-runtime-launch-client через execvpe по PATH=/usr/bin:/bin,
+# а execvpe libfakechroot не перехватывает — ядро ищет в настоящем корне. Без ссылки игра сразу
+# закрывается: «Failed to execute process: 2» в logs/console-linux.txt. Висящая ссылка безвредна.
 RUN ln -s /home/ubuntu/.local/share/Steam/steamrt64/pv-runtime/steam-runtime-steamrt/pressure-vessel/bin/steam-runtime-launch-client \
         /usr/bin/steam-runtime-launch-client
 
-# Заглушка NetworkManager: без неё Steam перед каждым входом ждёт сеть 20 с (README.md). Служба
-# s6 от ubuntu — как службы базового образа (их каталоги тоже принадлежат ubuntu). Системная шина
-# — служба dbus базового образа.
+# Заглушка NetworkManager: без неё Steam перед каждым входом ждёт сеть 20 с. Служба s6 — от
+# ubuntu, как службы базы.
 COPY --chmod=0755 cg-nm-stub /usr/local/bin/cg-nm-stub
 COPY --chmod=0644 cg-nm-stub.conf /etc/dbus-1/system.d/cg-nm-stub.conf
 COPY --chown=1000:1000 --chmod=0755 cg-nm-stub.run /etc/service/cg-nm-stub/run
@@ -179,25 +140,16 @@ RUN install -d -o 1000 -g 1000 \
       /home/ubuntu/.local/share/Steam/steamapps \
       /home/ubuntu/.steam
 
-# EGS: Legendary (клиент командной строки Epic — вход по коду обмена, установка, запуск) и
-# GE-Proton (Wine-прослойка, которой Legendary запускает Windows-игры без Steam). Контракт путей
-# и переменных — images/session/cg-egs-launch (там же cg-egs-install, cg-egs-close, cg-egs-meta).
-#
-# GE-Proton уже собран стадией ge-proton-builder в начале файла (см. комментарий там) — здесь
-# только забираем готовый каталог, без .tar.gz и слоя распаковки.
+# EGS: Legendary + GE-Proton для Windows-игр без Steam. Контракт путей — в cg-egs-launch.
 COPY --from=ge-proton-builder /opt/ge-proton /opt/ge-proton
 
-# derrod/legendary переехал на legendary-gl/legendary (GitHub отдаёт на старый адрес 301, но ADD
-# редиректы не читает — ссылка сразу на новый репозиторий). Готовый бинарник Linux x64 — без
-# Python и его пакетов в образе. Контрольная сумма релиза закреплена (ADD --checksum), как
-# NVIDIA-библиотеки выше и GE-Proton в своей стадии.
+# Ссылка сразу на legendary-gl/legendary: со старого derrod/ GitHub отвечает 301, а ADD редиректы
+# не читает. Готовый бинарник — без Python в образе.
 ADD --chmod=0755 --checksum=sha256:dbed33bbe96031e65858233e4badf0a1d401bb6cb0cc995d1237cf3a0c826a45 \
     https://github.com/legendary-gl/legendary/releases/download/${LEGENDARY}/legendary_linux_x64 \
     /usr/local/bin/legendary
 
-# Код обмена Epic (кладёт агент перед стартом) и состояние Legendary между launch-config/save —
-# отдельный каталог, не домашний: в снимок профиля (cg-profile-pack) не входит, токенов после
-# logout в нём не остаётся.
+# Код обмена Epic и состояние Legendary — вне дома, чтобы не попасть в снимок профиля.
 RUN install -d -o 1000 -g 1000 -m 0700 /var/lib/cg-egs
 
 COPY --chmod=0755 cg-egs-launch cg-egs-install cg-egs-close cg-egs-meta /usr/local/bin/
@@ -205,15 +157,11 @@ COPY --chmod=0755 cg-egs-launch cg-egs-install cg-egs-close cg-egs-meta /usr/loc
 # PATH с тем же хвостом, что у selkies-egl-desktop:26.04 (в base его нет).
 ENV PATH="${PATH}:/usr/local/games:/usr/games"
 
-# Постоянные настройки Selkies (спека §9) — те же имена и значения, что в прежнем образе на KDE
-# (переименований в base нет). Слотовые SELKIES_WEBRTC_UDP_MUX_PORT и SELKIES_WEBRTC_PUBLIC_IP
-# задаёт агент при создании контейнера.
-# SELKIES_WAYLAND_COMPOSITOR=labwc — явно (пусто в base → автоопределение, тоже labwc).
+# Слотовые SELKIES_WEBRTC_UDP_MUX_PORT и SELKIES_WEBRTC_PUBLIC_IP задаёт агент.
 # SELKIES_ENABLE_DUAL_MODE=false — клиент не может переключить медиа на websockets (TCP), только WebRTC/UDP.
-# SELKIES_WAYLAND_X11_FALLBACK=false — без nvidia-drm modeset=1 не уходить молча на X11 (решение R11).
-# Важно: базовый образ при этом не падает, а остаётся на Wayland с программным композитингом
-# (/etc/container-entrypoint.sh: «GPU: the compositor cannot reach it; compositing in software»).
-# Признак здоровой сессии — в логе «Zero-copy capture ... encoded in place on NVENC».
+# SELKIES_WAYLAND_X11_FALLBACK=false — без nvidia-drm modeset=1 не уходить молча на X11. База при
+# этом не падает, а композитит программно («compositing in software»); здоровая сессия — в логе
+# «Zero-copy capture ... encoded in place on NVENC».
 # Битрейт: `SELKIES_CONGESTION_CONTROL=true` — подстройка под сеть по отчётам WebRTC, цена —
 # постоянный потолок из меню сессии; «Авто» устанавливает фиксированные 20 Мбит/с.
 ENV TZ=Europe/Moscow \
@@ -237,16 +185,12 @@ ENV TZ=Europe/Moscow \
     SELKIES_ENABLE_DUAL_MODE=false \
     SELKIES_WAYLAND_X11_FALLBACK=false
 
-# Разрешение зафиксировано: без этого Selkies подгоняет экран под окно браузера при каждом
-# подключении/ресайзе/полноэкранном режиме, и Unity-игры (Vampire Survivors) падают на смене
-# выходов XRandR («X Error ... BadRROutput (RRGetOutputInfo)»), проверено вручную. Браузер
-# масштабирует разрешение под окно сам. Значения здесь — умолчание образа (1920x1080): на
-# сессию их задаёт агент (`sessionSpec`, белый список размеров экрана, спека «меню сессии»).
+# Разрешение фиксировано: иначе Selkies меняет экран под окно браузера, и Unity-игры падают на
+# смене выходов XRandR («BadRROutput»). Это умолчание, на сессию размер задаёт агент.
 ENV SELKIES_MANUAL_WIDTH=1920 \
     SELKIES_MANUAL_HEIGHT=1080
 
-# Усиление (спека §4.1): буфер обмена, передача файлов и печать Selkies в base по умолчанию
-# включены — выключаем все три, из сессии в браузер и обратно ничего не уходит.
+# Буфер обмена, передача файлов и печать в base включены по умолчанию — выключаем.
 ENV SELKIES_ENABLE_CLIPBOARD=false \
     SELKIES_FILE_TRANSFERS=none \
     SELKIES_PRINTING_ENABLED=false

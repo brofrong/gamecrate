@@ -1,23 +1,6 @@
 #!/usr/bin/env bash
-# Сборка и пуш образов cg-session в CI (.gitlab-ci.yml, джоба build-session, запускается на
-# тег релиза vX.Y.Z).
-#
-#   ./deploy/ci/build-session-images.sh <тег>
-#
-# Для каждой версии драйвера из images/session/drivers.txt (одна версия на строке):
-# 1. Скачивает NVIDIA-Linux-x86_64-<версия>.run в images/session/nv/, если его там ещё нет
-#    (кэшируется между пайплайнами CI, см. .gitlab-ci.yml: cache по images/session/nv/*.run).
-# 2. Распаковывает (--extract-only) в images/session/nv/x — то же место, что использует
-#    deploy/build-session-image.sh на воркере (brofrong); отличие только в том, что версию там
-#    определяет nvidia-smi хоста, а здесь — строки drivers.txt, без ssh.
-# 3. docker build images/session --build-arg NV_VER=<версия>
-#    -t $CI_REGISTRY_IMAGE/cg-session:<версия>-<тег>, затем docker push.
-#
-# Версии обрабатываются по очереди (не параллельно): images/session/nv/x — общий путь
-# распаковки для всех версий, параллельная сборка затёрла бы его.
-#
-# drivers.txt: пустые строки и строки-комментарии (начинаются с #) пропускаются; любая другая
-# строка должна быть версией драйвера (цифры и точки), иначе — ошибка.
+# Сборка и пуш cg-session на каждую версию из images/session/drivers.txt (CI, тег релиза).
+# Версии строго по очереди: nv/x — общий путь распаковки, параллельная сборка его затрёт.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
