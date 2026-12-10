@@ -1,5 +1,4 @@
-// RPC `share.*` на временной БД: сторона владельца «Ссылки на сессию» —
-// код, права гостей (геймпад, клавиатура/мышь), выгон, поток представления.
+// RPC `share.*`: сторона владельца «Ссылки на сессию».
 import { describe, expect, it } from "bun:test";
 import { Db, games, sessionGuests, sessions, user } from "@cg/db";
 import { DbTest } from "@cg/db/test";
@@ -69,10 +68,8 @@ const seed = Effect.gen(function* () {
 });
 
 /**
- * Сессия без похода через `session.start` — `share.*` не трогает очередь/
- * тарифы, поэтому тестам нужна только строка `sessions` с нужными полями
- * «Ссылки на сессию». По умолчанию — активная (`playing`), с токеном
- * владельца и без защищённого режима (можно делиться, стрим ещё не поднят).
+ * Сессия без похода через `session.start`: `share.*` не трогает очередь и тарифы. По умолчанию
+ * `playing`, с токеном владельца, без защищённого режима (делиться можно, стрим ещё не поднят).
  */
 const newSession = (
   id: string,
@@ -90,7 +87,7 @@ const newSession = (
     });
   });
 
-/** Гость сессии — напрямую в `session_guests` (вход по ссылке — задача 8). */
+/** Гость сессии — напрямую в `session_guests` (вход по ссылке — в `ShareGuest.test.ts`). */
 const newGuest = (
   id: string,
   sessionId: string,

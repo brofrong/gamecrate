@@ -1,7 +1,6 @@
-// Сторона гостя «Ссылки на сессию» (задача 8): HTTP `GET /api/share/:code` и
-// `POST /api/share/:code/join` (`ShareRoute`, реальный Bun-сервер — как
-// `session/streamProxy.test.ts`) и RPC-группа `share.watchGuest`/`share.guestHeartbeat`
-// (`ShareGuestRpcs` через `RpcTest.makeClient`, как `rpc.test.ts`).
+// Сторона гостя «Ссылки на сессию»: HTTP `GET /api/share/:code` и `POST .../join` (`ShareRoute`)
+// на реальном Bun-сервере, как в `session/streamProxy.test.ts`, и RPC `share.watchGuest`/
+// `share.guestHeartbeat` через `RpcTest.makeClient`.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Db, games, sessionGuests, sessions, sha256Hex, user } from "@cg/db";
 import { DbTest } from "@cg/db/test";
@@ -45,7 +44,7 @@ const player = (id: string): CurrentUserShape => ({
 const alice = player("u-alice");
 const bob = player("u-bob");
 
-/** alice и bob в базе, игра Hades (10) — как в `rpc.test.ts`. */
+/** alice и bob в базе, игра Hades (10) — как в `share/rpc.test.ts`. */
 const seed = Effect.gen(function* () {
   const db = yield* Db;
   yield* db.insert(user).values(
@@ -58,7 +57,7 @@ const seed = Effect.gen(function* () {
   yield* db.insert(games).values({ appId: 10, name: "Hades" });
 });
 
-/** Сессия без похода через `session.start` — как в `rpc.test.ts`. */
+/** Сессия без похода через `session.start` — как в `share/rpc.test.ts`. */
 const newSession = (
   id: string,
   values: Partial<typeof sessions.$inferInsert> = {},
@@ -124,8 +123,6 @@ const guestRows = (sessionId: string) =>
       .from(sessionGuests)
       .where(eq(sessionGuests.sessionId, sessionId));
   });
-
-// --- HTTP: GET /api/share/:code, POST /api/share/:code/join ---
 
 describe("share guest http", () => {
   const publicOrigin = "http://localhost:3000";
@@ -200,11 +197,8 @@ describe("share guest http", () => {
   };
 
   /**
-   * Свой владелец на каждый вызов: `sessions_active_user_idx` разрешает не
-   * больше одной незавершённой сессии на пользователя, а тесты делят одну
-   * базу на весь блок — с одним `alice` вторая активная сессия в следующем
-   * тесте упёрлась бы в сессию из предыдущего. Кому владелец важен (тест
-   * «вошедший владелец») — берёт `alice.id` сам, остальным подходит любой.
+   * Свой владелец на каждый вызов: `sessions_active_user_idx` разрешает одну незавершённую сессию
+   * на пользователя, а база общая на блок. Где владелец важен («вошедший владелец») — `alice.id`.
    */
   const newOwner = () =>
     Effect.gen(function* () {
@@ -404,8 +398,8 @@ describe("share guest http", () => {
     const ownerId = await run(newOwner());
     await run(newSession(sid, { shareCode: code, userId: ownerId }));
 
-    // Лимитёр новых гостей (F1) считает по адресу — 60 новых гостей с ОДНОГО
-    // адреса упёрлись бы в него, поэтому у каждого свой x-real-ip.
+    // Лимитёр новых гостей считает по адресу — 60 гостей с одного адреса упёрлись бы в него,
+    // поэтому у каждого свой x-real-ip.
     const guestIds = new Set<string>();
     for (let i = 0; i < 60; i++) {
       const response = await join(
@@ -582,8 +576,6 @@ describe("share guest http", () => {
     expect(body.ownerSessionId).toBe(sid);
   });
 });
-
-// --- RPC: share.watchGuest, share.guestHeartbeat (`GuestMiddleware`) ---
 
 describe("share guest rpc", () => {
   const fakeAuth = Layer.succeed(BetterAuth, {
