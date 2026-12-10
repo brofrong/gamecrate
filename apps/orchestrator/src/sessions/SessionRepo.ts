@@ -158,7 +158,7 @@ const lockSession = (sessionId: string) =>
 
 /**
  * Снимок для `decide`: строка сессии + её открытый отрезок + остаток по
- * тарифу (`limit`, Task 8) — только в `playing`/`idle_warning` (вне них
+ * тарифу (`limit`) — только в `playing`/`idle_warning` (вне них
  * лимит часов/длины сессии не проверяется, `null`); читается на каждый тик,
  * чтобы начисление минут или смена тарифа применялись без перезапуска сессии.
  */
@@ -373,11 +373,8 @@ export const recordHeartbeat = (
  * api проксирует браузер на этот адрес, подделанный адрес был бы SSRF.
  */
 /**
- * `streamProtected`/`sharedKeyboard` — есть только в отчёте `StreamReady`
- * (режим Selkies и метку образа узнаёт сам агент), а не при сверке по
- * списку `running` переподключившегося агента (`reconcile`): там полей нет,
- * и колонки `stream_protected`/`stream_shared_keyboard` не трогаются (не
- * затираем их `false` при каждом переподключении).
+ * `streamProtected`/`sharedKeyboard` есть только в `StreamReady`; при сверке `running`
+ * (`reconcile`) их нет, и колонки не трогаются — не затираем их `false` при переподключении.
  */
 export const setStreamUrl = (
   workerId: string,
@@ -437,8 +434,8 @@ export interface PendingAccess {
  * ссылка на стрим выпущена (`stream_url` записан, `stream_protected` — Selkies
  * реально в защищённом режиме, подтвердил агент отчётом `StreamReady`),
  * владелец имеет токен (`stream_token`), и `access_applied_version` агента
- * либо не известен (`null`), либо отстаёт от `access_version` (писатель —
- * `share.*`/`guest.kick`/`guest.mkControl`, задача 2). `sessionId` — сузить до
+ * либо не известен (`null`), либо отстаёт от `access_version` (пишут api
+ * `share.*`/`guest.kick`/`guest.mkControl`). `sessionId` — сузить до
  * одной сессии (слушатель `session_access_changed`); без него — полный
  * пересчёт (тик `SessionRunner`). `shareActive` — действует ли ссылка
  * (`share_code` не `null`); выгнанные гости (`kicked_at`) не возвращаются.
@@ -566,7 +563,7 @@ export const resetAccessApplied = (workerId: string) =>
 /**
  * Условие «вперёд-только»: `column` ещё не записан (`null`) или новый этап
  * `value` не раньше текущего — по индексу в `stages` (порядок списка = порядок
- * спеки, `array_position`). Общая для `sessions.stage` (`setStage`) и
+ * этапов, `array_position`). Общая для `sessions.stage` (`setStage`) и
  * `install_jobs.stage` (`InstallRepo.recordStage`) — список этапов свой у
  * каждого, второй копии списка нет.
  */
@@ -624,8 +621,8 @@ export const setStage = (
   });
 
 /**
- * Окно клиента Steam в контейнере активной сессии этого воркера (план «Окна
- * Steam при запуске», `lifecycle.ts` поднимает по нему таймаут старта):
+ * Окно клиента Steam в контейнере активной сессии этого воркера (`lifecycle.ts`
+ * поднимает по нему таймаут старта):
  * строка-заголовок — окно появилось или сменилось (`steamDialogTitle` и
  * `steamDialogLast` получают заголовок; `steamDialogSince` переставляется
  * только если заголовок отличался от прежнего — то же окно не сбрасывает
@@ -692,8 +689,8 @@ export const activeOnWorker = (workerId: string) =>
   });
 
 /**
- * Размер экрана стрима для `StartSession` («меню сессии», спека §4.1, потолок
- * тарифа §2 — Task 8): настройки стрима пользователя → `decodeStreamSettings`
+ * Размер экрана стрима для `StartSession` с потолком тарифа: настройки стрима
+ * пользователя → `decodeStreamSettings`
  * (битая запись или записи нет — умолчания, «Авто» → 1080p) → разрешение
  * («Авто» — 1080p, ручной режим — `settings.resolution`) → `capResolution`
  * потолком действующего тарифа (`currentTariff`, `maxResolution`) →
@@ -738,7 +735,7 @@ export const profileOf = (userId: string) =>
  * `baseVersion = null` — первая версия (`1`), принимается, только если записи
  * ещё нет; иначе — `version = baseVersion + 1`, только если текущая версия
  * равна `baseVersion`. Устаревшая база — `accepted: false`, профиль не меняется.
- * Прежний объект в S3 не удаляется (чистка — план 4).
+ * Прежний объект в S3 не удаляется.
  */
 export const commitProfile = (commit: ProfileCommit) =>
   Effect.gen(function* () {
@@ -786,9 +783,8 @@ export const steamLoginResetAt = (
  * новее (админ сбросил ещё раз, пока шла сессия) остаётся. Снята — `true`.
  *
  * Сравнение — по миллисекундам (`date_trunc`), а не точное `<=`: эхо агента
- * округлено до миллисекунд (api пишет пометку из JS `Date`), а запись с
- * микросекундами (например, ручная правка `now()` в БД) иначе навсегда
- * оставляла бы пометку снятой лишь «с точностью до будущего» (M3).
+ * округлено до миллисекунд (api пишет пометку из JS `Date`), и пометку с
+ * микросекундами (например, ручная правка `now()` в БД) точное сравнение не сняло бы никогда.
  */
 export const clearSteamLoginReset = (
   userId: string,
