@@ -1,7 +1,6 @@
 // Шаблоны писем: код для входа и код подтверждения новой почты (без картинок и ссылок).
 import type { Mail } from "./Mailer";
 
-/** Письмо с кодом для одноразового входа по e-mail. */
 export const loginCodeMail = (
   code: string,
   brandName: string,
@@ -19,7 +18,6 @@ export const loginCodeMail = (
   ].join(""),
 });
 
-/** Письмо с кодом подтверждения новой почты при её смене. */
 export const changeEmailCodeMail = (
   code: string,
   brandName: string,

@@ -1,5 +1,4 @@
-// Статика SPA с витриной: `index.html` отдаётся вариантом под хост запроса (бренд и способы
-// входа подставляет `renderIndexHtml`), всё остальное — как раньше, `HttpStaticServer`.
+// `index.html` отдаётся вариантом под хост запроса, остальные файлы — `HttpStaticServer`.
 import { BRANDS, brandForHost } from "@cg/brands";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import {
@@ -29,18 +28,13 @@ const safeDecode = (pathname: string): string => {
   }
 };
 
-/** Страница SPA: последний сегмент пути без расширения файла (`/`, `/app/game/570`) и сам
- *  `/index.html` — исходный шаблон без витрины наружу не отдаётся. */
+/** Сам `/index.html` — тоже страница: исходный шаблон без витрины наружу не отдаётся. */
 const isPagePath = (pathname: string): boolean =>
   pathname === "/index.html" ||
   (!isReservedPath(pathname) &&
     !(pathname.split("/").pop() ?? "").includes("."));
 
-/**
- * Остальные GET: страницы SPA → `index.html` витрины хоста (шаблон читается при первом запросе
- * и кешируется, варианты — по ключу «витрина + флаги входа»); файлы — `HttpStaticServer`.
- * Нет собранного `index.html` — поведение статики как раньше (404), сервер не падает.
- */
+/** Нет собранного `index.html` — статика отвечает 404, сервер не падает. */
 export const BrandedStaticRoute = Layer.effectDiscard(
   Effect.gen(function* () {
     const config = yield* AppConfig;
