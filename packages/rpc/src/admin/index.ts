@@ -1,0 +1,96 @@
+// Группа `admin.*`: только для роли admin. Схемы и методы лежат по областям;
+// здесь — сборка группы и публичные экспорты.
+import { RpcGroup } from "effect/rpc";
+import { AdminMiddleware, AuthMiddleware } from "../auth";
+import { classesRpcs as classes } from "./classes";
+import { cloudRpcs as cloud } from "./cloud";
+import { gamesRpcs as games } from "./games";
+import { installsRpcs as installs } from "./installs";
+import { logsRpcs as logs } from "./logs";
+import { regionsRpcs as regions } from "./regions";
+import { sessionsRpcs as sessions } from "./sessions";
+import { settingsRpcs as settings } from "./settings";
+import { hourPacksRpcs as hourPacks, tariffsRpcs as tariffs } from "./tariffs";
+import { usersRpcs as users } from "./users";
+import { workersRpcs as workers } from "./workers";
+
+export { AdminCloudServer, AdminCloudView } from "./cloud";
+export { AdminWorkerClass } from "./classes";
+export {
+  AdminEgsGame,
+  AdminGame,
+  AdminGameMetricsRow,
+  AdminGameRequirements,
+  AdminGames,
+  AdminOwnGame,
+  Requirements,
+} from "./games";
+export { AdminInstall, AdminInstalls } from "./installs";
+export { AdminLogLine, AdminLogsPage, AdminLogsQuery } from "./logs";
+export { AdminRegion } from "./regions";
+export { AdminSession } from "./sessions";
+export { AdminUser, AdminUserEpic, AdminUserPlan } from "./users";
+export { AdminWorker, WORKER_ONLINE_MS } from "./workers";
+
+// Порядок методов — как в развёрнутой группе, не переставлять.
+//
+// Порядок мидлваров важен: добавленный последним выполняется первым — сначала
+// AuthMiddleware кладёт CurrentUser, затем AdminMiddleware проверяет роль.
+export const AdminRpcs = RpcGroup.make(
+  settings.ping,
+  settings.get,
+  settings.update,
+  workers.list,
+  workers.setDraining,
+  sessions.list,
+  sessions.stop,
+  games.list,
+  games.delete,
+  games.requirements,
+  games.setRequirements,
+  games.setPublished,
+  installs.list,
+  installs.cancel,
+  users.list,
+  users.setRole,
+  users.setBlocked,
+  users.resetSteamLogin,
+  users.plan,
+  users.grantTariff,
+  users.revokeTariff,
+  users.addMinutes,
+  classes.list,
+  classes.create,
+  classes.rename,
+  classes.move,
+  classes.delete,
+  workers.setClass,
+  regions.list,
+  regions.create,
+  regions.update,
+  regions.delete,
+  workers.create,
+  workers.issueCode,
+  workers.revoke,
+  workers.setRegion,
+  tariffs.list,
+  tariffs.create,
+  tariffs.update,
+  tariffs.setDefault,
+  tariffs.setArchived,
+  hourPacks.list,
+  hourPacks.create,
+  hourPacks.update,
+  hourPacks.setArchived,
+  cloud.get,
+  cloud.update,
+  cloud.addServer,
+  cloud.deleteServer,
+  settings.egsGet,
+  settings.egsUpdate,
+  games.setEgsBlocked,
+  users.resetEpic,
+  logs.list,
+)
+  .middleware(AdminMiddleware)
+  .middleware(AuthMiddleware);
