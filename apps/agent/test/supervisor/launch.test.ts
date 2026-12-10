@@ -54,7 +54,7 @@ describe("SessionSupervisor", () => {
           },
           network: "cg-sessions",
           udpPorts: [59001],
-          // Тома дома cg-home-* больше нет: клиент Steam и библиотека — overlay-тома сессии.
+          // Тома дома нет: клиент Steam и библиотека — overlay-тома сессии.
           binds: [
             "/usr/lib/x86_64-linux-gnu/nvidia/current/libnvidia-allocator.so.550.163.01:/usr/lib/x86_64-linux-gnu/libnvidia-allocator.so.1:ro",
             "/usr/lib/x86_64-linux-gnu/nvidia/current/libnvidia-allocator.so.550.163.01:/usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so:ro",

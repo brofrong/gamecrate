@@ -21,7 +21,7 @@ import { join } from "node:path";
  * - `xdotool search --onlyvisible --class/--pid …` отдаёт `${FAKE_XDOTOOL_DIR}/class-*`/`pid-*`
  *   (значение без `[^A-Za-z0-9_]`).
  * - `xdotool getwindowname <win>` отдаёт содержимое `${FAKE_XDOTOOL_DIR}/getwindowname-<win>`
- *   (для второй строки `dialog <заголовок>`): `setWindowName` пишет его как
+ *   (окно Steam, вторая строка `dialog <заголовок>`): `setWindowName` пишет его как
  *   есть, включая перевод строки — проверка обрезки/очистки заголовка идёт в самом скрипте.
  * - `xwininfo -id <win>` отдаёт `${FAKE_XWININFO_DIR}/geom-<win>` (строки `Width:`/`Height:`).
  * - `xdotool` и `xwininfo` без `DISPLAY` падают с 1, как настоящие: `docker exec` его не передаёт,
