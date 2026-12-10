@@ -1,6 +1,4 @@
-// Кэш Steam Store и схемы достижений для страницы игры (`game_details`,
-// `game_achievements`, спека 2026-10-27 §4.1–4.2): чтение свежей записи, запись
-// результата похода в Steam, замена схемы достижений. Срок жизни — 7 суток.
+// Кэш Steam Store и схемы достижений для страницы игры.
 import { Db, gameAchievements, gameDetails } from "@cg/db";
 import type { GameDetails } from "@cg/rpc";
 import { and, eq, notInArray, sql } from "drizzle-orm";
@@ -62,13 +60,12 @@ export const get = (
     };
   }).pipe(Effect.orDie);
 
-/** Свежа ли запись (моложе 7 суток). */
 export const fresh = (cached: CachedDetails, now: Date) =>
   isFresh(cached.fetchedAt, now);
 
 /**
- * Сохранить результат похода в Steam Store (`Found`/`NotFound`); `Unavailable`
- * не пишется. `achievementsFetchedAt` сбрасывается только если запись новая.
+ * `Unavailable` не кэшируется. `achievementsFetchedAt` при обновлении не
+ * трогается — пустым он бывает только у новой записи.
  */
 export const upsert = (
   appId: number,
@@ -122,11 +119,9 @@ export const listAchievements = (
   }).pipe(Effect.orDie);
 
 /**
- * Заменить схему достижений и отметить время в `game_details` (строка кэша
- * должна существовать — вызывается после `upsert`). Без «удалить всё → вставить»:
- * два одновременных открытия страницы после истечения срока иначе ловят конфликт
- * первичного ключа и роняют запрос. Вставка — upsert по (app_id, api_name),
- * затем удаляются записи, которых в новой схеме нет.
+ * Вызывать после `upsert`: строка `game_details` должна существовать. Не
+ * «удалить всё → вставить»: два одновременных открытия страницы после истечения
+ * срока иначе ловят конфликт первичного ключа и роняют запрос.
  */
 export const replaceAchievements = (
   appId: number,
