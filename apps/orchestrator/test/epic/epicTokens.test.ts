@@ -12,11 +12,11 @@ import {
   type Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
-import { EpicClient, EpicError, type EpicTokenSet } from "../src/epic/EpicClient";
-import { EpicTokenError, EpicTokens } from "../src/epic/EpicTokens";
-import { open, seal } from "../src/Sealed";
+import { EpicClient, EpicError, type EpicTokenSet } from "../../src/epic/EpicClient";
+import { EpicTokenError, EpicTokens } from "../../src/epic/EpicTokens";
+import { open, seal } from "../../src/Sealed";
 import { makeFakeEpicClient } from "./fakeEpicClient";
-import { testSeedKeyBytes } from "./seedKey";
+import { testSeedKeyBytes } from "../seedKey";
 
 /** Привязка шифротекста — ровно как в `EpicTokens.ts` (не экспортируется оттуда, воспроизводим). */
 const aadOf = (userId: string, accountId: string) => JSON.stringify([userId, accountId]);

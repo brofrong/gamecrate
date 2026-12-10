@@ -1,5 +1,5 @@
 import { Effect, Layer } from "effect";
-import { EpicClient, type EpicClientShape } from "../src/epic/EpicClient";
+import { EpicClient, type EpicClientShape } from "../../src/epic/EpicClient";
 
 /** Один вызов фейкового `EpicClient` — какой метод, с какими аргументами. */
 export interface FakeEpicClientCall {

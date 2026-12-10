@@ -3,9 +3,9 @@ import { Db, egsGames, epicAccounts, games, user, userGames } from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Redacted, type Scope } from "effect";
-import { EpicClient, type EpicAsset, type EpicCatalogItem } from "../src/epic/EpicClient";
-import { classifyCatalogItem, pickImages, syncLibrary } from "../src/epic/EpicLibrary";
-import { EpicTokens } from "../src/epic/EpicTokens";
+import { EpicClient, type EpicAsset, type EpicCatalogItem } from "../../src/epic/EpicClient";
+import { classifyCatalogItem, pickImages, syncLibrary } from "../../src/epic/EpicLibrary";
+import { EpicTokens } from "../../src/epic/EpicTokens";
 import { makeFakeEpicClient } from "./fakeEpicClient";
 
 type Env = Db | EpicTokens | EpicClient | Scope.Scope;

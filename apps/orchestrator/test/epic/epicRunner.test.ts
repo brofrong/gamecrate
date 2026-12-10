@@ -15,12 +15,12 @@ import { epicAccountTakenReason, epicDisabledReason, epicLoginRetryReason } from
 import { eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Logger, Redacted, References, type Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { EpicClient, EpicError, type EpicTokenSet } from "../src/epic/EpicClient";
-import { EpicRunner, MAX_ACTIVE_LOGINS } from "../src/epic/EpicRunner";
-import { EpicTokens } from "../src/epic/EpicTokens";
-import { open, seal } from "../src/Sealed";
+import { EpicClient, EpicError, type EpicTokenSet } from "../../src/epic/EpicClient";
+import { EpicRunner, MAX_ACTIVE_LOGINS } from "../../src/epic/EpicRunner";
+import { EpicTokens } from "../../src/epic/EpicTokens";
+import { open, seal } from "../../src/Sealed";
 import { makeFakeEpicClient } from "./fakeEpicClient";
-import { testSeedKeyBytes } from "./seedKey";
+import { testSeedKeyBytes } from "../seedKey";
 
 /** Привязка шифротекста — ровно как в `EpicTokens.ts` (не экспортируется оттуда, воспроизводим). */
 const aadOf = (userId: string, accountId: string) => JSON.stringify([userId, accountId]);

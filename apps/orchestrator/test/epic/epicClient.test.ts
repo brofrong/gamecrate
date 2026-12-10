@@ -5,7 +5,7 @@
 import { describe, expect, it } from "bun:test";
 import { Effect, Layer, Redacted } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { EpicClient, EpicError } from "../src/epic/EpicClient";
+import { EpicClient, EpicError } from "../../src/epic/EpicClient";
 
 const SWITCH_ID = "98f7e42c2e3a4f86a74eb43fbb41ed39";
 const SWITCH_SECRET = "0a2449a2-001a-451e-afec-3e812901c4d7";
