@@ -1,7 +1,6 @@
-// Клиент Selectel (OpenStack API): тесты на подменённом `HttpClient`, который записывает запросы
-// и отвечает фикстурами — никаких настоящих сетевых вызовов. Пути и тела тел — как в
-// `deploy/selectel/measure-instance-start.sh` (известно рабочий сценарий), кроме мест, где задача
-// явно требует другое (см. Selectel.ts).
+// Подменённый `HttpClient` записывает запросы и отвечает фикстурами, без сети. Пути и тела —
+// как в рабочем `deploy/selectel/measure-instance-start.sh`, кроме отступлений, описанных в
+// src/cloud/Selectel.ts.
 import { describe, expect, it } from "bun:test";
 import { Effect, Fiber, Layer, Option, Redacted } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -177,8 +176,8 @@ describe("Selectel", () => {
       "cg-server": "cg-worker-1",
     });
     // Сеть — по uuid; группа безопасности — по id в поле `name` (Nova у Neutron-сетей ищет
-    // группу и среди имён, и среди id), без отдельного Neutron-порта (см. комментарий в
-    // Selectel.ts: предварительно созданный порт Nova не удаляет и не метит тегом).
+    // группу и среди имён, и среди id), без отдельного Neutron-порта: заранее созданный порт
+    // Nova не удаляет вместе с сервером и не метит тегом (см. src/cloud/Selectel.ts).
     expect(body.server.networks).toEqual([{ uuid: "net-1" }]);
     expect(body.server.security_groups).toEqual([{ name: "sg-1" }]);
     expect(body.server.block_device_mapping_v2[0]).toEqual({
@@ -417,7 +416,7 @@ describe("Selectel", () => {
     expect(await run(configured, Option.some(tokenCredentials("tok")), client)).toBe(true);
   });
 
-  // Final review, Important 4: зависшее соединение не должно держать фибер облака.
+  // Зависшее соединение не должно держать фибер облака.
   it("request without an answer fails as api error after 45 s", async () => {
     const client = HttpClient.make((request) => {
       const url = new URL(request.url);
@@ -453,7 +452,7 @@ describe("Selectel", () => {
     expect(error.message).toContain("45 с");
   });
 
-  // Final review, Important 10: неверный пароль — не ходим в Keystone каждые 5 с.
+  // Неверный пароль — не ходим в Keystone каждые 5 с.
   it("failed login backs off from 1 to 10 minutes before the next attempt", async () => {
     let identityCalls = 0;
     let loginOk = false;

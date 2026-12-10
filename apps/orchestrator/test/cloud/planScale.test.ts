@@ -1,6 +1,5 @@
-// Решение «сколько создать, что удалить» (спека «Сколько серверов нужно» /
-// «Удаление»): чистая функция без БД, вызывается циклом `CloudScaler`
-// каждые ~5 с (Task 4).
+// Решение «сколько создать, что удалить»: чистая функция без БД, вызывается циклом
+// `CloudScaler` каждые ~5 с.
 import { describe, expect, it } from "bun:test";
 import { type CloudSettings, defaultCloudSettings } from "@cg/rpc";
 import { inDeleteWindow, planScale, type ScaleServer } from "../../src/cloud/planScale";
@@ -172,8 +171,8 @@ describe("planScale — drain", () => {
   });
 });
 
-// Итоговое ревью, Important 2: готовый сервер без подключённого агента
-// не входит во `freeSlots` — его удаление свободных мест не убавляет.
+// Готовый сервер без подключённого агента не входит во `freeSlots` — его удаление
+// свободных мест не убавляет.
 describe("planScale — ready server without agent", () => {
   it("delete-requested server without agent does not use up a free slot", () => {
     const decision = planScale({
