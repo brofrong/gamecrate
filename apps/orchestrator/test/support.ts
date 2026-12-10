@@ -116,10 +116,10 @@ export const makeFakeHub = () => {
   const state: {
     dropSends: boolean;
     refuse: (workerId: string, command: AgentCommand) => boolean;
-    /** Ответ `requestLogFlush` на следующий вызов (спека §«Загрузка облачного сервера»). */
+    /** Ответ `requestLogFlush` на следующий вызов. */
     flush: "wait" | "go";
     flushed: Array<string>;
-    /** Воркеры, для которых реально был вызван `requestLogFlush` (итоговое ревью I1). */
+    /** Воркеры, для которых реально вызван `requestLogFlush`: повтор после "go" недопустим. */
     flushCalls: Array<string>;
   } = { dropSends: false, refuse: () => false, flush: "go", flushed: [], flushCalls: [] };
   const events = Effect.runSync(PubSub.unbounded<AgentHubEvent>());

@@ -1,5 +1,6 @@
 // Подменённый `HttpClient` записывает запросы и отвечает фикстурами, без сети. Пути и
-// параметры — как в `legendary/api/egs.py` 0.21.1 (проверены вживую).
+// параметры — как в `src/epic/EpicClient.ts` (источники названы там: вход по коду устройства
+// проверен вживую, остальное — `legendary/api/egs.py` 0.21.1).
 import { describe, expect, it } from "bun:test";
 import { Effect, Layer, Redacted } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -217,7 +218,8 @@ describe("EpicClient", () => {
       const url = new URL(request.url);
       if (url.pathname !== "/account/api/oauth/token")
         throw new Error(`unexpected request ${request.method} ${request.url}`);
-      // Тело без `access_token` ловит `Redacted.make(undefined)` вместо ошибки разбора.
+      // Без проверки схемы тело без `access_token` дало бы `Redacted.make(undefined)`
+      // вместо `EpicError`.
       return respondJson(request, 200, { token_type: "bearer" });
     });
 

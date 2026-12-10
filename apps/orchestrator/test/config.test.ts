@@ -1,5 +1,5 @@
-// Остальные поля (релей, БД, S3 и т. п.) только в `base`, чтобы `orchestratorConfig.parse`
-// не падал раньше проверяемого поля.
+// Обязательные поля, не относящиеся к тесту (релей, БД, S3 и т. п.), лежат в `base`, чтобы
+// `orchestratorConfig.parse` не падал раньше проверяемого поля.
 import { describe, expect, it } from "bun:test";
 import { ConfigProvider, Effect, Option, Redacted } from "effect";
 import { orchestratorConfig } from "../src/config";

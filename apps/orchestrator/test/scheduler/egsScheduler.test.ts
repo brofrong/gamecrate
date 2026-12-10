@@ -860,8 +860,9 @@ describe("egs scheduler: размещение, установка и запус�
           // Другая игра EGS, сессия создана позже начала отмены — она не за
           // устаревающей копией `EGS_APP`, значит проверка `cancelling` её не
           // касается: ей заводится своя задача и она уходит в установку в
-          // том же проходе, без затора за отменяемой игрой (Steam-путь — тот же
-          // тест в `install.test.ts`).
+          // том же проходе, без затора за отменяемой игрой (Steam-путь — тест
+          // «a queued session of another uninstalled game still goes to install…»
+          // в `installs/install.test.ts`).
           yield* insertSession({
             id: "s2",
             userId: "u2",
