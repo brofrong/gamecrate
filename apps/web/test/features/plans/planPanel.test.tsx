@@ -1,7 +1,5 @@
-// Тариф игрока (дизайн §8, спека §2/§7): панель на `/app` (`PlanPanel`, по образцу
-// `TimePanel` в `appPanels.test.tsx` — пропы, без своих атомов) и страница тарифов
-// `/app/plans` (`PlansPage`, по образцу страниц `/app/*` в `appPages.test.tsx` —
-// атом читается внутри компонента, подмена RPC-модулей фич через `mockRpc`).
+// `PlanPanel` получает данные пропами, без атомов; `PlansPage` читает атом сам, поэтому
+// RPC подменяется через `mockRpc`.
 import { describe, expect, it } from "bun:test";
 import type { HourPack, PlayerPlan, PublicTariff } from "@cg/rpc";
 import { render, screen } from "@testing-library/react";

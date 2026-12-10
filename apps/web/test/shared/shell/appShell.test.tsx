@@ -1,8 +1,6 @@
-// Каркас /app: полоска разделов (Rail), нижняя панель (BottomTabs) и сетка AppShell.
-// Страницы под маршрутами — заглушки из других задач; здесь проверяем только атомы вёрстки.
-//
-// `RouterProvider` резолвит первый матч асинхронно — как и в profile.test.tsx, первый
-// запрос в каждом тесте через `findBy*`, остальные синхронно.
+// Проверяется только каркас вёрстки (`Rail`, `BottomTabs`, `AppShell`), не страницы.
+// `RouterProvider` резолвит первый матч асинхронно, поэтому первый запрос в каждом тесте —
+// через `findBy*`, остальные синхронно.
 import { describe, expect, it } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import {

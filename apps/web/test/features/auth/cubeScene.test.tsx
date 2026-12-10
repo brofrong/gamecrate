@@ -11,7 +11,7 @@ const stubMotion = (reduced: boolean) => {
 };
 
 // happy-dom объявляет IntersectionObserver, но никогда не вызывает колбэк —
-// подменяем наблюдателем, который сразу сообщает «виден» (как в canvasLoop.test.tsx).
+// подменяем наблюдателем, который сразу сообщает «виден» (как в `canvasLoop.test.tsx`).
 class VisibleObserver {
   constructor(private readonly cb: IntersectionObserverCallback) {}
   observe(target: Element) {

@@ -1,6 +1,3 @@
-// Страница «Скачать» (`/download`): определение ОС, разбор `latest.json`, большая кнопка под
-// ОС посетителя, остальные ниже, версия, инструкции «без подписи»; ссылка «Скачать приложение»
-// в профиле и на лендинге — только в браузере.
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
