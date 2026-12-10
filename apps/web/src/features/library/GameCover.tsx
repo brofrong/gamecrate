@@ -1,8 +1,5 @@
-// Обложка игры, общая для `GameTile` (сетка `/app`) и `ActiveSessionPanel`:
-// горизонтальная шапка Steam (у своей игры — наша `header.jpg`) → запасная
-// вертикальная обложка → заглушка с именем.
-// Заполняет родителя (`size-full`) — размер, форму и обрезку (aspect-ratio,
-// `overflow-hidden`, скругление) задаёт обёртка вызывающего компонента.
+// Шапка Steam (у своей игры — наша `header.jpg`) → вертикальная обложка → заглушка с именем.
+// Заполняет родителя (`size-full`): размер, форму и обрезку задаёт обёртка вызывающего.
 import { isEgsAppId, isOwnAppId, ownGameAssetUrl } from "@cg/rpc";
 import { Gamepad2 } from "lucide-react";
 import { useState } from "react";

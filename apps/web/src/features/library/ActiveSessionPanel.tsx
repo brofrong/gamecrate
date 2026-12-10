@@ -1,8 +1,6 @@
-// Карточка активной сессии: панель в правой колонке на десктопе/планшете и
-// (с `compact`) закреплённая карточка над нижней панелью на телефоне (`StickySlot`,
-// прототип `docs/brand/prototypes/app-home-mobile.html`). Ничего не рендерит для
-// терминальных состояний (`ended`/`failed`) — на деле `session.active` их и не
-// возвращает, но компонент проверяет сам, чтобы не зависеть от инварианта вызывающего.
+// С `compact` — закреплённая карточка над нижней панелью на телефоне (`StickySlot`).
+// `ended`/`failed` не рендерит сам: `session.active` их не возвращает, но от этого
+// инварианта вызывающего не зависим.
 import {
   isEgsAppId,
   isFinishing,
@@ -15,7 +13,6 @@ import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { Button } from "@/shared/ui/button";
 import { gameInstallPercent } from "@/features/session";
 
-/** Русская подпись состояния сессии (спека §4.4). */
 function stateLabel(session: SessionView): string {
   switch (session.state) {
     case "playing":
@@ -53,8 +50,8 @@ export function ActiveSessionPanel({
 }) {
   if (isTerminalSessionState(session.state)) return null;
 
-  // Сессия уже доигрывает перед остановкой (§5 — мгновенный выход): никакого
-  // «Вернуться» — игрок уже в библиотеке, карточка только отражает ход остановки.
+  // Мгновенный выход: сессия доигрывает перед остановкой, игрок уже в библиотеке, поэтому
+  // «Вернуться» нет — карточка только отражает ход остановки.
   const finishing = isFinishing(session);
   const label = finishing ? "завершается…" : stateLabel(session);
   // У EGS нет Steam-шапки — `headerUrl` угадал бы заведомо нерабочий CDN-адрес

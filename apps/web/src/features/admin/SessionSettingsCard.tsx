@@ -1,5 +1,4 @@
-// «Настройки сессий» на вкладке «Настройки»: форма с текущими значениями, сохранение
-// сразу применяется и к идущим сессиям.
+// Сохранённые настройки сразу применяются и к идущим сессиям.
 import type { SessionSettings } from "@cg/rpc";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Exit } from "effect";
@@ -21,7 +20,6 @@ import {
 } from "@/features/admin/rpc";
 import { errorTag } from "@/shared/rpc";
 
-/** Текст ошибки сохранения настроек по `_tag` ошибки RPC. */
 const saveError = (tag: string | undefined) =>
   tag === "Forbidden" || tag === "Unauthorized"
     ? "Нет прав на изменение настроек — войдите как администратор"

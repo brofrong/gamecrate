@@ -1,6 +1,4 @@
-// Шапка страницы игры (спека 2026-10-27 §3.5): широкая картинка Steam с затемнением,
-// название, ряд чипов (облако, ProtonDB, часы, последний запуск) и кнопка
-// «Играть»/«Установить»/«Вернуться в игру» (`cardAction`) — единственное место запуска.
+// Кнопка шапки — единственное место запуска игры (на плитках кнопок нет).
 // `library_hero.jpg` не загрузилась → `header.jpg` размытой подложкой.
 import { type GameView, noServerReason } from "@cg/rpc";
 import { Download, LoaderCircle, Play } from "lucide-react";
@@ -126,7 +124,7 @@ export function GameHero({
   game: GameView;
   /** `null` — игры нет в библиотеке пользователя: кнопки нет. */
   action: CardAction | null;
-  /** EGS-игру нельзя запустить в GameCrate — причина вместо кнопки (Ruling Z). */
+  /** EGS-игру нельзя запустить в GameCrate — причина вместо кнопки. */
   notRunnable?: string | null;
   now: Date;
 }) {

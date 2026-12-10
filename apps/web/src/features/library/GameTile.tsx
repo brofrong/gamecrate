@@ -1,9 +1,6 @@
-// Карточка игры на `/app` (спека 2026-10-27 §3.3, правка владельца от 2026-10-27):
-// вся плитка — ссылка на страницу игры. Обложка 460×215 с полосой установки по нижнему
-// краю; под обложкой строка: слева название (одна строка, многоточие), справа одно
-// короткое значение (`tileValue` или `caption` секции). Кнопок и тега ProtonDB на плитке
-// нет — «Играть»/«Установить» и совместимость живут только на странице игры.
-// Общий тип `TileGame` покрывает `LibraryEntry`, `RecentEntry` и `TrendingEntry`.
+// Решение владельца: вся плитка — ссылка на страницу игры, кнопок и тега ProtonDB на ней
+// нет; «Играть»/«Установить» и совместимость — только на странице игры.
+// `TileGame` покрывает `LibraryEntry`, `RecentEntry` и `TrendingEntry`.
 import { type CloudStatus, isEgsAppId } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { GameCover } from "@/features/library/GameCover";
@@ -36,8 +33,6 @@ export function GameTile({
   /** Подпись секции («вчера · 1 ч 20 м», «12 играют») — заменяет значение статуса. */
   caption?: string | undefined;
 }) {
-  // `notRunnable` — вместо значения статуса и тусклая плитка, как у `dimmed`;
-  // кнопки на плитке и так нет, игра просто не предлагает запуск.
   const notRunnable = game.notRunnable;
   const effectiveDimmed = dimmed || notRunnable !== undefined;
   const value =

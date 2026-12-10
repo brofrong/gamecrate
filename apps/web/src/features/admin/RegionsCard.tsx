@@ -1,8 +1,5 @@
-// Блок «Регионы» на вкладке «Серверы» (спека §6/§7): список по порядку (`position`),
-// добавить (имя и код), переименовать, поднять/опустить, удалить (сервер отказывает,
-// если у региона есть серверы — `"notEmpty"`; кнопка и сама неактивна в этом случае,
-// чтобы не ждать круглого рейса ради заведомо проигранного запроса). По образцу
-// `ClassesCard.tsx`.
+// Удалить регион с серверами сервер не даёт (`"notEmpty"`); кнопка в этом случае неактивна
+// сразу, чтобы не ждать заведомо проигранного запроса.
 import type { AdminRegion } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
@@ -70,10 +67,8 @@ function RenameForm({
 }
 
 /**
- * Форма добавления: имя и код вместе — код задаётся только при создании. Метки
- * отличаются от `RenameForm` («Имя нового региона», не «Имя региона») — иначе на
- * странице одновременно два поля с одинаковым `aria-label` (строка в режиме правки
- * и эта форма внизу).
+ * Код задаётся только при создании. Метки отличаются от `RenameForm`, иначе строка в
+ * режиме правки и эта форма дали бы два поля с одинаковым `aria-label`.
  */
 function AddRegionForm({ onSubmit }: { onSubmit: (code: string, name: string) => void }) {
   const [code, setCode] = React.useState("");
@@ -188,8 +183,7 @@ export function RegionsCard() {
   const regions = usePolledValue(adminRegionsAtom);
 
   const [editingId, setEditingId] = React.useState<string | null>(null);
-  // Как в `ClassesCard`: смена key после успеха ремоунтит форму добавления, чтобы
-  // очистить несвязанные поля имени/кода.
+  // Смена key после успеха ремоунтит форму добавления и очищает несвязанные поля.
   const [addKey, setAddKey] = React.useState(0);
 
   const create = useAtomSet(adminCreateRegionAtom, { mode: "promiseExit" });

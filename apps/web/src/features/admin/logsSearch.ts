@@ -1,9 +1,3 @@
-// Чистая логика вкладки «Логи» (`LogsTab.tsx`), отдельно от React — проще тестировать без
-// рендера. `parseLogsSearch`/`toQuery` переводят адрес маршрута (`LogsSearch`) в
-// `AdminLogsQuery` (Task 10, `admin.logs.list`); `logsLink` строит переход на вкладку с
-// полем и периодом с запасом в обе стороны — событие прямо на границе периода объекта
-// (старт/конец воркера, сессии, установки, облачного сервера) всё равно должно быть
-// видно; `mergeLines` склеивает страницы без дублей для «следить» и подгрузки старых строк.
 import type { AdminLogLine, AdminLogsQuery } from "@cg/rpc";
 import { LogLevelName, LogSource } from "@cg/rpc";
 
@@ -19,28 +13,23 @@ export type LogsSearch = {
   to?: string;
 };
 
-/** Запас по краям периода у ссылок «Логи» — см. комментарий в начале файла. */
+/**
+ * Запас по краям периода у ссылок «Логи»: событие прямо на границе жизни объекта (старт и
+ * конец воркера, сессии, установки) всё равно должно быть видно.
+ */
 export const LOGS_LINK_MARGIN_MS = 5 * 60_000;
 
 /** «Следить»: раз в сколько опрашивать новые строки (`afterId`). */
 export const LOGS_FOLLOW_INTERVAL_MS = 3000;
 
 /**
- * Сколько строк держать в памяти вкладки при «следить» (итоговое ревью,
- * Important M7): вкладку открывают на долго идущий объект (воркер, сессия) и
- * оставляют открытой — без предела массив строк в `useState` растёт
- * неограниченно, пока вкладка открыта, и рано или поздно кладёт вкладку
- * браузера. Применяется только к результату опроса (`LogsTab.poll`), не к
- * исходной загрузке и не к подгрузке старых строк по скроллу — там пользователь
- * явно просит историю, и обрезать её сразу же после подгрузки бессмысленно.
+ * Предел строк при «следить»: вкладку оставляют открытой на долго живущий объект, и без
+ * предела массив в `useState` рано или поздно кладёт вкладку браузера. Только для опроса:
+ * подгрузку старых строк пользователь просит явно, её не обрезаем.
  */
 export const LOGS_TAB_MAX_LINES = 5000;
 
-/**
- * Обрезает строки (уже отсортированные `mergeLines` по возрастанию `(at,
- * id)`) до `max` самых новых — хвост массива. Короче `max` — возвращает копию
- * без изменений.
- */
+/** Строки уже отсортированы `mergeLines` по возрастанию, поэтому самые новые — хвост. */
 export const capLines = (
   lines: ReadonlyArray<AdminLogLine>,
   max: number = LOGS_TAB_MAX_LINES,
@@ -50,11 +39,7 @@ export const capLines = (
 /** Нет фильтра по периоду (`toQuery`) — за столько до текущего момента. */
 const DEFAULT_PERIOD_MS = 3600_000;
 
-/**
- * Источники и уровни логов — те же литералы, что в схеме `@cg/rpc` (`LogSource`/
- * `LogLevelName`), а не отдельный список: единственное место, где они перечислены,
- * чтобы форма фильтра (`LogsTab.tsx`) и разбор адреса (ниже) не могли разойтись.
- */
+/** Литералы берутся из схемы `@cg/rpc`, чтобы форма фильтра и разбор адреса не разошлись. */
 export const LOG_SOURCES: ReadonlyArray<LogSource> = LogSource.literals;
 export const LOG_LEVELS: ReadonlyArray<LogLevelName> = LogLevelName.literals;
 
@@ -66,10 +51,7 @@ const isLogLevel = (value: string): value is LogLevelName =>
 const asString = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
 
-/**
- * `LogsSearch` из сырого `search` маршрута: значения не строкового типа и неизвестные
- * `source`/`level` отбрасываются молча (а не ломают всю вкладку неверной ссылкой).
- */
+/** Нестроковые значения и неизвестные `source`/`level` отбрасываются молча, чтобы неверная ссылка не ломала вкладку. */
 export const parseLogsSearch = (
   search: Record<string, unknown>,
 ): LogsSearch => {
@@ -102,12 +84,7 @@ export const parseLogsSearch = (
 const toIso = (value: Date | string): string =>
   typeof value === "string" ? value : value.toISOString();
 
-/**
- * Переход на вкладку «Логи» по объекту (воркер/облачный сервер/сессия/установка):
- * `from` — `start` минус запас, `to` — `end` плюс запас; `end === null` (объект ещё
- * жив — например, воркер, который сейчас онлайн) — без `to` вовсе, вкладка покажет
- * его с включённым «следить».
- */
+/** `end === null` — объект ещё жив: ссылка без `to`, вкладка откроется с включённым «следить». */
 export const logsLink = (
   filter: Pick<LogsSearch, "worker" | "cloud" | "session" | "install">,
   start: Date | string,
@@ -127,10 +104,7 @@ export const logsLink = (
       }),
 });
 
-/**
- * `LogsSearch` → `AdminLogsQuery`: нет `from` — последний час до `now`, нет `to` —
- * сам `now` (вкладка только открыта или «следить» включено без заданного конца).
- */
+/** Нет `from` — последний час до `now`, нет `to` — сам `now`. */
 export const toQuery = (s: LogsSearch, now: Date): AdminLogsQuery => ({
   from: s.from ?? new Date(now.getTime() - DEFAULT_PERIOD_MS).toISOString(),
   to: s.to ?? now.toISOString(),

@@ -1,16 +1,6 @@
-// Вкладка «Игры» (`/admin?tab=games`, Task 4, макет `mockup-games.html`): игры
-// библиотек серверов — строка на пару (сервер, игра), библиотека своя у каждого
-// сервера (спека 2026-11-09 §5): размер/даты/запуски по серверу и «Удалить» с
-// этого сервера с подтверждением; служебные
-// пакеты (Proton, Steam Linux Runtime…) показаны отдельной строкой без кнопки — их не
-// удаляют никогда (это не `gamestore_apps`, см. глобальные ограничения спеки). Плюс
-// раздел «Свои сборки» (спека 2026-11-03 «Свои игры», Task 10) над играми библиотеки:
-// где раскатан пакет и переключатель «Открыта игрокам» — у своих сборок нет ни
-// удаления, ни установки через эту вкладку. И раздел «Epic Games Store»
-// (`EgsGamesTable`, Task 15, план «Epic Games Store») под играми библиотеки: те же
-// строки сервер–игра, что у Steam, плюс каталог EGS, версия и флажок «Не
-// запускается в GameCrate» — таблица в своём файле (решение исполнителя: этот файл
-// и так на границе ~300 строк задачи, делить разрешено явно).
+// Строка — пара (сервер, игра): библиотека своя у каждого сервера. Служебные пакеты
+// (Proton, Steam Linux Runtime…) без кнопки удаления: их не удаляют никогда, это не
+// `gamestore_apps`.
 import type { AdminGame, AdminGames, AdminOwnGame } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Exit, Option } from "effect";
@@ -57,12 +47,7 @@ function headerSummary(value: AdminGames): string {
   return `${formatBytes(sizeBytes)} · ${count} шт.`;
 }
 
-/**
- * Строки раздела «Свои сборки»: воркеры через запятую или «Нет ни на одном
- * воркере»; переключатель «Открыта игрокам»; кнопка «Требования» раскрывает
- * существующую `GameRequirementsPanel` под строкой, как у игр библиотеки.
- * Удаления и установки здесь нет.
- */
+/** У своих сборок нет удаления и установки через админку. */
 function OwnGamesTable({
   games,
   expandedKey,
@@ -165,9 +150,8 @@ function GamesTable({
   games: ReadonlyArray<AdminGame>;
   service: AdminGames["service"];
   onDelete: (game: AdminGame) => void;
-  /** Ключ раскрытой строки — `${workerId}:${appId}`: та же игра на двух серверах — две
-   * разные строки, раскрытие одной не должно раскрывать требования под обеими (была
-   * ошибка — ключ был просто `appId`, общий для обеих строк). */
+  /** `${workerId}:${appId}`: та же игра на двух серверах — две строки, раскрытие одной
+   * не должно раскрывать требования под обеими. */
   expandedKey: string | null;
   onToggle: (game: AdminGame) => void;
 }) {
@@ -266,8 +250,6 @@ function GamesTable({
   );
 }
 
-/** Текст тоста по ответу `admin.games.delete`; `started` отдельного не требует (строка
- * игры сама покажет «Удаляется…» на следующем опросе). */
 function deleteToast(result: "started" | "inUse" | "notFound") {
   if (result === "inUse") toast.error("Игру сейчас используют");
   else if (result === "notFound") toast.error("Игры уже нет");
@@ -277,11 +259,8 @@ function deleteToast(result: "started" | "inUse" | "notFound") {
 export function GamesTab() {
   const games = usePolledValue(adminGamesAtom);
   const [toDelete, setToDelete] = React.useState<AdminGame | null>(null);
-  // Общий на оба раздела: диапазоны appId своих сборок и игр библиотеки не
-  // пересекаются, раскрытая строка в одном разделе не мешает другому. Ключ —
-  // `String(appId)` для своих сборок (строка на appId, дублей нет) и
-  // `${workerId}:${appId}` для игр библиотеки (та же игра на двух серверах —
-  // две строки, иначе раскрытие одной раскрывало бы требования под обеими).
+  // Общий на все разделы: диапазоны appId не пересекаются. Ключ — `String(appId)` у своих
+  // сборок (дублей по серверам нет) и `${workerId}:${appId}` у игр библиотеки.
   const [expandedKey, setExpandedKey] = React.useState<string | null>(null);
   const deleteGame = useAtomSet(adminDeleteGameAtom, { mode: "promiseExit" });
   const setOwnGamePublished = useAtomSet(adminSetOwnGamePublishedAtom, {

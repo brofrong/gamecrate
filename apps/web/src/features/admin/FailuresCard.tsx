@@ -1,5 +1,4 @@
-// «Последние сбои» под карточками воркеров: `failed`-сессии за 7 дней (`admin.sessions.list`
-// с `failedOnly`, новые сверху) — дата, игрок, игра и причина красным бейджем.
+// `failed`-сессии за 7 дней (`admin.sessions.list` с `failedOnly`), новые сверху.
 import type { AdminSession } from "@cg/rpc";
 import { Badge } from "@/shared/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";

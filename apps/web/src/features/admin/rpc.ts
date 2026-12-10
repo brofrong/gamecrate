@@ -1,4 +1,3 @@
-// Атомы RPC админки (`admin.*`).
 import type {
   CloudSettings,
   EgsSettings,
@@ -13,7 +12,6 @@ import { Api } from "@/shared/rpc";
 /** Проверка доступа к `admin.*` (только роль admin). */
 export const adminPingAtom = Api.query("admin.ping", undefined);
 
-/** Ключ реактивности настроек сессий в админке. */
 const settingsKeys = ["settings"] as const;
 
 export const sessionSettingsAtom = Api.query("admin.settings.get", undefined, {
@@ -50,7 +48,7 @@ export const adminSetDrainingAtom = Api.mutation("admin.workers.setDraining");
 export const adminSetDrainingArgs = (workerId: string, draining: boolean) =>
   ({ payload: { workerId, draining }, reactivityKeys: adminKeys }) as const;
 
-/** Классы воркеров (блок «Классы» на вкладке «Воркеры», спека §5.1). */
+/** Классы воркеров (блок «Классы» на вкладке «Воркеры»). */
 export const adminClassesAtom = Api.query("admin.classes.list", undefined, {
   reactivityKeys: adminKeys,
 });
@@ -60,7 +58,6 @@ export const adminCreateClassAtom = Api.mutation("admin.classes.create");
 export const adminCreateClassArgs = (name: string) =>
   ({ payload: { name }, reactivityKeys: adminKeys }) as const;
 
-/** Переименовать класс. */
 export const adminRenameClassAtom = Api.mutation("admin.classes.rename");
 export const adminRenameClassArgs = (id: string, name: string) =>
   ({ payload: { id, name }, reactivityKeys: adminKeys }) as const;
@@ -82,7 +79,7 @@ export const adminSetWorkerClassArgs = (
   classId: string | null,
 ) => ({ payload: { workerId, classId }, reactivityKeys: adminKeys }) as const;
 
-/** Регионы серверов (спека §6), карточка «Регионы» на вкладке «Серверы». */
+/** Регионы серверов (карточка «Регионы» на вкладке «Серверы»). */
 export const adminRegionsAtom = Api.query("admin.regions.list", undefined, {
   reactivityKeys: adminKeys,
 });
@@ -140,7 +137,7 @@ export const adminDeleteGameAtom = Api.mutation("admin.games.delete");
 export const adminDeleteGameArgs = (workerId: string, appId: number) =>
   ({ payload: { workerId, appId }, reactivityKeys: adminKeys }) as const;
 
-/** Требования и замеры по моделям GPU одной игры (панель на вкладке «Игры», спека §5.2). */
+/** Требования и замеры по моделям GPU одной игры (панель на вкладке «Игры»). */
 export const adminGameRequirementsAtom = Atom.family((appId: number) =>
   Api.query(
     "admin.games.requirements",
@@ -192,7 +189,6 @@ export const adminSetRoleAtom = Api.mutation("admin.users.setRole");
 export const adminSetRoleArgs = (userId: string, role: Role) =>
   ({ payload: { userId, role }, reactivityKeys: adminKeys }) as const;
 
-/** Заблокировать/разблокировать пользователя. */
 export const adminSetBlockedAtom = Api.mutation("admin.users.setBlocked");
 export const adminSetBlockedArgs = (userId: string, blocked: boolean) =>
   ({ payload: { userId, blocked }, reactivityKeys: adminKeys }) as const;
@@ -209,7 +205,6 @@ export const adminResetEpicAtom = Api.mutation("admin.users.resetEpic");
 export const adminResetEpicArgs = (userId: string) =>
   ({ payload: { userId }, reactivityKeys: adminKeys }) as const;
 
-/** Тарифы (вкладка «Тарифы», спека §1/§8). */
 export const adminTariffsAtom = Api.query("admin.tariffs.list", undefined, {
   reactivityKeys: adminKeys,
 });
@@ -243,17 +238,14 @@ export const adminHourPacksAtom = Api.query("admin.hourPacks.list", undefined, {
   reactivityKeys: adminKeys,
 });
 
-/** Новый пакет часов («Добавить пакет»). */
 export const adminCreateHourPackAtom = Api.mutation("admin.hourPacks.create");
 export const adminCreateHourPackArgs = (input: HourPackInput) =>
   ({ payload: { input }, reactivityKeys: adminKeys }) as const;
 
-/** Изменить поля пакета часов. */
 export const adminUpdateHourPackAtom = Api.mutation("admin.hourPacks.update");
 export const adminUpdateHourPackArgs = (id: string, input: HourPackInput) =>
   ({ payload: { id, input }, reactivityKeys: adminKeys }) as const;
 
-/** «Скрыть»/«Показать» пакет часов. */
 export const adminSetHourPackArchivedAtom = Api.mutation(
   "admin.hourPacks.setArchived",
 );
@@ -331,8 +323,7 @@ export const adminUpdateEgsAtom = Api.mutation("admin.egs.update");
 export const adminUpdateEgsArgs = (settings: EgsSettings) =>
   ({ payload: settings, reactivityKeys: adminKeys }) as const;
 /**
- * Страница строк лога вкладки «Логи» — вызывается императивно (`useAtomSet(…,
- * { mode: "promiseExit" })`), а не как реактивный запрос: страницы копятся в
- * состоянии самой вкладки (`LogsTab.tsx`), `reactivityKeys` ей не нужны.
+ * Страница строк лога. Мутация, а не реактивный запрос: вызывается императивно
+ * (`mode: "promiseExit"`), страницы копятся в состоянии `LogsTab.tsx`, `reactivityKeys` не нужны.
  */
 export const adminLogsListAtom = Api.mutation("admin.logs.list");

@@ -1,9 +1,5 @@
-// Диалог «Добавить сервер» (вкладка «Серверы», спека §3/§6/§7): имя сервера и регион,
-// кнопка «Получить команду» заводит сервер (`admin.workers.create`) и одноразовый код
-// подключения на 24 часа — дальше диалог показывает команду установки вместо формы.
-// `IssueCodeDialog` — то же показ команды, но для «Новый код подключения» в карточке
-// уже существующего сервера: код там уже выпущен (`admin.workers.issueCode`) до
-// открытия диалога, самого диалога формы нет.
+// `admin.workers.create` заводит сервер и одноразовый код подключения на 24 часа, после
+// чего диалог показывает команду установки вместо формы.
 import type { AdminRegion } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
@@ -34,10 +30,7 @@ type EnrollCode = { readonly code: string; readonly expiresAt: string };
 const INVALID_NAME =
   "Только латиница в нижнем регистре, цифры и дефис, от 2 до 32 символов";
 
-/**
- * Команда установки с кодом, кнопка «Скопировать» и срок действия — общий вид для
- * свежесозданного сервера и для перевыпущенного кода.
- */
+/** Общий вид для свежесозданного сервера и для перевыпущенного кода. */
 function InstallCommand({ code, expiresAt }: EnrollCode) {
   const command = `curl -fsSL ${window.location.origin}/agent/install.sh | sudo bash -s -- ${code}`;
 
@@ -87,8 +80,8 @@ export function AddWorkerDialog({
   const [result, setResult] = React.useState<EnrollCode | null>(null);
   const create = useAtomSet(adminCreateWorkerAtom, { mode: "promiseExit" });
 
-  // Регионы приходят отдельным запросом — могли ещё не загрузиться, когда диалог
-  // открыли впервые; появились — выбираем первый сам, раз пользователь ничего не выбрал.
+  // Регионы приходят отдельным запросом и могут не успеть к открытию диалога: появились,
+  // а пользователь ничего не выбрал — выбираем первый.
   React.useEffect(() => {
     if (regionId === null && regions.length > 0) setRegionId(regions[0]!.id);
   }, [regions, regionId]);
@@ -200,8 +193,8 @@ export function AddWorkerDialog({
 }
 
 /**
- * То же показ команды для уже существующего сервера («Новый код подключения» в
- * карточке): `worker` — `null`, пока код не выпущен (диалог закрыт).
+ * Команда для уже существующего сервера: код выпущен (`admin.workers.issueCode`) до
+ * открытия. `worker` — `null`, пока код не выпущен (диалог закрыт).
  */
 export function IssueCodeDialog({
   worker,

@@ -1,5 +1,5 @@
-// Админка: форма «Настройки сессий». Диапазоны берутся из схемы `SessionSettings` (@cg/rpc):
-// проверка — `Schema.is` поля, границы для подсказки — из её JSON Schema.
+// Диапазоны берутся из схемы `SessionSettings` (@cg/rpc): проверка — `Schema.is` поля,
+// границы для подсказки — из её JSON Schema.
 import { SessionSettings } from "@cg/rpc";
 import { Schema } from "effect";
 import { LoaderCircle } from "lucide-react";
@@ -58,9 +58,8 @@ const toValues = (settings: SessionSettings): Values => ({
 });
 
 /**
- * Проверить все поля: настройки или ошибки по полям. Начинает с `initial`
- * (загруженные настройки), поэтому поля, которых нет в `fields`, доезжают до
- * сервера неизменными, а не пропадают из сохраняемого значения.
+ * Начинает с `initial` (загруженные настройки): поля, которых нет в `fields`, доезжают
+ * до сервера неизменными, а не пропадают из сохраняемого значения.
  */
 const validate = (
   initial: SessionSettings,

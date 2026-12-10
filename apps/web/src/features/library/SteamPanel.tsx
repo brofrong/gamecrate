@@ -1,8 +1,3 @@
-// Панель «Steam» в правой колонке `/app` (прототип `docs/brand/prototypes/app-home.html`):
-// без привязанного Steam — заголовок с кнопкой «Подключить Steam» вместо остальной
-// карточки (открывает QR-вход, как `ConnectSteam` в основной сетке); привязан —
-// аватар/имя/SteamID (с копированием), три числа («игр»/«готовы»/«синхр.») и кнопка
-// «Обновить библиотеку».
 import type { CurrentUserShape, LibraryView } from "@cg/rpc";
 import { Copy } from "lucide-react";
 import { useState } from "react";

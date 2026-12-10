@@ -1,7 +1,5 @@
-// Панель «Epic Games» в правой колонке `/app`, по образцу `SteamPanel`. Магазин EGS
-// выключен — панели нет. Не привязан или нужна переподключка — заголовок с кнопкой
-// на `/profile`. Привязан — ник Epic (аватара Epic не отдаёт — кружок с буквой), три
-// числа («игр»/«готовы»/«синхр.») и кнопка «Обновить библиотеку» (`epic.refresh`).
+// Магазин EGS выключен — панели нет. Привязка и переподключение — на `/profile`. Аватара
+// Epic не отдаёт, вместо него кружок с буквой.
 import type { EpicStatus, LibraryEntry } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";

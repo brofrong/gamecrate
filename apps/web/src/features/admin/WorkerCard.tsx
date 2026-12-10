@@ -1,7 +1,3 @@
-// Карточка воркера на вкладке «Воркеры» (макет `mockup-workers.html`): шапка со статусом,
-// выбором класса (спека §5.1) и кнопкой обслуживания, слева «Железо» и «Версии», справа
-// «Загрузка сейчас» полосами, снизу слоты с сессиями. Нет снимка или воркер офлайн —
-// вместо полос «нет данных»: старый снимок за текущую загрузку не выдаём.
 import type {
   AdminRegion,
   AdminWorker,
@@ -53,7 +49,6 @@ function NoData() {
   return <p className="text-sm text-muted-foreground">{NO_DATA}</p>;
 }
 
-/** Строка «Железа»: подпись жирным, значение рядом. */
 function Spec({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex gap-2 text-sm">
@@ -102,8 +97,7 @@ function Versions({
   uptimeSeconds: number | null;
 }) {
   const line = "text-sm text-muted-foreground";
-  // «Пуст» — нет ни снимка версий вовсе, ни самого поля в нём (старые агенты до
-  // этой задачи, Steam ещё качается впервые и т. п.).
+  // Нет снимка версий или поля в нём: старый агент, Steam ещё качается впервые и т. п.
   const steamNotBuilt = versions === null || versions.steamClientBuiltAt === null;
   return (
     <>
@@ -138,10 +132,7 @@ function Versions({
   );
 }
 
-/**
- * Полоса загрузки: подпись слева, значение справа мелким серым, под ними полоса 6px.
- * `extra` — вторая часть полосы тем же цветом с прозрачностью (кэш RAM).
- */
+/** `extra` — вторая часть полосы тем же цветом с прозрачностью (кэш RAM). */
 function Bar({
   label,
   value,
@@ -212,7 +203,7 @@ function ClassPicker({
   );
 }
 
-/** Выбор региона сервера (спека §6/§7): пусто — «Без региона». */
+/** Пусто — «Без региона». */
 function RegionPicker({
   worker,
   regions,
@@ -320,9 +311,9 @@ export function WorkerCard({
   worker: AdminWorker;
   /** Текущее время, мс — для «сигнал … назад» и столбцов таблицы сессий. */
   now: number;
-  /** Классы воркеров для выбора (спека §5.1), по силе — порядок задаёт вызывающая сторона. */
+  /** Классы по силе — порядок задаёт вызывающая сторона. */
   classes: ReadonlyArray<AdminWorkerClass>;
-  /** Регионы для выбора (спека §6), порядок задаёт вызывающая сторона (по `position`). */
+  /** Порядок (по `position`) задаёт вызывающая сторона. */
   regions: ReadonlyArray<AdminRegion>;
   onStop: (sessionId: string) => void;
   onDraining: (draining: boolean) => void;

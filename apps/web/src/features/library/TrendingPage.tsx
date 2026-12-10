@@ -1,7 +1,4 @@
-// «В тренде» (`/app/trending`, Task 12): сейчас играют и за неделю — топ Steam по
-// онлайну, карточки как в «Мои игры» (`GameTile`), но подпись — число игроков, не
-// статус облака. Нет в библиотеке Steam у пользователя — подпись «нет в библиотеке».
-// Перезапрашивает `trendingAtom` раз в 30 с, пока страница смонтирована.
+// Топ Steam по онлайну, сейчас и за неделю; подпись плитки — число игроков, а не статус облака.
 import type { TrendingEntry } from "@cg/rpc";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
@@ -11,11 +8,10 @@ import { GameTile } from "@/features/library/GameTile";
 import { pluralize } from "@/shared/lib/plural";
 import { trendingAtom } from "@/features/library/rpc";
 
-/** Раз в 30 с, пока компонент смонтирован, — см. спеку §4.2 и Task 12. */
+/** Перезапрос `trendingAtom`, пока страница смонтирована. */
 const TRENDING_REFRESH_MS = 30_000;
 
-/** Подпись карточки: число игроков (своя форма слова у каждой секции) или, если игры
- * нет в библиотеке Steam, фиксированный текст вместо кнопки. */
+/** Своя форма слова у каждой секции; игры нет в библиотеке Steam — фиксированный текст. */
 function caption(entry: TrendingEntry, kind: "now" | "week"): string {
   if (!entry.inLibrary) return "нет в библиотеке";
   return kind === "now"

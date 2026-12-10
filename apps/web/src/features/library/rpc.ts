@@ -1,4 +1,3 @@
-// Атомы RPC библиотеки: список игр, «Запускал недавно», «В тренде», страница игры.
 import { Atom } from "effect/reactivity";
 import { Api, libraryKeys } from "@/shared/rpc";
 
@@ -7,7 +6,6 @@ export const libraryAtom = Api.query("library.list", undefined, {
   reactivityKeys: libraryKeys,
 });
 
-/** Синхронизировать библиотеку со Steam сейчас. */
 export const refreshLibraryAtom = Api.mutation("library.refresh");
 export const refreshLibraryArgs = {
   payload: undefined,

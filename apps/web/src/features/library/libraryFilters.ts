@@ -1,7 +1,3 @@
-// Фильтры библиотеки: состояние ⇄ URL search params (`parseSearch`/`toSearch`) и
-// применение фильтров/сортировки/группировки к списку игр (`applyFilters`,
-// `countMatching`), игры библиотеки без своих (`libraryGames`), счётчики Steam
-// (`steamCounts`). Чистая логика без React — используется главной `/app`.
 import {
   type EpicLibraryState,
   isEgsAppId,
@@ -121,11 +117,8 @@ export function toSearch(filters: Filters): Record<string, string> {
 }
 
 /**
- * Сколько фильтров отличаются от умолчаний — число на кнопке «Фильтры». Поиск не
- * считается: он живёт в своей строке, а не в панели. Магазин (`store`) тоже не
- * считается: у него свой переключатель в строке чипов, ни панель, ни шторка «Фильтры»
- * им не управляют и не показывают его — точка/число на кнопке о нём молчит. Каждый
- * чип — отдельный фильтр.
+ * Число на кнопке «Фильтры». Поиск и магазин (`store`) не считаются: у них свои элементы,
+ * панель и шторка ими не управляют. Каждый чип — отдельный фильтр.
  */
 export function activeFilterCount(filters: Filters): number {
   return (
@@ -193,9 +186,8 @@ function sortEntries(
 }
 
 /**
- * Секция карточки: без привязанного Steam-профиля — `noprofile` (игр EGS это не
- * касается — у них свой вход, не Steam); у EGS-записи при протухшей привязке
- * (`epic.state === "relink"`) — `epicRelink`, независимо от `cloud`.
+ * Без Steam-профиля — `noprofile`, кроме игр EGS: у них свой вход. EGS-запись с протухшей
+ * привязкой (`epic.state === "relink"`) — `epicRelink`, независимо от `cloud`.
  */
 function sectionFor(
   entry: LibraryEntry,
@@ -219,11 +211,7 @@ const SECTION_ORDER: ReadonlyArray<Section> = [
   "epicRelink",
 ];
 
-/**
- * Применяет поиск/тир/чипы, группирует по секциям (`ready`, `installing` — качающиеся
- * игры первыми, затем ещё не установленные, `noprofile`) и сортирует каждую секцию.
- * Пустые секции не возвращаются.
- */
+/** В `installing` качающиеся игры идут первыми, затем не установленные. Пустые секции не возвращаются. */
 export function applyFilters(
   entries: ReadonlyArray<LibraryEntry>,
   filters: Filters,
@@ -283,21 +271,14 @@ export function countMatching(
   );
 }
 
-/**
- * Игры сетки «Мои игры»: без своих (`isOwnAppId`) — они на «Из ящика» (`/app/crate`), в
- * библиотеке остаются только в «Запускал недавно».
- */
+/** Без своих игр: они на «Из ящика» (`/app/crate`), а в библиотеке — только в «Запускал недавно». */
 export function libraryGames(
   entries: ReadonlyArray<LibraryEntry>,
 ): ReadonlyArray<LibraryEntry> {
   return entries.filter((entry) => !isOwnAppId(entry.appId));
 }
 
-/**
- * «N игр · M готовы» под подписью Steam (плитка на телефоне, панель Steam): только игры
- * Steam — свои игры (`isOwnAppId`) и игры EGS (`isEgsAppId`) в `entries` тоже, но к
- * Steam отношения не имеют.
- */
+/** Только игры Steam: свои и EGS тоже лежат в `entries`, но к Steam не относятся. */
 export function steamCounts(entries: ReadonlyArray<LibraryEntry>): {
   total: number;
   ready: number;
@@ -311,10 +292,7 @@ export function steamCounts(entries: ReadonlyArray<LibraryEntry>): {
   };
 }
 
-/**
- * Числа для панели Epic Games: только игры EGS (`isEgsAppId`); «готовы» — уже в
- * облаке (`cloud._tag === "Ready"`). Пара к `steamCounts`.
- */
+/** Только игры EGS; «готовы» — уже в облаке (`cloud._tag === "Ready"`). */
 export function epicCounts(entries: ReadonlyArray<LibraryEntry>): {
   total: number;
   ready: number;

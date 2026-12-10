@@ -1,8 +1,3 @@
-// Блок «Облако Selectel» на вкладке «Серверы» (Task 9, спека «Админка», план
-// «Автомасштабирование»): переключатель и параметры автомасштабирования, статус
-// последней проверки Selectel (ошибка / пауза / токен / квота IP), список облачных
-// серверов (`CloudServersList`) и оценка расхода. Список серверов — в отдельном файле
-// по правилу задачи (> ~300 строк — делить); здесь — настройки, статус и расход.
 import type {
   AdminRegion,
   AdminWorkerClass,
@@ -60,7 +55,7 @@ const numberFields: ReadonlyArray<{ key: NumberKey; label: string }> = [
 
 type Bounds = { readonly minimum?: number; readonly maximum?: number };
 
-/** Границы полей из JSON Schema `CloudSettings` — подсказка в тексте ошибки (как `SessionSettingsForm`). */
+/** Границы полей из JSON Schema `CloudSettings` — подсказка в тексте ошибки. */
 const bounds = (() => {
   const doc = Schema.toJsonSchemaDocument(CloudSettings);
   const properties = (doc.schema as { properties?: Record<string, Bounds> })
@@ -103,12 +98,9 @@ const toValues = (settings: CloudSettings): Values => ({
 });
 
 /**
- * Проверить все числовые поля, затем два перекрёстных условия, которые проверяет сама
- * схема `CloudSettings` (`minServers <= maxServers`,
- * `deleteWindowStartMinute <= deleteWindowEndMinute`) — отдельно и с понятным текстом,
- * привязаны к тому же полю, что и в схеме, а не общей надписью над формой.
- * `flavorId`/`volumeType` в форме не редактируются (решение исполнителя — их не было в
- * списке полей задачи) — уходят как были загружены.
+ * Перекрёстные условия схемы `CloudSettings` (`minServers <= maxServers`, окно удаления)
+ * проверяются и здесь — с понятным текстом у того же поля, а не общей надписью над формой.
+ * `flavorId`/`volumeType` в форме не редактируются и уходят как были загружены.
  */
 const validate = (
   initial: CloudSettings,
@@ -169,9 +161,8 @@ const saveErrorText = (
       : "Максимум больше квоты IP − 1";
 
 /**
- * Поле формы по ключу: значение читаем из `event.currentTarget` синхронно, в самом
- * обработчике — обновитель `setState` React вызывает позже, на фазе рендера, когда
- * `currentTarget` уже обнулён (как в `TariffDialog.tsx`, тот же баг там был до правки).
+ * `event.currentTarget` читается синхронно в обработчике: обновитель `setState` React
+ * вызывает позже, когда `currentTarget` уже обнулён.
  */
 const setStringField =
   (

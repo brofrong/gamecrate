@@ -1,8 +1,5 @@
-// Кнопка «Удалить» строки игры хранилища: общая для таблиц Steam (`GamesTab.tsx`,
-// `GamesTable`) и EGS (`EgsGamesTable.tsx`) — обе шлют один и тот же
-// `admin.games.delete` (см. комментарий у `AdminGames.egs` в `@cg/rpc`), поэтому
-// кнопка вынесена сюда, а не продублирована. `game: AdminGame` принимает и
-// `AdminEgsGame` — тот содержит все поля `AdminGame` (структурная надстройка).
+// Общая для таблиц Steam и EGS: обе шлют `admin.games.delete`. `AdminEgsGame` подходит
+// как `game: AdminGame` — структурно содержит все его поля.
 import type { AdminGame } from "@cg/rpc";
 import { Button } from "@/shared/ui/button";
 import {
@@ -12,9 +9,9 @@ import {
 } from "@/shared/ui/tooltip";
 
 /**
- * `deleting` — вместо кнопки текст «Удаляется…»; активная сессия или
- * установка — кнопка неактивна с подсказкой (обёртка с `tabIndex` — у disabled
- * кнопки свои события наведения/фокуса не работают, подсказка их не поймает).
+ * `deleting` — текст «Удаляется…» вместо кнопки; при активной сессии или установке
+ * кнопка неактивна. Подсказку ловит обёртка с `tabIndex`: disabled-кнопка не получает
+ * событий наведения и фокуса.
  */
 export function DeleteCell({
   game,
