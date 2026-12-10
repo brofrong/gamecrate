@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Duration, Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import { importProfileKey } from "../src/profile/codec";
+import { importProfileKey } from "../../src/profile/codec";
 import {
   ProfileStore,
   ProfileStoreError,
   type ProfileStoreShape,
   transferTimeout,
-} from "../src/profile/ProfileStore";
+} from "../../src/profile/ProfileStore";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 const runError = <A, E>(effect: Effect.Effect<A, E>) =>

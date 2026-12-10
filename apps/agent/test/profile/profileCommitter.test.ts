@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { AgentNotConnected } from "@cg/rpc";
 import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { ProfileCommitter } from "../src/profile/ProfileCommitter";
+import { ProfileCommitter } from "../../src/profile/ProfileCommitter";
 
 const payload = {
   userId: "u1",

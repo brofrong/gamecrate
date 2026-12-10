@@ -2,7 +2,7 @@
 // подчистка простаивающих окон — без них `windows`/`dropped` росли бы
 // бесконечно по количеству уникальных ключей хвостов (ревью finding #2).
 import { describe, expect, it } from "bun:test";
-import { RateLimiter } from "../src/logs/rateLimit";
+import { RateLimiter } from "../../src/logs/rateLimit";
 
 describe("RateLimiter", () => {
   it("forget removes both the window and the dropped count for a key", () => {

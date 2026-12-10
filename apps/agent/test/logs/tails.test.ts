@@ -23,8 +23,8 @@ import {
   type DockerClientShape,
   DockerError,
   type DockerLogLine,
-} from "../src/DockerClient";
-import { LogSink, type LogSinkShape } from "../src/logs/LogSink";
+} from "../../src/DockerClient";
+import { LogSink, type LogSinkShape } from "../../src/logs/LogSink";
 import {
   initialOffset,
   readNew,
@@ -32,9 +32,9 @@ import {
   startTails,
   TAIL_FINISH_TIMEOUT,
   TAIL_RECONNECT,
-} from "../src/logs/tails";
-import type { Overlays } from "../src/Overlay";
-import { unusedDocker } from "./fakes";
+} from "../../src/logs/tails";
+import type { Overlays } from "../../src/Overlay";
+import { unusedDocker } from "../fakes";
 
 /** Overlays-фикстура: только `client.lower`/`client.upper` используются хвостами. */
 const makeOverlays = (root: string): Overlays => ({

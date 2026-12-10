@@ -32,7 +32,7 @@ import { join } from "node:path";
  */
 const script = join(
   import.meta.dir,
-  "../../../images/session/cg-session-stage",
+  "../../../../images/session/cg-session-stage",
 );
 
 const APP_ID = "1966900";

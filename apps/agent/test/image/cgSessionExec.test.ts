@@ -22,7 +22,10 @@ import { join } from "node:path";
  * шаблон `ubuntu12_32/steam( |$)` из самого скрипта проверяется буквально), `-x` — по точному
  * имени процесса, `-o` — выдаёт только первое совпадение (как настоящий «oldest»).
  */
-const script = join(import.meta.dir, "../../../images/session/cg-session-exec");
+const script = join(
+  import.meta.dir,
+  "../../../../images/session/cg-session-exec",
+);
 
 const STEAM_PID = "500";
 const LABWC_PID = "600";

@@ -15,7 +15,7 @@ import { join } from "node:path";
  * Скрипт образа сессии: его запускает автостарт labwc в контейнере
  * (/etc/xdg/labwc/autostart).
  */
-const script = join(import.meta.dir, "../../../images/session/cg-launch");
+const script = join(import.meta.dir, "../../../../images/session/cg-launch");
 
 let dir: string;
 

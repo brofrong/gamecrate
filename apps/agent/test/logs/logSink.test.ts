@@ -7,11 +7,11 @@ import {
   agentLogger,
   LOG_BUFFER_MAX_LINES,
   LogSink,
-} from "../src/logs/LogSink";
+} from "../../src/logs/LogSink";
 import {
   TAIL_RATE_PER_SERVER,
   TAIL_RATE_PER_SOURCE,
-} from "../src/logs/rateLimit";
+} from "../../src/logs/rateLimit";
 
 /** Строка хвоста для тестов ограничителей скорости. */
 const line = (

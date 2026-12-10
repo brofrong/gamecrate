@@ -14,7 +14,7 @@ import {
   ProfileKeyInvalid,
   sealProfile,
   singleFileTar,
-} from "../src/profile/codec";
+} from "../../src/profile/codec";
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 const runError = <A, E>(effect: Effect.Effect<A, E>) =>
