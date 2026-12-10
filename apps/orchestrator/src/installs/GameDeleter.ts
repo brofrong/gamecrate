@@ -1,7 +1,5 @@
-// Удаление игр из библиотеки сервера: раз в 2 с отправляет DeleteGame агенту
-// того сервера, на котором api пометил игру к удалению (`deleting_at` строки
-// (сервер, игра), спека 2026-11-09 §5), и применяет его итоги к этой же строке
-// (`GameDeleted` — строки нет, `GameDeleteFailed` — пометки нет).
+// Удаление игр из библиотеки сервера: DeleteGame агенту сервера, где api пометил игру
+// (`deleting_at`), и итоги агента к этой же строке.
 import { Db } from "@cg/db";
 import { Context, Effect, Layer, PubSub, Schedule } from "effect";
 import { AgentHub, type AgentHubEvent } from "../agents/AgentHub";
@@ -143,7 +141,6 @@ export class GameDeleter extends Context.Service<
     Db | AgentHub
   > = Layer.effect(GameDeleter, make);
 
-  /** Сервис + подписка на события хаба + проход раз в 2 с. */
   static readonly layer: Layer.Layer<GameDeleter, never, Db | AgentHub> =
     Layer.effect(GameDeleter, make.pipe(Effect.tap(startLoops)));
 }
