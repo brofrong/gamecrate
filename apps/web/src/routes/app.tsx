@@ -19,8 +19,8 @@ import { TrendingPage } from "@/components/app/TrendingPage";
 import { ServerUnreachable } from "@/components/ServerUnreachable";
 import { parseSearch, toSearch } from "@/lib/libraryFilters";
 import { useStalled } from "@/lib/useStalled";
+import { authGuard } from "@/features/auth";
 import { meAtom } from "@/features/auth/rpc";
-import { resultErrorTag } from "@/shared/rpc";
 import { rootRoute } from "./__root";
 
 function AppLayout() {
@@ -29,9 +29,8 @@ function AppLayout() {
   // Страница игры — без правой колонки: ей нечего туда класть, а пустое место мешало.
   const wide = useMatchRoute()({ to: "/app/game/$appId" }) !== false;
 
-  if (resultErrorTag(me) === "Unauthorized") {
-    return <Navigate to="/login" search={{ next: window.location.pathname }} />;
-  }
+  const guard = authGuard(me, { login: window.location.pathname });
+  if (guard) return guard;
 
   if (AsyncResult.isFailure(me) || stalled) {
     return <ServerUnreachable onRetry={restartWait} />;

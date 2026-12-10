@@ -82,6 +82,7 @@ import {
   updateSessionSettingsArgs,
   updateSessionSettingsAtom,
 } from "@/features/admin/rpc";
+import { authGuard } from "@/features/auth";
 import { meAtom } from "@/features/auth/rpc";
 import { errorTag, resultErrorTag } from "@/shared/rpc";
 import { rootRoute } from "./__root";
@@ -522,16 +523,24 @@ function AdminHome() {
 function AdminPage() {
   const me = useAtomValue(meAtom);
 
-  if (AsyncResult.isInitial(me)) return <FullscreenLoader />;
-  if (AsyncResult.isFailure(me)) {
-    return resultErrorTag(me) === "Unauthorized" ? (
-      <CenteredCard
-        title="Админка"
-        description="Войдите учётной записью администратора."
-      >
-        <PocketIdButton />
-      </CenteredCard>
-    ) : (
+  const guard = authGuard(
+    me,
+    {
+      show: (
+        <CenteredCard
+          title="Админка"
+          description="Войдите учётной записью администратора."
+        >
+          <PocketIdButton />
+        </CenteredCard>
+      ),
+    },
+    <FullscreenLoader />,
+  );
+  if (guard) return guard;
+  // Ответ уже есть и это не `Unauthorized`: не успех — значит, другая ошибка.
+  if (!AsyncResult.isSuccess(me)) {
+    return (
       <CenteredCard
         title="Админка"
         description="Не удалось связаться с сервером. Обновите страницу."

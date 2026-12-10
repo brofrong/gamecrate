@@ -2,7 +2,7 @@
 // сессия активна — heartbeat каждые 5 с с `inputAgeMs` (мс с последнего ввода).
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { isTerminalSessionState, maxInputAgeMs } from "@cg/rpc";
-import { createRoute, Navigate, useNavigate } from "@tanstack/react-router";
+import { createRoute, useNavigate } from "@tanstack/react-router";
 import { Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useCallback, useEffect, useState } from "react";
@@ -21,6 +21,7 @@ import { showHigherTariffHint } from "@/lib/planFormat";
 import { reportStartError } from "@/lib/usePlaySession";
 import { useStalled } from "@/lib/useStalled";
 import { useStreamSettings } from "@/lib/useStreamSettings";
+import { authGuard, isUnauthorized } from "@/features/auth";
 import { accountPlanAtom } from "@/features/plans/rpc";
 import {
   heartbeatAtom,
@@ -158,7 +159,7 @@ function SessionPage() {
   const view = Option.getOrUndefined(AsyncResult.value(watch));
   const tag = resultErrorTag(watch);
   const notFound = tag === "SessionNotFound";
-  const unauthorized = tag === "Unauthorized";
+  const unauthorized = isUnauthorized(watch);
   const terminal = view !== undefined && isTerminalSessionState(view.state);
   // Поток жив (или завершился после терминального состояния) — связь в порядке.
   const connected = AsyncResult.isSuccess(watch);
@@ -216,7 +217,8 @@ function SessionPage() {
     resubscribe();
   };
 
-  if (unauthorized) return <Navigate to={homePath()} />;
+  const guard = authGuard(watch, { home: homePath() });
+  if (guard) return guard;
   if (notFound) return <SessionMissing onLibrary={toLibrary} />;
   if (view === undefined) {
     return stalled ? (

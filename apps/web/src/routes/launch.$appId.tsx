@@ -5,19 +5,20 @@
 // сессию. Пока прошлая жива, `session.start` не зовём: сервер вернул бы её же.
 import { type CloudStatus, isFinishing, type SessionView } from "@cg/rpc";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { createRoute, Navigate, useNavigate } from "@tanstack/react-router";
+import { createRoute, useNavigate } from "@tanstack/react-router";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { reportStartError } from "@/lib/usePlaySession";
+import { authGuard } from "@/features/auth";
 import { gameAtom } from "@/features/library/rpc";
 import {
   activeSessionAtom,
   startSessionArgs,
   startSessionAtom,
 } from "@/features/session/rpc";
-import { errorTag, resultErrorTag } from "@/shared/rpc";
+import { errorTag } from "@/shared/rpc";
 import { rootRoute } from "./__root";
 
 /**
@@ -100,7 +101,8 @@ function LaunchPage() {
     });
   }, [canStart, start, appId, navigate]);
 
-  if (resultErrorTag(active) === "Unauthorized") return <Navigate to="/" />;
+  const guard = authGuard(active, { home: "/" });
+  if (guard) return guard;
 
   const view = pendingLaunchView(
     AsyncResult.isSuccess(game)
