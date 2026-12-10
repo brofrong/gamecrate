@@ -18,7 +18,7 @@ import {
 import type { HourPack, HourPackInput, Tariff, TariffInput } from "@cg/rpc";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { violatedConstraint } from "./dbErrors";
+import { violatedConstraint } from "../dbErrors";
 
 /** Имя constraint'а уникального имени тарифа (инлайн `.unique()` в схеме). */
 const TARIFF_NAME_UNIQUE_CONSTRAINT = "tariffs_name_key";
