@@ -7,7 +7,7 @@ import { Context, Effect, Layer, PubSub, Schedule } from "effect";
 import { AgentHub, type AgentHubEvent } from "./AgentHub";
 import * as GameRepo from "./GameRepo";
 import { DISPATCH_INTERVAL } from "./InstallDispatcher";
-import { logFailure } from "./SessionRunner";
+import { logFailure } from "./logFailure";
 
 export interface GameDeleterShape {
   /** Обработать событие хаба. Сбои логируются. */

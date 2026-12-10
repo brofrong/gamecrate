@@ -8,7 +8,6 @@ import {
   type RunningSession,
 } from "@cg/rpc";
 import {
-  Cause,
   Context,
   DateTime,
   Effect,
@@ -23,9 +22,12 @@ import {
   type LifecycleEvent,
   type Snapshot,
 } from "./lifecycle";
+import { logFailure } from "./logFailure";
 import * as MetricsRepo from "./MetricsRepo";
 import * as SessionRepo from "./SessionRepo";
 import * as StreamAccess from "./StreamAccess";
+
+export { logFailure };
 
 /** Период таймеров сессий. */
 export const RUNNER_INTERVAL = "5 seconds";
@@ -66,23 +68,6 @@ export interface SessionRunnerShape {
    */
   readonly tick: (now: Date) => Effect.Effect<void>;
 }
-
-/**
- * Сбой обработчика не должен ронять цикл: логируем (кроме прерывания). Общий
- * для фоновых циклов оркестратора (раннер, диспетчер установок).
- */
-export const logFailure =
-  (message: string, annotations: Record<string, unknown> = {}) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<void, never, R> =>
-    effect.pipe(
-      Effect.asVoid,
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.interrupt
-          : Effect.logError(message, Cause.pretty(cause)),
-      ),
-      Effect.annotateLogs(annotations),
-    );
 
 export interface SessionRunnerOptions {
   /** Момент старта раннера (по умолчанию — сейчас). */

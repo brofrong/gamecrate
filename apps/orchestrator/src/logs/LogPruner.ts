@@ -9,7 +9,7 @@ import {
   type Db,
 } from "@cg/db";
 import { Duration, Effect, Layer, Schedule } from "effect";
-import { logFailure } from "../SessionRunner";
+import { logFailure } from "../logFailure";
 
 /** Раз в сколько чистится таблица логов. */
 export const LOG_PRUNE_INTERVAL = Duration.hours(24);

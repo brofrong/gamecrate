@@ -16,8 +16,9 @@ import { AgentHub, type AgentHubEvent } from "./AgentHub";
 import { EpicTokens, exchangeCodeWithin } from "./epic/EpicTokens";
 import * as InstallRepo from "./InstallRepo";
 import { AGENT_TIMEOUT_MS } from "./lifecycle";
+import { logFailure } from "./logFailure";
 import * as SessionRepo from "./SessionRepo";
-import { logFailure, RECONCILE_GRACE_MS } from "./SessionRunner";
+import { RECONCILE_GRACE_MS } from "./SessionRunner";
 import { SteamLoginSeeds } from "./SteamLoginSeeds";
 
 /** Период диспетчера установок. */
