@@ -96,16 +96,17 @@ services:
       S3_SECRET_KEY: ${RUSTFS_SECRET_KEY:?RUSTFS_SECRET_KEY is required}
       # base64 ровно 32 байт; агенты получают его через /agent/config.
       PROFILE_KEY: ${PROFILE_KEY:?PROFILE_KEY is required}
-      # base64 ровно 32 байт.
+      # Шифрует посеянные входы Steam в БД (steam_login_seeds); base64 ровно 32 байт.
       SEED_KEY: ${SEED_KEY:?SEED_KEY is required}
       # Токен только на чтение; задаются все три или ни одной.
       REGISTRY_SERVER: ${REGISTRY_SERVER:-}
       REGISTRY_USERNAME: ${REGISTRY_USERNAME:-}
       REGISTRY_PASSWORD: ${REGISTRY_PASSWORD:-}
-      # Прод и стенд в одном проекте Selectel — у них должны быть разные метки.
+      # Прод и стенд в одном проекте Selectel — у них должны быть разные метки. Пусто — хост
+      # ORCHESTRATOR_PUBLIC_URL.
       CLOUD_INSTALL_TAG: ${CLOUD_INSTALL_TAG:-}
-      # Пароль сервисного пользователя (все четыре) или токен (только для отладки); пусто — облако
-      # выключено.
+      # Пароль сервисного пользователя (все четыре) или токен (SELECTEL_TOKEN + SELECTEL_PROJECT_ID,
+      # только для отладки); пусто — облако выключено.
       SELECTEL_ACCOUNT_ID: ${SELECTEL_ACCOUNT_ID:-}
       SELECTEL_PROJECT_ID: ${SELECTEL_PROJECT_ID:-}
       SELECTEL_USERNAME: ${SELECTEL_USERNAME:-}

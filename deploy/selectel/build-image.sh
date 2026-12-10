@@ -5,6 +5,8 @@
 #     ./deploy/selectel/build-image.sh v0.1.8 [--base-image <id>] [--keep]
 #   ./deploy/selectel/build-image.sh --cleanup ~/.cache/cg-selectel/<имя>.state
 # Авторизация: OS_TOKEN/SELECTEL_TOKEN или SELECTEL_ACCOUNT_ID+USERNAME+PASSWORD — не смешивать.
+# Токен из сессии панели my.selectel.ru живёт ~24 ч — для отладки, не для прода.
+# Старые образы скрипт не удаляет (хранение платное) — вручную в панели после нового релиза.
 # Пароль реестра идёт на сервер только через stdin; перед выключением — docker logout, в образе
 # учётных данных не остаётся.
 # Платный GPU-сервер: каждый долгий удалённый шаг ограничен timeout на госте, любой сбой
@@ -21,6 +23,7 @@ SSH_PORT="${SSH_PORT:-443}" # как в measure-instance-start.sh: 22 из ча�
 SSH_WAIT="${SSH_WAIT:-900}" # с, всего на ssh (со сменами IP)
 FIP_ROTATE="${FIP_ROTATE:-150}" # с без ssh на одном плавающем IP до его замены (см. new_fip)
 REGISTRY="${CG_REGISTRY:-registry.imtechnologies.ru/gamecrate/imt-cloud-gaming}"
+# GPU-флейвор пула ru-6; в другом регионе задать свой.
 FLAVOR="${FLAVOR:-GL10.8-32768-0-1GPU}"
 ZONE="${ZONE:-${REGION}a}"
 DISK_GB="${BUILD_DISK_GB:-60}" # хватает на базовый образ + cg-app + cg-session + шаблон Steam
@@ -507,6 +510,10 @@ scp -q -P "$SSH_PORT" -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFil
 
 # Каталоги и порядок GBM-путей — как в deploy/worker/install.sh. Временный .env — только для
 # build-steam-client.sh; настоящий создаст install.sh. Вывод — в stderr: stdout только для id образа.
+# Рантаймы Steam (~2,4 ГБ, иначе их качает первая установка игры): scout 1070560, soldier 1391110,
+# Proton Experimental 1493710. Не добавлять: SLR 4.0 (4183110) анонимно не даётся («No
+# subscription»); 228980 анонимно ставит пустой манифест без депо, и клиент счёл бы его
+# установленным. Сбой рантаймов сборку не роняет.
 ssh "${SSH_OPTS[@]}" "$user@$ip" "$R bash -s" -- "$DRIVER" "$SESSION_IMAGE" >&2 <<'REMOTE'
 set -euo pipefail
 driver="$1"

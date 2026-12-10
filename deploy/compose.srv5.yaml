@@ -1,4 +1,6 @@
 # На srv5 прокси — nginx хоста, поэтому порты только на 127.0.0.1; relay (3002) не публиковать.
+#   gamecrate.srv5.wbrofrong.ru, beeline.srv5.wbrofrong.ru → 13000 (cg-api), …/agent* → 13001
+#   (cg-orchestrator), gamecrate-s3.srv5.wbrofrong.ru → 19000 (cg-rustfs).
 # Arcane берёт один файл — на srv5 лежит слияние без подстановки переменных:
 #   docker compose -f compose.main.yaml -f compose.srv5.yaml config --no-interpolate > compose.yaml
 services:

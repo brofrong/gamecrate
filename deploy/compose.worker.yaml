@@ -20,6 +20,9 @@ services:
   # даже одной ФС даёт EXDEV. create_host_path: false — иначе Docker создаст каталог от root и
   # агент (uid 1000) не сможет писать.
   # SCRATCH_DIR и STEAM_CLIENT_DIR — на NVMe: с HDD Steam стартует 50–90 с вместо ~16.
+  # Сокет Docker — без privileged и без root: uid 1000 плюс группа владельца сокета (DOCKER_GID,
+  # install.sh берёт её из stat сокета).
+  # Шаблон Steam агенту нужен только на чтение — mtime каталога для блока «Версии» админки.
   # Смонтирован родитель STEAM_CLIENT_DIR: build-steam-client.sh подменяет каталог
   # переименованием, а bind самого пути держал бы старый inode.
   # Умолчания CG_DATA_DIR, SCRATCH_DIR, STEAM_CLIENT_DIR и STEAM_CLIENT_PARENT повторены в

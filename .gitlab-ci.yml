@@ -1,5 +1,6 @@
-# Сборка через docker:27-dind требует privileged executor. Если раннер его не даёт — перевести
-# build-app и build-session на buildah (quay.io/buildah/stable, --storage-driver vfs).
+# Сборка через docker:27-dind требует privileged executor (на общем раннере linux-amd64 не
+# подтверждён). Если раннер его не даёт — перевести build-app и build-session на buildah
+# (quay.io/buildah/stable, --storage-driver vfs).
 
 stages:
   - check
@@ -52,6 +53,8 @@ format:
     - docker:27-dind
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+(-rc\.\d+)?$/'
+  # CI_REGISTRY_USER/CI_REGISTRY_PASSWORD — стандартные переменные GitLab (токен джобы), заводить
+  # их в настройках проекта не нужно.
   before_script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
 

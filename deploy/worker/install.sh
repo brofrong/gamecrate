@@ -252,6 +252,7 @@ for image in "${app_image}" "${session_image}"; do
   docker manifest inspect "${image}" >/dev/null 2>&1 ||
     fail "в реестре нет ${image} — релиз ${CG_VERSION} собран не для драйвера ${driver}? Код уже использован: создайте новый в админке после исправления"
 done
+# Агент создаёт контейнеры сессий только из локального образа — сам он его не скачивает.
 echo "==> docker pull ${session_image} (несколько ГБ)"
 docker pull "${session_image}" </dev/null || fail "не удалось скачать ${session_image}"
 # Свежий nvidia-container-toolkit сам кладёт libnvidia-allocator и gbm/nvidia-drm_gbm.so — наши

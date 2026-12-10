@@ -3,6 +3,8 @@
 #   ./deploy/measure-session-start.sh <userId> <appId> [запусков=3] [ssh-хост=brofrong]
 # Только на свободном воркере: чужая сессия или установка исказит замер. Каждый прогон остаётся
 # в истории пользователя обычной короткой сессией.
+# `play_segments.started_at` («Game started») отмечается раньше `visible`. `.env` не читает.
+# Отказ, таймаут или `failed` — ненулевой код.
 set -euo pipefail
 
 if [ $# -lt 2 ]; then
