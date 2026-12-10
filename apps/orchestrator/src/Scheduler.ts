@@ -14,6 +14,7 @@ import {
   egsNotRunnable,
   eligibleWorkers,
   installJobs,
+  isActiveInstallJob,
   LIVE_CLOUD_STATES,
   cloudCanCreate,
   loadCloudSettings,
@@ -156,7 +157,7 @@ const installCancellingApps = () =>
       .from(installJobs)
       .where(
         and(
-          inArray(installJobs.state, ["queued", "running"]),
+          isActiveInstallJob,
           isNotNull(installJobs.cancelRequestedAt),
         ),
       );

@@ -1,11 +1,13 @@
 // Задачи установки игр для админки: журнал (активные + недавние) и отмена
 // (само удаление/CancelInstall выполняет оркестратор по `cancel_requested_at`).
 import {
+  activeInstallStates,
   Db,
   games,
   type InstallJobState,
   installJobs,
   type InstallStage as DbInstallStage,
+  isActiveInstallJob,
   sessions,
   user,
 } from "@cg/db";
@@ -13,11 +15,9 @@ import { type AdminInstall, type AdminInstalls } from "@cg/rpc";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
-/** Состояния активной задачи (как `activeStates` в `apps/orchestrator/src/InstallRepo.ts`). */
-export const activeInstallStates: Array<InstallJobState> = [
-  "queued",
-  "running",
-];
+// Список живёт в `@cg/db` (общий с оркестратором); отсюда его импортирует
+// админка игр.
+export { activeInstallStates };
 const recentInstallStates: Array<InstallJobState> = ["done", "failed"];
 
 /** Окно «недавних» задач и предел их числа — те же значения, что у `admin.sessions.list`. */
@@ -96,7 +96,7 @@ export const listInstalls = (
       .from(installJobs)
       .innerJoin(games, eq(installJobs.appId, games.appId))
       .innerJoin(user, eq(installJobs.userId, user.id))
-      .where(inArray(installJobs.state, activeInstallStates))
+      .where(isActiveInstallJob)
       .orderBy(asc(installJobs.createdAt));
 
     const recentCutoff = new Date(now.getTime() - recentWindowMs);
@@ -141,7 +141,7 @@ export const cancelInstall = (
       .where(
         and(
           eq(installJobs.id, jobId),
-          inArray(installJobs.state, activeInstallStates),
+          isActiveInstallJob,
         ),
       )
       .returning({ id: installJobs.id });

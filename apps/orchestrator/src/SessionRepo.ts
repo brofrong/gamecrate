@@ -3,6 +3,8 @@
 import {
   currentTariff,
   Db,
+  holdsSlot,
+  isActive,
   playSegments,
   profiles,
   sessionGuests,
@@ -13,6 +15,7 @@ import {
   type SessionState,
   sessions,
   settings,
+  terminalStates,
   user,
   userStreamSettings,
 } from "@cg/db";
@@ -55,22 +58,11 @@ import {
 
 export type SessionRow = typeof sessions.$inferSelect;
 
-const terminalStates: SessionState[] = ["ended", "failed"];
-
-/** Условие «сессия активна» (не `ended`/`failed`). */
-export const isActive = notInArray(sessions.state, terminalStates);
+// Условия живут в `@cg/db` (общие с api); отсюда их импортируют планировщик,
+// автомасштабирование и релей стрима.
+export { holdsSlot, isActive };
 
 const isTerminal = (state: SessionState) => terminalStates.includes(state);
-
-/**
- * Условие «слот воркера удерживается» — не то же самое, что `isActive`:
- * строка может быть уже `ended`/`failed`, но контейнер на GPU воркера ещё не
- * погашен (агент не прислал `Stopped`/`Failed`, см. `releaseSlot`).
- */
-export const holdsSlot = and(
-  isNotNull(sessions.slot),
-  isNull(sessions.slotReleasedAt),
-);
 
 /**
  * Слот выпущен: отчёт `Stopped` (контейнер остановлен, профиль сохранён или

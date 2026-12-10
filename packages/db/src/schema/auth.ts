@@ -9,10 +9,11 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { roles } from "@cg/rpc/literals";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
-export const roles = ["player", "admin"] as const;
+export { roles };
 export type Role = (typeof roles)[number];
 
 export const user = pgTable("user", {

@@ -5,6 +5,7 @@
 // (админка), и оркестратор, отсюда общие схемы в `@cg/rpc`, а функции
 // чтения/записи — в `@cg/db` (`loadCloudSettings` и т. д.), а не в apps/api.
 import { Effect, Schema } from "effect";
+import { cloudServerStates } from "./literals";
 
 /** Ключ настроек облака в таблице `settings`. */
 export const cloudSettingsKey = "cloud";
@@ -173,16 +174,7 @@ export type CloudProviderStatus = typeof CloudProviderStatus.Type;
  * удаление, новые сессии/установки не берёт) → `deleting` (идёт удаление в
  * Selectel) → `deleted` (удалён, строка остаётся для истории); `failed` —
  * сбой на любом шаге (причина — отдельное поле), дальше тоже удаление.
- * Совпадают с `cloudServerStates` в `@cg/db`.
+ * Тот же список — колонка `cloud_servers.state`.
  */
-export const CloudServerState = Schema.Literals([
-  "requested",
-  "creating",
-  "booting",
-  "ready",
-  "draining",
-  "deleting",
-  "deleted",
-  "failed",
-]);
+export const CloudServerState = Schema.Literals(cloudServerStates);
 export type CloudServerState = typeof CloudServerState.Type;

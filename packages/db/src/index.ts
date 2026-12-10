@@ -2,6 +2,7 @@
 export { Db, type Database } from "./Db";
 export * from "./cloud";
 export * from "./cloudGate";
+export * from "./conditions";
 export * from "./egs";
 export { MigrationError, migrationsFolder, runMigrations } from "./migrate";
 export * from "./logs";

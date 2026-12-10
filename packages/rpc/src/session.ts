@@ -2,22 +2,13 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AuthMiddleware } from "./auth";
+import { installStages, sessionStages, sessionStates } from "./literals";
 
 /**
- * Состояние сессии (точные строки спеки, совпадают с `sessionStates` в `@cg/db`).
+ * Состояние сессии (точные строки спеки; тот же список — колонка `sessions.state`).
  * Активная сессия — не `ended`/`failed`.
  */
-export const SessionState = Schema.Literals([
-  "queued",
-  "installing",
-  "starting",
-  "playing",
-  "idle_warning",
-  "disconnected",
-  "stopping",
-  "ended",
-  "failed",
-]);
+export const SessionState = Schema.Literals(sessionStates);
 export type SessionState = typeof SessionState.Type;
 
 /** Терминальные состояния: после них сессия больше не меняется. */
@@ -42,14 +33,7 @@ export const isFinishing = (view: SessionView): boolean =>
  * `loading` — загружаем игру (от старта exe до появления окна). `visible`
  * («игра видна», §4.2) — конец этапов, дальше обычный `playing`.
  */
-export const SessionStage = Schema.Literals([
-  "computer",
-  "steam",
-  "login",
-  "prepare",
-  "loading",
-  "visible",
-]);
+export const SessionStage = Schema.Literals(sessionStages);
 export type SessionStage = typeof SessionStage.Type;
 
 /**
@@ -61,14 +45,7 @@ export type SessionStage = typeof SessionStage.Type;
  * установки на этом этапе — по их байтам, `downloading` — скачиваем игру,
  * `moving` — переносим игру в библиотеку.
  */
-export const InstallStage = Schema.Literals([
-  "preparing",
-  "login",
-  "library",
-  "components",
-  "downloading",
-  "moving",
-]);
+export const InstallStage = Schema.Literals(installStages);
 export type InstallStage = typeof InstallStage.Type;
 
 const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));

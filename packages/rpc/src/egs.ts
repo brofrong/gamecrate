@@ -5,6 +5,7 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AuthMiddleware } from "./auth";
+import { epicAccountStates, epicLoginStates } from "./literals";
 
 /**
  * Диапазон `appId` игр Epic Games Store в каталоге GameCrate (искусственный —
@@ -74,14 +75,7 @@ export const epicLoginRetryReason =
  * игрок подтвердит его на странице Epic; `done`/`expired`/`failed` — итог;
  * `cancelled` — игрок отменил сам (`epic.linkCancel`).
  */
-export const EpicLoginStatus = Schema.Literals([
-  "pending",
-  "waiting",
-  "done",
-  "expired",
-  "failed",
-  "cancelled",
-]);
+export const EpicLoginStatus = Schema.Literals(epicLoginStates);
 export type EpicLoginStatus = typeof EpicLoginStatus.Type;
 
 /**
@@ -104,7 +98,7 @@ export type EpicLoginView = typeof EpicLoginView.Type;
  * токен протух или отозван, библиотека Epic недоступна, пока игрок не
  * подключит аккаунт заново (`epicRelinkReason`).
  */
-export const EpicAccountState = Schema.Literals(["ok", "relink"]);
+export const EpicAccountState = Schema.Literals(epicAccountStates);
 export type EpicAccountState = typeof EpicAccountState.Type;
 
 /**

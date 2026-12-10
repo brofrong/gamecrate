@@ -12,7 +12,7 @@ import {
   defaultCloudSettings,
   withCloudSettingsDefaults,
 } from "@cg/rpc";
-import { and, eq, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, type SQL } from "drizzle-orm";
 import { DateTime, Effect, Schema } from "effect";
 import { Db } from "./Db";
 import {
@@ -26,6 +26,7 @@ import {
   workers,
 } from "./schema";
 import { newEnrollCode, sha256Hex } from "./workerTokens";
+import { holdsSlot, isActiveInstallJob } from "./conditions";
 
 /**
  * Заводит воркер облачного сервера: строка `workers` (`publicIp: ""`,
@@ -141,8 +142,7 @@ export const activeReservation: SQL = and(
 )!;
 
 /**
- * Воркер занят: держит слот сессии (как `holdsSlot` в
- * `apps/orchestrator/src/SessionRepo.ts` — слот взят и ещё не выпущен),
+ * Воркер занят: держит слот сессии (`holdsSlot` — слот взят и ещё не выпущен),
  * на нём действует резерв места (`activeReservation` — там качается игра
  * для сессии, которая запустится на нём) или он ведёт задачу установки в
  * `queued`/`running`. Используется перед удалением облачного сервера —
@@ -159,8 +159,7 @@ export const workerBusy = (
       .where(
         and(
           eq(sessions.workerId, workerId),
-          isNotNull(sessions.slot),
-          isNull(sessions.slotReleasedAt),
+          holdsSlot,
         ),
       )
       .limit(1);
@@ -177,7 +176,7 @@ export const workerBusy = (
       .where(
         and(
           eq(installJobs.workerId, workerId),
-          inArray(installJobs.state, ["queued", "running"]),
+          isActiveInstallJob,
         ),
       )
       .limit(1);

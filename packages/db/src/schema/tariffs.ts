@@ -19,21 +19,10 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { StreamResolution } from "@cg/rpc";
+import { streamResolutions } from "@cg/rpc/literals";
 import { user } from "./auth";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
-
-// Те же значения, что `StreamResolution` в @cg/rpc (streamSettings.ts):
-// drizzle-kit транспилирует файлы схемы без алиасов монорепы, рантайм-импорт
-// из другого пакета сюда не резолвится — как `gameEnds`/`sessionStates` в
-// `sessions.ts`, значения просто повторяются локальной константой.
-// `satisfies` на компиляции подтверждает, что список не расходится с rpc.
-const maxResolutions = [
-  "720p",
-  "1080p",
-  "1440p",
-] as const satisfies readonly StreamResolution[];
 
 export const tariffs = pgTable(
   "tariffs",
@@ -45,7 +34,7 @@ export const tariffs = pgTable(
     // `null` — безлимит (без переноса остатка, см. `rollover`).
     monthlyMinutes: integer("monthly_minutes"),
     rollover: boolean("rollover").notNull().default(false),
-    maxResolution: text("max_resolution", { enum: maxResolutions })
+    maxResolution: text("max_resolution", { enum: streamResolutions })
       .notNull()
       .default("1440p"),
     maxBitrateMbps: integer("max_bitrate_mbps").notNull().default(40),

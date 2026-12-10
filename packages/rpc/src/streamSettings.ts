@@ -5,13 +5,14 @@
 import { Effect, Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AuthMiddleware } from "./auth";
+import { streamResolutions } from "./literals";
 
 /** «Авто» — Selkies сам подстраивает битрейт под сеть; «ручной» — фиксированный потолок. */
 export const StreamQuality = Schema.Literals(["auto", "manual"]);
 export type StreamQuality = typeof StreamQuality.Type;
 
 /** Разрешения ручного режима (§4.1); «По окну» убрано — смена разрешения роняет Unity-игры. */
-export const StreamResolution = Schema.Literals(["720p", "1080p", "1440p"]);
+export const StreamResolution = Schema.Literals(streamResolutions);
 export type StreamResolution = typeof StreamResolution.Type;
 
 /** Режим отладочной статистики над стримом (§3): «Выкл» / «Коротко» / «Подробно». */

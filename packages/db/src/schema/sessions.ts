@@ -17,6 +17,12 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { WorkerHardware, WorkerStats, WorkerVersions } from "@cg/rpc";
+import {
+  cloudServerStates,
+  gameEnds,
+  sessionStages,
+  sessionStates,
+} from "@cg/rpc/literals";
 import { games } from "./library";
 import { user } from "./auth";
 import { installJobs } from "./gamestore";
@@ -51,31 +57,14 @@ export const regions = pgTable("regions", {
 });
 
 /** Состояния сессии (точные строки по спеке). Активная сессия — не `ended`/`failed`. */
-export const sessionStates = [
-  "queued",
-  "installing",
-  "starting",
-  "playing",
-  "idle_warning",
-  "disconnected",
-  "stopping",
-  "ended",
-  "failed",
-] as const;
+export { sessionStates };
 export type SessionState = (typeof sessionStates)[number];
 
 /**
  * Этапы запуска контейнера сессии до появления игрового окна (экран загрузки),
  * см. `SessionStage` в `@cg/rpc`.
  */
-export const sessionStages = [
-  "computer",
-  "steam",
-  "login",
-  "prepare",
-  "loading",
-  "visible",
-] as const;
+export { sessionStages };
 export type SessionStage = (typeof sessionStages)[number];
 
 /**
@@ -143,16 +132,7 @@ export const workerCredentials = pgTable("worker_credentials", {
  * Selectel) → `deleted` (удалён, строка остаётся для истории); `failed` —
  * сбой на любом шаге (причина — `error`), дальше тоже удаление.
  */
-export const cloudServerStates = [
-  "requested",
-  "creating",
-  "booting",
-  "ready",
-  "draining",
-  "deleting",
-  "deleted",
-  "failed",
-] as const;
+export { cloudServerStates };
 export type CloudServerState = (typeof cloudServerStates)[number];
 
 /**
@@ -486,13 +466,7 @@ export const userStreamSettings = pgTable("user_stream_settings", {
 });
 
 /** Чем закончилась игра (спека §4.2); `null` — сессия ещё не закончилась. */
-export const gameEnds = [
-  "quit",
-  "crash",
-  "error",
-  "stopped",
-  "unknown",
-] as const;
+export { gameEnds };
 export type GameEnd = (typeof gameEnds)[number];
 
 /**
