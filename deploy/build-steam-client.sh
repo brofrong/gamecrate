@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
-# Сборка шаблона клиента Steam на стенде brofrong (или другом сервере по ssh) с машины
-# разработчика: обёртка над deploy/worker/build-steam-client.sh, которая отдаёт его в
-# `ssh <хост> bash -s`. Что и как собирается — в комментарии того файла.
-#
+# Запуск deploy/worker/build-steam-client.sh на brofrong по ssh с машины разработчика.
 #   ./deploy/build-steam-client.sh [ssh-хост=brofrong]
-#
-# На стенде .env лежит в ~/cloud-gaming/.env (на игровых серверах — /opt/cloud-gaming/.env, там
-# скрипт запускают прямо на сервере: `sudo /opt/cloud-gaming/build-steam-client.sh`). Пути,
-# которых в серверном .env нет, — пути прежнего стенда brofrong.
-# sudo не нужен: на brofrong всё делает пользователь brofrong (uid 1000).
+# На brofrong .env лежит в ~/cloud-gaming/ и sudo не нужен (всё от uid 1000); --default — пути,
+# которых в том .env нет.
 set -euo pipefail
 
 REMOTE_HOST="${1:-brofrong}"
