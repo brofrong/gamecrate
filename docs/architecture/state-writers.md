@@ -12,9 +12,9 @@
 
 | Файл | Функция | Что пишет |
 | --- | --- | --- |
-| api `session/SessionRepo.ts` | `startSession` | insert: новая сессия в `queued` |
-| api `session/SessionRepo.ts` | `heartbeat` | `clientSeenAt` (в очереди — только у `queued`), `lastInputAt`; состояние не меняет |
-| api `session/SessionRepo.ts` | `stopSession` (`requestStop`, `adminStop`) | `stopRequestedAt` у активной; сам переход в `stopping` делает оркестратор |
+| api `session/SessionCommands.ts` | `startSession` | insert: новая сессия в `queued` |
+| api `session/SessionCommands.ts` | `heartbeat` | `clientSeenAt` (в очереди — только у `queued`), `lastInputAt`; состояние не меняет |
+| api `session/SessionCommands.ts` | `stopSession` (`requestStop`, `adminStop`) | `stopRequestedAt` у активной; сам переход в `stopping` делает оркестратор |
 | api `admin/users.ts` | `setBlocked` | `stopRequestedAt` у всех активных сессий блокируемого |
 | api `share/accessVersion.ts`, `share/ShareOwner.ts` | `bumpAccessVersion`, `createLink`, `revoke` | `shareCode`, `accessVersion + 1` |
 | api `share/ShareGuest.ts` | `guestHeartbeat` | `lastInputAt` по вводу гостя |
