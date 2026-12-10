@@ -10,8 +10,8 @@ import { join } from "node:path";
  * он уже проверен отдельно в cgSessionExec.test.ts, здесь он просто должен быть на PATH, как
  * в образе, где оба лежат в /usr/local/bin). Фейковые `pgrep`/`steam` — как в cgSessionExec.test.ts.
  */
-const script = join(import.meta.dir, "../../../images/session/cg-steam-shutdown");
-const sessionDir = join(import.meta.dir, "../../../images/session");
+const script = join(import.meta.dir, "../../../../images/session/cg-steam-shutdown");
+const sessionDir = join(import.meta.dir, "../../../../images/session");
 
 const CLIENT_PID = "500";
 

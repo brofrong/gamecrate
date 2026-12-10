@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { formatVdf, getPath, parseVdf, setPath } from "../src/steam/vdf";
+import { formatVdf, getPath, parseVdf, setPath } from "../../src/steam/vdf";
 
 /** Фикстура `config.vdf`: вложенные блоки, ключи в разном регистре (как у настоящего Steam). */
 const configFixture = [

@@ -10,14 +10,14 @@ import {
   DockerClient,
   type DockerClientShape,
   type DockerLogLine,
-} from "../src/DockerClient";
-import { LogSink } from "../src/logs/LogSink";
+} from "../../src/DockerClient";
+import { LogSink } from "../../src/logs/LogSink";
 import {
   AGENT_CONTAINER_NAME,
   PREVIOUS_RUN_LINES,
   shipPreviousRun,
-} from "../src/logs/previousRun";
-import { unusedDocker } from "./fakes";
+} from "../../src/logs/previousRun";
+import { unusedDocker } from "../fakes";
 
 /** Метка времени Docker (RFC3339Nano) — `i`-я секунда от полуночи 2026-12-08. */
 const dockerTs = (i: number): string =>

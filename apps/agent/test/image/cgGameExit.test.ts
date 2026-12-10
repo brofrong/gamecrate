@@ -8,7 +8,7 @@ import { join } from "node:path";
  * неё (`LaunchOptions`: `/usr/local/bin/cg-game-exit %command%`), она пишет,
  * чем кончился процесс игры, в `/tmp/cg-game-exit` (`CG_GAME_EXIT_FILE`).
  */
-const script = join(import.meta.dir, "../../../images/session/cg-game-exit");
+const script = join(import.meta.dir, "../../../../images/session/cg-game-exit");
 
 let dir: string;
 let out: string;

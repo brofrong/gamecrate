@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 /** Скрипт образа сессии: в контейнере его зовёт агент (`docker exec`). */
-const script = join(import.meta.dir, "../../../images/session/cg-profile-pack");
+const script = join(
+  import.meta.dir,
+  "../../../../images/session/cg-profile-pack",
+);
 
 const steam = ".local/share/Steam";
 const pfx = `${steam}/steamapps/compatdata/1966900/pfx`;
@@ -220,7 +223,7 @@ describe("cg-profile-pack", () => {
       const result = Bun.spawnSync([
         "bash",
         "-n",
-        join(import.meta.dir, "../../../images/session", name),
+        join(import.meta.dir, "../../../../images/session", name),
       ]);
       expect(result.stderr.toString()).toBe("");
       expect(result.exitCode).toBe(0);

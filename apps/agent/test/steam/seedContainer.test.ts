@@ -9,9 +9,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Logger, References } from "effect";
-import { DockerClient, DockerError } from "../src/DockerClient";
-import { HOME_DIR } from "../src/profile/HomeProfile";
-import { applyLoginSeed, LOGIN_FILES } from "../src/steam/loginSeed";
+import { DockerClient, DockerError } from "../../src/DockerClient";
+import { HOME_DIR } from "../../src/profile/HomeProfile";
+import { applyLoginSeed, LOGIN_FILES } from "../../src/steam/loginSeed";
 import {
   clearLaunchOptions,
   clearSteamLogin,
@@ -20,16 +20,16 @@ import {
   setLaunchOptions,
   unwrapLaunchOptions,
   wrapLaunchOptions,
-} from "../src/steam/seedContainer";
+} from "../../src/steam/seedContainer";
 import {
   formatVdf,
   getPath,
   parseVdf,
   setPath,
   type VdfNode,
-} from "../src/steam/vdf";
-import { tarOfFile, testSteamLogin, unusedDocker } from "./fakes";
-import { findTarEntry } from "./tar";
+} from "../../src/steam/vdf";
+import { tarOfFile, testSteamLogin, unusedDocker } from "../fakes";
+import { findTarEntry } from "../tar";
 
 const GARBAGE = '"InstallConfigStore" { "broken';
 const GARBAGE_LOCAL = '"MachineUserConfigStore" { "broken';
@@ -141,7 +141,7 @@ const clearWith = (
   );
 };
 
-/** Режим и владелец записи `name` в `tar` (системный `tar`, как в profileCodec.test.ts). */
+/** Режим и владелец записи `name` в `tar` (системный `tar`, как в profile/codec.test.ts). */
 const tarEntryInfo = (tar: Uint8Array, name: string) => {
   const dir = mkdtempSync(join(tmpdir(), "cg-clear-tar-"));
   try {

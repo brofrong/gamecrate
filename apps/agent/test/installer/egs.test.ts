@@ -18,27 +18,27 @@ import { dirname, join } from "node:path";
 import { type AgentCommand, type AgentReport, epicInstallLoginReason } from "@cg/rpc";
 import { Context, Duration, Effect, Layer, Logger, Option, Queue, Redacted, References } from "effect";
 import { TestClock } from "effect/testing";
-import { AgentConfig, type AgentConfigValues } from "../src/config";
+import { AgentConfig, type AgentConfigValues } from "../../src/config";
 import {
   type ContainerSpec,
   DockerClient,
   DockerError,
   type DockerClientShape,
-} from "../src/DockerClient";
+} from "../../src/DockerClient";
 import {
   EGS_CODE_DIR,
   EGS_CODE_FILE,
   egsGameDir,
   egsInstallSpec,
   parseLegendaryLine,
-} from "../src/egs/EgsGames";
-import { DiskSpaceError, FreeSpace } from "../src/DiskSpace";
-import { TRASH_DIR } from "../src/GameRemoval";
-import { Installer, type InstallerShape, installReasons } from "../src/Installer";
-import { PrefixTemplates, type TemplateOutcome } from "../src/PrefixTemplate";
-import { ProfileCommitter } from "../src/profile/ProfileCommitter";
-import { ProfileStore } from "../src/profile/ProfileStore";
-import { testConfig, unusedDocker } from "./fakes";
+} from "../../src/egs/EgsGames";
+import { DiskSpaceError, FreeSpace } from "../../src/DiskSpace";
+import { TRASH_DIR } from "../../src/GameRemoval";
+import { Installer, type InstallerShape, installReasons } from "../../src/Installer";
+import { PrefixTemplates, type TemplateOutcome } from "../../src/PrefixTemplate";
+import { ProfileCommitter } from "../../src/profile/ProfileCommitter";
+import { ProfileStore } from "../../src/profile/ProfileStore";
+import { testConfig, unusedDocker } from "../fakes";
 
 /**
  * Поля заголовка ustar (смещения как в `src/profile/codec.ts`): имя,

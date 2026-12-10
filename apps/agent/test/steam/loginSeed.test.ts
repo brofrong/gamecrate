@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { crc32 } from "node:zlib";
-import { getPath, parseVdf } from "../src/steam/vdf";
+import { getPath, parseVdf } from "../../src/steam/vdf";
 import {
   applyLoginSeed,
   clearLogin,
@@ -8,7 +8,7 @@ import {
   decryptConnectCache,
   encryptConnectCache,
   LOGIN_FILES,
-} from "../src/steam/loginSeed";
+} from "../../src/steam/loginSeed";
 
 describe("connectCacheKey", () => {
   it("drops leading zeros", () => {

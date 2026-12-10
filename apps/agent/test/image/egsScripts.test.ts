@@ -30,11 +30,11 @@ import { join } from "node:path";
  * Фейковые `legendary` и `proton` — на отдельных путях (CG_EGS_LEGENDARY/CG_EGS_PROTON), как в
  * cgLaunch.test.ts: дописывают свой argv в общий журнал (LOG).
  */
-const launchScript = join(import.meta.dir, "../../../images/session/cg-egs-launch");
-const installScript = join(import.meta.dir, "../../../images/session/cg-egs-install");
-const closeScript = join(import.meta.dir, "../../../images/session/cg-egs-close");
-const metaScript = join(import.meta.dir, "../../../images/session/cg-egs-meta");
-const scriptsDir = join(import.meta.dir, "../../../images/session");
+const launchScript = join(import.meta.dir, "../../../../images/session/cg-egs-launch");
+const installScript = join(import.meta.dir, "../../../../images/session/cg-egs-install");
+const closeScript = join(import.meta.dir, "../../../../images/session/cg-egs-close");
+const metaScript = join(import.meta.dir, "../../../../images/session/cg-egs-meta");
+const scriptsDir = join(import.meta.dir, "../../../../images/session");
 
 const APP = "Hazelnut";
 
