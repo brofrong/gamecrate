@@ -13,11 +13,11 @@ import {
   EpicLoginPanel,
   EpicLoginScreen,
   type EpicLoginStatusResult,
-} from "../src/components/EpicLogin";
+} from "../../../src/features/account/EpicLogin";
 import {
   type LinkedAccount,
   LoginMethods,
-} from "../src/components/profile/LoginMethods";
+} from "../../../src/features/account/LoginMethods";
 
 const view = (patch: Partial<EpicLoginView> = {}): EpicLoginView => ({
   status: "waiting",

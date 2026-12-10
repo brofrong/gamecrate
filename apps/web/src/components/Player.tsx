@@ -26,7 +26,7 @@ import { noQualityLimits, type QualityLimits } from "./session/SessionMenu";
 import { StatsOverlay } from "./session/StatsOverlay";
 import type { ShareController } from "@/features/share";
 import { SessionStatus } from "./SessionStatus";
-import { SteamQrLogin, type SteamQrLoginComponent } from "./SteamQrLogin";
+import { SteamQrLogin, type SteamQrLoginComponent } from "@/features/account";
 
 /** Состояния, в которых показывается стрим (если он готов). */
 const streamStates: ReadonlySet<SessionState> = new Set([

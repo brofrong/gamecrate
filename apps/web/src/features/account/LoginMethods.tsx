@@ -12,12 +12,12 @@ import { useState } from "react";
 import {
   EpicLoginDialog,
   type EpicLoginDialogComponent,
-} from "@/components/EpicLogin";
+} from "@/features/account/EpicLogin";
 import {
   SteamQrLogin,
   SteamQrLoginDialog,
   type SteamQrLoginComponent,
-} from "@/components/SteamQrLogin";
+} from "@/features/account/SteamQrLogin";
 import {
   AlertDialog,
   AlertDialogAction,

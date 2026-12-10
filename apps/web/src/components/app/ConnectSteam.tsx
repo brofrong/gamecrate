@@ -6,7 +6,7 @@ import {
   SteamQrLogin,
   SteamQrLoginDialog,
   type SteamQrLoginComponent,
-} from "@/components/SteamQrLogin";
+} from "@/features/account";
 import { Button } from "@/shared/ui/button";
 
 export function ConnectSteam({

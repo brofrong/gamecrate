@@ -15,8 +15,10 @@ import {
   type SteamLoginStatusResult,
   SteamQrLoginDialog,
   SteamQrLoginView,
-} from "../src/components/SteamQrLogin";
-import { STEAM_SERVER_LOCATION } from "../src/components/SteamGuardHint";
+} from "../../../src/features/account/SteamQrLogin";
+import {
+  STEAM_SERVER_LOCATION,
+} from "../../../src/features/account/SteamGuardHint";
 
 const view = (patch: Partial<SteamLoginView> = {}): SteamLoginView => ({
   attemptId: "a1",

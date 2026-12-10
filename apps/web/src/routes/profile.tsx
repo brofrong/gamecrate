@@ -15,14 +15,14 @@ import {
 } from "@/features/auth";
 import { pageProviders } from "@/brands";
 import { DownloadLink } from "@/features/download";
-import { AccountSummary } from "@/components/profile/AccountSummary";
-import { EmailSection } from "@/components/profile/EmailSection";
 import {
+  AccountSummary,
+  EmailSection,
   type LinkedAccount,
   LoginMethods,
-} from "@/components/profile/LoginMethods";
+  reportEpicFailure,
+} from "@/features/account";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
-import { reportEpicFailure } from "@/lib/epicErrors";
 import { isDesktop } from "@/shared/lib/desktop";
 import { useStalled } from "@/shared/lib/useStalled";
 import {

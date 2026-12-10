@@ -12,7 +12,7 @@ import {
   SteamQrLogin,
   SteamQrLoginDialog,
   type SteamQrLoginComponent,
-} from "@/components/SteamQrLogin";
+} from "@/features/account";
 import { Button } from "@/shared/ui/button";
 import { formatRelativeDate } from "@/shared/lib/formatTime";
 import { steamCounts } from "@/lib/libraryFilters";

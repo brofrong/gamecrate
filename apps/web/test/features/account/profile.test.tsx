@@ -16,17 +16,17 @@ import {
 import { RouterProvider } from "@tanstack/react-router";
 import { Exit } from "effect";
 import { toast } from "sonner";
-import * as auth from "../src/features/auth/client";
-import { AppHeader } from "../src/features/auth/AppHeader";
-import { AccountSummary } from "../src/components/profile/AccountSummary";
-import { EmailSection } from "../src/components/profile/EmailSection";
+import * as auth from "../../../src/features/auth/client";
+import { AppHeader } from "../../../src/features/auth/AppHeader";
+import { AccountSummary } from "../../../src/features/account/AccountSummary";
+import { EmailSection } from "../../../src/features/account/EmailSection";
 import {
   type LinkedAccount,
   LoginMethods,
-} from "../src/components/profile/LoginMethods";
-import { reportEpicFailure } from "../src/lib/epicErrors";
-import { handleLink, handleUnlink } from "../src/routes/profile";
-import { testRouter } from "./router";
+} from "../../../src/features/account/LoginMethods";
+import { reportEpicFailure } from "../../../src/features/account/epicErrors";
+import { handleLink, handleUnlink } from "../../../src/routes/profile";
+import { testRouter } from "../../router";
 
 const providers: AuthProviders = {
   google: true,

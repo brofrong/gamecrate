@@ -9,7 +9,7 @@ import { LoaderCircle } from "lucide-react";
 import QRCode from "qrcode";
 import type * as React from "react";
 import { useEffect, useRef, useState } from "react";
-import { SteamGuardHint } from "@/components/SteamGuardHint";
+import { SteamGuardHint } from "@/features/account/SteamGuardHint";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/utils";
 import {
