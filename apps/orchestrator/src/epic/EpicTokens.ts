@@ -1,5 +1,5 @@
-// Переработка refresh-токена Epic в короткоживущий access-токен и код обмена (план «Epic Games
-// Store», задача 8): access-токен — кэш в памяти (на пользователя, до перезапуска, истина — в БД),
+// Переработка refresh-токена Epic в короткоживущий access-токен и код обмена.
+// Access-токен — кэш в памяти (на пользователя, до перезапуска, истина — в БД),
 // refresh-токен — только запечатанным (`epic_accounts.sealed`, формат и AAD как у
 // `SteamLoginSeeds.ts`/`Sealed.ts`). Обновления одного пользователя идут по очереди — `Semaphore(1)`
 // в `Map`, иначе два параллельных запроса одной сессии дважды покрутят refresh-токен (Epic отдаёт
@@ -24,8 +24,8 @@ export class EpicTokenError extends Data.TaggedError("EpicTokenError")<{
 }> {}
 
 /**
- * Общий срок кода обмена перед `StartSession`/`InstallGame` (финальное ревью,
- * F4): обновление токена и сам обмен — два запроса к Epic по 45 с
+ * Общий срок кода обмена перед `StartSession`/`InstallGame`: обновление токена и сам обмен —
+ * два запроса к Epic по 45 с
  * (`EpicClient`), и проход планировщика/диспетчера стоял бы до ~90 с, задерживая
  * запуски Steam. Вход и синхронизация этим сроком не ограничены.
  */
@@ -89,22 +89,18 @@ const EXPIRY_MARGIN = Duration.seconds(60);
 
 export interface EpicTokensShape {
   /**
-   * Access-токен: каждый вызов сначала читает строку `epic_accounts`
-   * (`accountOf`, истина — в БД). Кэш в памяти используется только если
-   * строка есть, `state === 'ok'` и её `accountId` совпадает с тем, на
-   * который был выдан кэшированный токен — иначе кэш для пользователя
-   * отбрасывается и берётся свежий `refresh`. Нет строки — `notLinked`;
-   * `state === 'relink'` — `relink`, без обращения к Epic.
+   * Каждый вызов сначала читает `epic_accounts` (истина — в БД): кэш годен только при
+   * `state === 'ok'` и том же `accountId`. Нет строки — `notLinked`; `relink` — без обращения к Epic.
    */
   readonly accessToken: (userId: string) => Effect.Effect<Redacted.Redacted<string>, EpicTokenError, Db>;
-  /** Короткоживущий код обмена (для запуска/установки сессией игрока, задача 10). */
+  /** Короткоживущий код обмена для запуска/установки. */
   readonly exchangeCode: (userId: string) => Effect.Effect<Redacted.Redacted<string>, EpicTokenError, Db>;
-  /** Привязать аккаунт Epic (после входа по коду устройства, задача 9). */
+  /** Привязать аккаунт Epic после входа по коду устройства. */
   readonly link: (
     userId: string,
     tokens: EpicTokenSet,
   ) => Effect.Effect<"linked" | "taken", never, Db>;
-  /** Отозвать refresh-токен из очереди отзывов (`EpicRepo.revocations`, задача 9). */
+  /** Отозвать refresh-токен из очереди отзывов (`EpicRepo.revocations`). */
   readonly revoke: (row: EpicRepo.EpicRevocationRow) => Effect.Effect<void, EpicError>;
 }
 
@@ -113,11 +109,8 @@ const make = (seedKey: Uint8Array) =>
     const client = yield* EpicClient;
 
     /**
-     * Access-токен в памяти — кэш, не истина (истина — `sealed` в БД).
-     * `accountId` хранится рядом с токеном, чтобы отличить его от токена,
-     * выданного для другого (прежнего) привязанного аккаунта того же
-     * пользователя — иначе перепривязка к другому аккаунту Epic будет молча
-     * обслуживаться токеном старого.
+     * `accountId` рядом с токеном — иначе после перепривязки к другому аккаунту Epic пользователя
+     * молча обслуживал бы токен старого.
      */
     const cache = new Map<
       string,
@@ -178,12 +171,7 @@ const make = (seedKey: Uint8Array) =>
       });
 
     /**
-     * Взять access-токен из кэша или обновить; вызывается только под замком
-     * пользователя. Истина — всегда строка `epic_accounts` (`accountOf`):
-     * нет строки — `notLinked`; `state === 'relink'` — `relink` без
-     * обращения к Epic; кэш используется только когда он выдан для того же
-     * `accountId`, что в строке — токен другого (прежнего) аккаунта
-     * отбрасывается, и берётся свежий `refresh`.
+     * Вызывается только под замком пользователя.
      */
     const refreshIfNeeded = (
       userId: string,
@@ -243,10 +231,8 @@ const make = (seedKey: Uint8Array) =>
         Effect.flatMap((token) =>
           client.exchangeCode(token).pipe(
             Effect.catchTag("EpicError", (error) => {
-              // Код обмена не выдался и по причине, не связанной с протухшим
-              // refresh-токеном (сеть/5xx и т.п.) — не стоит доверять
-              // кэшированному access-токену дальше, следующий вызов должен
-              // перепроверить `epic_accounts` и, если нужно, обновиться заново.
+              // Обмен не удался не из-за протухшего refresh-токена — кэшу access-токена больше не доверяем,
+              // следующий вызов перепроверит `epic_accounts`.
               cache.delete(userId);
               return toTokenError(userId, error);
             }),
@@ -309,7 +295,7 @@ export class EpicTokens extends Context.Service<EpicTokens, EpicTokensShape>()(
   ): Layer.Layer<EpicTokens, never, EpicClient | Db> => Layer.effect(EpicTokens, make(seedKey));
 
   /**
-   * Фейк для тестов других модулей (задачи 9/10) — без HTTP и без БД.
+   * Фейк для тестов других модулей — без HTTP и без БД.
    * `codes[userId]` — строка → `accessToken`/`exchangeCode` отдают её как
    * `Redacted`; `"relink"`/`"unavailable"` → соответствующая `EpicTokenError`;
    * нет ключа → `notLinked`. `link` всегда отвечает `"linked"`, `revoke` —
