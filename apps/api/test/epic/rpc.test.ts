@@ -1,8 +1,5 @@
-// Группа `epic.*` (привязка и статус аккаунта Epic Games, план «Epic Games
-// Store», задача 12): выключенный магазин, повторная попытка привязки,
-// опрос протухшей попытки, отмена, отвязка (перенос `sealed` в
-// `epic_revocations`, удаление EGS-строк библиотеки, Steam-строки остаются)
-// и ручная синхронизация кнопкой «Обновить» (кулдаун 60 с).
+// Группа `epic.*` (привязка аккаунта Epic Games): отвязка переносит `sealed` в `epic_revocations`
+// и удаляет EGS-строки библиотеки, Steam-строки остаются; «Обновить» — с кулдауном 60 с.
 import { describe, expect, it } from "bun:test";
 import {
   Db,
@@ -257,9 +254,8 @@ describe("epic.linkCancel", () => {
       Effect.gen(function* () {
         yield* insertUser(u);
         const db = yield* Db;
-        // Магазин выключен — linkStart отказал бы EpicDisabled, поэтому
-        // активную попытку заводим прямо в БД (M7, «fix round 1»): проверяем,
-        // что linkCancel всё равно её отменяет, а не просто не падает.
+        // Магазин выключен — linkStart отказал бы EpicDisabled, поэтому активная попытка заводится
+        // прямо в БД: linkCancel должен её отменить, а не просто не упасть.
         yield* db.insert(epicLogins).values({ userId: u.id, state: "pending" });
         yield* (yield* client)["epic.linkCancel"]();
         return yield* epicLoginRows(u.id);
@@ -400,9 +396,8 @@ describe("epic.refresh", () => {
         const rpc = yield* client;
         yield* rpc["epic.refresh"]();
         const first = yield* epicAccountRow(u.id);
-        // Второй клик по «Обновить» не должен переставить syncRequestedAt —
-        // запрос уже стоит, isNull(syncRequestedAt) в requestRefresh не даст
-        // второй раз сдвинуть время (M7, «fix round 1»).
+        // Второй клик по «Обновить» не переставляет syncRequestedAt: запрос уже стоит,
+        // isNull(syncRequestedAt) в requestRefresh не даёт сдвинуть время.
         yield* rpc["epic.refresh"]();
         const second = yield* epicAccountRow(u.id);
         return { first, second };
