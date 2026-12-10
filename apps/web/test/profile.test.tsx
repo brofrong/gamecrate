@@ -1,7 +1,7 @@
 // Профиль: статусы способов входа, правило «последний способ», привязка/отвязка,
 // смена почты кодом, ссылка на аватар в шапке.
 //
-// `spyOn` на реальный модуль «../src/auth» (а не `mock.module`, которая подменяет модуль
+// `spyOn` на реальный модуль «../src/features/auth/client» (а не `mock.module`, которая подменяет модуль
 // целиком и глобально на весь прогон `bun test` — см. комментарий в login.test.tsx),
 // чтобы не ломать другие тестовые файлы.
 import { describe, expect, it, mock, spyOn } from "bun:test";
@@ -16,8 +16,8 @@ import {
 import { RouterProvider } from "@tanstack/react-router";
 import { Exit } from "effect";
 import { toast } from "sonner";
-import * as auth from "../src/auth";
-import { AppHeader } from "../src/components/AppHeader";
+import * as auth from "../src/features/auth/client";
+import { AppHeader } from "../src/features/auth/AppHeader";
 import { AccountSummary } from "../src/components/profile/AccountSummary";
 import { EmailSection } from "../src/components/profile/EmailSection";
 import {

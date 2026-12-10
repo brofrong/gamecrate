@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { render, screen } from "@testing-library/react";
-import { CubeScene } from "../src/components/login/CubeScene";
+import { CubeScene } from "../../../src/features/auth/CubeScene";
 
 const stubMotion = (reduced: boolean) => {
   window.matchMedia = (() => ({

@@ -5,9 +5,15 @@ import { createRoute } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { linkProvider, listLinkedAccounts, unlinkProvider } from "@/auth";
+import {
+  linkProvider,
+  listLinkedAccounts,
+  unlinkProvider,
+  AppHeader,
+  authErrorMessage,
+  authGuard,
+} from "@/features/auth";
 import { pageProviders } from "@/brands";
-import { AppHeader } from "@/components/AppHeader";
 import { DownloadLink } from "@/components/DownloadLink";
 import { AccountSummary } from "@/components/profile/AccountSummary";
 import { EmailSection } from "@/components/profile/EmailSection";
@@ -16,7 +22,6 @@ import {
   LoginMethods,
 } from "@/components/profile/LoginMethods";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
-import { authErrorMessage } from "@/lib/authErrors";
 import { reportEpicFailure } from "@/lib/epicErrors";
 import { isDesktop } from "@/shared/lib/desktop";
 import { useStalled } from "@/shared/lib/useStalled";
@@ -27,7 +32,6 @@ import {
   unlinkEpicArgs,
   unlinkEpicAtom,
 } from "@/features/account/rpc";
-import { authGuard } from "@/features/auth";
 import { meAtom, providersAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 

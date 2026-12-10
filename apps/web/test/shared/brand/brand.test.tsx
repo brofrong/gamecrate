@@ -8,18 +8,18 @@ import { lazy } from "react";
 import { authStub } from "../../moduleStubs";
 import { testRouter } from "../../router";
 
-// Все имена `../src/auth` (подмена — на весь прогон, см. `moduleStubs.ts`).
-mock.module("../../../src/auth", authStub);
+// Все имена `../src/features/auth/client` (подмена — на весь прогон, см. `moduleStubs.ts`).
+mock.module("../../../src/features/auth/client", authStub);
 
 const { BrandProvider, WEB_BRANDS, currentBrand, providersForPage, useBrand } =
   await import("../../../src/brands");
 const { BrandSlot } = await import("../../../src/shared/brand/BrandSlot");
 const { BrandLogo } = await import("../../../src/shared/brand/BrandLogo");
 const { LandingPage } = await import("../../../src/components/landing/LandingPage");
-const { LoginPanel } = await import("../../../src/components/login/LoginPanel");
+const { LoginPanel } = await import("../../../src/features/auth/LoginPanel");
 const { Rail } = await import("../../../src/shared/shell/Rail");
-const { AppHeader } = await import("../../../src/components/AppHeader");
-const { authErrorMessage } = await import("../../../src/lib/authErrors");
+const { AppHeader } = await import("../../../src/features/auth/AppHeader");
+const { authErrorMessage } = await import("../../../src/features/auth/authErrors");
 
 const noop = () => {};
 

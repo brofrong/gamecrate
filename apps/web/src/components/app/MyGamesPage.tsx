@@ -37,7 +37,7 @@ import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { PrivateProfile } from "@/components/PrivateProfile";
 import { Button } from "@/shared/ui/button";
 import { Skeleton } from "@/shared/ui/skeleton";
-import { authErrorMessage } from "@/lib/authErrors";
+import { authErrorMessage } from "@/features/auth";
 import { currentMonth, formatRelativeDate } from "@/shared/lib/formatTime";
 import { recentCaption } from "@/lib/tileValue";
 import {

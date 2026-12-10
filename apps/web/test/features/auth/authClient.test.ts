@@ -1,8 +1,8 @@
 // `safeNext` (защита от open redirect в `next`/`callbackURL`) и `authErrorMessage`
 // (словарь кодов ошибок Better Auth → текст тоста) — чистые функции, без DOM и сети.
 import { describe, expect, it } from "bun:test";
-import { authErrorMessage } from "../src/lib/authErrors";
-import { safeNext } from "../src/lib/safeNext";
+import { authErrorMessage } from "../../../src/features/auth/authErrors";
+import { safeNext } from "../../../src/features/auth/safeNext";
 
 describe("safeNext", () => {
   it("keeps relative paths", () => {

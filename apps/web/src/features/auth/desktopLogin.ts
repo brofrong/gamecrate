@@ -8,7 +8,7 @@
 // `/login/desktop/finish` меняет токен, только если `state` совпал. Иначе чужой сайт мог бы
 // отдать приложению токен своей учётки (login CSRF).
 import type { AuthProviders } from "@cg/rpc";
-import type { SocialProvider } from "@/auth";
+import type { SocialProvider } from "@/features/auth/client";
 
 /** Ошибка обмена токена в окне приложения. */
 export const DESKTOP_ERROR_PATH = "/login?error=DESKTOP_TOKEN";

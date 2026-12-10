@@ -12,7 +12,7 @@ import {
   PROVIDER_TINT,
   STEP_LABELS,
   targetPosition,
-} from "@/lib/cubeAssembly";
+} from "@/features/auth/cubeAssembly";
 import {
   type CanvasSize,
   type DrawFrame,

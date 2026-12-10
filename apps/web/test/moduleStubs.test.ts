@@ -26,9 +26,9 @@ describe("module stubs", () => {
     }
   });
 
-  it("authStub has every export of src/auth.ts", async () => {
+  it("authStub has every export of src/features/auth/client.ts", async () => {
     expect(Object.keys(authStub()).sort()).toEqual(
-      await exportedNames("../src/auth.ts"),
+      await exportedNames("../src/features/auth/client.ts"),
     );
   });
 });

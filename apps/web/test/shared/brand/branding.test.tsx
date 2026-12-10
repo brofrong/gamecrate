@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { RouterProvider } from "@tanstack/react-router";
 import { render, screen } from "@testing-library/react";
-import { AppHeader } from "../../../src/components/AppHeader";
+import { AppHeader } from "../../../src/features/auth/AppHeader";
 import { testRouter } from "../../router";
 
 const html = await Bun.file(

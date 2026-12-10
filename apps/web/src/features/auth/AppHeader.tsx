@@ -3,7 +3,7 @@ import type { CurrentUserShape } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
 import type * as React from "react";
-import { signOut } from "@/auth";
+import { signOut } from "@/features/auth/client";
 import { useBrand } from "@/brands";
 import { BrandLogo } from "@/shared/brand/BrandLogo";
 import { Button } from "@/shared/ui/button";

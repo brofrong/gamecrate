@@ -4,13 +4,13 @@
 //
 // `spyOn` на реальный модуль (а не `mock.module`, которая заменяет модуль целиком и
 // глобально на весь прогон `bun test`) — так подмена не ломает другие тестовые файлы,
-// которым от «../src/auth» нужны другие функции (`landing.test.tsx` и соседи).
+// которым от «../src/features/auth/client» нужны другие функции (`landing.test.tsx` и соседи).
 import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import type { AuthProviders } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import * as auth from "../src/auth";
-import { LoginPanel } from "../src/components/login/LoginPanel";
-import { loginNext } from "../src/routes/login";
+import * as auth from "../../../src/features/auth/client";
+import { LoginPanel } from "../../../src/features/auth/LoginPanel";
+import { loginNext } from "../../../src/routes/login";
 
 const sendEmailCode = spyOn(auth, "sendEmailCode").mockImplementation(
   async () => ({ error: null }),

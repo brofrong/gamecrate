@@ -10,7 +10,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { authStub, mockRpc } from "./moduleStubs";
 import { testRouter } from "./router";
 
-mock.module("../src/auth", authStub);
+mock.module("../src/features/auth/client", authStub);
 
 const { BrandProvider, WEB_BRANDS } = await import("../src/brands");
 const { LandingPage } = await import("../src/components/landing/LandingPage");

@@ -10,13 +10,20 @@ import {
   signInWithEmailCode,
   signInWithProvider,
   type SocialProvider,
-} from "@/auth";
+} from "@/features/auth/client";
 import { useBrand } from "@/brands";
 import { Button } from "@/shared/ui/button";
-import { authErrorMessage } from "@/lib/authErrors";
+import { authErrorMessage } from "@/features/auth/authErrors";
 import { desktopOpenExternal, isDesktop } from "@/shared/lib/desktop";
-import { desktopLoginUrl, rememberDesktopState } from "@/lib/desktopLogin";
-import { assemblyLevel, type Level, PROVIDER_TINT } from "@/lib/cubeAssembly";
+import {
+  desktopLoginUrl,
+  rememberDesktopState,
+} from "@/features/auth/desktopLogin";
+import {
+  assemblyLevel,
+  type Level,
+  PROVIDER_TINT,
+} from "@/features/auth/cubeAssembly";
 import { ProviderButtons } from "./ProviderButtons";
 
 export type PanelStep =

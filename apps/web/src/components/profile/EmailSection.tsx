@@ -1,9 +1,12 @@
 // Раздел почты в профиле: показывает адрес, добавляет/меняет его кодом на новый адрес.
 import { useState } from "react";
 import type { CurrentUserShape } from "@cg/rpc";
-import { confirmEmailChange, requestEmailChange } from "@/auth";
+import {
+  confirmEmailChange,
+  requestEmailChange,
+  authErrorMessage,
+} from "@/features/auth";
 import { Button } from "@/shared/ui/button";
-import { authErrorMessage } from "@/lib/authErrors";
 
 type Step =
   | { kind: "view" }

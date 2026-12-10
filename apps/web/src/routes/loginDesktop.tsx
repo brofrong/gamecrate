@@ -20,11 +20,6 @@ import {
   exchangeDesktopToken,
   signInWithProvider,
   type SocialProvider,
-} from "@/auth";
-import { pageProviders } from "@/brands";
-import { BrandLogo } from "@/shared/brand/BrandLogo";
-import { homePath, isDesktop } from "@/shared/lib/desktop";
-import {
   browserProvider,
   DESKTOP_ERROR_PATH,
   desktopAuthLink,
@@ -32,7 +27,10 @@ import {
   fromHash,
   takeDesktopState,
   validState,
-} from "@/lib/desktopLogin";
+} from "@/features/auth";
+import { pageProviders } from "@/brands";
+import { BrandLogo } from "@/shared/brand/BrandLogo";
+import { homePath, isDesktop } from "@/shared/lib/desktop";
 import { providersAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 

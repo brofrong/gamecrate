@@ -7,7 +7,7 @@ import {
   homePosition,
   makeCubes,
   targetPosition,
-} from "../src/lib/cubeAssembly";
+} from "../../../src/features/auth/cubeAssembly";
 
 describe("cube assembly model", () => {
   it("level follows the form", () => {

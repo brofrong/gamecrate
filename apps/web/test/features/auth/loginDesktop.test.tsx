@@ -13,14 +13,14 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import type { AuthProviders } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import * as auth from "../src/auth";
-import { LoginPanel } from "../src/components/login/LoginPanel";
-import { authErrorMessage } from "../src/lib/authErrors";
-import { DESKTOP_STATE_KEY } from "../src/lib/desktopLogin";
+import * as auth from "../../../src/features/auth/client";
+import { LoginPanel } from "../../../src/features/auth/LoginPanel";
+import { authErrorMessage } from "../../../src/features/auth/authErrors";
+import { DESKTOP_STATE_KEY } from "../../../src/features/auth/desktopLogin";
 import {
   DesktopBrowserLogin,
   DesktopLoginFinish,
-} from "../src/routes/loginDesktop";
+} from "../../../src/routes/loginDesktop";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz012345";
 const STATE = "s7a_Te-0123456789abcdefghijklmnopqrstuvwxyz";

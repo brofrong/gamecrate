@@ -11,8 +11,8 @@ import { createRef } from "react";
 import { authStub } from "./moduleStubs";
 import { testRouter } from "./router";
 
-// Все имена `../src/auth` (подмена — на весь прогон, см. `moduleStubs.ts`).
-mock.module("../src/auth", authStub);
+// Все имена `../src/features/auth/client` (подмена — на весь прогон, см. `moduleStubs.ts`).
+mock.module("../src/features/auth/client", authStub);
 
 const { CoverWall } = await import("../src/components/landing/CoverWall");
 const { Hero } = await import("../src/components/landing/Hero");
