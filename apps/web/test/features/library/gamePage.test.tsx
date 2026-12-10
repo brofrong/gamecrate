@@ -1,9 +1,5 @@
-// Страница игры `/app/game/<appId>` (спека 2026-10-27 §3.5): шапка с чипами и
-// кнопкой, совместимость, факты, сессии, состояния без описания и `GameNotFound`.
-//
-// Клиент RPC открывает реальный WebSocket, поэтому RPC-модули фич подменяются целиком
-// через `mockRpc` — тот же набор имён, что в `myGamesPage.test.tsx` (см. комментарий там),
-// плюс `gameAtom`. Значения атомов на каждый тест — через `RegistryProvider`.
+// Клиент RPC открывает реальный WebSocket, поэтому RPC подменяется через `mockRpc`
+// (`moduleStubs.ts`). Значения атомов на каждый тест — через `RegistryProvider`.
 import { describe, expect, it, spyOn } from "bun:test";
 import {
   accessDeniedReason,
@@ -476,7 +472,7 @@ describe("GamePage: own game", () => {
   });
 });
 
-/** Игра EGS (задача 14 интеграции Epic Games Store): без Steam-данных, с описанием и разработчиком от Epic. */
+/** Игра EGS: без Steam-данных, с описанием и разработчиком от Epic. */
 const egsView = (): GameView =>
   view({
     appId: 1_800_000_001,

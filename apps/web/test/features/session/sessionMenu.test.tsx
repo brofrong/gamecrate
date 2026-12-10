@@ -1,6 +1,3 @@
-// Меню сессии на экране стрима (спека §2): кнопки «Меню» и «На весь экран», подсказка новичку,
-// панель качества/отладки/клавиатуры, выход с подтверждением, полный экран с захватом клавиш и
-// мыши, мост к Selkies.
 import {
   afterEach,
   beforeEach,
@@ -589,7 +586,7 @@ describe("session menu", () => {
         new MouseEvent("mousedown", { button: 0, bubbles: true }),
       );
 
-    // В окне захвата нет — курсор как раньше.
+    // В окне захвата нет — курсор не захватывается.
     click();
     expect(requestPointerLock).not.toHaveBeenCalled();
 
@@ -1006,7 +1003,6 @@ describe("полоска «Зажми Esc» в полном экране", () =>
 });
 
 const tourCallout = () => screen.queryByTestId("menu-tour");
-/** Раздел меню по заголовку — чтобы проверить подсветку и приглушение. */
 const section = (title: string) =>
   screen.getByRole("heading", { name: title }).closest("section");
 

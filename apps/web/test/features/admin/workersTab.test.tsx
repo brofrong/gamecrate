@@ -1,7 +1,5 @@
-// Вкладка «Серверы» (`/admin?tab=workers`, Task 9): серверы сгруппированы по регионам
-// в порядке `position`, «Без региона» — последняя группа. RPC-модули фич подменяются
-// целиком через `mockRpc` (приём как в `adminGames.test.tsx`): полный набор экспортов, которые
-// транзитивно тянет `routes/admin.tsx` (все вкладки импортируются в нём статически).
+// RPC подменяется через `mockRpc` полным набором экспортов: `src/routes/admin.tsx`
+// статически импортирует все вкладки (см. `adminGames.test.tsx`).
 import { describe, expect, it } from "bun:test";
 import type { AdminRegion, AdminWorker, CurrentUserShape } from "@cg/rpc";
 import { render, screen } from "@testing-library/react";
@@ -101,9 +99,8 @@ function renderWorkers(
 
 describe("WorkersTab", () => {
   it('groups workers by region in position order with "Без региона" last', async () => {
-    // `admin.regions.list` отдаёт регионы `position asc` (см. комментарий в `features/admin/rpc.ts`) —
-    // `RegionsCard` (как и `ClassesCard`) показывает список, как он пришёл, без своей
-    // пересортировки; порядок здесь — как от настоящего API.
+    // `admin.regions.list` отдаёт регионы по `position asc`, а `RegionsCard` (как и
+    // `ClassesCard`) не пересортировывает — порядок здесь как от настоящего API.
     const regions: ReadonlyArray<AdminRegion> = [
       { id: "r-msk", code: "msk", name: "Москва", position: 0, workers: 1 },
       { id: "r-spb", code: "spb", name: "Питер", position: 1, workers: 1 },

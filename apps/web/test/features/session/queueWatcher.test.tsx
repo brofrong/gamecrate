@@ -1,14 +1,11 @@
-// `QueueWatcher` (спека §5, бриф задачи 11): пока есть активная сессия — heartbeat
-// `queueOnly` раз в 5 с (сервер учтёт его только пока сессия `queued`); при переходе
-// `queued → starting/playing/idle_warning` (сервер и правда запустил сессию), если
-// вкладка скрыта, короткий сигнал и уведомление браузера. Переход в `ended`/`failed`
-// (вышел из очереди по таймауту, отмена из другой вкладки) и в `installing` (сессия
-// вернётся в очередь после установки) — не «сервер готов»: ревью задачи 11, раунд 1,
-// нашло ложное уведомление «Сервер готов» ровно на `queued → ended`.
+// Heartbeat `queueOnly` сервер учитывает только пока сессия `queued`. «Сервер готов»
+// (сигнал и уведомление при скрытой вкладке) — только на `queued → starting/playing/
+// idle_warning`: `ended`/`failed` (таймаут очереди, отмена из другой вкладки) и
+// `installing` (вернётся в очередь после установки) — не готовность; ложное
+// уведомление на `queued → ended` уже случалось.
 //
-// Клиент RPC открывает реальный WebSocket, поэтому RPC-модули фич подменяются целиком
-// через `mockRpc` (как в `myGamesPage.test.tsx`) — `rpcStubs` даёт все имена настоящих
-// модулей, поверх — свои атомы этого файла.
+// Клиент RPC открывает реальный WebSocket, поэтому RPC подменяется через `mockRpc`
+// (`moduleStubs.ts`), поверх — свои атомы этого файла.
 import { afterEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
 import type { SessionState, SessionView } from "@cg/rpc";
 import { act, render } from "@testing-library/react";
@@ -47,7 +44,7 @@ const view = (state: SessionState, patch: Partial<SessionView> = {}): SessionVie
 type Active = AsyncResult.AsyncResult<SessionView | null, { readonly _tag: string }>;
 /** `session.watchActive`: сейчас живой поток, начальное значение задаёт `initialValues`. */
 const activeSessionAtom = Atom.make<Active>(AsyncResult.initial());
-/** `auth.me`: QueueWatcher работает только для вошедшего пользователя (M6). */
+/** `auth.me`: QueueWatcher работает только для вошедшего пользователя. */
 const meAtom = Atom.make<
   AsyncResult.AsyncResult<{ readonly id: string }, { readonly _tag: string }>
 >(AsyncResult.initial());
@@ -309,9 +306,8 @@ describe("QueueWatcher", () => {
   });
 
   it("stops heartbeating once the watched session turns terminal", () => {
-    // `activeSessionAtom` теперь живой поток `session.watchActive` — сервер сам
-    // пришлёт `null` по нему, `QueueWatcher` больше не перезапрашивает его вручную
-    // (раньше здесь проверялся перезапрос `session.active`).
+    // `activeSessionAtom` — живой поток `session.watchActive`: `null` пришлёт сервер,
+    // `QueueWatcher` сам его не перезапрашивает — проверяется только остановка heartbeat.
     jest.useFakeTimers();
     try {
       const apiRef: { set?: (v: SessionView) => void } = {};

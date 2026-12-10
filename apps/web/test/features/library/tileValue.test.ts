@@ -1,5 +1,4 @@
-// Значение справа на плитке игры (спека 2026-10-27 §3.3): одно короткое слово/число
-// и его тон; процент — только для полосы прогресса установки.
+// Процент — только для полосы прогресса установки, не для значения плитки.
 import { describe, expect, it } from "bun:test";
 import { headerUrl } from "../../../src/features/library/GameCover";
 import { coverUrl, heroUrl } from "../../../src/shared/lib/gameHero";
@@ -34,7 +33,7 @@ describe("tileValue", () => {
     ).toEqual({ text: "качается", tone: "warn", percent: null }));
 
   // Секция «Нужна установка» и кнопка «Установить» уже говорят это — на плитке пусто,
-  // иначе на телефоне слово съедает название (прогон на библиотеке владельца).
+  // иначе на телефоне слово съедает название.
   it("не установлена → пусто", () =>
     expect(tileValue({ cloud: missing, playtimeMinutes: 900 }, false)).toEqual({
       text: "",
@@ -56,7 +55,7 @@ describe("own games", () => {
     const free = { text: "бесплатно", tone: "ok", percent: null } as const;
     expect(tileValue(own, false)).toEqual(free);
     expect(tileValue(own, true)).toEqual(free);
-    // Steam-игра с тем же статусом — как раньше.
+    // Steam-игра с тем же статусом — обычная подпись.
     expect(tileValue({ ...own, appId: 620 }, true).text).toBe(
       "нужен вход в Steam",
     );
@@ -66,7 +65,7 @@ describe("own games", () => {
     expect(headerUrl(1900000001)).toBe("/own-games/1900000001/header.jpg");
     expect(heroUrl(1900000001)).toBe("/own-games/1900000001/hero.jpg");
     expect(coverUrl(1900000001)).toBe("/own-games/1900000001/cover.jpg");
-    // Steam-игры — по-прежнему с CDN Steam.
+    // Steam-игры — с CDN Steam.
     expect(headerUrl(620)).toBe(
       "https://cdn.cloudflare.steamstatic.com/steam/apps/620/header.jpg",
     );

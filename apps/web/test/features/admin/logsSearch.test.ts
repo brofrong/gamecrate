@@ -115,10 +115,8 @@ describe("logsSearch", () => {
     expect(merged).toHaveLength(3);
   });
 
-  // Итоговое ревью, Important M7: вкладка, оставленная открытой с «следить» на
-  // долго идущем объекте, не должна копить строки без предела — симулируем
-  // несколько опросов, которые раз за разом домешивают новые строки через
-  // `mergeLines`, и после каждого обрезаем через `capLines`.
+  // Вкладка, оставленная открытой с «следить» на долго идущем объекте, не должна копить
+  // строки без предела: несколько опросов `mergeLines`, после каждого — `capLines`.
   it("capLines keeps the list at or under the limit across repeated polls", () => {
     const line = (id: number): AdminLogLine => ({
       id,

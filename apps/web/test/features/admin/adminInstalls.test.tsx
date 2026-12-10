@@ -1,13 +1,7 @@
-// Вкладка «Установки» (`/admin?tab=installs`, Task 5): активные задачи установки — этап,
-// прогресс закачки, сколько сессий ждёт и «Отменить» с подтверждением; «За 7 дней» — итог
-// (готово / причина красным бейджем).
-//
-// RPC-модули фич подменяются целиком через `mockRpc` (приём как в `adminUsers.test.tsx`):
-// полный набор экспортов, которые транзитивно тянет `routes/admin.tsx` (все вкладки
-// импортируются в нём статически, не только «Установки») — иначе при запуске этого
-// файла одного (`bun test test/adminInstalls.test.tsx`) загрузка `UsersTab` падает с
-// «export not found». `errorTag`/`resultErrorTag` живут в `src/shared/rpc` и не
-// подменяются, поэтому ветка `Unauthorized` → «landing» работает настоящая.
+// RPC подменяется через `mockRpc` полным набором экспортов: `src/routes/admin.tsx`
+// статически импортирует все вкладки, и при запуске файла одного неполная подмена роняет
+// загрузку `UsersTab` с «export not found». `errorTag`/`resultErrorTag` живут в
+// `src/shared/rpc` и не подменяются — ветка `Unauthorized` → «landing» настоящая.
 import { describe, expect, it } from "bun:test";
 import type { AdminInstall, AdminInstalls, CurrentUserShape } from "@cg/rpc";
 import {
@@ -55,7 +49,7 @@ const adminCancelInstallArgs = (jobId: string) => ({
   reactivityKeys: ["admin"],
 });
 
-// `routes/admin.tsx` импортирует и другие вкладки — им здесь хватает заглушек,
+// `src/routes/admin.tsx` импортирует и другие вкладки — им здесь хватает заглушек,
 // эта вкладка их не трогает.
 const adminGamesAtom = Atom.make(AsyncResult.initial());
 const adminDeleteGameAtom = Atom.fn((_arg: unknown) =>
@@ -128,9 +122,8 @@ mockRpc(() => ({
     payload,
     reactivityKeys: ["settings"],
   }),
-  // Атомы других вкладок и блоков `/admin` (классы воркеров, требования игр…):
-  // `routes/admin.tsx` тянет их статически — без них запуск файла одного падает
-  // с «export not found». Этому тесту хватает заглушек.
+  // Атомы других вкладок и блоков `/admin`, которые статически тянет
+  // `src/routes/admin.tsx`: этому тесту хватает заглушек.
   adminClassesAtom: Atom.make(AsyncResult.initial()),
   adminCreateClassAtom: Atom.fn((_arg: unknown) => Effect.succeed(true)),
   adminCreateClassArgs: (name: string) => ({

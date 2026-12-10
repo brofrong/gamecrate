@@ -1,11 +1,8 @@
-// Страница гостя `/w/$code` (спека «Ссылка на сессию» §4, §8, §9): форма с именем, вход по HTTP
-// (`POST /api/share/<код>/join` ставит cookie `cg_guest`), затем стрим зрителя по потоку
-// `share.watchGuest`, плашки, экраны без стрима и heartbeat.
-//
-// RPC-модули фич (основной сокет сайта) подменяются целиком через `mockRpc` — их читает
-// корневой `QueueWatcher`. `src/features/guest/GuestApi` — свой сокет гостя: подмена считает чтения атома
-// `share.watchGuest` — так проверяется, что гостевой клиент не трогают до успешного входа
-// (Review Focus 2: сокет должен открыться уже с cookie). HTTP — подменённый `fetch`.
+// Вход — по HTTP (`POST /api/share/<код>/join` ставит cookie `cg_guest`), стрим — по потоку
+// `share.watchGuest`. RPC основного сокета подменяется через `mockRpc` (его читает корневой
+// `QueueWatcher`). `src/features/guest/GuestApi.ts` — свой сокет гостя: подмена считает чтения
+// атома, так проверяется, что сокет открывается только после входа, уже с cookie.
+// HTTP — подменённый `fetch`.
 import {
   afterAll,
   afterEach,
@@ -69,8 +66,6 @@ mock.module("../../../src/features/guest/GuestApi", () => ({
 const { rootRoute } = await import("../../../src/routes/__root");
 const { guestRoute } = await import("../../../src/routes/w.$code");
 
-// ---- HTTP ----
-
 type Answer = { readonly status: number; readonly body: unknown };
 let infoAnswer: Answer;
 let joinAnswer: Answer;
@@ -116,8 +111,6 @@ const view = (patch: Partial<ShareGuestView> = {}): ShareGuestView => ({
   streamToken: "gtok",
   ...patch,
 });
-
-// ---- рендер ----
 
 const api: { push?: (v: Watch) => void } = {};
 function Capture() {
@@ -182,9 +175,9 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => api.push?.(AsyncResult.initial()));
-  // Bun 1.4.5 (CI): a zero-delay fake timer left pending at useRealTimers()
-  // breaks real setTimeout(fn, 0) for the rest of the run — sonner toasts and
-  // waitFor in later files hang. Draining the queue first avoids that.
+  // Bun 1.4.5 (CI): фейковый таймер с нулевой задержкой, оставшийся к `useRealTimers()`,
+  // ломает настоящий `setTimeout(fn, 0)` до конца прогона — тосты sonner и `waitFor`
+  // в следующих файлах зависают. Поэтому очередь сначала вычерпывается.
   act(() => jest.runOnlyPendingTimers());
   jest.useRealTimers();
 });

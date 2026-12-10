@@ -9,7 +9,7 @@
 //   `state` сверяется с `sessionStorage` и удаляется, обмен POST-ом, затем домой; иначе —
 //   `/login?error=DESKTOP_TOKEN` без POST (login CSRF: чужая ссылка не войдёт под чужой учёткой).
 //
-// `spyOn` на реальные модули, как в `login.test.tsx` (не `mock.module`: тот глобален на прогон).
+// `spyOn` на реальные модули, а не `mock.module`: тот глобален на прогон.
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import type { AuthProviders } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";

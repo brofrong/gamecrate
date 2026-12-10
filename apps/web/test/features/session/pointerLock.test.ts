@@ -1,5 +1,5 @@
-// Захват мыши в полном экране (слово владельца 2026-10-29): клик по игре захватывает мышь на
-// элементе ввода Selkies — тогда Selkies шлёт в игру движение, а не положение курсора.
+// Клик по игре в полном экране захватывает мышь на элементе ввода Selkies — тогда Selkies
+// шлёт в игру движение, а не положение курсора.
 import { describe, expect, it, mock } from "bun:test";
 import { lockPointerOnClick } from "../../../src/features/session/fullscreen";
 

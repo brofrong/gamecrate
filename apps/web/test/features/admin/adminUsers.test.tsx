@@ -1,11 +1,6 @@
-// Вкладка «Пользователи» (`/admin?tab=users`, Task 4): таблица пользователей со способами
-// входа, Steam, наигранным временем и профилем; поиск на клиенте; смена роли, блокировка и
-// сброс входа Steam (подтверждение для блокировки и сброса); своя строка — действия неактивны.
-//
-// RPC-модули фич подменяются целиком через `mockRpc` (приём как в `adminGames.test.tsx`).
-// `errorTag`/`resultErrorTag` живут в `src/shared/rpc` и не подменяются, поэтому ветка
-// `Unauthorized` → «landing» и здесь, и в файлах после этого по алфавиту
-// (`landing.test.tsx`, `indexView`) работает настоящая.
+// RPC подменяется через `mockRpc` (см. `adminGames.test.tsx`). `errorTag`/`resultErrorTag`
+// живут в `src/shared/rpc` и не подменяются, поэтому ветка `Unauthorized` → «landing»
+// настоящая и здесь, и в файлах, загруженных после этого (`landing.test.tsx`).
 import { describe, expect, it, spyOn } from "bun:test";
 import {
   epicRelinkReason,
@@ -93,7 +88,7 @@ const adminResetEpicArgs = (userId: string) => ({
   reactivityKeys: ["admin"],
 });
 
-// `routes/admin.tsx` импортирует и другие атомы других вкладок — им здесь хватает заглушек,
+// `src/routes/admin.tsx` импортирует атомы других вкладок — им здесь хватает заглушек,
 // эта вкладка их не трогает.
 const adminSessionsAtom = Atom.family((_failedOnly: boolean) =>
   Atom.make(AsyncResult.initial()),
@@ -154,9 +149,8 @@ mockRpc(() => ({
     payload,
     reactivityKeys: ["settings"],
   }),
-  // Атомы других вкладок и блоков `/admin` (классы воркеров, требования игр…):
-  // `routes/admin.tsx` тянет их статически — без них запуск файла одного падает
-  // с «export not found». Этому тесту хватает заглушек.
+  // Атомы других вкладок и блоков `/admin`, которые статически тянет
+  // `src/routes/admin.tsx`: этому тесту хватает заглушек.
   adminClassesAtom: Atom.make(AsyncResult.initial()),
   adminCreateClassAtom: Atom.fn((_arg: unknown) => Effect.succeed(true)),
   adminCreateClassArgs: (name: string) => ({
@@ -430,7 +424,7 @@ describe("UsersTab", () => {
     expect(
       within(daveEpicCell as HTMLElement).getByText(/нужна повторная привязка/),
     ).toBeTruthy();
-    // I1: время синхронизации Epic — брифу «Epic (имя, состояние, время синхронизации)».
+    // В ячейке Epic — имя, состояние и время синхронизации.
     expect(
       within(daveEpicCell as HTMLElement).getByText(
         new RegExp(formatShortDate(syncedAt).replace(".", "\\.")),

@@ -258,7 +258,7 @@ describe("session", () => {
     expect(onLibrary).toHaveBeenCalledTimes(1);
     timedOut.unmount();
 
-    // Без причины — прежний экран успеха.
+    // Без причины — обычный экран успеха.
     const ok = renderPlayer(view("ended", { playedSeconds: 600 }));
     expect(screen.getByText("Сессия завершена. Вы играли 10 мин")).toBeTruthy();
     expect(ok.container.querySelector(".text-emerald-400")).not.toBeNull();
@@ -632,7 +632,7 @@ describe("session", () => {
   });
 
   it("the stream gets the keyboard when the loading screen goes away", () => {
-    // Zen (2026-12-07): игра загрузилась, клавиши оставались на странице до перезагрузки.
+    // Zen: игра загрузилась, а клавиши остаются на странице до перезагрузки.
     const focus = spyOn(HTMLIFrameElement.prototype, "focus");
     try {
       const { container, rerender } = renderPlayer(

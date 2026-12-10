@@ -1,5 +1,4 @@
-// Адрес iframe стрима (спека «Ссылка на сессию» §5): без токена — как раньше, у защищённой
-// сессии — `?token=`, у гостя-зрителя ещё `#shared` (иначе Selkies выбивает остальных).
+// `#shared` у гостя-зрителя обязателен: без него Selkies выбивает остальных.
 import { describe, expect, it } from "bun:test";
 import { streamFrameSrc } from "../../../src/features/session/streamSrc";
 

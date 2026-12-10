@@ -1,6 +1,5 @@
-// Медиа на странице игры (спека 2026-10-27 §3.5): трейлер первым, скриншоты,
-// «ещё N», лайтбокс с клавиатурой, видео по клику на постер (HLS нативно, если
-// `<video>` умеет m3u8 — в тесте `canPlayType` замокан, чтобы не тянуть hls.js).
+// HLS играет нативно, если `<video>` умеет m3u8: в тесте `canPlayType` замокан,
+// чтобы не тянуть hls.js.
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { GameDetails } from "@cg/rpc";
 import { fireEvent, render, screen } from "@testing-library/react";

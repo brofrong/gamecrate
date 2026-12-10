@@ -10,10 +10,9 @@ GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const { afterEach } = await import("bun:test");
 const { cleanup } = await import("@testing-library/react");
 
-// Тесты подменяют `window.matchMedia` (reduced motion, узкий экран) и `getContext`
-// холста присваиванием; без возврата подмена утекала в следующие файлы, и при
-// `--randomize` падали чужие тесты: `FilterBar` считал себя на телефоне, анимация
-// лендинга рисовала в заглушку контекста без `fillRect`.
+// Тесты подменяют `window.matchMedia` и `getContext` холста присваиванием; без возврата
+// подмена утекает в следующие файлы и при `--randomize` роняет чужие тесты (`FilterBar`
+// считает себя на телефоне, анимация лендинга рисует в заглушку без `fillRect`).
 const matchMedia = window.matchMedia;
 const getContext = HTMLCanvasElement.prototype.getContext;
 

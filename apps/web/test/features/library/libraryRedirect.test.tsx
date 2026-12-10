@@ -1,11 +1,8 @@
-// `/library` больше не рендерит библиотеку — только редирект на `/app`,
-// сохраняя `?error=` (Better Auth возвращает ошибку привязки Steam как
-// `/library?error=...`, старые ссылки/закладки не должны ломаться).
+// `/library` — только редирект на `/app` с `?error=`: Better Auth возвращает ошибку
+// привязки Steam как `/library?error=...`, и старые закладки не должны ломаться.
 //
-// `appRoute` (`AppLayout`) читает `meAtom`/`activeSessionAtom` из RPC-модулей фич,
-// которые без подмены открывают настоящий WebSocket — подменяем их заглушками
-// (`mockRpc`, атомы в initial, не success/failure), этого достаточно, чтобы
-// `AppLayout` отрисовал `null` и не упал.
+// `AppLayout` читает атомы RPC, которые без подмены открывают настоящий WebSocket;
+// заглушек `mockRpc` в initial достаточно, чтобы он отрисовал `null` и не упал.
 import { describe, expect, it } from "bun:test";
 import type { CurrentUserShape, SessionView } from "@cg/rpc";
 import { render, waitFor } from "@testing-library/react";

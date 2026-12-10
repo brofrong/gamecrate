@@ -1,21 +1,11 @@
-// Вкладка «Сессии» (`/admin?tab=sessions`, Task 6): «Сейчас идут» со столбцом «Воркер»
-// и пустым состоянием, «История за 7 дней» с переключателем «Только сбои» (у сбоя —
-// причина красным бейджем, тумблер переключается туда и обратно).
+// RPC подменяется через `mockRpc` (`moduleStubs.ts`). `adminSessionsAtom` — семейный атом,
+// ему нужен `Atom.keepAlive`: без подписчика узел `failedOnly: true`, засеянный заранее,
+// снимается сразу после монтажа, и значение пропадает до переключения тумблера.
 //
-// RPC-модули фич подменяются целиком через `mockRpc` (см. комментарий в
-// `appPages.test.tsx` про `mock.module`). `adminSessionsAtom` — семейный атом (`Atom.family`), поэтому для него,
-// как для `timeSummaryAtom` в `appPages.test.tsx`, нужен `Atom.keepAlive`: без него узел
-// для `failedOnly: true` (который тест засевает заранее, пока вкладка показывает
-// `failedOnly: false`) снимается сразу после монтажа без подписчика, и засеянное
-// значение пропадает до переключения тумблера.
-//
-// Отдельный тест ниже (`polls the shared...`) — регрессия на баг «двойного опроса»:
-// «Сейчас идут» и «История» при `failedOnly: false` читают один и тот же атом
-// (`adminSessionsAtom(false)`), и раньше оба ставили свой `setInterval(…, 5000)` на
-// него же — тот же атом опрашивался дважды в 5 с. Спайим `setInterval`/`clearInterval`
-// тем же приёмом, что и тест 30-секундного опроса в `appPages.test.tsx`: перехватываем
-// только вызовы с `timeout === 5000` (`usePolling`'s default), остальные — настоящим
-// таймерам (их использует сама `@testing-library` внутри `findByText`/`waitFor`).
+// `polls the shared...` ловит двойной опрос: «Сейчас идут» и «История» при `failedOnly:
+// false` читают один атом `adminSessionsAtom(false)`, и `setInterval(…, 5000)` должен быть
+// один. Перехватываются только вызовы с `timeout === 5000` (умолчание `usePolling`),
+// остальные — настоящим таймерам (их использует testing-library в `findByText`/`waitFor`).
 import { describe, expect, it, spyOn } from "bun:test";
 import type { AdminSession, CurrentUserShape } from "@cg/rpc";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -80,9 +70,8 @@ mockRpc(() => ({
     payload,
     reactivityKeys: ["settings"],
   }),
-  // Атомы других вкладок и блоков `/admin` (классы воркеров, требования игр…):
-  // `routes/admin.tsx` тянет их статически — без них запуск файла одного падает
-  // с «export not found». Этому тесту хватает заглушек.
+  // Атомы других вкладок и блоков `/admin`, которые статически тянет
+  // `src/routes/admin.tsx`: этому тесту хватает заглушек.
   adminClassesAtom: Atom.make(AsyncResult.initial()),
   adminCreateClassAtom: Atom.fn((_arg: unknown) => Effect.succeed(true)),
   adminCreateClassArgs: (name: string) => ({

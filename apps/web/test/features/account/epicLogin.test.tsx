@@ -1,11 +1,6 @@
-// Привязка Epic Games в профиле (Task 13): экран кода с телефона (`EpicLoginPanel`),
-// логика заведения попытки и опроса (`EpicLoginScreen`) и строка «Epic Games» в
-// `LoginMethods` (показ/скрытие, подключено/требует переподключения).
-// `EpicLoginScreen` принимает `start`/`status`/`cancel` как простые функции — фейковый
-// RPC-клиент, как `SteamQrLoginView` в `steamQrLogin.test.tsx` — поэтому тестируется
-// прямо, без настоящего сокета. `EpicLoginDialog` (подключает сюда реальные атомы
-// `@/features/account/rpc`) отдельно не тестируется — в `LoginMethods` он подменяется DI-пропом
-// `EpicLogin`, как `QrLogin` в `profile.test.tsx`.
+// `EpicLoginScreen` принимает `start`/`status`/`cancel` простыми функциями — тест без сокета.
+// `EpicLoginDialog` (подключает настоящие атомы `src/features/account/rpc.ts`) отдельно не
+// тестируется: в `LoginMethods` его заменяет DI-проп `EpicLogin`.
 import { describe, expect, it, mock } from "bun:test";
 import type { AuthProviders, CurrentUserShape, EpicLoginView } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";

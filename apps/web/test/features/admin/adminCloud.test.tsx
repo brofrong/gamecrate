@@ -1,7 +1,4 @@
-// Блок «Облако Selectel» на вкладке «Серверы» (Task 9, спека «Админка»): настройки
-// автомасштабирования, статус последней проверки Selectel, список облачных серверов и
-// оценка расхода. Тестируем `CloudPanel` напрямую (приём как в `adminTariffs.test.tsx`),
-// без похода через весь маршрут `/admin`.
+// `CloudPanel` рендерится напрямую, без маршрута `/admin` (как в `adminTariffs.test.tsx`).
 import { describe, expect, it } from "bun:test";
 import type {
   AdminCloudServer,

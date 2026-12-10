@@ -28,11 +28,9 @@ import { SteamPanel } from "../../../src/features/library/SteamPanel";
 import { TimePanel } from "../../../src/features/plans/TimePanel";
 import { testRouter } from "../../router";
 
-// `SteamPanel` зовёт `toast.success`/`toast.error` из "sonner" при копировании
-// Steam ID — шпионим за настоящим `toast` (как `sharePanel.test.tsx`), без рендера
-// `<Toaster/>`. Не `mock.module("sonner")`: подмена модуля живёт весь прогон
-// `bun test` и ломала файлы после этого (`toaster.test.tsx` получал заглушку
-// `Toaster` — порядок файлов на Linux в CI другой, чем на macOS).
+// Шпион на настоящий `toast` из "sonner", а не `mock.module("sonner")`: подмена модуля
+// живёт весь прогон `bun test` и ломает файлы после этого (`toaster.test.tsx` получает
+// заглушку `Toaster`; порядок файлов на Linux в CI другой, чем на macOS).
 const toastSuccess = spyOn(toast, "success").mockImplementation(() => "");
 const toastError = spyOn(toast, "error").mockImplementation(() => "");
 

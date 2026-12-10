@@ -47,7 +47,7 @@ const TYPE_SPEC =
   /^\s*(?:import|export)\s+type\b[^;]*?\bfrom\s*(["'])([^"'\n]+)\1/gm;
 
 // Разборщик, а не вырезание комментариев регуляркой: `/*` внутри строчного
-// комментария или строки (`/app/*`, `image/*`) прятало от теста код до ближайшего `*/`.
+// комментария или строки (`/app/*`, `image/*`) спрятало бы от теста код до ближайшего `*/`.
 const specsOf = (file: string): string[] => {
   const text = readFileSync(file, "utf8");
   const loader = file.endsWith(".tsx") ? "tsx" : "ts";

@@ -1,13 +1,8 @@
-// Экран «Вход в Steam по QR»: опрос статуса, рисование QR, повтор после ошибки/истечения,
-// сбои самого опроса (попытка пропала / сеть моргает).
-//
-// `SteamQrLoginView` принимает `start`/`status` как простые функции — фейковый
-// RPC-клиент, как и остальные тесты сайта подменяют сетевые вызовы (см. `spyOn`
-// в login.test.tsx/profile.test.tsx), а не настоящий сокет. `SteamQrLogin` (экспорт,
-// которым пользуется приложение) просто подключает сюда настоящие атомы
-// `@/features/account/rpc` и поэтому отдельно не тестируется — проверяется через
-// DI-пропы `QrLogin` в
-// library.test.tsx/profile.test.tsx/session.test.tsx.
+// `SteamQrLoginView` принимает `start`/`status` простыми функциями — тест без сокета.
+// `SteamQrLogin` лишь подключает к нему настоящие атомы `src/features/account/rpc.ts` и
+// отдельно не тестируется; в остальных тестах его заменяет DI-проп `QrLogin`
+// (`connectSteam.test.tsx`, `appPanels.test.tsx`, `profile.test.tsx`,
+// `session.test.tsx`).
 import { describe, expect, it, mock } from "bun:test";
 import type { SteamLoginView } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";

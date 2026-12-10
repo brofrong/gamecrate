@@ -1,6 +1,3 @@
-// Мост к Selkies (спека §5): какие сообщения уходят в iframe при настройках/их смене, что
-// шлёт `attach`/переответ Selkies `serverSettings`, и что читает `readSelkiesStats` из глобалов
-// окна стрима.
 import { describe, expect, it, mock } from "bun:test";
 import {
   defaultStreamSettings,
@@ -36,7 +33,7 @@ function fakeContentWindow() {
   };
 }
 
-/** Фейковый `<iframe>` с таким окном (вид ровно как в брифе задачи). */
+/** Фейковый `<iframe>` с таким окном. */
 function fakeFrame() {
   const contentWindow = fakeContentWindow();
   return {

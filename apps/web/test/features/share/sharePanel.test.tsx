@@ -1,10 +1,6 @@
-// Раздел «Поделиться» владельца (спека «Ссылка на сессию» §7): «Скопировать ссылку» (сам адрес
-// не показан), гости с правами (смотреть / геймпад / клавиатура и мышь), выгнать, спиннер до применения,
-// тост о новом госте и плашка «Вернуть себе» поверх стрима.
-//
-// Клиент RPC открывает реальный WebSocket, поэтому RPC-модули фич подменяются целиком через
-// `mockRpc` (приём `queueWatcher.test.tsx`): `rpcStubs` — все имена, поверх — атомы `share.*`.
-// Компоненты подключаются через настоящий `useShare` — проверяется и проводка до RPC.
+// Клиент RPC открывает реальный WebSocket, поэтому RPC подменяется через `mockRpc`
+// (`moduleStubs.ts`), поверх — атомы `share.*`. Компоненты подключаются через настоящий
+// `useShare` — проверяется и проводка до RPC.
 import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import {
   NoFreeGamepad,
@@ -637,7 +633,7 @@ describe("раздел «Поделиться»", () => {
     );
     expect(screen.getAllByText("Мышь у гостя Маша")).toHaveLength(2);
     const bar = screen.getByTestId("input-taken-bar");
-    // F4: на новом сервере мышь не тащит клавиатуру — значка клавиатуры здесь быть не должно.
+    // На новом сервере мышь не тащит клавиатуру — значка клавиатуры здесь быть не должно.
     expect(bar.querySelector(".lucide-keyboard")).toBeNull();
     expect(bar.querySelector(".lucide-mouse")).not.toBeNull();
     fireEvent.click(within(bar).getByRole("button", { name: "Вернуть себе" }));
@@ -660,7 +656,7 @@ describe("раздел «Поделиться»", () => {
     expect(screen.getAllByText("Клавиатура и мышь у гостя Маша")).toHaveLength(
       2,
     );
-    // F4: на старом сервере мышь выдаёт и клавиатуру — оба значка на месте.
+    // На старом сервере мышь выдаёт и клавиатуру — оба значка на месте.
     const bar = screen.getByTestId("input-taken-bar");
     expect(bar.querySelector(".lucide-keyboard")).not.toBeNull();
     expect(bar.querySelector(".lucide-mouse")).not.toBeNull();

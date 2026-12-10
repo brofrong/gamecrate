@@ -1,6 +1,3 @@
-// Блок «Классы» на вкладке «Воркеры» (спека §5.1): список по силе, добавление,
-// переименование, кнопки вверх/вниз/удалить. RPC-модули фич подменяются целиком
-// через `mockRpc` (приём как в `adminGames.test.tsx`).
 import { describe, expect, it } from "bun:test";
 import type { AdminWorkerClass } from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";

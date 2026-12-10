@@ -1,9 +1,5 @@
-// Профиль: статусы способов входа, правило «последний способ», привязка/отвязка,
-// смена почты кодом, ссылка на аватар в шапке.
-//
-// `spyOn` на реальный модуль «src/features/auth/client» (а не `mock.module`, которая подменяет модуль
-// целиком и глобально на весь прогон `bun test` — см. комментарий в login.test.tsx),
-// чтобы не ломать другие тестовые файлы.
+// `spyOn` на реальный модуль `src/features/auth/client.ts`, а не `mock.module`: тот глобален
+// на весь прогон `bun test` и ломает другие файлы (см. `login.test.tsx`).
 import { describe, expect, it, mock, spyOn } from "bun:test";
 import type { AuthProviders, CurrentUserShape } from "@cg/rpc";
 import {
