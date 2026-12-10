@@ -331,7 +331,8 @@ describe("admin.classes races (round 1 review)", () => {
         yield* insertWorker(db, { id: "w1" });
         const rpc = yield* client;
 
-        // `admin.workers.setClass` назначает воркера классу до того, как админ успевает его удалить.
+        // `admin.workers.setClass` назначает воркера классу до того, как админ успевает его
+        // удалить.
         const setOk = yield* rpc["admin.workers.setClass"]({
           workerId: "w1",
           classId,

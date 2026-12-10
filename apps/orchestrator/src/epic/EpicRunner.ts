@@ -4,14 +4,13 @@
 // иначе опрос/обмен шёл бы в фоне), синхронизации и отзывы ждут включения.
 //
 // Устройство попытки входа — как `SteamLoginRunner`: раннер подхватывает `pending`-строки раз в
-// `EPIC_RUNNER_INTERVAL`, на каждую — свой fiber в scope слоя, который сам ведёт её до конца
-// (код устройства → ожидание подтверждения опросом → обмен → привязка → закрытие Switch-сессии).
+// `EPIC_RUNNER_INTERVAL`, на каждую — свой fiber в scope слоя, который сам ведёт её до конца (код
+// устройства → ожидание подтверждения опросом → обмен → привязка → закрытие Switch-сессии).
 // `device_code` живёт только в памяти этого fiber'а, поэтому при перезапуске оркестратора все
 // `waiting`-попытки предыдущего процесса безнадёжны — `failWaitingOnStart` проваливает их сразу.
-// Fiber каждой попытки
-// отслеживается в `active` (не только для подсчёта `MAX_ACTIVE_LOGINS`, но и чтобы выключатель
-// мог их прервать), поэтому при выключении магазина это не только запись в БД, но и настоящая
-// остановка фонового опроса/обмена.
+// Fiber каждой попытки отслеживается в `active` (не только для подсчёта `MAX_ACTIVE_LOGINS`, но и
+// чтобы выключатель мог их прервать), поэтому при выключении магазина это не только запись в БД, но
+// и настоящая остановка фонового опроса/обмена.
 import { Db, loadEgsSettings } from "@cg/db";
 import {
   epicAccountTakenReason,
@@ -42,13 +41,18 @@ import { logFailure } from "../logFailure";
 /** Период подхвата новых попыток привязки, очереди синхронизаций и очереди отзывов. */
 export const EPIC_RUNNER_INTERVAL = "2 seconds";
 
-/** Не больше стольких попыток привязки одновременно на процесс (как `SteamLoginRunner.MAX_ACTIVE`). */
+/**
+ * Не больше стольких попыток привязки одновременно на процесс (как `SteamLoginRunner.MAX_ACTIVE`).
+ */
 export const MAX_ACTIVE_LOGINS = 20;
 
 /** Не больше стольких синхронизаций/отзывов одновременно за тик. */
 export const SYNC_CONCURRENCY = 2;
 
-/** Синхронизация не удалась (сеть/лимиты/перепривязка Epic) — следующая попытка не раньше этого срока. */
+/**
+ * Синхронизация не удалась (сеть/лимиты/перепривязка Epic) — следующая попытка не раньше этого
+ * срока.
+ */
 export const SYNC_RETRY_AFTER = Duration.minutes(30);
 
 /** Опрос кода устройства — не чаще, чем раз в это время, даже если Epic выдал меньший интервал. */
@@ -57,7 +61,9 @@ const MIN_POLL_INTERVAL = Duration.seconds(5);
 /** На сколько растёт интервал опроса при ответе Epic `slow_down`. */
 const SLOW_DOWN_STEP = Duration.seconds(5);
 
-/** Шаг привязки, на котором Epic ответил ошибкой (поле `step` предупреждения «Epic link failed»). */
+/**
+ * Шаг привязки, на котором Epic ответил ошибкой (поле `step` предупреждения «Epic link failed»).
+ */
 type LinkStep =
   | "switchClientToken"
   | "deviceAuthorization"
@@ -90,7 +96,9 @@ const logLinkFailure = (step: LinkStep) => (error: EpicError) =>
 class AttemptStopped extends Data.TaggedError("AttemptStopped")<{}> {}
 
 export interface EpicRunnerOptions {
-  /** Период подхвата/синхронизаций/отзывов (по умолчанию `EPIC_RUNNER_INTERVAL`; тесты — короче). */
+  /**
+   * Период подхвата/синхронизаций/отзывов (по умолчанию `EPIC_RUNNER_INTERVAL`; тесты — короче).
+   */
   readonly interval?: Duration.Input;
 }
 
@@ -194,9 +202,9 @@ const make = (options: EpicRunnerOptions) =>
           ),
         );
 
-        // Третий рубеж выключателя (после прерывания fiber'а и проверки строки в `pollFor`): магазин
-        // мог выключиться между опросом и обменом. Выключен — никакого запроса, даже `killSession`:
-        // Switch-токен протухнет сам.
+        // Третий рубеж выключателя (после прерывания fiber'а и проверки строки в `pollFor`):
+        // магазин мог выключиться между опросом и обменом. Выключен — никакого запроса, даже
+        // `killSession`: Switch-токен протухнет сам.
         const settingsNow = yield* loadEgsSettings;
         if (!settingsNow.enabled)
           return yield* Effect.fail(new AttemptStopped());
@@ -246,8 +254,8 @@ const make = (options: EpicRunnerOptions) =>
             ),
           );
 
-        // Строку могли отменить (игрок или выключатель) после опроса — перечитываем перед привязкой:
-        // не `waiting` — только закрываем Switch-сессию.
+        // Строку могли отменить (игрок или выключатель) после опроса — перечитываем перед
+        // привязкой: не `waiting` — только закрываем Switch-сессию.
         const current = yield* EpicRepo.loginState(attempt.id);
         if (current === undefined || current.state !== "waiting") {
           yield* killSwitchSession;
@@ -258,8 +266,8 @@ const make = (options: EpicRunnerOptions) =>
         yield* linkResult === "taken"
           ? EpicRepo.finishLogin(attempt.id, "failed", epicAccountTakenReason)
           : EpicRepo.finishLogin(attempt.id, "done", null);
-        // Обмен кода прошёл — Switch-сессия у Epic закрывается независимо от итога привязки; неудача
-        // закрытия — только лог.
+        // Обмен кода прошёл — Switch-сессия у Epic закрывается независимо от итога привязки;
+        // неудача закрытия — только лог.
         yield* killSwitchSession;
       }).pipe(
         Effect.catchTag("AttemptStopped", () => Effect.void),

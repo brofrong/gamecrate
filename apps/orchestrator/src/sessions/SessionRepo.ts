@@ -690,11 +690,11 @@ export const activeOnWorker = (workerId: string) =>
 
 /**
  * Размер экрана стрима для `StartSession` с потолком тарифа: настройки стрима
- * пользователя → `decodeStreamSettings`
- * (битая запись или записи нет — умолчания, «Авто» → 1080p) → разрешение
- * («Авто» — 1080p, ручной режим — `settings.resolution`) → `capResolution`
- * потолком действующего тарифа (`currentTariff`, `maxResolution`) →
- * `allowedDisplaySize` (белый список, проверяется и здесь, и в агенте).
+ * пользователя → `decodeStreamSettings` (битая запись или записи нет —
+ * умолчания, «Авто» → 1080p) → разрешение («Авто» — 1080p, ручной режим —
+ * `settings.resolution`) → `capResolution` потолком действующего тарифа
+ * (`currentTariff`, `maxResolution`) → `allowedDisplaySize` (белый список,
+ * проверяется и здесь, и в агенте).
  */
 export const displaySizeFor = (
   userId: string,

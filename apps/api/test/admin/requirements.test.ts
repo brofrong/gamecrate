@@ -1,5 +1,6 @@
-// RPC `admin.games.requirements`/`setRequirements`: сессии короче `MIN_GAME_SECONDS` не учитываются,
-// статистика по GPU (p95, доли `crash`/other, `perSlotVramBytes`) и по всем GPU (`overall`).
+// RPC `admin.games.requirements`/`setRequirements`: сессии короче `MIN_GAME_SECONDS` не
+// учитываются, статистика по GPU (p95, доли `crash`/other, `perSlotVramBytes`) и по всем GPU
+// (`overall`).
 import { describe, expect, it } from "bun:test";
 import {
   Db,
