@@ -1,15 +1,8 @@
 #!/bin/bash
-# Отчёт нового GPU-сервера о себе — запускается на сервере из cloud-init (runcmd через systemd-run),
-# его кладёт туда measure-instance-start.sh. Пишет строки с префиксом CGREP в последовательную
-# консоль (/dev/ttyS0): их читают через API (os-getConsoleOutput), так что замер не зависит от
-# входящего доступа к серверу. Консоль Selectel портит не-ASCII, поэтому вывод — только ASCII.
-# Формат строк:
-#   stage <unix-время> <ключ>  — момент стадии (часы сервера синхронизированы по NTP);
-#   info <текст>               — сведения;
-#   done                       — отчёт закончен.
+# Пишет в последовательную консоль (читается через API без входящего доступа), только ASCII —
+# консоль Selectel портит остальное. Формат строк CGREP разбирает measure-instance-start.sh.
 # Консоль открывается заново на каждую строку: agetty на ttyS0 делает vhangup, и долго открытый
-# дескриптор умирает (поэтому cloud-init ещё и маскирует serial-getty@ttyS0).
-#
+# дескриптор умирает.
 #   instance-report.sh [секунд-на-steam=120]
 set -u
 steam_seconds="${1:-120}"
@@ -50,11 +43,10 @@ info "disk write 2GB direct: $(dd if=/dev/zero of=/root/cg-dd bs=1M count=2048 o
 info "disk read 2GB direct: $(dd if=/root/cg-dd of=/dev/null bs=1M iflag=direct 2>&1 | tail -1 | awk -F, '{print $NF}')"
 rm -f /root/cg-dd
 
-# Скорость скачивания из интернета — драйвер NVIDIA 550 (~300 МБ, CDN NVIDIA).
 nv="https://us.download.nvidia.com/XFree86/Linux-x86_64/550.163.01/NVIDIA-Linux-x86_64-550.163.01.run"
 info "nvidia cdn download: $(curl -s -o /dev/null -m 120 -w '%{size_download} bytes in %{time_total} s, %{speed_download} B/s' "$nv")"
 
-# Steam: steamcmd, анонимная загрузка выделенного сервера TF2 (app 232250, ~10 ГБ).
+# Выделенный сервер TF2 качается анонимно, без аккаунта Steam.
 if [ "$steam_seconds" -gt 0 ]; then
   export DEBIAN_FRONTEND=noninteractive
   dpkg --add-architecture i386 >/dev/null 2>&1 || true
