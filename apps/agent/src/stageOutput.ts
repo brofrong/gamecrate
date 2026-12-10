@@ -1,10 +1,8 @@
-// Разбор вывода `cg-session-stage` (задача 4, план «Окна Steam при запуске»):
-// первая строка — этап запуска, необязательная строка `dialog <заголовок>` —
-// открытое модальное окно Steam-клиента. Второе — сглаживание наблюдений окна
-// в 2 опроса подряд (как и у самого этапа «появилось»/«пропало»), чтобы
-// разовое дребезжание ответа скрипта не дёргало отчёт оркестратору.
+// Вывод `cg-session-stage`: первая строка — этап, необязательная `dialog <заголовок>` —
+// модальное окно Steam. Окно сглаживается по 2 опросам подряд, чтобы дребезг
+// ответа скрипта не дёргал отчёт оркестратору.
 
-/** Разобранный вывод `cg-session-stage`: этап и текущее окно (нет — `null`). */
+/** `dialog: null` — окна нет. */
 export const parseStageOutput = (
   stdout: string,
 ): { stage: string; dialog: string | null } => {
@@ -18,29 +16,19 @@ export const parseStageOutput = (
   return { stage, dialog };
 };
 
-/**
- * Сглаженное состояние окна Steam: `current` — то, что уже сообщено отчётом;
- * `candidate`/`streak` — наблюдение, которое пока не набрало 2 подряд опроса.
- */
+/** `current` уже сообщён отчётом; `candidate` ещё не набрал 2 опроса подряд. */
 export interface DialogState {
   readonly current: string | null;
   readonly candidate: string | null;
   readonly streak: number;
 }
 
-/** Начальное состояние: окна нет, наблюдений не было. */
 export const initialDialogState: DialogState = {
   current: null,
   candidate: null,
   streak: 0,
 };
 
-/**
- * Следующее состояние по новому наблюдению `observed` (заголовок окна или
- * `null`, если окна нет). `current` меняется на `observed`, когда одно и то же
- * значение, отличное от `current`, наблюдается 2 опроса подряд; одиночное
- * отличающееся наблюдение становится кандидатом и не меняет `current`.
- */
 export const nextDialog = (
   state: DialogState,
   observed: string | null,
