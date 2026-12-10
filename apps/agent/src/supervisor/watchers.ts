@@ -74,7 +74,8 @@ export const makeWatchers = ({
           ),
         );
         if (alive !== session.gameRunning) {
-          // Обёртка уже записала код: pgrep видит игру по её процессу.
+          // Игра закрылась сама: обёртка уже записала код — её процесс потомок
+          // `reaper`, по которому pgrep видит игру.
           const end = alive ? undefined : yield* gameEnd(session);
           const now = yield* Clock.currentTimeMillis;
           // Без точки прерывания между состоянием и отчётом: StopSession в этот момент

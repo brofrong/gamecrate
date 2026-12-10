@@ -92,7 +92,7 @@ export const makeStreamAccess = ({
    * Здесь только дешёвая отсечка, авторитетная проверка — в {@link applyStreamAccess}.
    *
    * Применение форкается в `session.scope`: `OrchestratorLink` разбирает команды по
-   * одной, и `postTokens` (до 5 с) зависшей Selkies задержал бы команды всех сессий.
+   * одной, и `postTokens` (до `POST_TOKENS_TIMEOUT`) зависшей Selkies задержал бы команды всех сессий.
    */
   const setStreamAccess = (
     command: Extract<SessionCommand, { _tag: "SetStreamAccess" }>,

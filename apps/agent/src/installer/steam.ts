@@ -575,6 +575,7 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         reason: abort.reason,
         cause: abort.cause,
       });
+      // До удаления контейнера — дочитать хвосты журналов (best-effort).
       yield* job.tails?.finish ?? Effect.void;
       const removed = yield* removeContainer(
         job,

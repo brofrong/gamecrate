@@ -56,6 +56,7 @@ export interface Session {
   phase: Phase;
   /** Вход Steam посеян этим агентом перед стартом (для `ProfileCommit.steamLoginSeeded`). */
   seeded: boolean;
+  /** Метка вписанного входа (`SteamLoginSeed.putAt`, для `ProfileCommit.steamLoginPutAt`). */
   seedPutAt: string | undefined;
   /**
    * Размер журнала подключения Steam перед стартом (байты): отсюда читается ответ на
@@ -77,7 +78,8 @@ export interface Session {
   dialog: DialogState;
   /**
    * Маркеры облака при последнем опросе с идущей игрой или перед SIGTERM: так выгрузки
-   * во время игры (и при её запуске) не принимаются за итоговую.
+   * во время игры (и при её запуске) не принимаются за итоговую. `undefined` — игра
+   * не запускалась (или облака нет: своя и EGS-игра), облако не ждём.
    */
   cloudBaseline: CloudCount | undefined;
   /**
@@ -122,7 +124,10 @@ export interface Session {
 
 export type Target = Pick<Session, "name" | "appId" | "ownGame" | "egs">;
 
-/** После готовности стрима контейнер только останавливается (см. `fail`). */
+/**
+ * Сессию нельзя продолжать: контейнер со слоями убирается, `Failed`; после готовности
+ * стрима — только останавливается (см. `fail`).
+ */
 export class Abort extends Data.TaggedError("Abort")<{
   readonly reason: string;
   readonly cause?: unknown;

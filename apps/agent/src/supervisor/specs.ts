@@ -41,7 +41,7 @@ export const GBM_TARGETS = [
 
 /**
  * `PASSWD` базового образа по умолчанию общеизвестный (`mypasswd`), поэтому случайный
- * на каждый контейнер; не логируется. `sudo-root chpasswd` в entrypoint при
+ * на каждый контейнер; нигде не логируется и не сообщается. `sudo-root chpasswd` в entrypoint при
  * `no-new-privileges` не срабатывает — и не нужно: поднять права нечем.
  */
 export const sessionPassword = () => randomBytes(24).toString("base64url");
@@ -94,9 +94,10 @@ export const isDirectory = (path: string) => {
 
 /**
  * Размер экрана читается entrypoint'ом только при старте: у идущей сессии он не
- * меняется. Нет `maxBitrateMbps` (старый оркестратор) — 40 Мбит/с; Selkies ждёт
- * кбит/с и стартует не выше 10 Мбит/с, даже если потолок выше. EGS-игре доп. `binds`
- * не нужны: игра и её префикс видны через те же overlay-слои `steamapps`.
+ * меняется. `maxBitrateMbps` — из тарифа пользователя; нет (старый оркестратор) —
+ * 40 Мбит/с; Selkies ждёт кбит/с и стартует не выше 10 Мбит/с, даже если потолок
+ * выше. EGS-игре доп. `binds` не нужны: игра и её префикс видны через те же
+ * overlay-слои `steamapps`.
  */
 export const sessionSpec = (
   config: AgentConfigValues,

@@ -24,14 +24,16 @@ export const CLOUD_POLL = Duration.seconds(2);
 export const STAGE_POLL = Duration.seconds(2);
 /**
  * Ожидание ухода обёртки `cg-game-exit` при остановке своей игры (после SIGTERM она
- * дописывает конфиг и сохранения сама) или EGS-игры (после `cg-egs-close`, то есть
- * `wineserver -k`, без гарантии сохранения). Дольше — профиль снимается как есть.
+ * дописывает конфиг и сохранения сама: SoH пишет их по SIGTERM) или EGS-игры (после
+ * `cg-egs-close`, то есть `wineserver -k`, без гарантии сохранения). Дольше — профиль
+ * снимается как есть.
  */
 export const GAME_EXIT_TIMEOUT = Duration.seconds(15);
 export const GAME_EXIT_POLL = Duration.millis(500);
 /**
  * Этап не меняется дольше этого — опрос реже: окно игры не находится (лаунчер,
- * нераспознанная игра), а скрипт на каждый вызов обходит процессы и окна.
+ * нераспознанная игра), а скрипт на каждый вызов обходит процессы и окна. Сайт к
+ * этому времени уже подсказывает «Показать экран».
  */
 export const STAGE_SLOW_AFTER = Duration.minutes(3);
 export const STAGE_SLOW_POLL = Duration.seconds(10);

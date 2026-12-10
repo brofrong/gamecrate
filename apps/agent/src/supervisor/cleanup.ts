@@ -208,8 +208,9 @@ export const makeCleanup = ({
       if (session.gameRunning) {
         // Если игра закрылась сама, итог замеров уже отправил watchGame.
         yield* finalMetrics(session);
-        // База облака — прямо перед SIGTERM: штатно закрытая игра заставляет Steam
-        // выгрузить сохранения («AC Exit»). У своей и EGS-игры облака нет.
+        // База облака — прямо перед SIGTERM (всё выгруженное во время игры уже в
+        // ней): штатно закрытая игра заставляет Steam выгрузить сохранения
+        // («AC Exit»). У своей и EGS-игры облака нет.
         if (!isOwn(session) && !isEgs(session))
           session.cloudBaseline = yield* cloudCount(session);
         yield* exec(session, gameCommands(session).closeGame).pipe(

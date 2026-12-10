@@ -88,6 +88,7 @@ export const makeAdopt = ({
             return yield* stopped;
           }
           const adopted = yield* adoptRunning(container, { stop: true });
+          // Stopped отправит finish подхваченной сессии.
           if (adopted !== undefined) return;
           yield* Effect.logError("profile-unsaved", {
             sessionId,
@@ -206,7 +207,8 @@ export const makeAdopt = ({
         sink.value.addSecret(masterToken);
       session.masterToken = masterToken;
       session.sharedKeyboard = inspected?.labels[SHARED_KEYBOARD_LABEL] === "1";
-      // Старые строки уже отправил прошлый процесс агента.
+      // Контейнер шёл до этого запуска агента: хвосты — только с текущего места,
+      // без старых строк.
       session.tails = yield* startTails({
         container: session.name,
         overlays: session.overlays,
