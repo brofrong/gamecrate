@@ -1,13 +1,10 @@
-// Каталог своих игр (фанатских ПК-портов вне Steam, «Свои игры», спека
-// 2026-11-03): синхронизация описаний из манифестов репозитория и чтение
-// строки каталога.
+// Каталог своих игр (ПК-портов вне Steam): синхронизация из манифестов репозитория.
 import type { OwnGameManifest } from "@cg/rpc";
 import { and, eq, notInArray } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "./Db";
 import { gameRequirements, games, ownGames } from "./schema";
 
-/** Строка каталога своей игры: что сайт показывает и допускает прямо сейчас. */
 export type OwnGameRow = {
   readonly appId: number;
   readonly slug: string;
@@ -16,16 +13,9 @@ export type OwnGameRow = {
 };
 
 /**
- * Синхронизирует каталог своих игр с манифестами репозитория (запускается
- * при старте api — `OwnGameCatalog.layer` — по всем `game.json`): `games` —
- * имя, `own_games` — `slug`/`version` без изменения `published` (админ
- * включает игру игрокам отдельно, «Открыта игрокам»), `game_requirements` —
- * только если строки ещё нет (`onConflictDoNothing`): правки админа в
- * допуске по железу не затираются повторной синхронизацией. Свои игры, чьих
- * манифестов в списке больше нет (каталог `games/<slug>/` удалили из
- * репозитория), скрываются (`published = false`): строка остаётся для
- * истории сессий, но игроки её больше не видят и не запускают; пустой
- * список скрывает все. Всё — в одной транзакции.
+ * `published` не трогается — его включает админ. `game_requirements` только
+ * вставляются, чтобы не затереть правки админа. Игры без манифеста скрываются,
+ * а не удаляются: строка нужна истории сессий; пустой список скрывает все.
  */
 export const syncOwnGames = (
   manifests: ReadonlyArray<OwnGameManifest>,
@@ -79,7 +69,6 @@ export const syncOwnGames = (
     );
   }).pipe(Effect.orDie);
 
-/** Строка каталога своей игры по `appId`; нет строки — `undefined`. */
 export const ownGameOf = (
   appId: number,
 ): Effect.Effect<OwnGameRow | undefined, never, Db> =>

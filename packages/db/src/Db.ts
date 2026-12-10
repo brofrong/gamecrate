@@ -1,4 +1,3 @@
-// Effect-сервис Db: Drizzle Effect-БД (drizzle-orm/effect-postgres) поверх @effect/sql-pg.
 import { PgClient } from "@effect/sql-pg";
 import {
   makeWithDefaults,
@@ -13,7 +12,7 @@ export type Database = EffectPgDatabase & {
 };
 
 export class Db extends Context.Service<Db, Database>()("@cg/db/Db") {
-  /** Db поверх уже предоставленного PgClient (например, временной тестовой БД). */
+  /** Например, поверх временной тестовой БД. */
   static readonly layerFromPgClient: Layer.Layer<Db, never, PgClient.PgClient> =
     Layer.effect(Db, makeWithDefaults());
 
