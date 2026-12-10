@@ -45,7 +45,6 @@ export function hasHigherTariff(plan: PlayerPlan): boolean {
 }
 
 /** Только у витрины со своими тарифами: у партнёра ссылка вела бы на страницу подписки. */
-
 export function showHigherTariffHint(
   monetization: Monetization,
   plan: PlayerPlan,

@@ -1,4 +1,3 @@
-// Данные-константы лендинга: платформы, обложки, плюсы, тарифы, ачивки, FAQ.
 import {
   CloudUpload,
   Gamepad2,
@@ -12,7 +11,6 @@ import {
   Zap,
 } from "lucide-react";
 
-/** Где играть в первом релизе — чипы над заголовком hero. */
 export const platforms = ["Браузер", "Windows · macOS", "Android · iOS"];
 
 /** Обложки стены в hero (популярные игры; CDN Steam отдаёт их без ошибок ORB). */
@@ -91,7 +89,6 @@ export const partnerPerks: ReadonlyArray<{
   { icon: MapPin, title: "Сервера в России", text: "Короткий пинг" },
 ];
 
-/** Три заметки под сценой «Технология». */
 export const techNotes: ReadonlyArray<{ title: string; text: string }> = [
   {
     title: "Облако на игру",
@@ -107,7 +104,6 @@ export const techNotes: ReadonlyArray<{ title: string; text: string }> = [
   },
 ];
 
-/** Три шага «Как это работает». */
 export const steps: ReadonlyArray<{ title: string; text: string }> = [
   {
     title: "Привяжи Steam",
@@ -123,7 +119,6 @@ export const steps: ReadonlyArray<{ title: string; text: string }> = [
   },
 ];
 
-/** Обложки в демо-библиотеке (6×2). */
 export const demoAppIds: ReadonlyArray<number> = [
   1245620, 1086940, 1091500, 1030300, 2767030, 553850, 2358720, 413150, 892970,
   2379780, 1903340, 105600,
@@ -233,7 +228,6 @@ export const achievements: ReadonlyArray<{
   },
 ];
 
-/** FAQ в виде чата: вопрос игрока — ответ витрины. */
 export const faq: ReadonlyArray<{ q: string; a: string }> = [
   {
     q: "А лагать не будет?",

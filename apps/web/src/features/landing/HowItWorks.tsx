@@ -1,6 +1,4 @@
-// «Как это работает»: слева три шага с прогресс-полосой, справа анимированное демо по
-// кругу — QR-привязка Steam → библиотека с курсором и кликом «Играть» → старт стрима.
-// Клик по шагу перематывает на его фазу. При reduced motion таймеров нет: показан
+// При reduced motion таймеров нет: показан
 // финальный кадр третьей фазы, клик по шагу показывает финальный кадр его фазы.
 import { useEffect, useRef, useState } from "react";
 import {
@@ -55,7 +53,6 @@ export function HowItWorks() {
     if (!reduced) setStarted(true);
   };
 
-  // Старт при появлении секции на экране.
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || reduced || started) return;
@@ -86,7 +83,6 @@ export function HowItWorks() {
     });
   };
 
-  // Таймеры фазы: реплики по расписанию, затем следующая фаза.
   useEffect(() => {
     if (!started || reduced) return;
     if (phase === 0) setCursor({ left: "85%", top: "85%" });
