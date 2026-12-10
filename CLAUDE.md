@@ -16,8 +16,9 @@
 
 Импорт только из корня пакета: `from "@cg/rpc"`, `from "@cg/db"`, в тестах `from "@cg/db/test"`.
 Исключение — файлы схемы `packages/db/src/schema/` берут списки строк из `@cg/rpc/literals`:
-drizzle-kit грузит их без резолва TS-пакетов монорепы. Публичные имена `@cg/rpc` и `@cg/db` — общий контракт процессов: переименование ломает соседей.
-Контракт SPA ↔ api — `AppRpcs`, протокол агента — `AgentRpcs` (в `AppRpcs` не входит).
+drizzle-kit грузит их без резолва TS-пакетов монорепы. Публичные имена `@cg/rpc` и `@cg/db` —
+общий контракт процессов: переименование ломает соседей. Контракт SPA ↔ api — `AppRpcs`,
+протокол агента — `AgentRpcs` (в `AppRpcs` не входит).
 
 ## Структура по фичам
 
@@ -40,21 +41,21 @@ drizzle-kit грузит их без резолва TS-пакетов монор
 
 - **api**: папки фич в `apps/api/src/`, общее (`config.ts`, `http.ts`, `dbErrors.ts`,
   `bodyLimit.ts`) — в корне. Фичи api импортируют отдельные модули друг друга, среди них есть
-  циклы (`auth` ↔ `share` ↔ `session`, `admin` ↔ `session`) — это не образец. В новом коде чужую
-  фичу берут через её модуль-фасад (`session/SessionRepo.ts`, `library/LibraryService.ts`)
-  и новых циклов не добавляют.
+  циклы (`auth` ↔ `share` ↔ `session`, `admin` ↔ `session`) — это не образец, новых не добавляем.
+  Входной файл есть только у сессий: `session/SessionRepo.ts` реэкспортирует представления и
+  команды; у остальных фич api его нет.
 - **agent**: подсистемы в `apps/agent/src/{installer,supervisor,profile,steam,logs,egs}/`,
   сервисы верхнего уровня (`SessionSupervisor.ts`, `Installer.ts`, `OrchestratorLink.ts`, …) — в
   корне `src/`.
 
 ## Стиль Effect
 
-- Effect 4 (`effect@4.0.5`). Сервис — класс
-  `class X extends Context.Service<X, Shape>()("@cg/<пакет>/X")` со
-  `static readonly layer = Layer.effect(X, …)`. Тег `Context.Tag` и `Effect.Service` не
-  используем.
+- Effect 4 (`effect@4.0.5`). Сервис — `class X extends Context.Service<X, Shape>()("@cg/<пакет>/X")`
+  со `static readonly layer = Layer.effect(X, …)`; `Context.Tag` и `Effect.Service` не используем.
+  Значение, которое подменяют только тесты, — `Context.Reference` с `defaultValue`
+  (`StreamUpstream` в `apps/api/src/session/streamProxy.ts`).
 - Репозитории БД — модули функций, которые требуют `Db` (`Effect.Effect<A, never, Db>`), их
-  импортируют как пространство имён: `import * as SessionRepo from "./SessionRepo"`.
+  обычно импортируют как пространство имён: `import * as SessionRepo from "./SessionRepo"`.
 - Ошибки контрактов и ответов — `Schema.TaggedError` (сериализуются по RPC). Внутренние ошибки,
   которые не выходят за процесс, могут быть `Data.TaggedError`.
 - Ошибки БД — дефекты: запросы заканчиваются `Effect.orDie`, в канал ошибок они не попадают.
@@ -66,9 +67,8 @@ drizzle-kit грузит их без резолва TS-пакетов монор
 ## Комментарии
 
 - Пишем только неочевидное «почему», коротко (1–3 строки) и в настоящем времени: ловушку,
-  инвариант, порядок, который нельзя менять, особенность внешней системы (Steam, Proton,
-  Selkies, Docker, Postgres, Bun, Effect), причину отказа от очевидного решения, соображение
-  безопасности.
+  инвариант, порядок, который нельзя менять, особенность внешней системы (Steam, Proton, Selkies,
+  Docker, Postgres, Bun, Effect), причину отказа от очевидного решения, соображение безопасности.
 - Не пишем: пересказ кода, историю («раньше», «после фикса»), номера задач, даты спек, ссылки на
   планы и ревью, закомментированный код, заголовки-разделители.
 - У экспортов `packages/rpc` допустима одна строка описания, если имя не говорит само.
@@ -77,14 +77,16 @@ drizzle-kit грузит их без резолва TS-пакетов монор
 
 ## Тесты
 
-- `test/` пакета повторяет `src/`: `src/installs/InstallRepo.ts` → `test/installs/…`. Несколько
-  сценариев одного файла — `<файл>.<сценарий>.test.ts` (`auth.emailOtp.test.ts`).
+- `test/` пакета повторяет раскладку папок `src/`: тесты `src/installs/` — в `test/installs/`.
+  Несколько сценариев одного файла — `<файл>.<сценарий>.test.ts` (`auth.emailOtp.test.ts`).
 - Тестовая база — слой `DbTest` из `@cg/db/test`: временная база `cg_test_*` копируется из
   мигрированного шаблона и удаляется после теста (`packages/db/test/testDb.ts`,
-  `packages/db/test/template.ts`). Свою базу и миграции в тестах не поднимаем.
+  `packages/db/test/template.ts`). Свою базу и миграции в тестах не поднимаем; исключение —
+  тесты самих миграций в `packages/db` (`DbTestUnmigrated`).
 - Пакеты с базой (`apps/api`, `apps/orchestrator`, `packages/db`) запускают тесты через скрипт:
   `cd apps/api && bun run test -- --timeout=30000` (скрипт передаёт `--env-file=../../.env`).
 - Тесты web — из `apps/web` (`bun run test`): там `bunfig.toml` с happy-dom и `test/setup.ts`.
+  Тестам агента нужен `python3` (скрипт `images/session/cg-egs-meta`).
 
 ## Зависимости и база
 
@@ -106,14 +108,13 @@ drizzle-kit грузит их без резолва TS-пакетов монор
 
 ```sh
 bun run check                                   # типы всех пакетов
-bun run lint                                    # нужен Bun с командой `bun lint`
-bun run fmt:check                               # формат проверяется в CI
+bun run lint                                    # нужен Bun 1.4.6+ (`bun lint`)
+bun run fmt:check                               # проверяется в CI; чинит `bun run fmt`
 cd <пакет> && bun run test -- --timeout=30000   # тесты затронутых пакетов
 bun test deploy/test                            # если менялись скрипты деплоя
 ```
 
 CI (`.gitlab-ci.yml`) гоняет `check`, тесты и формат. Линт — только локально: в образе
-`oven/bun:1.4` команды `bun lint` нет.
+`oven/bun:1.4` (Bun 1.4.5) команды `bun lint` нет.
 
-Коммиты — на русском, `тип(область): что сделано`: `fix(api): …`, `feat(web): …`,
-`refactor(orchestrator): …`, `chore(ci): …`, `docs: …`.
+Коммиты — на русском, `тип(область): что сделано`: `fix(api): …`, `chore(ci): …`, `docs: …`.
