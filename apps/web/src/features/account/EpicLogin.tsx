@@ -1,19 +1,5 @@
-// Привязка аккаунта Epic Games по коду с телефона (device code flow, план «Epic Games
-// Store», Task 13): «Подключите Epic Games» в профиле открывает `EpicLoginDialog`, тот
-// заводит попытку (`epic.linkStart`) и опрашивает её (`epic.linkStatus`) раз в секунду —
-// по образцу `SteamQrLogin.tsx`, но без `attemptId` (у игрока не больше одной попытки
-// одновременно) и без карты «что нажать» (вход на стороне Epic, а не в клиенте Steam).
-// `EpicLoginPanel` — чистая разметка по текущему состоянию попытки, тестируется прямо.
-// `EpicLoginScreen` — логика заведения попытки и опроса с `start`/`status`/`cancel` как
-// простыми функциями (а не атомами), чтобы тест мог подменить их фейком без настоящего
-// сокета — по тому же образцу, что `SteamQrLoginView` в `SteamQrLogin.tsx`. Один эффект
-// на «одну попытку» (ключ — `generation`), без отдельного эффекта на `open`: раньше два
-// эффекта (один — завести попытку по `[open]`, другой — опрос по `[open, generation]`)
-// срабатывали в одном коммите при открытии, и `epic.linkStart` уходил на сервер дважды
-// (найдено в код-ревью, round 1). `EpicLoginDialog` теперь только подключает настоящие
-// атомы `@/features/account/rpc` к `EpicLoginScreen` и управляет модальным окном
-// (монтирование/размонтирование самого экрана при открытии/закрытии — это и
-// заводит/отменяет попытку).
+// Device code flow по образцу `SteamQrLogin.tsx`, но без `attemptId` (у игрока не больше одной
+// попытки) и без карты «что нажать» (вход идёт на стороне Epic).
 import { type EpicLoginView, epicLoginRetryReason } from "@cg/rpc";
 import { useAtomRefresh, useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
@@ -31,29 +17,19 @@ import {
 import { libraryAtom } from "@/features/library/rpc";
 import { errorTag } from "@/shared/rpc";
 
-/** Между опросами попытки привязки («раз в 1 с», как у Steam). */
 const POLL_MS = 1_000;
 
 /** Переживаем отдельные сетевые сбои опроса, но не вечно — см. `SteamQrLogin.tsx`. */
 const MAX_CONSECUTIVE_FAILURES = 10;
 
-/**
- * Предупреждение о неофициальном пути входа (как у Heroic/Legendary — тех же
- * библиотек, которыми логинится агент; Epic может перекрыть его без предупреждения).
- */
+/** Агент входит теми же библиотеками, что Heroic/Legendary, — Epic может перекрыть путь. */
 const UNOFFICIAL_WARNING =
   "Вход идёт неофициальным путём, как в Heroic и Legendary. Epic может его изменить без предупреждения.";
 
 const STEPS_HINT =
   "Откройте ссылку на телефоне → войдите в Epic → подтвердите";
 
-/**
- * Разметка экрана «Подключите Epic Games» по текущему состоянию попытки (`view`):
- * `pending` — код ещё не пришёл (спиннер); `waiting` — QR из `verifyUrl`, крупный
- * `userCode`, шаги и предупреждение; `expired`/`failed`/`cancelled` — причина и кнопка
- * «Получить новый код»; `done` — зовёт `onClose` один раз (диалог решает, что делать
- * дальше — обновить статус/библиотеку и закрыться).
- */
+/** На `done` зовёт `onClose` ровно один раз. */
 export function EpicLoginPanel({
   view,
   onRetry,
@@ -68,7 +44,6 @@ export function EpicLoginPanel({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  // QR рисуем, только когда код готов и ждём подтверждения на телефоне.
   useEffect(() => {
     if (view.status !== "waiting" || view.verifyUrl === null) {
       setSvg(null);
@@ -83,7 +58,6 @@ export function EpicLoginPanel({
     };
   }, [view.status, view.verifyUrl]);
 
-  // «Готово» — зовём `onClose` один раз; диалог сам решает, что обновить перед закрытием.
   useEffect(() => {
     if (view.status === "done" && !doneFired.current) {
       doneFired.current = true;
@@ -97,9 +71,7 @@ export function EpicLoginPanel({
     view.status === "cancelled";
 
   if (failed) {
-    // «Время вышло» — только для настоящего истечения срока (`expired`); для «failed»
-    // и «cancelled» показываем причину, если она есть, иначе нейтральную подпись
-    // (игрок мог просто закрыть попытку сам — это не «время вышло»).
+    // «Время вышло» — только для `expired`: отменённую игроком попытку так не называем.
     const message =
       view.status === "expired"
         ? "Время вышло"
@@ -149,14 +121,9 @@ export type EpicLoginStatusResult =
   | { readonly kind: "error" };
 
 /**
- * Логика заведения попытки и опроса; `start`/`status`/`cancel` — вызовы RPC как простые
- * функции (а не атомы), чтобы тест мог подменить их фейком без настоящего сокета —
- * как `start`/`status` у `SteamQrLoginView`. Заводит попытку при монтировании и по
- * «Получить новый код» (`begin`, ключ — `generation`) — **один** эффект на оба действия,
- * чтобы не повторилась ошибка I1 (второй эффект на `[open]` заводил бы попытку ещё раз
- * в том же коммите). Монтирует/размонтирует эту вьюшку сам `EpicLoginDialog` только пока
- * диалог открыт — так открытие/закрытие диалога и заводит/отменяет попытку без отдельного
- * эффекта на `open`.
+ * RPC — простыми функциями, а не атомами: тест подменяет их без сокета. Заведение попытки при
+ * монтировании и по «Получить новый код» — **один** эффект (ключ `generation`): отдельный эффект
+ * на `open` в том же коммите заводил бы попытку второй раз.
  */
 export function EpicLoginScreen({
   onDone,
@@ -165,11 +132,9 @@ export function EpicLoginScreen({
   cancel,
   pollMs = POLL_MS,
 }: {
-  /** Попытка дошла до «Готово» — диалог сам решает, что обновить перед закрытием. */
   onDone: () => void;
   start: () => Promise<EpicLoginView | null>;
   status: () => Promise<EpicLoginStatusResult>;
-  /** Отменить попытку на сервере (при размонтировании, если она была pending/waiting). */
   cancel: () => void;
   pollMs?: number;
 }) {
@@ -177,8 +142,7 @@ export function EpicLoginScreen({
   const [generation, setGeneration] = useState(0);
   const viewRef = useRef(view);
   viewRef.current = view;
-  // В рефах — чтобы эффект не перезапускался из-за новых инлайн-функций от родителя
-  // (`EpicLoginDialog` создаёт их каждый рендер) и при этом звал свежую версию.
+  // Родитель создаёт функции каждый рендер — ref, чтобы эффект не перезапускался.
   const startRef = useRef(start);
   startRef.current = start;
   const statusRef = useRef(status);
@@ -191,8 +155,7 @@ export function EpicLoginScreen({
     setGeneration((g) => g + 1);
   };
 
-  // Завести попытку и опрашивать её раз в `pollMs`, пока статус не терминальный — строго
-  // по очереди, как у Steam. Один эффект на одну попытку (ключ — `generation`).
+  // Опросы строго по очереди, как у Steam.
   useEffect(() => {
     let stopped = false;
     let failures = 0;
@@ -248,8 +211,7 @@ export function EpicLoginScreen({
     };
   }, [generation, pollMs]);
 
-  // Отмена на сервере при размонтировании (диалог закрылся), если попытка была
-  // pending/waiting — лучшая попытка, результат не ждём.
+  // Отмена при размонтировании — без ожидания результата.
   useEffect(() => {
     return () => {
       const current = viewRef.current;
@@ -273,14 +235,8 @@ export function EpicLoginScreen({
 }
 
 /**
- * Модальное окно «Подключите Epic Games»: подключает настоящие атомы
- * `@/features/account/rpc` к `EpicLoginScreen` и управляет модальным окном.
- * `EpicLoginScreen` монтируется только пока `open` — так открытие диалога заводит
- * попытку, а закрытие (чем бы оно ни было вызвано: «Отмена», Escape или родитель)
- * отменяет её, без отдельного эффекта на `open` в этом компоненте (см. комментарий
- * у `EpicLoginScreen` — там же обнаружилась ошибка I1).
- * «Готово» обновляет статус Epic и библиотеку (`epicStatusAtom`/`libraryAtom`), чтобы
- * профиль и библиотека увидели итог без лишнего клика «Обновить».
+ * `EpicLoginScreen` смонтирован только пока `open`: открытие заводит попытку, любое закрытие
+ * отменяет — без эффекта на `open`. «Готово» обновляет статус Epic и библиотеку.
  */
 export function EpicLoginDialog({
   open,
@@ -345,7 +301,8 @@ export function EpicLoginDialog({
   );
 }
 
-/** Тип компонента `EpicLoginDialog` — для DI-пропа `EpicLogin` в `LoginMethods`. */
+/** Для DI-пропа `EpicLogin` в `LoginMethods`. */
+
 export type EpicLoginDialogComponent = (props: {
   open: boolean;
   onClose: () => void;

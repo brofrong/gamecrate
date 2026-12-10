@@ -1,9 +1,5 @@
-// Секция «Технология»: сцена на canvas без рамки — слева облако (стопки изометрических
-// кубиков), справа устройство с «игрой» и геймпадом, между ними поток частиц по дуге.
-// Частицы обходят курсор, сама дуга не двигается. На экране ноутбука — ролик-«стрим»
-// и HUD поверх него (DOM поверх canvas); телефон горизонтально рядом с ноутбуком, не
-// заходя на него, показывает те же кадры (canvas рисует их из видео ноутбука), геймпад
-// покачивается и «жмёт» кнопки. Снизу — три заметки.
+// Видео и HUD ноутбука — DOM поверх canvas; телефон canvas рисует кадрами того же видео.
+// Частицы обходят курсор, сама дуга не двигается.
 import { useCallback, useRef, useState } from "react";
 import { type BrandPalette, readBrandPalette } from "@/shared/lib/brandColors";
 import {
@@ -74,7 +70,6 @@ const makeParticles = (palette: BrandPalette): Particle[] => {
 const rgb = (c: Rgb, k = 1) =>
   `rgb(${(c[0] * k) | 0},${(c[1] * k) | 0},${(c[2] * k) | 0})`;
 
-/** Изометрический кубик: верх, левая и правая грани, рёбра. */
 const cube = (
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -150,10 +145,8 @@ const tiltedHalf = (pw: number, ph: number) => {
 };
 
 /**
- * Сцена: облако слева, ноутбук (до 440×275, от ширины сцены) и телефон горизонтально
- * с наклоном. На широкой сцене телефон стоит справа от ноутбука на том же «столе», на
- * узкой — под ним справа; с ноутбуком не пересекается. Геймпад — слева от ноутбука, а
- * если там он задел бы подпись облака — перед ноутбуком, под «столом».
+ * На узкой сцене телефон уходит под ноутбук; с ноутбуком не пересекается. Геймпад — слева от
+ * ноутбука, а если там задел бы подпись облака — под «столом».
  */
 export const anchorsFor = ({ width: W, height: H }: CanvasSize): Anchors => {
   const narrow = W < 760;
@@ -249,7 +242,6 @@ export const gamepadPose = (t: number) => ({
   stick: { x: Math.cos(t / 400) * 2, y: Math.sin(t / 310) * 2 },
 });
 
-/** Геймпад: корпус, две рукоятки, крестовина, кнопки, стики — в позе момента `t`. */
 const gamepad = (
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -366,7 +358,6 @@ export const drawTechFlow = (
     ctx.fillRect(px, py, p.sz + near * 1.5, p.sz + near * 1.5);
   }
 
-  // Облако: стопки кубиков.
   const s = narrow ? 16 : 24;
   const base = ay + s * 1.1;
   const stackColors: ReadonlyArray<Rgb> = [
@@ -393,8 +384,6 @@ export const drawTechFlow = (
   ctx.fillStyle = glow;
   ctx.fillRect(ax - 200, ay - 200, 400, 400);
 
-  // Устройство: ноутбук со стримом (видео и HUD — DOM поверх экрана), рядом телефон с
-  // теми же кадрами и геймпад.
   const { bw, bh } = laptop;
   ctx.save();
   ctx.translate(bx - bw / 2, by - bh / 2);

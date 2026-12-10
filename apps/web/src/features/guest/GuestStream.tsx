@@ -1,9 +1,5 @@
-// Гость после входа по ссылке (спека «Ссылка на сессию» §8, §9): стрим зрителя во весь экран
-// (iframe `/stream/<id>/?token=<свой>#shared`, у гостя с местом геймпада — `#player<N>`; без
-// моста настроек `selkiesBridge`: гость настройки не шлёт), плашка сверху, гаснущая через 4 с
-// без движения мыши, и экраны без стрима. Состояние — поток `share.watchGuest` своего сокета
-// (`GuestApi`): компонент монтируется только после успешного входа, когда cookie `cg_guest` уже
-// стоит. Пока стрим идёт — heartbeat раз в 5 с с `inputAgeMs`.
+// Гость настройки стрима не шлёт — без `selkiesBridge`. Монтируется только после успешного входа,
+// когда cookie `cg_guest` уже стоит: поток `share.watchGuest` идёт по своему сокету (`GuestApi`).
 import {
   isTerminalSessionState,
   maxInputAgeMs,
@@ -31,10 +27,9 @@ import { guestHeartbeatAtom, guestWatchAtom } from "./GuestApi";
 /** Период heartbeat гостя (онлайн — моложе 15 с). */
 export const GUEST_HEARTBEAT_MS = 5_000;
 
-/** Через сколько без движения мыши гаснет плашка; столько же держится плашка о смене прав. */
+/** Плашка гаснет без движения мыши; столько же держится сообщение о смене прав. */
 export const GUEST_BAR_MS = 4_000;
 
-/** Состояния, в которых гостю показывается стрим (если он готов). */
 const streamStates: ReadonlySet<SessionState> = new Set([
   "starting",
   "playing",
@@ -48,7 +43,6 @@ const ownerAwayStates: ReadonlySet<SessionState> = new Set([
   "disconnected",
 ]);
 
-/** Экран гостя без стрима: текст по центру, ссылка на лендинг витрины внизу. */
 export function GuestNotice({
   text,
   spinner = false,
@@ -78,7 +72,7 @@ export function GuestNotice({
 
 const STARTING = "Игра ещё запускается…";
 
-/** Какой экран без стрима показать по представлению гостя; `null` — стрим. */
+/** `null` — стрим. */
 const noticeFor = (view: ShareGuestView): string | null => {
   if (
     isTerminalSessionState(view.sessionState) ||
@@ -96,10 +90,6 @@ const noticeFor = (view: ShareGuestView): string | null => {
   return null;
 };
 
-/**
- * Heartbeat раз в `GUEST_HEARTBEAT_MS`, пока `enabled`, и сразу при включении. Выключили
- * (выгнан, ссылка отозвана, сессия кончилась) или ушли со страницы («Выйти») — не шлётся.
- */
 function useGuestHeartbeat(enabled: boolean, inputAgeMs: () => number) {
   const send = useAtomSet(guestHeartbeatAtom, { mode: "promiseExit" });
   const beat = useCallback(() => {
@@ -115,18 +105,11 @@ function useGuestHeartbeat(enabled: boolean, inputAgeMs: () => number) {
   }, [enabled, beat]);
 }
 
-/**
- * Мышь захвачена (pointer lock в игре — гость с клавиатурой и мышью): `pointermove` идёт
- * непрерывно от любого движения, плашку он не показывает. Смотрим и документ iframe, и страницу.
- */
+/** С захваченной мышью `pointermove` идёт непрерывно — плашку он не показывает. */
 const pointerLocked = (doc: Document) =>
   doc.pointerLockElement != null || document.pointerLockElement != null;
 
-/**
- * Видна ли плашка: после монтирования и каждого движения мыши (в странице и в документе iframe,
- * кроме захваченной мыши — `pointerLocked`) — `GUEST_BAR_MS`, потом гаснет. Возвращает видимость, «показать сейчас» и подписку на документ
- * загруженного iframe (мышь над игрой до страницы не доходит).
- */
+/** Слушаем и документ iframe: движение мыши над игрой до страницы не доходит. */
 function useBarVisible() {
   const [visible, setVisible] = useState(true);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -174,7 +157,6 @@ function useBarVisible() {
   return { visible, show, attachFrame };
 }
 
-/** Текст и значок плашки гостя по его правам. */
 function RightsLabel({
   view,
   grantedSlot,
@@ -184,9 +166,7 @@ function RightsLabel({
 }) {
   const slot = grantedSlot ?? view.slot;
   if (slot !== null) {
-    // У гостя с местом геймпада могут быть ЕЩЁ клавиатура (общая, задача «общая
-    // клавиатура») и/или мышь (контракт: `mouse` ⇒ `keyboard`) — спека §6 требует
-    // показывать гостю ВСЕ его права, а не только геймпад (находка F5).
+    // Гостю показываем все его права, не только геймпад; `mouse` ⇒ `keyboard`.
     const extra = view.mouse
       ? " · у вас ещё клавиатура и мышь"
       : view.keyboard
@@ -205,8 +185,7 @@ function RightsLabel({
       </>
     );
   }
-  // Мышь на стороне Selkies всегда несёт клавиатуру (см. контракт задачи 5), поэтому держателю
-  // мыши — «клавиатура и мышь», даже если его `keyboard` в данных сам по себе ложен.
+  // В Selkies мышь всегда несёт клавиатуру — даже если `keyboard` в данных ложен.
   if (view.mouse)
     return (
       <>
@@ -234,7 +213,6 @@ function RightsLabel({
   );
 }
 
-/** Стрим гостя во весь экран с плашкой сверху. */
 function GuestPlayer({
   view,
   token,
@@ -253,10 +231,7 @@ function GuestPlayer({
   const { show } = bar;
   const fullscreen = useIsFullscreen();
 
-  // Смена прав — плашка снова на `GUEST_BAR_MS`; выдали место — «Вам дали геймпад» на то же время.
-  // Три поля раздельно (не `keyboard || mouse`): текст плашки и подсказка различают «только
-  // клавиатура» от «клавиатура и мышь» — забрали мышь, оставив клавиатуру (или наоборот), и это
-  // тоже смена, а при `keyboard || mouse` она была бы не замечена.
+  // Три поля раздельно, не `keyboard || mouse`: забрали мышь, оставив клавиатуру, — тоже смена прав.
   const [grantedSlot, setGrantedSlot] = useState<number | null>(null);
   const prevRights = useRef({
     slot: view.slot,
@@ -283,7 +258,6 @@ function GuestPlayer({
     const timer = setTimeout(() => setGrantedSlot(null), GUEST_BAR_MS);
     return () => clearTimeout(timer);
   }, [view.slot, view.keyboard, view.mouse, show]);
-  // Только клавиатура (без мыши и без места геймпада) — под плашкой подсказка про общий доступ.
   const keyboardOnly =
     grantedSlot === null && view.slot === null && view.keyboard && !view.mouse;
 
@@ -314,7 +288,7 @@ function GuestPlayer({
         onLoad={onFrameLoad}
       />
       {(bar.visible || grantedSlot !== null) && (
-        // Сквозной контейнер: клики берёт только сама плашка, а не полоса над игрой.
+        // Клики берёт только сама плашка, а не полоса над игрой.
         <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-3">
           <div className="pointer-events-auto grid max-w-full gap-1 rounded-lg border border-white/15 bg-black/75 px-3 py-1.5 text-sm text-brand-text shadow-lg">
             <div className="flex items-center gap-2">
@@ -358,17 +332,12 @@ function GuestPlayer({
   );
 }
 
-/**
- * Гость после входа: поток `share.watchGuest` → стрим или экран без стрима. `onExit` — «Выйти»
- * (cookie остаётся, просто уход со страницы: размонтирование останавливает heartbeat).
- */
+/** `onExit` — уход со страницы без сброса cookie: heartbeat останавливает размонтирование. */
 export function GuestStream({ onExit }: { onExit: () => void }) {
   const watch = useAtomValue(guestWatchAtom);
   const view = AsyncResult.isSuccess(watch) ? watch.value : null;
   const notice = view === null ? null : noticeFor(view);
   const input = useInputActivity();
-  // Гость ещё в сессии (стрим или «запускается»): выгнанный, после отзыва ссылки и конца сессии
-  // heartbeat не шлёт.
   useGuestHeartbeat(
     view !== null && (notice === null || notice === STARTING),
     input.ageMs,
