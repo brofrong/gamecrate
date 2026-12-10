@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+# Остатки удалённого спайка в рабочих копиях: пароль и распакованный драйвер NVIDIA
 spike/.env
 spike/nv/
 node_modules
