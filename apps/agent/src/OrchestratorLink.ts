@@ -33,6 +33,7 @@ import { LogSink } from "./logs/LogSink";
 import { ProfileCommitter } from "./profile/ProfileCommitter";
 import { SessionSupervisor } from "./SessionSupervisor";
 import { sharedStatus } from "./SharedLibrary";
+import { SharedLibraryOps } from "./SharedLibraryOps";
 import { TunnelClient } from "./TunnelClient";
 import { WorkerMonitor } from "./WorkerMonitor";
 
@@ -43,7 +44,8 @@ export const HEALTHY_CONNECTION = Duration.seconds(60);
 
 /**
  * Итог не заменяет снимок `running`/`installs` при переподключении, а итога
- * удаления игры нет ни в каком снимке.
+ * удаления игры или версии нет ни в каком снимке. Ответ сверки не итог: после
+ * переподключения оркестратор шлёт новую.
  */
 export const isTerminal = (report: AgentReport) =>
   report._tag === "Stopped" ||
@@ -51,7 +53,9 @@ export const isTerminal = (report: AgentReport) =>
   report._tag === "InstallFinished" ||
   report._tag === "InstallFailed" ||
   report._tag === "GameDeleted" ||
-  report._tag === "GameDeleteFailed";
+  report._tag === "GameDeleteFailed" ||
+  report._tag === "SharedVersionDeleted" ||
+  report._tag === "SharedVersionDeleteFailed";
 
 export const nextDelay = (delay: Duration.Duration) =>
   Duration.min(Duration.times(delay, 2), RECONNECT_MAX);
@@ -79,6 +83,7 @@ export const run = Effect.gen(function* () {
   const config = yield* AgentConfig;
   const supervisor = yield* SessionSupervisor;
   const installer = yield* Installer;
+  const shared = yield* SharedLibraryOps;
   const committer = yield* ProfileCommitter;
   const monitor = yield* WorkerMonitor;
   const tunnels = yield* TunnelClient;
@@ -104,7 +109,12 @@ export const run = Effect.gen(function* () {
 
   /** Перекачка идёт всё время жизни агента, и со связью, и без. */
   const outbox = yield* Queue.unbounded<AgentReport>();
-  for (const source of [supervisor.reports, installer.reports, monitor.reports])
+  for (const source of [
+    supervisor.reports,
+    installer.reports,
+    shared.reports,
+    monitor.reports,
+  ])
     yield* Queue.take(source).pipe(
       Effect.flatMap((report) => Queue.offer(outbox, report)),
       Effect.forever,
@@ -112,6 +122,8 @@ export const run = Effect.gen(function* () {
     );
 
   const connection = Effect.gen(function* () {
+    /** Сверка живёт, пока живо соединение: её ответ после обрыва уже устарел. */
+    const connectionScope = yield* Effect.scope;
     const context = yield* Layer.build(protocol);
     const client = yield* RpcClient.make(AgentRpcs).pipe(
       Effect.provideContext(context),
@@ -270,12 +282,12 @@ export const run = Effect.gen(function* () {
         case "PublishInstall":
           return installer.publish(command.jobId);
         case "DeleteSharedVersion":
+          return shared.deleteVersion(command.versionId, command.path);
         case "SweepSharedLibrary":
-          // Агент без общей библиотеки не шлёт `sharedLibrary: "ready"`, и оркестратор
-          // такие команды ему не отправляет.
-          return Effect.logWarning("Shared library command ignored", {
-            command: command._tag,
-          });
+          // В фоне: сверка большого хранилища не держит следующие команды.
+          return Effect.forkIn(shared.sweep(command), connectionScope).pipe(
+            Effect.asVoid,
+          );
         default:
           return supervisor.handle(command);
       }
@@ -368,6 +380,7 @@ export const layer: Layer.Layer<
   | AgentConfig
   | SessionSupervisor
   | Installer
+  | SharedLibraryOps
   | ProfileCommitter
   | WorkerMonitor
   | TunnelClient

@@ -82,6 +82,10 @@ export interface ShareCommandShape {
     argv: ReadonlyArray<string>,
   ) => Effect.Effect<void, ShareError>;
   readonly exists: (path: string) => Effect.Effect<boolean, ShareError>;
+  /** Имена в каталоге; нет каталога — пусто. */
+  readonly list: (
+    path: string,
+  ) => Effect.Effect<ReadonlyArray<string>, ShareError>;
   /** `treeBytes` по хранилищу — асинхронно. */
   readonly treeBytes: (path: string) => Effect.Effect<number, ShareError>;
 }
@@ -137,6 +141,23 @@ const existsShared = (path: string) =>
     }),
   );
 
+const listShared = (path: string) =>
+  Effect.tryPromise({
+    try: () => readdir(path),
+    catch: (error) => error,
+  }).pipe(
+    Effect.catch((error) =>
+      (error as { code?: unknown }).code === "ENOENT"
+        ? Effect.succeed([])
+        : Effect.fail(shareError(error)),
+    ),
+    Effect.timeoutOrElse({
+      duration: SHARED_PROBE_TIMEOUT,
+      orElse: () =>
+        Effect.fail(new ShareError({ message: `readdir timed out: ${path}` })),
+    }),
+  );
+
 const treeBytesShared = (path: string) =>
   Effect.tryPromise({
     try: async () => {
@@ -163,6 +184,7 @@ export const ShareCommand = Context.Reference<ShareCommandShape>(
     defaultValue: () => ({
       run: spawnShare,
       exists: existsShared,
+      list: listShared,
       treeBytes: treeBytesShared,
     }),
   },

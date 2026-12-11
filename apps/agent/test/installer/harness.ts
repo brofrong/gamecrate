@@ -84,6 +84,8 @@ export const syncShare: ShareCommandShape = {
       catch: (error) => new ShareError({ message: String(error) }),
     }),
   exists: (path) => Effect.sync(() => existsSync(path)),
+  list: (path) =>
+    Effect.sync(() => (existsSync(path) ? readdirSync(path) : [])),
   treeBytes: (path) => Effect.sync(() => treeBytes(path)),
 };
 

@@ -3,6 +3,7 @@ import type {
   AgentReport,
   OwnGamePackage,
   SessionStage,
+  SharedMount,
   StreamAccessEntry,
 } from "@cg/rpc";
 import { Data, type Deferred, type Scope, type Semaphore } from "effect";
@@ -44,6 +45,8 @@ export interface Session {
   readonly ownGame: OwnGamePackage | undefined;
   /** Нет — не EGS-игра. Код обмена (секрет) сюда не попадает, он есть только в `launch`. */
   readonly egs: { readonly appName: string } | undefined;
+  /** Нет — игра из локальной библиотеки. */
+  readonly shared: SharedMount | undefined;
   readonly slot: number;
   readonly name: string;
   readonly overlays: Overlays;

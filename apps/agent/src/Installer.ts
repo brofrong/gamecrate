@@ -177,10 +177,7 @@ const make = Effect.gen(function* () {
             const grantIsPending =
               state.current.publishGrant !== undefined &&
               !(yield* Deferred.isDone(state.current.publishGrant));
-            if (
-              state.current.publishGrant === undefined ||
-              grantIsPending
-            ) {
+            if (state.current.publishGrant === undefined || grantIsPending) {
               yield* Deferred.succeed(state.current.cancelRequested, undefined);
               return;
             }

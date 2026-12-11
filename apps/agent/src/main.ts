@@ -13,6 +13,7 @@ import { prefixTemplatesLayer } from "./PrefixTemplate";
 import { ProfileCommitter } from "./profile/ProfileCommitter";
 import { ProfileStore } from "./profile/ProfileStore";
 import { SessionSupervisor } from "./SessionSupervisor";
+import { SharedLibraryOps } from "./SharedLibraryOps";
 import { TunnelClient } from "./TunnelClient";
 import { WorkerMonitor } from "./WorkerMonitor";
 
@@ -33,6 +34,7 @@ const Agent = OrchestratorLink.layer.pipe(
   Layer.provide(SessionSupervisor.layer),
   // Без роли gamestore Installer только отказывает.
   Layer.provide(Installer.layer),
+  Layer.provide(SharedLibraryOps.layer),
   Layer.provide(prefixTemplatesLayer),
   // Один ProfileCommitter на супервизор, установщик и соединение с оркестратором.
   Layer.provideMerge(ProfileCommitter.layer),
