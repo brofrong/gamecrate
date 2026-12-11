@@ -572,6 +572,7 @@ rm -rf "$stage" "$steamcmd_dir"
 mkdir -p "$stage" "$steamcmd_dir"
 export DEBIAN_FRONTEND=noninteractive
 if ! dpkg --add-architecture i386 ||
+  ! timeout 600 apt-get install -y -qq nfs-common >/dev/null 2>&1 ||
   ! timeout 600 apt-get update -qq ||
   ! timeout 600 apt-get install -y -qq lib32gcc-s1 >/dev/null; then
   echo "ПРЕДУПРЕЖДЕНИЕ: lib32gcc-s1 не встал — образ без рантаймов Steam" >&2

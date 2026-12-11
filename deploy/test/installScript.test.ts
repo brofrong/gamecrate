@@ -81,6 +81,7 @@ beforeEach(() => {
     url: "",
   };
   mkdirSync(sandbox.bin);
+  mkdirSync(join(sandbox.root, "var/log"), { recursive: true });
   mkdirSync(join(sandbox.root, "usr/lib/x86_64-linux-gnu/nvidia/current"), {
     recursive: true,
   });
@@ -158,12 +159,17 @@ esac
 exit 0`,
   );
   stub("stat", "echo 995");
+  stub("timeout", `shift; "$@"`);
   stub("chown", `echo "chown $*" >> "${log}"`);
   // Монтирование общей библиотеки: mount падает, если в песочнице есть файл mount-fails;
   // точка уже смонтирована, если есть файл mounted.
   stub("mount", `echo "mount $*" >> "${log}"\n[ ! -e "${dir}/mount-fails" ]`);
   stub("mountpoint", `[ -e "${dir}/mounted" ]`);
-  stub("apt-get", `echo "apt-get $*" >> "${log}"`);
+  stub(
+    "apt-get",
+    `echo "apt-get $*" >> "${log}"
+[ -z "$CG_APT_FAIL" ] || exit 1`,
+  );
   stub("id", `[ "$1" = -u ] && echo 0`);
   // curl: то подмножество, которым пользуется установка (-X, -H, -o, -w, --data-binary @-,
   // -f), через fetch к фейковому главному; в CI-образе (oven/bun) настоящего curl нет.
@@ -496,7 +502,9 @@ describe("install.sh", () => {
     expect(existsSync(join(sandbox.root, "srv/cg/shared-library"))).toBe(true);
     // mount.nfs в песочнице нет — nfs-common ставится; монтирование — до старта агента.
     const lines = r.log.split("\n");
-    const apt = lines.findIndex((l) => l.includes("install -y -qq nfs-common"));
+    const apt = lines.findIndex(
+      (l) => l.includes("apt-get install") && l.includes("nfs-common"),
+    );
     const mount = lines.findIndex((l) => l === "mount /srv/cg/shared-library");
     const up = lines.findIndex((l) => /^docker compose .* up -d$/.test(l));
     expect(apt).toBeGreaterThanOrEqual(0);
@@ -532,6 +540,21 @@ describe("install.sh", () => {
     expect(env.filter((l) => l.startsWith("SHARED_LIBRARY_DIR="))).toEqual([
       "SHARED_LIBRARY_DIR=/srv/cg/shared-library",
     ]);
+  });
+
+  it("apt timeout or failure during nfs-common install warns and continues", async () => {
+    seedFstab(FSTAB_BASE);
+    // apt stub returns non-zero or times out; install should still complete.
+    const r = await install(
+      ["--public-ip", "203.0.113.7", "--shared-library", EXPORT, CODE],
+      { CG_APT_FAIL: "1" },
+    );
+    expect(r.exitCode).toBe(0);
+    expect(r.stderr).toContain("ПРЕДУПРЕЖДЕНИЕ");
+    expect(r.stderr).toContain("nfs-common");
+    const env = readFileSync(envFile(), "utf8").split("\n");
+    expect(env).toContain("SHARED_LIBRARY_DIR=/srv/cg/shared-library");
+    expect(r.log).toMatch(/docker compose .* up -d/);
   });
 
   it("a failed shared library mount warns and the install goes on", async () => {

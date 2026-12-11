@@ -67,6 +67,7 @@
 Удаление строки версии обнуляет `sessions.sharedVersionId` (`on delete set null`).
 
 Режим общей библиотеки у облачного сервера — `cloud_servers.sharedLibrary`: снимок настройки на
-момент создания, пишет orch `cloud/cloudRows.ts` `createServer` и дальше не меняет. Сама
+момент создания, пишет orch `cloud/cloudRows.ts` `createServer` (и также api `admin/cloud.ts`
+`addCloudServer` при вставке вручную, с дефолтным значением `false`) и дальше не меняет. Сама
 настройка (`sharedLibrary` в `settings` под ключом `cloud`) — api `admin/cloud.ts`
 `updateCloudSettings`.
