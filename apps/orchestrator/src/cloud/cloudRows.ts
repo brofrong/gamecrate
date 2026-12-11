@@ -276,7 +276,8 @@ export const teardown = (ctx: TickContext, row: CloudRow) =>
  * (`enrollCloudWorker`, TTL = ожидание ACTIVE + ожидание агента) и строка
  * `creating` — одной транзакцией; затем плавающий IP и сервер с user_data
  * (`install.sh` с этим кодом и IP) и метаданными `cg-managed`/`cg-server`,
- * id записываются в строку по мере появления. Ошибка Selectel — строка
+ * id записываются в строку по мере появления. Режим общей библиотеки берётся из настроек в этот
+ * момент и дальше у строки не меняется. Ошибка Selectel — строка
  * `failed`, счёт ошибок подряд и пауза (`createBackoffMs`), `false` (в этом
  * тике больше не создаём); `auth`/`notConfigured` — наружу. Ошибки БД — в
  * лог, `false`. Нужны `status.infra` и образ/класс/регион в настройках —
@@ -296,6 +297,7 @@ export const createServer = (
     const workerId = name;
     const codeTtlMs =
       (settings.enrollTimeoutMinutes + settings.activeTimeoutMinutes) * 60_000;
+    const shared = settings.sharedLibrary.enabled;
 
     // createdAt — момент заказа сервера (от него считается таймаут ACTIVE),
     // а не момент, когда админ поставил строку `requested`.
@@ -312,6 +314,7 @@ export const createServer = (
             workerId,
             imageId: settings.imageId,
             flavorId: settings.flavorId,
+            sharedLibrary: shared,
             createdAt: now,
           };
           if (existing === undefined)
@@ -354,6 +357,7 @@ export const createServer = (
           publicUrl: ctx.publicUrl,
           code,
           publicIp: fip.address,
+          sharedLibrary: shared ? settings.sharedLibrary.nfsExport : undefined,
         }),
         metadata: { "cg-managed": ctx.tag, "cg-server": id },
       });
