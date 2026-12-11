@@ -10,6 +10,21 @@ export const cloudStatusKey = "cloudStatus";
 const IntBetween = (minimum: number, maximum: number) =>
   Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
+/** Экспорт NFS файлового хранилища Selectel: `10.77.0.5:/shares/share-…`. */
+export const NFS_EXPORT_RE = /^\d{1,3}(\.\d{1,3}){3}:\/[\w./-]+$/;
+
+/**
+ * Общая библиотека игр облачных серверов. Режим запоминается у сервера при создании:
+ * галочка на живые серверы не влияет. `sizeGb` — объём хранилища, по нему считается место,
+ * пока ни один сервер не прислал замер.
+ */
+export const SharedLibrarySettings = Schema.Struct({
+  enabled: Schema.Boolean,
+  nfsExport: Schema.String,
+  sizeGb: IntBetween(100, 100000),
+});
+export type SharedLibrarySettings = typeof SharedLibrarySettings.Type;
+
 /**
  * - `enabled: false` — новые не создаются, существующие удаляются как при минимуме 0.
  * - Предел 11 — квота плавающих IP минус один служебный; `spareSlots` — запас мест сверх
@@ -37,6 +52,7 @@ export const CloudSettings = Schema.Struct({
   pricePerHourRub: IntBetween(1, 10000),
   classId: Schema.NullOr(Schema.String),
   regionId: Schema.NullOr(Schema.String),
+  sharedLibrary: SharedLibrarySettings,
 }).check(
   Schema.makeFilter((o) => {
     const issues: Array<Schema.FilterIssue> = [];
@@ -50,6 +66,15 @@ export const CloudSettings = Schema.Struct({
       issues.push({
         path: ["deleteWindowStartMinute"],
         issue: "начало окна удаления должно быть не позже конца",
+      });
+    }
+    if (
+      o.sharedLibrary.enabled &&
+      !NFS_EXPORT_RE.test(o.sharedLibrary.nfsExport)
+    ) {
+      issues.push({
+        path: ["sharedLibrary", "nfsExport"],
+        issue: "укажите адрес хранилища вида 10.77.0.5:/shares/share-…",
       });
     }
     return issues;
@@ -73,12 +98,25 @@ export const defaultCloudSettings: CloudSettings = {
   pricePerHourRub: 97,
   classId: null,
   regionId: null,
+  sharedLibrary: { enabled: false, nfsExport: "", sizeGb: 1000 },
 };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Запись прежней версии сохраняет поля админа, а не откатывается целиком к умолчаниям. */
 export const withCloudSettingsDefaults = (value: unknown): unknown =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? { ...defaultCloudSettings, ...value }
+  isRecord(value)
+    ? {
+        ...defaultCloudSettings,
+        ...value,
+        sharedLibrary: isRecord(value.sharedLibrary)
+          ? {
+              ...defaultCloudSettings.sharedLibrary,
+              ...value.sharedLibrary,
+            }
+          : (value.sharedLibrary ?? defaultCloudSettings.sharedLibrary),
+      }
     : value;
 
 /** Ищется по имени с меткой установки, недостающее создаётся; id кэшируются в статусе. */

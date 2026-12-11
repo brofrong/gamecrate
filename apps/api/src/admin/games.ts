@@ -257,6 +257,7 @@ export const listGames = (): Effect.Effect<AdminGames, never, Db> =>
               ),
               names: serviceApps.map((app) => app.name),
             },
+      shared: null,
     };
   }).pipe(Effect.orDie);
 

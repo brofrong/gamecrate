@@ -169,6 +169,8 @@ describe("loading screen", () => {
       "Ставим компоненты Steam",
       "Скачиваем игру",
       "Переносим игру в библиотеку",
+      "Готовим место для игры",
+      "Сохраняем игру в библиотеку",
     ]);
     expect(stepsOf(queued, "install").every((s) => s.status === "next")).toBe(
       true,
@@ -193,6 +195,8 @@ describe("loading screen", () => {
       { label: "Ставим компоненты Steam", status: "done" },
       { label: "Скачиваем игру · 42 %", status: "now" },
       { label: "Переносим игру в библиотеку", status: "next" },
+      { label: "Готовим место для игры", status: "next" },
+      { label: "Сохраняем игру в библиотеку", status: "next" },
     ]);
     renderPlayer(installing);
     expect(screen.getByText("Скачиваем игру · 42 %")).toBeTruthy();
@@ -328,6 +332,8 @@ describe("loading screen", () => {
       "components",
       "downloading",
       "moving",
+      "space",
+      "publishing",
     ];
     for (const [i, installStage] of installStages.entries()) {
       const late = loadingProgress(
@@ -374,6 +380,8 @@ describe("loading screen", () => {
       { label: "Ставим компоненты Steam · 30 %", status: "now" },
       { label: "Скачиваем игру", status: "next" },
       { label: "Переносим игру в библиотеку", status: "next" },
+      { label: "Готовим место для игры", status: "next" },
+      { label: "Сохраняем игру в библиотеку", status: "next" },
     ]);
   });
 
@@ -389,6 +397,8 @@ describe("loading screen", () => {
       { label: "Ставим компоненты Steam", status: "next" },
       { label: "Скачиваем игру", status: "next" },
       { label: "Переносим игру в библиотеку", status: "next" },
+      { label: "Готовим место для игры", status: "next" },
+      { label: "Сохраняем игру в библиотеку", status: "next" },
     ]);
     // Внутри этапа — по времени: через 30 с заметно дальше начала.
     expect(loadingProgress(library, 30_000)).toBeGreaterThan(

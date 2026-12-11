@@ -219,6 +219,11 @@ export const saveCloudSettings = (
       pricePerHourRub: value.pricePerHourRub,
       classId: value.classId,
       regionId: value.regionId,
+      sharedLibrary: {
+        enabled: value.sharedLibrary.enabled,
+        nfsExport: value.sharedLibrary.nfsExport,
+        sizeGb: value.sharedLibrary.sizeGb,
+      },
     };
     yield* db
       .insert(settings)

@@ -67,6 +67,27 @@ export const AdminOwnGame = Schema.Struct({
 export type AdminOwnGame = typeof AdminOwnGame.Type;
 
 /**
+ * Версия игры в общей библиотеке облачных серверов; `stale` — у игры есть версия новее,
+ * `activeSessions` — сессии на этой версии на любом сервере.
+ */
+export const AdminSharedVersion = Schema.Struct({
+  id: Schema.String,
+  appId: Schema.Int,
+  name: Schema.String,
+  buildId: Schema.String,
+  sizeBytes: Schema.Number,
+  publishedAt: Schema.String,
+  lastLaunchAt: Schema.NullOr(Schema.String),
+  launches: Schema.Int,
+  activeSessions: Schema.Int,
+  stale: Schema.Boolean,
+  deleting: Schema.Boolean,
+  deleteError: Schema.NullOr(Schema.String),
+});
+export type AdminSharedVersion = typeof AdminSharedVersion.Type;
+
+/**
+ * `shared: null` — галочка общей библиотеки выключена и версий в ней нет.
  * `service` — служебные пакеты (Proton, Steam Linux Runtime) первого `gamestore`, их не
  * удаляют; `null` — нет такого воркера или снимка его библиотеки. `egs` удаляются тем же
  * `admin.games.delete`.
@@ -80,6 +101,13 @@ export const AdminGames = Schema.Struct({
       count: Schema.Int,
       sizeBytes: Schema.Number,
       names: Schema.Array(Schema.String),
+    }),
+  ),
+  shared: Schema.NullOr(
+    Schema.Struct({
+      usedBytes: Schema.Number,
+      totalBytes: Schema.Number,
+      versions: Schema.Array(AdminSharedVersion),
     }),
   ),
 });
@@ -140,6 +168,11 @@ export const gamesRpcs = {
   // Только помечает: удаляет оркестратор. `inUse` — занята сессией или установкой.
   delete: Rpc.make("admin.games.delete", {
     payload: Schema.Struct({ workerId: Schema.String, appId: Schema.Int }),
+    success: Schema.Literals(["started", "inUse", "notFound"]),
+  }),
+  // Только помечает, как `delete`; `inUse` — версия в сессии на любом сервере.
+  deleteShared: Rpc.make("admin.games.deleteShared", {
+    payload: Schema.Struct({ versionId: Schema.String }),
     success: Schema.Literals(["started", "inUse", "notFound"]),
   }),
   requirements: Rpc.make("admin.games.requirements", {

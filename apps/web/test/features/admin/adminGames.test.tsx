@@ -269,9 +269,10 @@ const routeTree = rootRoute.addChildren([adminRoute]);
 
 /** `own`/`egs` по умолчанию пусты — большинству тестов этой вкладки они не нужны. */
 function renderGames(
-  games: Omit<AdminGames, "own" | "egs"> & {
+  games: Omit<AdminGames, "own" | "egs" | "shared"> & {
     own?: AdminGames["own"];
     egs?: AdminGames["egs"];
+    shared?: AdminGames["shared"];
   },
 ) {
   const router = createRouter({
@@ -280,7 +281,10 @@ function renderGames(
   });
   const initialValues: Array<InitialValue> = [
     [meAtom, AsyncResult.success(admin)],
-    [adminGamesAtom, AsyncResult.success({ own: [], egs: [], ...games })],
+    [
+      adminGamesAtom,
+      AsyncResult.success({ own: [], egs: [], shared: null, ...games }),
+    ],
   ];
   return render(
     <RegistryProvider initialValues={initialValues}>

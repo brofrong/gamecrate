@@ -449,6 +449,7 @@ const make = (options: SessionRunnerOptions) =>
               case "InstallFinished":
               case "InstallFailed":
               case "InstallStage":
+              case "InstallNeedsSpace":
                 // Задачу и ждущие её сессии ведёт InstallDispatcher (своя подписка).
                 return Effect.void;
               case "SessionStage":
@@ -479,6 +480,9 @@ const make = (options: SessionRunnerOptions) =>
                 return Effect.void;
               case "GameDeleted":
               case "GameDeleteFailed":
+              case "SharedVersionDeleted":
+              case "SharedVersionDeleteFailed":
+              case "SharedLibrarySwept":
                 // Удаление игры к сессиям не относится (обработка — не здесь).
                 return Effect.void;
               case "StreamAccessApplied":

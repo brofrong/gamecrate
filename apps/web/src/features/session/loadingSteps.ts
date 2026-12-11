@@ -58,7 +58,14 @@ export const STAGE_MS: {
     prepare: 30_000,
     loading: 15_000,
   },
-  install: { preparing: 5_000, login: 45_000, library: 45_000, moving: 15_000 },
+  install: {
+    preparing: 5_000,
+    login: 45_000,
+    library: 45_000,
+    moving: 15_000,
+    space: 15_000,
+    publishing: 15_000,
+  },
 };
 
 /** Потолок доли внутри этапа: полоска не доходит до следующего этапа, пока он не начался. */
@@ -101,6 +108,8 @@ export const installSteps: ReadonlyArray<readonly [InstallStage, string]> = [
   ["components", "Ставим компоненты Steam"],
   ["downloading", "Скачиваем игру"],
   ["moving", "Переносим игру в библиотеку"],
+  ["space", "Готовим место для игры"],
+  ["publishing", "Сохраняем игру в библиотеку"],
 ];
 
 /**

@@ -90,6 +90,7 @@ const settings: CloudSettings = {
   pricePerHourRub: 97,
   classId: null,
   regionId: null,
+  sharedLibrary: { enabled: false, nfsExport: "", sizeGb: 1000 },
 };
 
 const classes: ReadonlyArray<AdminWorkerClass> = [
@@ -111,6 +112,7 @@ const server = (
   error: null,
   busy: false,
   deleteRequested: false,
+  sharedLibrary: false,
   ...patch,
 });
 

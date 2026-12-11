@@ -147,6 +147,7 @@ const validate = (
       volumeType: initial.volumeType,
       classId: values.classId,
       regionId: values.regionId,
+      sharedLibrary: initial.sharedLibrary,
     },
   };
 };

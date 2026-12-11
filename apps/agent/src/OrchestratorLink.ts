@@ -263,6 +263,14 @@ export const run = Effect.gen(function* () {
           );
         case "FlushLogs":
           return flushLogs(command.flushId);
+        case "PublishInstall":
+        case "DeleteSharedVersion":
+        case "SweepSharedLibrary":
+          // Агент без общей библиотеки не шлёт `sharedLibrary: "ready"`, и оркестратор
+          // такие команды ему не отправляет.
+          return Effect.logWarning("Shared library command ignored", {
+            command: command._tag,
+          });
         default:
           return supervisor.handle(command);
       }
@@ -281,7 +289,11 @@ export const run = Effect.gen(function* () {
                   ? command.jobId
                   : "flushId" in command
                     ? command.flushId
-                    : command.appId,
+                    : "versionId" in command
+                      ? command.versionId
+                      : "appId" in command
+                        ? command.appId
+                        : undefined,
           },
         ).pipe(Effect.andThen(route(command))),
       ),

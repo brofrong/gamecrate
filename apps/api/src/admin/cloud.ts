@@ -159,6 +159,7 @@ export const adminCloudGet = (
             error: row.error,
             busy,
             deleteRequested: row.deleteRequestedAt !== null,
+            sharedLibrary: false,
           };
         }),
     );

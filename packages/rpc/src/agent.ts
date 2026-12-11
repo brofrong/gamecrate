@@ -141,7 +141,7 @@ export const WorkerStats = Schema.Struct({
   filesystems: Schema.Array(
     Schema.Struct({
       purposes: Schema.Array(
-        Schema.Literals(["scratch", "steamClient", "library"]),
+        Schema.Literals(["scratch", "steamClient", "library", "sharedLibrary"]),
       ),
       totalBytes: NonNegativeNumber,
       usedBytes: NonNegativeNumber,
@@ -164,6 +164,10 @@ export type WorkerStats = typeof WorkerStats.Type;
  *
  * `capabilities`: `"logs"` — шлёт `agent.logs`, `"stream-access"` — принимает
  * `SetStreamAccess`; `FlushLogs`/`SetStreamAccess` уходят только агенту со способностью.
+ *
+ * `sharedLibrary` — сервер общего режима: `ready` — хранилище смонтировано и маркер на месте,
+ * `unavailable` — нет. Нет поля — сервер без общей библиотеки (или старый агент); команды
+ * общей библиотеки уходят только агенту с `ready`.
  */
 export const AgentConnect = Schema.Struct({
   token: Schema.RedactedFromValue(Schema.String),
@@ -179,6 +183,7 @@ export const AgentConnect = Schema.Struct({
   hardware: Schema.optional(WorkerHardware),
   versions: Schema.optional(WorkerVersions),
   capabilities: Schema.optional(Schema.Array(Schema.String)),
+  sharedLibrary: Schema.optional(Schema.Literals(["ready", "unavailable"])),
 });
 export type AgentConnect = typeof AgentConnect.Type;
 
@@ -230,6 +235,37 @@ export const EgsInstall = Schema.Struct({
 export type EgsInstall = typeof EgsInstall.Type;
 
 /**
+ * Шаблон префикса в общей библиотеке; `protonBuild` — сборка Proton, на которой он собран:
+ * при другой сборке на сервере шаблон не годится и префикс создаёт Steam.
+ */
+export const SharedPrefix = Schema.Struct({
+  path: Schema.String,
+  protonBuild: Schema.String,
+});
+export type SharedPrefix = typeof SharedPrefix.Type;
+
+/**
+ * Нижние слои сессии из общей библиотеки (пути от корня хранилища): `version` — папка
+ * `steamapps` версии игры, `runtimes` — папки рантаймов, которых нет в образе. Версию
+ * выбирает оркестратор, агент сам не ищет.
+ */
+export const SharedMount = Schema.Struct({
+  version: Schema.String,
+  prefix: Schema.optional(SharedPrefix),
+  runtimes: Schema.Array(Schema.String),
+});
+export type SharedMount = typeof SharedMount.Type;
+
+/** Рантайм Steam, который установка докачала и опубликовала в `runtimes/`. */
+export const SharedRuntime = Schema.Struct({
+  appId: Schema.Int,
+  buildId: Schema.String,
+  path: Schema.String,
+  sizeBytes: NonNegativeNumber,
+});
+export type SharedRuntime = typeof SharedRuntime.Type;
+
+/**
  * Команда оркестратора агенту. `steamLogin: null` — посеять нечего.
  * `InstallGame.steamLoginTimeoutSeconds` — ожидание ответа Steam на попытку входа
  * (отсчёт с самой попытки, а не с начала журнала: клиент начинает её не сразу) до
@@ -252,6 +288,10 @@ export type EgsInstall = typeof EgsInstall.Type;
  * токенов, доступ публичный.
  * `SetStreamAccess` — вся таблица токенов сессии (не дельта); `version` монотонна,
  * агент отбрасывает версию старше применённой (две команды в полёте).
+ * `StartSession.shared` — играть с общей библиотеки; `InstallGame.shared` — после скачивания
+ * опубликовать в хранилище, `runtimes` — рантаймы, которые там уже есть (нижние слои
+ * установки). `PublishInstall` — место под копию выделено, можно копировать.
+ * `SweepSharedLibrary` — убрать из хранилища всё, чего нет в `keep*` (в `trash/`).
  */
 export const AgentCommand = Schema.Union([
   Schema.TaggedStruct("StartSession", {
@@ -270,6 +310,7 @@ export const AgentCommand = Schema.Union([
     maxBitrateMbps: Schema.optional(Schema.Int),
     egs: Schema.optional(EgsLaunch),
     streamToken: Schema.optional(Schema.RedactedFromValue(Schema.String)),
+    shared: Schema.optional(SharedMount),
   }),
   Schema.TaggedStruct("StopSession", { sessionId: Schema.String }),
   Schema.TaggedStruct("InstallGame", {
@@ -281,6 +322,9 @@ export const AgentCommand = Schema.Union([
     steamLoginTimeoutSeconds: Schema.Int,
     steamLoginResetAt: Schema.optional(Schema.String),
     egs: Schema.optional(EgsInstall),
+    shared: Schema.optional(
+      Schema.Struct({ runtimes: Schema.Array(Schema.String) }),
+    ),
   }),
   Schema.TaggedStruct("CancelInstall", { jobId: Schema.String }),
   Schema.TaggedStruct("DeleteGame", { appId: Schema.Int }),
@@ -293,6 +337,16 @@ export const AgentCommand = Schema.Union([
     sessionId: Schema.String,
     version: NonNegativeInt,
     tokens: Schema.Array(StreamAccessEntry),
+  }),
+  Schema.TaggedStruct("PublishInstall", { jobId: Schema.String }),
+  Schema.TaggedStruct("DeleteSharedVersion", {
+    versionId: Schema.String,
+    path: Schema.String,
+  }),
+  Schema.TaggedStruct("SweepSharedLibrary", {
+    keepVersions: Schema.Array(Schema.String),
+    keepRuntimes: Schema.Array(Schema.String),
+    keepStaging: Schema.Array(Schema.String),
   }),
 ]);
 export type AgentCommand = typeof AgentCommand.Type;
@@ -392,10 +446,26 @@ export const AgentReport = Schema.Union([
     bytesDownloaded: NonNegativeInt,
     bytesTotal: NonNegativeInt,
   }),
+  /**
+   * `shared` — установка опубликована в общую библиотеку: `path` — папка версии,
+   * `prefix: null` — шаблон префикса не собрался.
+   */
   Schema.TaggedStruct("InstallFinished", {
     jobId: Schema.String,
     sizeBytes: NonNegativeInt,
     buildId: Schema.String,
+    shared: Schema.optional(
+      Schema.Struct({
+        path: Schema.String,
+        prefix: Schema.NullOr(SharedPrefix),
+        runtimes: Schema.Array(SharedRuntime),
+      }),
+    ),
+  }),
+  /** Скачано, нужно `sizeBytes` в общей библиотеке; агент ждёт `PublishInstall`. */
+  Schema.TaggedStruct("InstallNeedsSpace", {
+    jobId: Schema.String,
+    sizeBytes: NonNegativeNumber,
   }),
   Schema.TaggedStruct("InstallFailed", {
     jobId: Schema.String,
@@ -422,6 +492,16 @@ export const AgentReport = Schema.Union([
   Schema.TaggedStruct("GameDeleteFailed", {
     appId: Schema.Int,
     reason: Schema.String,
+  }),
+  /** Итог `DeleteSharedVersion`: папки версии нет (или не было). */
+  Schema.TaggedStruct("SharedVersionDeleted", { versionId: Schema.String }),
+  Schema.TaggedStruct("SharedVersionDeleteFailed", {
+    versionId: Schema.String,
+    reason: Schema.String,
+  }),
+  /** Итог `SweepSharedLibrary`: `missing` — пути из `keep*`, которых нет в хранилище. */
+  Schema.TaggedStruct("SharedLibrarySwept", {
+    missing: Schema.Array(Schema.String),
   }),
   /** Selkies принял таблицу (`POST /api/tokens`). */
   Schema.TaggedStruct("StreamAccessApplied", {
