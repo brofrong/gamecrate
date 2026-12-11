@@ -2,12 +2,14 @@
 // агенту хранилища и сверка хранилища с базой.
 import { describe, expect, it } from "bun:test";
 import {
+  cloudServers,
   Db,
   games,
   installJobs,
   saveCloudSettings,
   sharedVersions,
   user,
+  workers,
 } from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import {
@@ -156,6 +158,51 @@ const insertVersion = (v: {
     });
   });
 
+/**
+ * `workerId` — облачный сервер общего режима, его замер хранилища снят в `statsAt`:
+ * `librarySpace` берёт место из него, а не из оценки по настройкам.
+ */
+const sharedStats = (
+  workerId: string,
+  freeBytes: number,
+  statsAt: Date,
+  totalBytes = 100 * GiB,
+) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db
+      .insert(cloudServers)
+      .values({
+        name: `srv-${workerId}`,
+        workerId,
+        state: "ready",
+        imageId: "img",
+        flavorId: "flavor",
+        sharedLibrary: true,
+      })
+      .onConflictDoNothing();
+    yield* db
+      .update(workers)
+      .set({
+        statsAt,
+        stats: {
+          cpuPercent: 0,
+          memory: { totalBytes: 0, usedBytes: 0, cacheBytes: 0 },
+          gpus: [],
+          filesystems: [
+            {
+              purposes: ["sharedLibrary"],
+              totalBytes,
+              usedBytes: totalBytes - freeBytes,
+              freeBytes,
+            },
+          ],
+          uptimeSeconds: 0,
+        },
+      })
+      .where(eq(workers.id, workerId));
+  });
+
 const versionRows = () =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -298,6 +345,55 @@ describe("SharedLibrary", () => {
         expect(commandsOf(fake, "PublishInstall")).toEqual([
           { workerId: W1, command: { _tag: "PublishInstall", jobId } },
         ]);
+      }),
+    ));
+
+  it("does not evict again from a stale snapshot right after a removal", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        yield* seed(100);
+        yield* connectShared(fake, W1);
+        yield* insertVersion({
+          id: "v-old",
+          appId: GAME,
+          sizeBytes: 50 * GiB,
+          publishedAt: at(t0, -200),
+        });
+        yield* insertVersion({
+          id: "v-new",
+          appId: OTHER,
+          sizeBytes: 30 * GiB,
+          publishedAt: at(t0, -100),
+        });
+        // Свободно 10 ГиБ: под 10 ГиБ с запасом 20 не хватает 20.
+        yield* sharedStats(W1, 10 * GiB, at(t0, -1));
+        const jobId = yield* runningSharedJob(W1, OTHER);
+        yield* needsSpace(W1, jobId, 10 * GiB);
+
+        yield* tick();
+        const library = yield* SharedLibrary;
+        yield* library.handle(
+          {
+            _tag: "Report",
+            workerId: W1,
+            report: { _tag: "SharedVersionDeleted", versionId: "v-old" },
+          },
+          at(t0, 1),
+        );
+        // Замер ещё снят до удаления: дефицит прежний, но второй версии это не стоит.
+        yield* tick(at(t0, 2));
+        yield* tick(at(t0, 6));
+        expect((yield* versionRows()).map((r) => [r.id, r.deletingAt])).toEqual(
+          [["v-new", null]],
+        );
+        expect(commandsOf(fake, "PublishInstall")).toEqual([]);
+
+        // Свежий замер после окна, места всё ещё нет — вытесняем дальше.
+        yield* sharedStats(W1, 10 * GiB, at(t0, 30));
+        yield* tick(at(t0, 30));
+        expect(
+          (yield* versionRows()).map((r) => r.deletingAt?.toISOString()),
+        ).toEqual([at(t0, 30).toISOString()]);
       }),
     ));
 

@@ -16,6 +16,12 @@ import { DISPATCH_INTERVAL } from "./InstallDispatcher";
 import * as SharedLibraryRepo from "./SharedLibraryRepo";
 import { planSpace } from "./sharedSpace";
 
+/**
+ * Замер места агент шлёт раз в 5 с, и он может быть снят до `rm -rf`. Столько после удаления
+ * версии считаем, что место ещё освобождается: по старому замеру вытеснили бы лишнее.
+ */
+export const SPACE_SETTLE_MS = 15_000;
+
 export interface SharedLibraryShape {
   /** Обработать событие хаба в момент `now`. Сбои логируются. */
   readonly handle: (event: AgentHubEvent, now: Date) => Effect.Effect<void>;
@@ -33,6 +39,8 @@ const make = Effect.gen(function* () {
    * её снова (повтор безвреден — папки уже нет).
    */
   const delivered = new Map<string, string>();
+  /** До этого момента (мс) место после удаления версии ещё не видно в замере. */
+  let settleUntil = 0;
   /** Задачи, о переполнении которых уже предупредили. */
   const reportedFull = new Set<string>();
   /**
@@ -88,7 +96,7 @@ const make = Effect.gen(function* () {
       yield* Effect.logInfo("SweepSharedLibrary sent", { workerId });
     });
 
-  const handle: SharedLibraryShape["handle"] = (event) => {
+  const handle: SharedLibraryShape["handle"] = (event, now) => {
     const effect = Effect.suspend(() => {
       if (event._tag === "Disconnected")
         return Effect.sync(() => forget(event.workerId));
@@ -137,6 +145,7 @@ const make = Effect.gen(function* () {
               SharedLibraryRepo.removeVersion(report.versionId),
             );
             const fields = { workerId, versionId: report.versionId };
+            if (removed) settleUntil = now.getTime() + SPACE_SETTLE_MS;
             yield* removed
               ? Effect.logInfo("Shared version deleted", fields)
               : Effect.logWarning(
@@ -183,8 +192,11 @@ const make = Effect.gen(function* () {
       if (pending.length === 0) return;
       const space = yield* withDb(SharedLibraryRepo.librarySpace(now));
       let inFlight = yield* withDb(SharedLibraryRepo.inFlightBytes());
-      let deletingCount = (yield* withDb(SharedLibraryRepo.deletingVersions()))
-        .length;
+      // Недавнее удаление считаем ещё идущим: свободное место в замере пока прежнее.
+      const settling = now.getTime() < settleUntil;
+      let deletingCount =
+        (yield* withDb(SharedLibraryRepo.deletingVersions())).length +
+        (settling ? 1 : 0);
       let candidates = yield* withDb(evictionCandidates());
       const failing = yield* withDb(SharedLibraryRepo.failingVersionIds());
       candidates = candidates.filter((c) => !failing.has(c.id));
