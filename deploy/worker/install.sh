@@ -301,11 +301,11 @@ if [ -n "${shared_export}" ]; then
   if [ ! -x "${ROOT}/sbin/mount.nfs" ] && [ ! -x "${ROOT}/usr/sbin/mount.nfs" ]; then
     echo "    nfs-common"
     # update может висеть на недоступных репозиториях (timeout 180 s), install может ждать на
-    # dpkg-lock (задаём -o DPkg::Lock::Timeout=60 s). Оба только предупреждают при сбое.
-    local apt_log="${ROOT}/var/log/cg-install.log"
-    DEBIAN_FRONTEND=noninteractive timeout 180 apt-get update -qq </dev/null 2>>"${apt_log}" || true
-    DEBIAN_FRONTEND=noninteractive timeout 300 apt-get install -y -qq -o DPkg::Lock::Timeout=60 nfs-common </dev/null 2>>"${apt_log}" ||
-      echo "ПРЕДУПРЕЖДЕНИЕ: nfs-common не установлен — общая библиотека не смонтируется (см. ${apt_log})" >&2
+    # dpkg-lock (задаём -o DPkg::Lock::Timeout=60 s). Оба только предупреждают при сбое; stderr
+    # apt на облачном сервере cloud-init пишет в /var/log/cg-install.log и консоль.
+    DEBIAN_FRONTEND=noninteractive timeout 180 apt-get update -qq </dev/null || true
+    DEBIAN_FRONTEND=noninteractive timeout 300 apt-get install -y -qq -o DPkg::Lock::Timeout=60 nfs-common </dev/null ||
+      echo "ПРЕДУПРЕЖДЕНИЕ: nfs-common не установлен — общая библиотека не смонтируется (см. /var/log/cg-install.log)" >&2
   fi
   mkdir -p "${ROOT}${SHARED_MNT}"
   # Строка точки монтирования заменяется, а не дописывается: повторный запуск не плодит дублей.

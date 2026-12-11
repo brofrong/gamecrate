@@ -544,7 +544,6 @@ describe("install.sh", () => {
 
   it("apt timeout or failure during nfs-common install warns and continues", async () => {
     seedFstab(FSTAB_BASE);
-    // apt stub returns non-zero or times out; install should still complete.
     const r = await install(
       ["--public-ip", "203.0.113.7", "--shared-library", EXPORT, CODE],
       { CG_APT_FAIL: "1" },

@@ -562,6 +562,14 @@ timeout 3600 bash /opt/cloud-gaming/build-steam-client.sh --env-file /opt/cloud-
   echo "ОШИБКА: build-steam-client.sh упал или не успел за 60 минут" >&2
   exit 1
 }
+echo "==> nfs-common для общей библиотеки (таймаут 20 мин)"
+# Образ без nfs-common роняет сборку: иначе каждый сервер общего режима ставит его при загрузке
+# через медленный apt.
+if ! DEBIAN_FRONTEND=noninteractive timeout 600 apt-get update -qq ||
+  ! DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -qq nfs-common; then
+  echo "ОШИБКА: nfs-common не встал (apt-get update/install упал или не успел за 10 мин)" >&2
+  exit 1
+fi
 echo "==> рантаймы Steam в библиотеку (steamcmd анонимно, до 20 мин на каждый)"
 runtimes=(1070560 1391110 1493710)
 stage=/srv/cloud-gaming-scratch/cg-runtimes
@@ -572,7 +580,6 @@ rm -rf "$stage" "$steamcmd_dir"
 mkdir -p "$stage" "$steamcmd_dir"
 export DEBIAN_FRONTEND=noninteractive
 if ! dpkg --add-architecture i386 ||
-  ! timeout 600 apt-get install -y -qq nfs-common >/dev/null 2>&1 ||
   ! timeout 600 apt-get update -qq ||
   ! timeout 600 apt-get install -y -qq lib32gcc-s1 >/dev/null; then
   echo "ПРЕДУПРЕЖДЕНИЕ: lib32gcc-s1 не встал — образ без рантаймов Steam" >&2
