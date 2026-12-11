@@ -402,7 +402,9 @@ describe("shared install jobs", () => {
         yield* publish("cat-X", t0);
         yield* publish("cat-Y", at(t0, 100));
 
-        like(yield* versionRows(), [{ buildId: "B", egsCatalogBuild: "cat-Y" }]);
+        like(yield* versionRows(), [
+          { buildId: "B", egsCatalogBuild: "cat-Y" },
+        ]);
         expect(
           (yield* SharedLibraryRepo.freshVersion(GAME, "cat-Y"))?.buildId,
         ).toBe("B");
