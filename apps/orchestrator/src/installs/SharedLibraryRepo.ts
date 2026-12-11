@@ -165,7 +165,7 @@ export const latestRuntimeBuilds = (): Effect.Effect<
   }).pipe(Effect.orDie);
 
 /**
- * Версии, у которых последний автоматический удалить не удался: пока `deleteError` установлен,
+ * Версии, у которых последнее автоматическое удаление не удалось: пока `deleteError` установлен,
  * от повторного вытеснения их пропускаем.
  */
 export const failingVersionIds = (): Effect.Effect<
@@ -407,7 +407,10 @@ export const removeVersion = (id: string): Effect.Effect<boolean, never, Db> =>
     return deleted.length > 0;
   }).pipe(Effect.orDie);
 
-/** Удаление не удалось: версия снова запускается, причину увидит админ. */
+/**
+ * Удаление не удалось: версия снова запускается, причину увидит админ. Только удаляемая —
+ * поздний отказ после снятой пометки ошибку не пишет.
+ */
 export const clearDeleting = (
   id: string,
   reason: string,
@@ -417,7 +420,9 @@ export const clearDeleting = (
     yield* db
       .update(sharedVersions)
       .set({ deletingAt: null, deleteError: reason })
-      .where(eq(sharedVersions.id, id));
+      .where(
+        and(eq(sharedVersions.id, id), isNotNull(sharedVersions.deletingAt)),
+      );
   }).pipe(Effect.orDie);
 
 /**

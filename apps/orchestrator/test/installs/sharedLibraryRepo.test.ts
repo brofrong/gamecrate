@@ -514,9 +514,11 @@ describe("shared library deletion and sweep", () => {
         yield* SharedLibraryRepo.clearDeleting("b", "rm failed");
         // Не помеченную строку итог удаления не трогает.
         expect(yield* SharedLibraryRepo.removeVersion("b")).toBe(false);
+        // Поздний отказ по версии, которую уже не удаляют, ошибку ей не пишет.
+        yield* SharedLibraryRepo.clearDeleting("c", "late");
         like(yield* versionRows(), [
           { id: "b", deletingAt: null, deleteError: "rm failed" },
-          { id: "c" },
+          { id: "c", deleteError: null },
         ]);
         expect(yield* SharedLibraryRepo.deletingVersions()).toEqual([]);
 
