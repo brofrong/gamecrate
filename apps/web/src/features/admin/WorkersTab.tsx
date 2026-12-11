@@ -1,6 +1,6 @@
 // Остановку сессии подтверждает `routes/admin.tsx` (`onStop`).
 import type { AdminRegion, AdminWorker } from "@cg/rpc";
-import { useAtomSet } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import * as React from "react";
@@ -10,6 +10,7 @@ import {
   IssueCodeDialog,
 } from "@/features/admin/AddWorkerDialog";
 import { ClassesCard } from "@/features/admin/ClassesCard";
+import { CloudArchive } from "@/features/admin/CloudArchive";
 import { CloudPanel } from "@/features/admin/CloudPanel";
 import { FailuresCard } from "@/features/admin/FailuresCard";
 import { Polled } from "@/features/admin/Polled";
@@ -28,6 +29,7 @@ import {
 import { Skeleton } from "@/shared/ui/skeleton";
 import {
   adminClassesAtom,
+  adminCloudAtom,
   adminIssueWorkerCodeArgs,
   adminIssueWorkerCodeAtom,
   adminRegionsAtom,
@@ -132,6 +134,11 @@ export function WorkersTab({
   const failures = usePolledValue(failuresAtom);
   const classesResult = usePolledValue(adminClassesAtom);
   const regionsResult = usePolledValue(adminRegionsAtom);
+  // Без опроса: `adminCloudAtom` уже опрашивает `CloudPanel` на этой же вкладке.
+  const cloudResult = useAtomValue(adminCloudAtom);
+  const archivedCount = AsyncResult.isSuccess(cloudResult)
+    ? cloudResult.value.archivedCount
+    : 0;
   // Пока список не пришёл (или упал) — пустой: карточка всё равно покажет текущее значение.
   const classes = AsyncResult.isSuccess(classesResult)
     ? classesResult.value
@@ -247,6 +254,7 @@ export function WorkersTab({
           )
         }
       </Polled>
+      <CloudArchive count={archivedCount} />
       <Polled
         result={failures}
         error="Не удалось загрузить сбои"

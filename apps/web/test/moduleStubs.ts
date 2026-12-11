@@ -278,6 +278,7 @@ export const rpcStubs = {
       reactivityKeys: adminKeys,
     }),
     adminCloudAtom: query(),
+    adminCloudArchiveAtom: query(),
     adminUpdateCloudSettingsAtom: mutation(),
     adminUpdateCloudSettingsArgs: (settings: unknown) => ({
       payload: settings,

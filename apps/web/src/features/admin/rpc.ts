@@ -292,6 +292,15 @@ export const adminCloudAtom = Api.query("admin.cloud.get", undefined, {
 });
 
 /**
+ * Удалённые облачные серверы (блок «Архив» на вкладке «Серверы»). Без опроса: читается,
+ * только пока блок раскрыт, и история меняется редко.
+ */
+export const adminCloudArchiveAtom = Api.query(
+  "admin.cloud.archive",
+  undefined,
+);
+
+/**
  * Сохранить настройки автомасштабирования; класс/регион не найден — `"classNotFound"`/
  * `"regionNotFound"`, максимум больше квоты IP − 1 — `"maxAboveQuota"`.
  */
