@@ -1,7 +1,13 @@
 // RPC подменяется через `mockRpc` полным набором экспортов: `src/routes/admin.tsx`
 // статически импортирует все вкладки (см. `adminGames.test.tsx`).
 import { describe, expect, it } from "bun:test";
-import type { AdminRegion, AdminWorker, CurrentUserShape } from "@cg/rpc";
+import {
+  type AdminCloudView,
+  type AdminRegion,
+  type AdminWorker,
+  type CurrentUserShape,
+  defaultCloudSettings,
+} from "@cg/rpc";
 import { render, screen } from "@testing-library/react";
 import {
   createMemoryHistory,
@@ -31,12 +37,16 @@ const adminWorkersAtom = Atom.make(
 const adminRegionsAtom = Atom.make(
   AsyncResult.initial<Array<AdminRegion>, { readonly _tag: string }>(),
 );
+const adminCloudAtom = Atom.make(
+  AsyncResult.initial<AdminCloudView, { readonly _tag: string }>(),
+);
 
 mockRpc(() => ({
   meAtom,
   adminPingAtom,
   adminWorkersAtom,
   adminRegionsAtom,
+  adminCloudAtom,
   adminClassesAtom: Atom.make(AsyncResult.success([])),
   adminSessionsAtom: Atom.family((_failedOnly: boolean) =>
     Atom.make(AsyncResult.success({ active: [], recent: [] })),
@@ -77,9 +87,18 @@ const worker = (patch: Partial<AdminWorker> & { id: string }): AdminWorker => ({
 
 const routeTree = rootRoute.addChildren([adminRoute]);
 
+const cloudView = (archivedCount: number): AdminCloudView => ({
+  settings: defaultCloudSettings,
+  status: null,
+  servers: [],
+  spend: { todayRub: 0, monthRub: 0 },
+  archivedCount,
+});
+
 function renderWorkers(
   workers: ReadonlyArray<AdminWorker>,
   regions: ReadonlyArray<AdminRegion>,
+  cloud: AdminCloudView = cloudView(0),
 ) {
   const router = createRouter({
     routeTree,
@@ -89,6 +108,7 @@ function renderWorkers(
     [meAtom, AsyncResult.success(admin)],
     [adminWorkersAtom, AsyncResult.success(workers)],
     [adminRegionsAtom, AsyncResult.success(regions)],
+    [adminCloudAtom, AsyncResult.success(cloud)],
   ];
   return render(
     <RegistryProvider initialValues={initialValues}>
@@ -132,5 +152,19 @@ describe("WorkersTab", () => {
         "Воркеров нет: ни один агент ещё не подключался.",
       ),
     ).toBeTruthy();
+  });
+
+  it("shows the collapsed archive with the count below the servers", async () => {
+    renderWorkers([worker({ id: "srv5" })], [], cloudView(37));
+    const toggle = await screen.findByRole("button", { name: /Архив \(37\)/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    const text = document.body.textContent ?? "";
+    expect(text.indexOf("srv5")).toBeLessThan(text.indexOf("Архив (37)"));
+  });
+
+  it("hides the archive block when nothing is archived", async () => {
+    renderWorkers([worker({ id: "srv5" })], [], cloudView(0));
+    await screen.findByText("srv5");
+    expect(screen.queryByRole("button", { name: /Архив/ })).toBeNull();
   });
 });

@@ -14,7 +14,11 @@ import { hourPacksRpcs as hourPacks, tariffsRpcs as tariffs } from "./tariffs";
 import { usersRpcs as users } from "./users";
 import { workersRpcs as workers } from "./workers";
 
-export { AdminCloudServer, AdminCloudView } from "./cloud";
+export {
+  AdminCloudArchiveServer,
+  AdminCloudServer,
+  AdminCloudView,
+} from "./cloud";
 export { AdminWorkerClass } from "./classes";
 export {
   AdminEgsGame,
@@ -91,6 +95,7 @@ export const AdminRpcs = RpcGroup.make(
   games.setEgsBlocked,
   users.resetEpic,
   logs.list,
+  cloud.archive,
 )
   .middleware(AdminMiddleware)
   .middleware(AuthMiddleware);

@@ -136,6 +136,7 @@ const view = (patch: Partial<AdminCloudView> = {}): AdminCloudView => ({
     server({ id: "s2", name: "sel-bbb222", state: "creating", readyAt: null }),
   ],
   spend: { todayRub: 150, monthRub: 3200 },
+  archivedCount: 0,
   ...patch,
 });
 

@@ -1,4 +1,5 @@
 import {
+  archivedCloudWorkerIds,
   cloudWorkerIds,
   Db,
   games,
@@ -53,12 +54,17 @@ const workerColumns = {
   sessionSteamDialog: sessions.steamDialogTitle,
 };
 
+/**
+ * Воркер удалённого облачного сервера скрыт (он в архиве облака), но если вдруг
+ * присылает статистику — показывается: значит, данные о сервере неверны.
+ */
 export const listWorkers = (
   now: Date,
 ): Effect.Effect<Array<AdminWorker>, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
     const cloudIds = yield* cloudWorkerIds();
+    const archivedIds = yield* archivedCloudWorkerIds();
     const rows = yield* db
       .select(workerColumns)
       .from(workers)
@@ -77,6 +83,7 @@ export const listWorkers = (
         const online =
           row.statsAt !== null &&
           now.getTime() - row.statsAt.getTime() < WORKER_ONLINE_MS;
+        if (archivedIds.has(row.id) && !online) continue;
         byId.set(row.id, {
           id: row.id,
           publicIp: row.publicIp,

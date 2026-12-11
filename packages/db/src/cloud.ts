@@ -8,7 +8,7 @@ import {
   defaultCloudSettings,
   withCloudSettingsDefaults,
 } from "@cg/rpc";
-import { and, eq, inArray, isNotNull, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Schema } from "effect";
 import { Db } from "./Db";
 import {
@@ -108,6 +108,26 @@ export const cloudWorkerIds = (): Effect.Effect<
           isNotNull(cloudServers.workerId),
         ),
       );
+    return new Set(rows.map((row) => row.workerId as string));
+  }).pipe(Effect.orDie);
+
+/**
+ * `workerId` облачных серверов, которых уже нет в Selectel: все строки с этим воркером в
+ * `deleted`. Строка в любом другом состоянии (живом, `deleting`, `failed`) воркер оставляет.
+ */
+export const archivedCloudWorkerIds = (): Effect.Effect<
+  ReadonlySet<string>,
+  never,
+  Db
+> =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const rows = yield* db
+      .select({ workerId: cloudServers.workerId })
+      .from(cloudServers)
+      .where(isNotNull(cloudServers.workerId))
+      .groupBy(cloudServers.workerId)
+      .having(sql`bool_and(${cloudServers.state} = 'deleted')`);
     return new Set(rows.map((row) => row.workerId as string));
   }).pipe(Effect.orDie);
 

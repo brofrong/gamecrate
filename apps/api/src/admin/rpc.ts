@@ -11,6 +11,7 @@ import {
 } from "./classes";
 import {
   addCloudServer,
+  adminCloudArchive,
   adminCloudGet,
   deleteCloudServer,
   updateCloudSettings,
@@ -188,6 +189,7 @@ export const AdminRpcHandlers = AdminRpcs.toLayer({
       const now = yield* DateTime.nowAsDate;
       return yield* adminCloudGet(now);
     }),
+  "admin.cloud.archive": () => adminCloudArchive(),
   "admin.cloud.update": (value) => updateCloudSettings(value),
   "admin.cloud.addServer": () => addCloudServer(),
   "admin.cloud.deleteServer": ({ id }) =>

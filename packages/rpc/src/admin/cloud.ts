@@ -5,7 +5,7 @@ import { CloudProviderStatus, CloudServerState, CloudSettings } from "../cloud";
 /**
  * `workerId: null`, пока сервер `requested`. `busy` — держит слот сессии, резерв под установку
  * или ведёт установку: «Удалить сейчас» удалит его только после этой работы; при
- * `deleteRequested` повторный запрос не ошибка. Строки — «живые» и удалённые за последние 7 дней.
+ * `deleteRequested` повторный запрос не ошибка. Удалённые (`deleted`) сюда не входят — они в архиве.
  */
 export const AdminCloudServer = Schema.Struct({
   id: Schema.String,
@@ -32,11 +32,28 @@ export const AdminCloudView = Schema.Struct({
   status: Schema.NullOr(CloudProviderStatus),
   servers: Schema.Array(AdminCloudServer),
   spend: Schema.Struct({ todayRub: Schema.Int, monthRub: Schema.Int }),
+  archivedCount: Schema.Int,
 });
 export type AdminCloudView = typeof AdminCloudView.Type;
 
+/** Удалённый облачный сервер в архиве; `workerId: null` — сервер не дожил до подключения агента. */
+export const AdminCloudArchiveServer = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  workerId: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  readyAt: Schema.NullOr(Schema.String),
+  deletedAt: Schema.String,
+  error: Schema.NullOr(Schema.String),
+});
+export type AdminCloudArchiveServer = typeof AdminCloudArchiveServer.Type;
+
 export const cloudRpcs = {
   get: Rpc.make("admin.cloud.get", { success: AdminCloudView }),
+  // Последние 100 удалённых по `deletedAt`, новые первыми.
+  archive: Rpc.make("admin.cloud.archive", {
+    success: Schema.Array(AdminCloudArchiveServer),
+  }),
   // Класс/регион заданы и не найдены — `"classNotFound"`/`"regionNotFound"`;
   // квота плавающих IP известна и `maxServers > floatingIpQuota − 1` —
   // `"maxAboveQuota"`. Остальные ограничения проверяет схема `CloudSettings`.

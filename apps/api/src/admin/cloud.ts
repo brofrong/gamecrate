@@ -14,6 +14,7 @@ import {
   workerClasses,
 } from "@cg/db";
 import {
+  type AdminCloudArchiveServer,
   type AdminCloudServer,
   type AdminCloudView,
   billedHours,
@@ -29,6 +30,7 @@ import {
   inArray,
   isNull,
   lt,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -115,6 +117,7 @@ const cloudSpend = (
 
 /**
  * `status` `null` — проверок Selectel ещё не было (нет записи `cloudStatus`).
+ * Удалённые в список не входят (только их число, сам список — `adminCloudArchive`).
  * `deleting`/`failed` не в `LIVE_CLOUD_STATES`, но показываются без ограничения
  * по возрасту: `CloudScaler` держит такую строку, пока воркер занят (вся сессия),
  * а `failed` при повторяющихся ошибках Selectel — и дольше.
@@ -132,23 +135,10 @@ export const adminCloudGet = (
       .where(eq(settings.key, cloudStatusKey));
     const status = statusRow === undefined ? null : yield* loadCloudStatus;
 
-    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const rows = yield* db
       .select()
       .from(cloudServers)
-      .where(
-        or(
-          inArray(cloudServers.state, [
-            ...LIVE_CLOUD_STATES,
-            "deleting",
-            "failed",
-          ]),
-          and(
-            eq(cloudServers.state, "deleted"),
-            gte(cloudServers.deletedAt, sevenDaysAgo),
-          ),
-        ),
-      )
+      .where(ne(cloudServers.state, "deleted"))
       .orderBy(desc(cloudServers.createdAt));
 
     const servers: Array<AdminCloudServer> = yield* Effect.forEach(
@@ -175,7 +165,59 @@ export const adminCloudGet = (
 
     const spend = yield* cloudSpend(now, cloudSettings.pricePerHourRub);
 
-    return { settings: cloudSettings, status, servers, spend };
+    const [archived] = yield* db
+      .select({ n: count() })
+      .from(cloudServers)
+      .where(eq(cloudServers.state, "deleted"));
+
+    return {
+      settings: cloudSettings,
+      status,
+      servers,
+      spend,
+      archivedCount: archived?.n ?? 0,
+    };
+  }).pipe(Effect.orDie);
+
+const ARCHIVE_LIMIT = 100;
+
+/**
+ * `deletedAt` оркестратор ставит вместе с `deleted`; строка без него (сбой данных)
+ * уходит в конец и показывает время создания.
+ */
+export const adminCloudArchive = (): Effect.Effect<
+  Array<AdminCloudArchiveServer>,
+  never,
+  Db
+> =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const rows = yield* db
+      .select({
+        id: cloudServers.id,
+        name: cloudServers.name,
+        workerId: cloudServers.workerId,
+        createdAt: cloudServers.createdAt,
+        readyAt: cloudServers.readyAt,
+        deletedAt: cloudServers.deletedAt,
+        error: cloudServers.error,
+      })
+      .from(cloudServers)
+      .where(eq(cloudServers.state, "deleted"))
+      .orderBy(
+        sql`${cloudServers.deletedAt} desc nulls last`,
+        desc(cloudServers.createdAt),
+      )
+      .limit(ARCHIVE_LIMIT);
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      workerId: row.workerId,
+      createdAt: row.createdAt.toISOString(),
+      readyAt: row.readyAt?.toISOString() ?? null,
+      deletedAt: (row.deletedAt ?? row.createdAt).toISOString(),
+      error: row.error,
+    }));
   }).pipe(Effect.orDie);
 
 /**
