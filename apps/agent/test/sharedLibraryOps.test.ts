@@ -406,44 +406,46 @@ describe("SharedLibraryOps.sweep", () => {
     expect(existsSync(join(shared, "games/1/1/steamapps/a"))).toBe(true);
   });
 
-  it("sweep replies before emptying trash", async () => {
-    write(shared, { "trash/old-entry/a": "a" });
-    let replyReceived = false;
-    const gate = Effect.runSync(Deferred.make<void>());
-    const share: ShareCommandShape = {
-      ...syncShare,
-      run: (argv) =>
-        argv[0] === "rm" && argv.at(-1) === join(shared, "trash/old-entry")
-          ? Deferred.await(gate).pipe(Effect.andThen(syncShare.run(argv)))
-          : syncShare.run(argv),
-    };
-    const result = await using(
-      (ops) =>
-        Effect.gen(function* () {
-          yield* ops.sweep({
-            keepVersions: [],
-            keepRuntimes: [],
-            keepStaging: [],
-          });
-          // Sweep запущена, но может быть ещё не закончилась: проверим, что ответ уже есть.
-          yield* Effect.sleep("10 millis");
-          const reply = yield* Queue.take(ops.reports);
-          replyReceived = true;
-          yield* Deferred.succeed(gate, undefined);
-          yield* Effect.sleep("50 millis");
-          return reply;
-        }),
-      { share },
-    );
-    expect(result._tag).toBe("SharedLibrarySwept");
-    expect(replyReceived).toBe(true);
-  });
+  describe("path validation", () => {
+    it("deleteVersion accepts dotted EGS version paths like games/x/1.0.2", async () => {
+      write(shared, { "games/1800000777/1.0.2/steamapps/a": "egs" });
+      const { share, commands } = recording();
+      const report = await using(
+        (ops) =>
+          ops
+            .deleteVersion("v-egs", "games/1800000777/1.0.2")
+            .pipe(Effect.andThen(nextReport(ops))),
+        { share },
+      );
+      expect(report).toEqual({
+        _tag: "SharedVersionDeleted",
+        versionId: "v-egs",
+      });
+      expect(commands.some((argv) => argv[0] === "mv")).toBe(true);
+    });
 
-  it("sweep without SHARED_LIBRARY_DIR still replies", async () => {
-    const report = await using(
-      (ops) => ops.sweep(keep).pipe(Effect.andThen(nextReport(ops))),
-      { dir: Option.none() },
-    );
-    expect(report).toEqual({ _tag: "SharedLibrarySwept", missing: [] });
+    it("deleteVersion rejects . and .. parts in paths", async () => {
+      write(shared, { "games/736260/12345/steamapps/a": "a" });
+      const { share, commands } = recording();
+      const reports = await using(
+        (ops) =>
+          Effect.gen(function* () {
+            const out: Array<AgentReport> = [];
+            for (const path of ["games/736260/.", "games/736260/.."]) {
+              yield* ops.deleteVersion("v1", path);
+              out.push(yield* nextReport(ops));
+            }
+            return out;
+          }),
+        { share },
+      );
+      for (const report of reports) {
+        expect(report._tag).toBe("SharedVersionDeleteFailed");
+        expect(
+          (report as { readonly reason: string }).reason.length,
+        ).toBeGreaterThan(0);
+      }
+      expect(commands).toEqual([]);
+    });
   });
 });

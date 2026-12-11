@@ -32,7 +32,8 @@ export interface SharedLibraryOpsShape {
 }
 
 /** Версия — ровно `games/<appId>/<build>`: путь глубже или мельче снёс бы чужое. */
-const VERSION_PATH = /^games\/[^/.]+\/[^/.]+$/;
+// Версия может быть с точками (EGS версии типа 1.0.2), но не . или ..
+const VERSION_PATH = /^games\/[A-Za-z0-9._+-]+\/[A-Za-z0-9._+-]+$/;
 
 const SWEPT_KINDS = ["games", "runtimes"] as const;
 
@@ -47,6 +48,15 @@ const make = Effect.gen(function* () {
    * удаление той же версии не запускаем, итог первого отвечает и на повтор.
    */
   const pendingDeletes = new Set<string>();
+
+  const isValidVersionPath = (relative: string) => {
+    const parts = relative.split("/");
+    return (
+      VERSION_PATH.test(relative) &&
+      parts.length === 3 &&
+      parts.every((p) => p !== "." && p !== "..")
+    );
+  };
 
   const resolve = (relative: string) => {
     try {
@@ -135,7 +145,7 @@ const make = Effect.gen(function* () {
           { versionId, path },
         );
       const root = config.sharedLibraryDir.value;
-      const target = VERSION_PATH.test(path) ? resolve(path) : undefined;
+      const target = isValidVersionPath(path) ? resolve(path) : undefined;
       if (!isValidId(versionId) || target === undefined) {
         yield* Effect.logError("Rejected invalid DeleteSharedVersion", {
           versionId,
@@ -185,6 +195,7 @@ const make = Effect.gen(function* () {
    */
   const moveToTrash = (root: string, keep: SharedKeep) =>
     Effect.gen(function* () {
+      // Пустая точка монтирования: «нет ничего» вычеркнуло бы из базы все версии.
       if (!(yield* mounted(root))) {
         yield* Effect.logWarning("Shared library sweep skipped: not mounted");
         return { missing: [], batch: undefined };
@@ -196,6 +207,7 @@ const make = Effect.gen(function* () {
           yield* Effect.logWarning("Sweep keeps an invalid path", { relative });
           continue;
         }
+        // Ошибка проверки — не «нет»: зависший NFS не должен стирать версии из базы.
         const present = yield* step(
           `stat ${relative}`,
           share.exists(path),
@@ -247,7 +259,7 @@ const make = Effect.gen(function* () {
               "mv",
               "-T",
               join(root, "staging", job),
-              join(batch, "staging", job),
+              join(batch, `staging-${job}`),
             ]),
             undefined,
           );
@@ -301,8 +313,8 @@ const make = Effect.gen(function* () {
       );
       // Ответ перед удалением файлов из корзины: оркестратор сразу начинает выдавать версии.
       yield* emit({ _tag: "SharedLibrarySwept", missing });
-      // Очистка корзины в фоне, в скоупе соединения (прерывается при обрыве канала).
-      yield* Effect.forkIn(emptyTrash(batch, root), scope);
+      // Очистка корзины синхронно, в этом же fiber в скоупе соединения (прерывается при обрыве канала).
+      yield* emptyTrash(batch, root);
     });
 
   return { deleteVersion, sweep, reports } satisfies SharedLibraryOpsShape;
