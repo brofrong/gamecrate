@@ -171,15 +171,25 @@ const make = Effect.gen(function* () {
           { jobId },
         );
       if (state.current?.jobId === jobId) {
-        // Ожидание места в хранилище отменить можно: копирование ещё не начато.
-        if (
-          state.current.phase === "finishing" &&
-          state.current.publishGrant === undefined
-        )
+        if (state.current.phase === "finishing") {
+          // Общий режим: отмена пока место не выделено (до или во время ожидания).
+          if (state.current.shared !== undefined) {
+            const grantIsPending =
+              state.current.publishGrant !== undefined &&
+              !(yield* Deferred.isDone(state.current.publishGrant));
+            if (
+              state.current.publishGrant === undefined ||
+              grantIsPending
+            ) {
+              yield* Deferred.succeed(state.current.cancelRequested, undefined);
+              return;
+            }
+          }
           return yield* Effect.logInfo(
             "CancelInstall after the download finished: completing",
             { jobId },
           );
+        }
         yield* Deferred.succeed(state.current.cancelRequested, undefined);
         return;
       }

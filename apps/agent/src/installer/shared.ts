@@ -163,6 +163,9 @@ export const makeSharedPublish = (deps: SharedPublishDeps) => {
    */
   const awaitSpace = (job: InstallJob, sizeBytes: number) =>
     Effect.gen(function* () {
+      // Отмена может прийти до awaitSpace: проверим сразу, чтобы не эмитить этапы.
+      if (yield* Deferred.isDone(job.cancelRequested))
+        return yield* new Abort({ reason: installReasons.cancelled });
       const grant = yield* Deferred.make<void>();
       job.publishGrant = grant;
       yield* emit({ _tag: "InstallStage", jobId: job.jobId, stage: "space" });

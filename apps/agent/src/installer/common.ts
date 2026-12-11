@@ -78,10 +78,9 @@ export interface InstallJob {
   readonly appId: number;
   readonly name: string;
   readonly cancelRequested: Deferred.Deferred<void>;
-  /** `finishing` — игра скачана: отмена больше не принимается. */
   phase: "downloading" | "finishing";
-  /** Есть, пока задача ждёт `PublishInstall`: отмена в это время снова принимается. */
   publishGrant: Deferred.Deferred<void> | undefined;
+  readonly shared: InstallGame["shared"];
 }
 
 export interface InstallState {

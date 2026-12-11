@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import type { AgentReport } from "@cg/rpc";
-import { Duration, Effect } from "effect";
+import { Deferred, Duration, Effect } from "effect";
 import {
   installReasons,
   STALL_TIMEOUT,
@@ -1570,4 +1570,40 @@ describe("Installer shared library", () => {
         }),
       { shared: true },
     ));
+
+  it("cancel before awaitSpace doesn't emit space or InstallNeedsSpace", () => {
+    const templateBlock = { deferred: Deferred.makeUnsafe<void>() };
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(sharedInstall());
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          yield* h.tick("2 seconds");
+          // Template is blocked; moving was emitted, awaitSpace not reached.
+          const beforeCancelReports = yield* h.drainAll;
+          const beforeCancel = beforeCancelReports.flatMap((r) =>
+            r._tag === "InstallStage" ? [r.stage] : [],
+          );
+          expect(beforeCancel).toContain("moving");
+          expect(beforeCancel).not.toContain("space");
+          yield* h.installer.cancel("j1");
+          // Release block so awaitSpace's check can run.
+          yield* Deferred.succeed(templateBlock.deferred, undefined);
+          yield* h.tick("0 seconds");
+          // awaitSpace's early cancel check prevents emitting space stages, then fails.
+          const afterCancel = (yield* h.drainAll).map((r) => r._tag);
+          expect(afterCancel).not.toContain("space");
+          expect(afterCancel).toEqual(["InstallFailed"]);
+          expect(h.installer.running()).toEqual([]);
+        }),
+      {
+        shared: true,
+        templates: () =>
+          Deferred.await(templateBlock.deferred).pipe(
+            Effect.as("skipped" as const),
+          ),
+      },
+    );
+  });
 });
