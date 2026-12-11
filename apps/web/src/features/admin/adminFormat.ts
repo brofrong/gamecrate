@@ -191,7 +191,7 @@ export function sessionStageLabel(
   return steamDialog ? `${base} · окно Steam: ${steamDialog}` : base;
 }
 
-/** Игроку подпись про место и копирование не нужна, админу — видно, что задача ждёт хранилище. */
+/** Админу — текст про общую библиотеку, игроку — свой (`loadingSteps.ts`). */
 const ADMIN_INSTALL_STAGES: Partial<Record<InstallStage, string>> = {
   space: "Ждёт место в общей библиотеке",
   publishing: "Копирует в общую библиотеку",

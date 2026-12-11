@@ -108,8 +108,6 @@ export const installSteps: ReadonlyArray<readonly [InstallStage, string]> = [
   ["components", "Ставим компоненты Steam"],
   ["downloading", "Скачиваем игру"],
   ["moving", "Переносим игру в библиотеку"],
-  ["space", "Готовим место для игры"],
-  ["publishing", "Сохраняем игру в библиотеку"],
 ];
 
 /**
@@ -215,16 +213,31 @@ function groupPlans(
     key: "install",
     label: "Установка игры",
     status: installing ? "now" : view.hadInstall ? "done" : "next",
-    rows: installSteps.map(([stage, label]) => ({
-      label:
-        installing &&
-        stage === installStage &&
-        percentInstallStages.has(installStage)
-          ? `${label} · ${percent} %`
-          : label,
-      stage: { kind: "install", stage },
-    })),
-    current: installSteps.findIndex(([key]) => key === installStage),
+    rows: installSteps.map(([stage, label]) => {
+      // Этапы общей библиотеки (space, publishing) показываются как последний этап moving
+      const isStageLab =
+        installStage === "space" || installStage === "publishing";
+      const isMoveRow = stage === "moving";
+      const displayLabel =
+        isStageLab && isMoveRow
+          ? installStage === "space"
+            ? "Готовим место для игры"
+            : "Сохраняем игру в библиотеку"
+          : label;
+      return {
+        label:
+          installing &&
+          ((isStageLab && isMoveRow) || stage === installStage) &&
+          percentInstallStages.has(installStage)
+            ? `${displayLabel} · ${percent} %`
+            : displayLabel,
+        stage: { kind: "install", stage },
+      };
+    }),
+    current:
+      installStage === "space" || installStage === "publishing"
+        ? installSteps.length - 1 // Последний этап (moving)
+        : installSteps.findIndex(([key]) => key === installStage),
     fraction: percentInstallStages.has(installStage)
       ? () => percent / 100
       : timed(
