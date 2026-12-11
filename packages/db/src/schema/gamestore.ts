@@ -12,7 +12,11 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { SteamLoginView } from "@cg/rpc";
-import { installJobStates, installStages } from "@cg/rpc/literals";
+import {
+  installJobStates,
+  installLibraries,
+  installStages,
+} from "@cg/rpc/literals";
 import { games } from "./library";
 import { user } from "./auth";
 import { workers } from "./sessions";
@@ -63,6 +67,9 @@ export type InstallStage = (typeof installStages)[number];
  * `null` — старые задачи без сервера, не выдаются. Одна активная задача на
  * `(workerId, appId)`: сессии, ждущие ту же игру, присоединяются к ней.
  * `egsCatalogBuild` (только EGS) переносится в `gamestore_apps` итогом установки.
+ * `library = 'shared'` — игра ставится в общую библиотеку облачных серверов: одна
+ * активная такая задача на `appId` по всем серверам. `sharedSpaceBytes` — сколько места
+ * просил агент, `sharedGrantedAt` — когда оркестратор разрешил копирование.
  */
 export const installJobs = pgTable(
   "install_jobs",
@@ -79,6 +86,9 @@ export const installJobs = pgTable(
       .default("queued"),
     workerId: text("worker_id").references(() => workers.id),
     egsCatalogBuild: text("egs_catalog_build"),
+    library: text("library", { enum: installLibraries }),
+    sharedSpaceBytes: bigint("shared_space_bytes", { mode: "number" }),
+    sharedGrantedAt: timestamptz("shared_granted_at"),
     // null — агент об этапе не отчитался.
     stage: text("stage", { enum: installStages }),
     bytesDownloaded: bigint("bytes_downloaded", { mode: "number" }),
@@ -97,6 +107,11 @@ export const installJobs = pgTable(
     uniqueIndex("install_jobs_active_worker_app_idx")
       .on(t.workerId, t.appId)
       .where(sql`${t.state} in ('queued', 'running')`),
+    uniqueIndex("install_jobs_active_shared_app_idx")
+      .on(t.appId)
+      .where(
+        sql`${t.library} = 'shared' and ${t.state} in ('queued', 'running')`,
+      ),
   ],
 );
 

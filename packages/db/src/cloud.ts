@@ -111,6 +111,27 @@ export const cloudWorkerIds = (): Effect.Effect<
     return new Set(rows.map((row) => row.workerId as string));
   }).pipe(Effect.orDie);
 
+/** `workerId` живых облачных серверов, созданных в режиме общей библиотеки. */
+export const sharedCloudWorkerIds = (): Effect.Effect<
+  ReadonlySet<string>,
+  never,
+  Db
+> =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const rows = yield* db
+      .select({ workerId: cloudServers.workerId })
+      .from(cloudServers)
+      .where(
+        and(
+          inArray(cloudServers.state, [...LIVE_CLOUD_STATES]),
+          isNotNull(cloudServers.workerId),
+          eq(cloudServers.sharedLibrary, true),
+        ),
+      );
+    return new Set(rows.map((row) => row.workerId as string));
+  }).pipe(Effect.orDie);
+
 /**
  * `workerId` облачных серверов, которых уже нет в Selectel: все строки с этим воркером в
  * `deleted`. Строка в любом другом состоянии (живом, `deleting`, `failed`) воркер оставляет.
