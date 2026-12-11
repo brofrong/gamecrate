@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 #   curl -fsSL https://<домен>/agent/install.sh | sudo bash -s -- <код> [--public-ip <ip>] \
-#     [--data-dir <путь>] [--sessions-subnet <a.b.c.0/24>] [--dry-run]
+#     [--data-dir <путь>] [--sessions-subnet <a.b.c.0/24>] [--shared-library <адрес NFS>] [--dry-run]
 # Оркестратор отдаёт скрипт, подставив заглушки ниже; копия из репозитория не запускается.
 # Все проверки — до обмена кода: код одноразовый, неудачная проверка не должна его тратить.
 # Повторный запуск с новым кодом переустанавливает сервер: старый токен перестаёт действовать.
-# Для тестов: CG_SYSFS вместо /sys, CG_INSTALL_ROOT — префикс к /opt, /srv, /usr/lib, /var/run
+# Для тестов: CG_SYSFS вместо /sys, CG_INSTALL_ROOT — префикс к /opt, /srv, /usr/lib, /var/run,
+# /etc/fstab, /sbin
 # (в .env пишутся пути без него), CG_CONNECT_TIMEOUT; docker и прочие утилиты подменяются через PATH.
 set -euo pipefail
 
@@ -23,6 +24,8 @@ ROOT="${CG_INSTALL_ROOT:-/}"
 ROOT="${ROOT%/}"
 OPT=/opt/cloud-gaming
 UDP_PORT_BASE=59000
+SHARED_MNT=/srv/cg/shared-library
+SHARED_MOUNT_OPTIONS=nfsvers=4.2,hard,noatime,_netdev
 
 fail() {
   echo "ОШИБКА: $*" >&2
@@ -32,7 +35,7 @@ fail() {
 usage() {
   cat >&2 <<'USAGE'
 Использование: install.sh <код подключения> [--public-ip <ip>] [--data-dir <путь>]
-  [--sessions-subnet <a.b.c.0/24>] [--dry-run]
+  [--sessions-subnet <a.b.c.0/24>] [--shared-library <адрес NFS>] [--dry-run]
 USAGE
 }
 
@@ -40,10 +43,12 @@ code=""
 public_ip=""
 data_dir=/srv/cloud-gaming
 sessions_subnet=172.31.240.0/24
+shared_given=0
+shared_export=""
 dry_run=0
 while [ $# -gt 0 ]; do
   case "$1" in
-  --public-ip | --data-dir | --sessions-subnet)
+  --public-ip | --data-dir | --sessions-subnet | --shared-library)
     [ $# -ge 2 ] || {
       usage
       fail "у $1 нет значения"
@@ -51,6 +56,10 @@ while [ $# -gt 0 ]; do
     case "$1" in
     --public-ip) public_ip="$2" ;;
     --data-dir) data_dir="$2" ;;
+    --shared-library)
+      shared_given=1
+      shared_export="$2"
+      ;;
     *) sessions_subnet="$2" ;;
     esac
     shift 2
@@ -90,6 +99,11 @@ data_dir="${data_dir%/}"
   fail "--sessions-subnet: нужна подсеть вида a.b.c.0/24, например 172.31.240.0/24"
 sessions_ip_range="${BASH_REMATCH[1]}.128/25"
 agent_ip="${BASH_REMATCH[1]}.2"
+# Та же форма, что NFS_EXPORT_RE в packages/rpc/src/cloud.ts: адрес уходит в /etc/fstab и mount.
+if [ "${shared_given}" = 1 ] &&
+  ! [[ "${shared_export}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}:/[A-Za-z0-9_./-]+$ ]]; then
+  fail "--shared-library: нужен адрес экспорта NFS вида 10.77.0.5:/shares/share-…, а не «${shared_export}»"
+fi
 if [ "${CG_VERSION}" = dev ] || ! [[ "${CG_VERSION}" =~ ^[A-Za-z0-9._-]+$ ]]; then
   fail "главный сервер запущен не из релиза (CG_VERSION=${CG_VERSION}) — образов для него в реестре нет"
 fi
@@ -178,6 +192,13 @@ if [ "${slots}" = 1 ]; then ports="${UDP_PORT_BASE}"; else ports="${UDP_PORT_BAS
 # STEAM_CLIENT_DIR не создаём: его создаёт сборка шаблона.
 dirs=("${data_dir}" "${data_dir}/library" "${data_dir}/library/steamapps"
   "${data_dir}/install-scratch" "${data_dir}/games" "${scratch_dir}" "${steam_parent}")
+shared_fstab="${shared_export} ${SHARED_MNT} nfs ${SHARED_MOUNT_OPTIONS} 0 0"
+shared_plan=""
+if [ -n "${shared_export}" ]; then
+  shared_plan="
+     общая библиотека: ${shared_export} → ${SHARED_MNT} (nfs-common, если нет mount.nfs;
+     /etc/fstab: ${shared_fstab}; mount; в .env SHARED_LIBRARY_DIR=${SHARED_MNT})"
+fi
 
 if [ "${dry_run}" = 1 ]; then
   cat <<PLAN
@@ -193,7 +214,7 @@ if [ "${dry_run}" = 1 ]; then
   1. POST ${ORCHESTRATOR_PUBLIC_URL}/agent/enroll: код → WORKER_ID=<выдаст главный>,
      WORKER_TOKEN=<выдаст главный>; docker login реестра (учётные данные выдаст главный)
   2. docker pull ${session_image}
-  3. каталоги (владелец 1000): ${dirs[*]}
+  3. каталоги (владелец 1000): ${dirs[*]}${shared_plan}
   4. сеть cg-sessions; ${OPT}/.env (600), compose.yaml, session-isolation.sh, build-steam-client.sh
   5. session-isolation.sh apply-local --agent-ip ${agent_ip}; docker compose pull && up -d (cg-agent)
   6. шаблон клиента Steam в ${steam_client}, если его нет
@@ -272,6 +293,35 @@ for d in "${dirs[@]}"; do
   echo "    ${d}"
 done
 
+# Сбой монтирования установку не прерывает: агент не найдёт маркер хранилища и сам сообщит
+# главному «недоступна». Точка монтирования остаётся от root — без NFS агент (uid 1000) не
+# запишет игры на локальный диск вместо хранилища.
+if [ -n "${shared_export}" ]; then
+  echo "==> общая библиотека ${shared_export} → ${SHARED_MNT}"
+  if [ ! -x "${ROOT}/sbin/mount.nfs" ] && [ ! -x "${ROOT}/usr/sbin/mount.nfs" ]; then
+    echo "    nfs-common"
+    # update может споткнуться о недоступный сторонний репозиторий — nfs-common из основного
+    # всё равно ставится.
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq </dev/null >/dev/null 2>&1 || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nfs-common </dev/null >/dev/null 2>&1 ||
+      echo "ПРЕДУПРЕЖДЕНИЕ: nfs-common не установлен — общая библиотека не смонтируется" >&2
+  fi
+  mkdir -p "${ROOT}${SHARED_MNT}"
+  # Строка точки монтирования заменяется, а не дописывается: повторный запуск не плодит дублей.
+  fstab="${ROOT}/etc/fstab"
+  {
+    [ ! -f "${fstab}" ] || awk -v mnt="${SHARED_MNT}" '$2 != mnt' "${fstab}"
+    printf '%s\n' "${shared_fstab}"
+  } >"${fstab}.cg-new"
+  chmod 644 "${fstab}.cg-new"
+  mv -f "${fstab}.cg-new" "${fstab}"
+  if mountpoint -q "${SHARED_MNT}" 2>/dev/null; then
+    echo "    уже смонтирована"
+  elif ! mount "${SHARED_MNT}" </dev/null; then
+    echo "ПРЕДУПРЕЖДЕНИЕ: ${shared_export} не смонтирован в ${SHARED_MNT} — сервер не возьмёт игры из общей библиотеки (в админке «Общая библиотека недоступна»). Проверить: mount ${SHARED_MNT}; правило доступа хранилища в Selectel" >&2
+  fi
+fi
+
 if [ "${network_exists}" = 0 ]; then
   echo "==> сеть cg-sessions (${sessions_subnet}, ip-range ${sessions_ip_range})"
   docker network create --subnet "${sessions_subnet}" --ip-range "${sessions_ip_range}" \
@@ -308,6 +358,7 @@ CG_SESSIONS_SUBNET=${sessions_subnet}
 CG_SESSIONS_IP_RANGE=${sessions_ip_range}
 CG_AGENT_IP=${agent_ip}
 ENV
+[ -z "${shared_export}" ] || echo "SHARED_LIBRARY_DIR=${SHARED_MNT}" >>"${env_tmp}"
 unset worker_token
 chmod 600 "${env_tmp}"
 chown root:root "${env_tmp}"
