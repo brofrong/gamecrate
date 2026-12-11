@@ -298,6 +298,9 @@ export const adminCloudAtom = Api.query("admin.cloud.get", undefined, {
 export const adminCloudArchiveAtom = Api.query(
   "admin.cloud.archive",
   undefined,
+  {
+    reactivityKeys: adminKeys,
+  },
 );
 
 /**

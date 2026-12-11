@@ -391,7 +391,7 @@ describe("admin.workers archive filter", () => {
 
   // Второй строки облака с тем же воркером (старая `deleted` + новая живая) быть не может:
   // `worker_id` уникален. Если ограничение уберут, воркер с живой строкой должен остаться виден.
-  it("a worker with a deleted row and a new live row stays visible", async () => {
+  it("a reused workerId: the second cloud row is rejected, or the worker stays visible", async () => {
     const result = await run(
       Effect.gen(function* () {
         const db = yield* Db;

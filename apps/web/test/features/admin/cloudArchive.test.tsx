@@ -91,7 +91,7 @@ describe("CloudArchive", () => {
     const url = new URL(link.getAttribute("href") ?? "", "http://x");
     expect(url.searchParams.get("tab")).toBe("logs");
     expect(url.searchParams.get("cloud")).toBe("sel-71d4c1");
-    expect(url.searchParams.get("worker")).toBe("sel-71d4c1");
+    expect(url.searchParams.get("worker")).toBeNull();
     expect(url.searchParams.get("from")).not.toBeNull();
     expect(url.searchParams.get("to")).not.toBeNull();
     expect(Date.parse(url.searchParams.get("from") ?? "")).toBeLessThanOrEqual(

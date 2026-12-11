@@ -71,9 +71,8 @@ function ArchiveTable({
                   <Link
                     to="/admin"
                     search={logsLink(
-                      server.workerId === null
-                        ? { cloud: server.name }
-                        : { cloud: server.name, worker: server.workerId },
+                      // Свои события оркестратор пишет без worker_id: фильтр `worker` их отсёк бы.
+                      { cloud: server.name },
                       server.createdAt,
                       server.deletedAt,
                     )}
