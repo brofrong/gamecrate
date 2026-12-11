@@ -406,6 +406,7 @@ describe("SharedLibraryOps.sweep", () => {
     expect(existsSync(join(shared, "games/1/1/steamapps/a"))).toBe(true);
   });
 
+
   describe("path validation", () => {
     it("deleteVersion accepts dotted EGS version paths like games/x/1.0.2", async () => {
       write(shared, { "games/1800000777/1.0.2/steamapps/a": "egs" });
