@@ -22,6 +22,7 @@ import {
 import { AgentHub, type AgentHubEvent } from "../agents/AgentHub";
 import { EpicTokens, exchangeCodeWithin } from "../epic/EpicTokens";
 import * as InstallRepo from "./InstallRepo";
+import * as SharedLibraryRepo from "./SharedLibraryRepo";
 import { AGENT_TIMEOUT_MS } from "../lifecycle";
 import { logFailure } from "../logFailure";
 import * as SessionRepo from "../sessions/SessionRepo";
@@ -42,12 +43,17 @@ export const DISPATCH_CONFIRM_MS = 5 * 60_000;
 /** Ошибки задач, которые ставит сам оркестратор (`install_jobs.error`). */
 export const installErrors = {
   /** Агент перезапустился без установки или молчит дольше `AGENT_TIMEOUT_MS`. */
-  interrupted: "Установка прервана",
+  interrupted: InstallRepo.interruptedError,
   /** Ни одна сессия больше не ждёт задачу, агенту она ещё не выдана. */
   cancelled: "Установка отменена",
   /** Задачу отменил админ (`cancelRequestedAt`); её видят и ждущие сессии. */
   cancelledByAdmin: InstallRepo.cancelledByAdminError,
 } as const;
+
+/** `InstallGame.shared`: опубликовать установку в общую библиотеку. */
+type SharedInstall = NonNullable<
+  Extract<AgentCommand, { readonly _tag: "InstallGame" }>["shared"]
+>;
 
 export interface InstallDispatcherShape {
   /** Обработать событие хаба в момент `now`. Сбои логируются. */
@@ -197,7 +203,11 @@ const make = (options: InstallDispatcherOptions) =>
               InstallRepo.finish(
                 workerId,
                 report.jobId,
-                { sizeBytes: report.sizeBytes, buildId: report.buildId },
+                {
+                  sizeBytes: report.sizeBytes,
+                  buildId: report.buildId,
+                  shared: report.shared,
+                },
                 now,
               ),
             ).pipe(
@@ -360,13 +370,10 @@ const make = (options: InstallDispatcherOptions) =>
      * есть строка `gamestore_apps` игры (что докачивать, решает Legendary).
      */
     const dispatchEgsInstall = (
-      job: {
-        readonly id: string;
-        readonly appId: number;
-        readonly userId: string;
-      },
+      job: InstallRepo.Claim["job"],
       workerId: string,
       now: Date,
+      shared: SharedInstall | undefined,
     ) =>
       Effect.gen(function* () {
         const gameRow = yield* withDb(egsGameOf(job.appId));
@@ -432,8 +439,10 @@ const make = (options: InstallDispatcherOptions) =>
             egs: {
               appName: gameRow.appName,
               exchangeCode: code.success,
-              update: existing !== undefined,
+              // Версия в хранилище не меняется: новая ставится целиком, а не поверх копии сервера.
+              update: shared === undefined && existing !== undefined,
             },
+            ...(shared !== undefined && { shared }),
           } satisfies AgentCommand,
         } as const;
       });
@@ -460,6 +469,12 @@ const make = (options: InstallDispatcherOptions) =>
           if (claim === undefined) return;
           const { job, workerId, profile, steamLoginResetAt } = claim;
           candidates = candidates.filter((id) => id !== workerId);
+          const shared: SharedInstall | undefined =
+            job.library === "shared"
+              ? {
+                  runtimes: yield* withDb(SharedLibraryRepo.latestRuntimes()),
+                }
+              : undefined;
 
           if (isEgsAppId(job.appId)) {
             if (!egsSettings.enabled) {
@@ -473,7 +488,12 @@ const make = (options: InstallDispatcherOptions) =>
               });
               continue;
             }
-            const egsOutcome = yield* dispatchEgsInstall(job, workerId, now);
+            const egsOutcome = yield* dispatchEgsInstall(
+              job,
+              workerId,
+              now,
+              shared,
+            );
             if (egsOutcome._tag === "Failed") continue;
             const sent = yield* hub.send(workerId, egsOutcome.command);
             if (sent) {
@@ -508,6 +528,7 @@ const make = (options: InstallDispatcherOptions) =>
             ...(steamLoginResetAt !== null && {
               steamLoginResetAt: steamLoginResetAt.toISOString(),
             }),
+            ...(shared !== undefined && { shared }),
           });
           if (sent) {
             dispatchedAt.set(job.id, now);

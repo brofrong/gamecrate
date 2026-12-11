@@ -58,7 +58,15 @@ export const STAGE_MS: {
     prepare: 30_000,
     loading: 15_000,
   },
-  install: { preparing: 5_000, login: 45_000, library: 45_000, moving: 15_000 },
+  install: {
+    preparing: 5_000,
+    login: 45_000,
+    library: 45_000,
+    moving: 15_000,
+    space: 15_000,
+    // Копия игры в сетевое хранилище — минуты.
+    publishing: 120_000,
+  },
 };
 
 /** Потолок доли внутри этапа: полоска не доходит до следующего этапа, пока он не начался. */
@@ -155,17 +163,28 @@ function groupPlans(
 ): ReadonlyArray<GroupPlan> {
   const creep = (ms: number, stageMs: number) =>
     1 - Math.exp(-Math.max(0, ms) / stageMs);
+  const isSharedStage =
+    (view.installStage === "space" || view.installStage === "publishing") &&
+    view.state === "installing";
   // По серверной отметке перезагрузка страницы полоску не обнуляет; без неё — время,
   // которое этап видит клиент, по `STAGE_MS`.
   const timed =
     (stage: Timed, stageMs: number) =>
     (msInStage: number, nowServerMs?: number) => {
+      // Оба этапа хранилища — в одной последней строке: доля с нуля на смене `space` →
+      // `publishing` увела бы полоску назад, поэтому она сразу на потолке.
+      if (
+        isSharedStage &&
+        (stage.stage === "space" || stage.stage === "publishing")
+      )
+        return STAGE_CAP;
       const timing = view.timing;
-      if (timing === null || nowServerMs === undefined) {
+      const mark =
+        timing === null || nowServerMs === undefined
+          ? undefined
+          : markOf(timing, stage);
+      if (timing === null || nowServerMs === undefined || !mark)
         return creep(msInStage, stageMs);
-      }
-      const mark = markOf(timing, stage);
-      if (!mark) return creep(msInStage, stageMs);
       return creep(
         msIn(mark, nowServerMs),
         stageNormMs(timing, stage.kind, stage.stage) ?? stageMs,
@@ -206,16 +225,28 @@ function groupPlans(
     key: "install",
     label: "Установка игры",
     status: installing ? "now" : view.hadInstall ? "done" : "next",
-    rows: installSteps.map(([stage, label]) => ({
-      label:
-        installing &&
-        stage === installStage &&
-        percentInstallStages.has(installStage)
-          ? `${label} · ${percent} %`
-          : label,
-      stage: { kind: "install", stage },
-    })),
-    current: installSteps.findIndex(([key]) => key === installStage),
+    rows: installSteps.map(([stage, label]) => {
+      const isMoveRow = stage === "moving";
+      const displayLabel =
+        isSharedStage && isMoveRow
+          ? installStage === "space"
+            ? "Готовим место для игры"
+            : "Сохраняем игру в библиотеку"
+          : label;
+      const rowStage = isSharedStage && isMoveRow ? installStage : stage;
+      return {
+        label:
+          installing &&
+          ((isSharedStage && isMoveRow) || stage === installStage) &&
+          percentInstallStages.has(installStage)
+            ? `${displayLabel} · ${percent} %`
+            : displayLabel,
+        stage: { kind: "install", stage: rowStage },
+      };
+    }),
+    current: isSharedStage
+      ? installSteps.length - 1
+      : installSteps.findIndex(([key]) => key === installStage),
     fraction: percentInstallStages.has(installStage)
       ? () => percent / 100
       : timed(

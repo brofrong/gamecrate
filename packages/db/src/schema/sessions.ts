@@ -26,6 +26,7 @@ import {
 import { games } from "./library";
 import { user } from "./auth";
 import { installJobs } from "./gamestore";
+import { sharedVersions } from "./sharedLibrary";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -150,6 +151,8 @@ export const cloudServers = pgTable("cloud_servers", {
   consoleDoneAt: timestamptz("console_done_at"),
   deletingAt: timestamptz("deleting_at"),
   deletedAt: timestamptz("deleted_at"),
+  // Снимок настройки при создании: монтирует ли сервер общую библиотеку.
+  sharedLibrary: boolean("shared_library").notNull().default(false),
   createdAt: timestamptz("created_at").notNull().defaultNow(),
 });
 
@@ -236,6 +239,12 @@ export const sessions = pgTable(
     streamSharedKeyboard: boolean("stream_shared_keyboard")
       .notNull()
       .default(false),
+    // Версия общей библиотеки, с которой запущена игра; `null` — локальная копия.
+    // По ней считаются занятость версии и последний запуск для вытеснения.
+    sharedVersionId: text("shared_version_id").references(
+      () => sharedVersions.id,
+      { onDelete: "set null" },
+    ),
   },
   (t) => [
     uniqueIndex("sessions_active_user_idx")
@@ -255,6 +264,7 @@ export const sessions = pgTable(
       t.queuePriority.desc(),
       t.createdAt,
     ),
+    index("sessions_shared_version_idx").on(t.sharedVersionId, t.createdAt),
   ],
 );
 

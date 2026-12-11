@@ -99,6 +99,74 @@ describe("admin.cloud", () => {
     expect(result.settings).toEqual(input);
   });
 
+  it("updates shared library settings", async () => {
+    const input: CloudSettings = {
+      ...defaultCloudSettings,
+      sharedLibrary: {
+        enabled: true,
+        nfsExport: "10.77.0.5:/shares/share-1a2b",
+        sizeGb: 2000,
+      },
+    };
+    const result = await run(
+      Effect.gen(function* () {
+        const rpc = yield* client;
+        const updated = yield* rpc["admin.cloud.update"](input);
+        const got = yield* rpc["admin.cloud.get"]();
+        return { updated, settings: got.settings };
+      }),
+    );
+    expect(result.updated).toEqual(input);
+    expect(result.settings.sharedLibrary).toEqual(input.sharedLibrary);
+  });
+
+  it("rejects enabling without export", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const rpc = yield* client;
+        const exit = yield* Effect.exit(
+          rpc["admin.cloud.update"]({
+            ...defaultCloudSettings,
+            sharedLibrary: { enabled: true, nfsExport: "", sizeGb: 1000 },
+          }),
+        );
+        const got = yield* rpc["admin.cloud.get"]();
+        return { exit, settings: got.settings };
+      }),
+    );
+    expect(result.exit._tag).toBe("Failure");
+    expect(result.settings.sharedLibrary).toEqual(
+      defaultCloudSettings.sharedLibrary,
+    );
+  });
+
+  it("get marks servers created in shared library mode", async () => {
+    const result = await runDb(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* db.insert(cloudServers).values([
+          {
+            name: "sel-shared",
+            state: "ready",
+            imageId: "img",
+            flavorId: "flavor",
+            sharedLibrary: true,
+          },
+          {
+            name: "sel-local",
+            state: "ready",
+            imageId: "img",
+            flavorId: "flavor",
+          },
+        ]);
+        return yield* adminCloudGet(new Date());
+      }),
+    );
+    const byName = new Map(result.servers.map((s) => [s.name, s]));
+    expect(byName.get("sel-shared")?.sharedLibrary).toBe(true);
+    expect(byName.get("sel-local")?.sharedLibrary).toBe(false);
+  });
+
   it("update above ip quota is rejected", async () => {
     const result = await run(
       Effect.gen(function* () {

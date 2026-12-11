@@ -299,6 +299,20 @@ describe("InstallsTab", () => {
     ).toBeTruthy();
   });
 
+  it("install stage space has label", async () => {
+    const waiting = install({
+      id: "job-space",
+      appId: 892970,
+      gameName: "Valheim",
+      stage: "space",
+    });
+    renderInstalls({ active: [waiting], recent: [] });
+
+    const row = (await screen.findByText("Valheim")).closest("tr");
+    if (row === null) throw new Error("row not found");
+    expect(within(row).getByText("Ждёт место в общей библиотеке")).toBeTruthy();
+  });
+
   it("shows the empty state when nothing is installing", async () => {
     renderInstalls({ active: [], recent: [] });
 

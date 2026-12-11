@@ -34,6 +34,7 @@ export const testConfig = (
   roles: ["worker"],
   installScratchDir: Option.none(),
   gamesDir: Option.none(),
+  sharedLibraryDir: Option.none(),
   minFreeGb: 20,
   ...patch,
 });

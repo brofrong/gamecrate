@@ -133,12 +133,14 @@ export const makeCleanup = ({
    * `sessions`, пока контейнер не уберётся: её называет heartbeat, и оркестратор
    * держит слот (порт и GPU ещё у контейнера).
    * `compatdata/<appId>` в upper слоя apps значит, что Proton создавал префикс:
-   * после удаления контейнера в фоне проверяется шаблон префикса игры.
+   * после удаления контейнера в фоне проверяется шаблон префикса игры. У сессии
+   * с хранилища игры нет в локальной библиотеке — шаблону не из чего строиться.
    */
   const settle = (session: Session, mode: CleanupMode, report: Outcome) =>
     Effect.gen(function* () {
       const protonUsed =
         mode === "remove" &&
+        session.shared === undefined &&
         report._tag === "Stopped" &&
         existsSync(
           join(

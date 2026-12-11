@@ -1,4 +1,4 @@
-# Кто пишет состояние сессий и установок
+# Кто пишет состояние сессий, установок и общей библиотеки
 
 Таблицы `sessions` и `install_jobs` пишут два процесса: `apps/api` и `apps/orchestrator`.
 Колонку `sessions.state` меняет только оркестратор: через автомат `lifecycle.decide` и
@@ -6,7 +6,8 @@
 создаёт сессию в `queued` и дальше пишет только флаги и отметки: запрос остановки, heartbeat,
 ссылку на сессию. `install_jobs.state` целиком ведёт оркестратор, api ставит только отметку
 отмены. Общие условия выборки (`isActive`, `holdsSlot`, `isActiveInstallJob`) — в
-`packages/db/src/conditions.ts`.
+`packages/db/src/conditions.ts`. Версии общей библиотеки облачных серверов тоже ведёт
+оркестратор; api только помечает версию к удалению.
 
 ## Сессии (`sessions`)
 
@@ -25,8 +26,8 @@
 | orch `sessions/SessionRepo.ts` | `markAccessApplied`, `resetAccessApplied` | `accessAppliedVersion` |
 | orch `sessions/SessionRepo.ts` | `setStage` | `stage` вперёд-только (`forwardOnly`) |
 | orch `sessions/SessionRepo.ts` | `setSteamDialog` | `steamDialogTitle`/`Last`/`Since` |
-| orch `scheduler/Scheduler.ts` | `placeOne` | `queued` → `starting` (`workerId`, `slot`, `agentSeenAt`); ставит и снимает резерв `reservedWorkerId`/`reservedSlot` |
-| orch `scheduler/Scheduler.ts` | `unplace` | `starting` → `queued` (откат размещения: агент не принял `StartSession`) |
+| orch `scheduler/Scheduler.ts` | `placeOne` | `queued` → `starting` (`workerId`, `slot`, `agentSeenAt`, `sharedVersionId` — версия общей библиотеки или `null`); ставит и снимает резерв `reservedWorkerId`/`reservedSlot` |
+| orch `scheduler/Scheduler.ts` | `unplace` | `starting` → `queued` (откат размещения: агент не принял `StartSession`), `sharedVersionId = null` |
 | orch `scheduler/Scheduler.ts` | `startInstall`, `startEgsUpdate` | `installJobId`; затем `transition` `InstallStarted` (`queued` → `installing`) |
 | orch `scheduler/QueueSnapshot.ts` | `refreshQueue` | `queuePosition`/`Total`/`EtaMinutes`/`CloudSince` у `queued`, сброс у остальных |
 
@@ -35,11 +36,38 @@
 | Файл | Функция | Что пишет |
 | --- | --- | --- |
 | api `admin/installs.ts` | `cancelInstall` | `cancelRequestedAt` у активной задачи; дальше её гасит оркестратор |
-| orch `installs/InstallRepo.ts` | `createJob` | insert: новая задача в `queued` |
+| orch `installs/InstallRepo.ts` | `createJob` (из `Scheduler.startInstall`) | insert: новая задача в `queued`; `library = 'shared'`, если цель — облачный сервер общего режима |
 | orch `installs/InstallRepo.ts` | `claimNext` | `queued` → `running` |
 | orch `installs/InstallRepo.ts` | `unclaim` | `running` → `queued` (агенту не доставлен `InstallGame`) |
 | orch `installs/InstallRepo.ts` | `recordProgress` | `bytesDownloaded`, `bytesTotal` у `running` |
 | orch `installs/InstallRepo.ts` | `recordStage` | `stage` вперёд-только у `running` |
-| orch `installs/InstallRepo.ts` | `finish` | → `done`; ждущие сессии получают `InstallFinished` |
+| orch `installs/InstallRepo.ts` | `finish` | → `done`; ждущие сессии получают `InstallFinished`. Задача хранилища без опубликованной версии — `fail` |
+| orch `installs/SharedLibraryRepo.ts` | `requestSpace` (отчёт `InstallNeedsSpace`) | `sharedSpaceBytes` у `running`-задачи хранилища, пока нет разрешения |
+| orch `installs/SharedLibraryRepo.ts` | `grant` (из `SharedLibrary.grantSpace`) | `sharedGrantedAt`: копирование в хранилище разрешено, место учтено |
 | orch `installs/InstallRepo.ts` | `fail` | → `failed` + `error` (в том числе отмена админом) |
 | orch `installs/InstallRepo.ts` | `abandon` | `queued` → `failed` + `error`: задачу больше не ждёт ни одна сессия |
+
+## Общая библиотека (`shared_versions`, `shared_runtimes`)
+
+Строки пишет оркестратор, файлы в хранилище меняет агент только по его командам. api ставит
+лишь пометку удаления и настройки облака. Версия с `deleteError` не вытесняется автоматически,
+пока админ не вмешается (удаление в админке снимает `deleteError`)
+(`SharedLibraryRepo.failingVersionIds`). Версию с `deletingAt` не запускают и не считают ни
+устаревшей, ни самой свежей.
+
+| Файл | Функция | Что пишет |
+| --- | --- | --- |
+| orch `installs/InstallRepo.ts` | `finish` → `publishShared` | insert `shared_runtimes` (новые рантаймы установки) и `shared_versions` (`path`, `sizeBytes`, `buildId`, `egsCatalogBuild`, `prefixProton`, `runtimes`, `publishedAt`); та же сборка уже есть — ничего |
+| orch `installs/SharedLibraryRepo.ts` | `markDeleting` (вытеснение в `SharedLibrary.grantSpace`) | `deletingAt`, `deleteError = null` — только у незанятых версий, занятость перепроверяется под блокировкой строк |
+| api `admin/games.ts` | `deleteShared` | `deletingAt`, `deleteError = null` у незанятой версии; команду агенту отдаёт оркестратор (`SharedLibrary.deliverDeletes`) |
+| orch `installs/SharedLibraryRepo.ts` | `removeVersion` (отчёт `SharedVersionDeleted`) | delete строки, только если она помечена `deletingAt` |
+| orch `installs/SharedLibraryRepo.ts` | `clearDeleting` (отчёт `SharedVersionDeleteFailed`) | `deletingAt = null`, `deleteError` — причина |
+| orch `installs/SharedLibraryRepo.ts` | `dropMissing` (отчёт `SharedLibrarySwept`) | delete строк `shared_versions` и `shared_runtimes`, чьих папок нет в хранилище |
+
+Удаление строки версии обнуляет `sessions.sharedVersionId` (`on delete set null`).
+
+Режим общей библиотеки у облачного сервера — `cloud_servers.sharedLibrary`: снимок настройки на
+момент создания, пишет orch `cloud/cloudRows.ts` `createServer` (и также api `admin/cloud.ts`
+`addCloudServer` при вставке вручную, с дефолтным значением `false`) и дальше не меняет. Сама
+настройка (`sharedLibrary` в `settings` под ключом `cloud`) — api `admin/cloud.ts`
+`updateCloudSettings`.

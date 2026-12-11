@@ -6,6 +6,7 @@ import { CloudProviderStatus, CloudServerState, CloudSettings } from "../cloud";
  * `workerId: null`, пока сервер `requested`. `busy` — держит слот сессии, резерв под установку
  * или ведёт установку: «Удалить сейчас» удалит его только после этой работы; при
  * `deleteRequested` повторный запрос не ошибка. Удалённые (`deleted`) сюда не входят — они в архиве.
+ * `sharedLibrary` — сервер создан в режиме общей библиотеки.
  */
 export const AdminCloudServer = Schema.Struct({
   id: Schema.String,
@@ -19,6 +20,7 @@ export const AdminCloudServer = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   busy: Schema.Boolean,
   deleteRequested: Schema.Boolean,
+  sharedLibrary: Schema.Boolean,
 });
 export type AdminCloudServer = typeof AdminCloudServer.Type;
 

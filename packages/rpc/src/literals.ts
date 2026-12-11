@@ -34,7 +34,12 @@ export const installStages = [
   "components",
   "downloading",
   "moving",
+  "space",
+  "publishing",
 ] as const;
+
+/** Куда ставит задача установки (`install_jobs.library`); `null` — локально на сервер. */
+export const installLibraries = ["shared"] as const;
 
 /** Состояния задачи установки (`AdminInstall.state`, `install_jobs.state`). */
 export const installJobStates = [

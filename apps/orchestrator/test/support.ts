@@ -310,6 +310,7 @@ export const installOn = (
  * (`versions.steamClientBuiltAt = null`), Steam-игр сервер не берёт.
  * `egs: false` — агент старше EGS (в `versions` нет `egs`): игры Epic Games
  * Store ему не дают.
+ * `sharedLibrary` — что агент сообщил об общей библиотеке в `agent.connect`.
  */
 export const connectWorker = (
   fake: FakeHub,
@@ -324,6 +325,7 @@ export const connectWorker = (
     readonly steamClient?: boolean;
     readonly egs?: boolean;
     readonly capabilities?: ReadonlyArray<string>;
+    readonly sharedLibrary?: "ready" | "unavailable";
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -361,6 +363,9 @@ export const connectWorker = (
       roles,
       ...(opts.capabilities !== undefined && {
         capabilities: opts.capabilities,
+      }),
+      ...(opts.sharedLibrary !== undefined && {
+        sharedLibrary: opts.sharedLibrary,
       }),
     });
   });

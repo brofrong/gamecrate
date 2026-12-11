@@ -53,12 +53,15 @@ import {
   installReasons,
 } from "../../src/Installer";
 import {
+  EGS_PROTON_BUILD,
   PrefixTemplates,
   type TemplateOutcome,
 } from "../../src/PrefixTemplate";
+import { SHARED_MARKER, ShareCommand } from "../../src/SharedLibrary";
 import { ProfileCommitter } from "../../src/profile/ProfileCommitter";
 import { ProfileStore } from "../../src/profile/ProfileStore";
 import { testConfig, unusedDocker } from "../fakes";
+import { syncShare, tree } from "./harness";
 
 /**
  * Поля заголовка ustar (смещения как в `src/profile/codec.ts`): имя,
@@ -82,12 +85,17 @@ const makeFake = () => {
   const root = mkdtempSync(join(tmpdir(), "cg-egs-installer-"));
   const library = join(root, "library");
   const installScratch = join(root, "install");
+  const shared = join(root, "shared");
   mkdirSync(join(library, "steamapps"), { recursive: true });
   mkdirSync(installScratch, { recursive: true });
+  mkdirSync(shared);
+  writeFileSync(join(shared, SHARED_MARKER), "");
   const state = {
     root,
     library,
     installScratch,
+    /** Общая библиотека (с маркером); агенту видна только с опцией `shared`. */
+    shared,
     calls: [] as string[],
     created: [] as ContainerSpec[],
     put: [] as Array<{ container: string; path: string; tar: Uint8Array }>,
@@ -198,6 +206,13 @@ const run = (
   options: {
     readonly config?: Partial<AgentConfigValues>;
     readonly logs?: Array<{ level: string; text: string }>;
+    /** `SHARED_LIBRARY_DIR` — `fake.state.shared`. */
+    readonly shared?: boolean;
+    /** Фейк `PrefixTemplates.ensure`; нет — `skipped`. */
+    readonly templates?: (
+      appId: number,
+      fake: Fake,
+    ) => Effect.Effect<TemplateOutcome>;
   } = {},
 ) => {
   const fake = makeFake();
@@ -214,6 +229,9 @@ const run = (
               roles: ["worker", "gamestore"],
               libraryDir: fake.state.library,
               installScratchDir: Option.some(fake.state.installScratch),
+              ...(options.shared === true
+                ? { sharedLibraryDir: Option.some(fake.state.shared) }
+                : {}),
               ...options.config,
             }),
           ),
@@ -241,8 +259,11 @@ const run = (
       Effect.provideService(FreeSpace, (dir) =>
         Effect.sync(() => void dir).pipe(Effect.as(1024 * 1024 * 1024 * 1024)),
       ),
+      Effect.provideService(ShareCommand, syncShare),
       Effect.provideService(PrefixTemplates, {
-        ensure: () => Effect.succeed<TemplateOutcome>("skipped"),
+        ensure: (appId) =>
+          options.templates?.(appId, fake) ??
+          Effect.succeed<TemplateOutcome>("skipped"),
         building: () => false,
       }),
       (effect) => {
@@ -698,6 +719,91 @@ describe("Installer install (EGS)", () => {
       { logs },
     );
   });
+});
+
+describe("Installer install (EGS) — shared library", () => {
+  it("egs shared install publishes egs dir with GE prefix", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install({ ...install, shared: { runtimes: [] } });
+          yield* h.tick("0 seconds");
+          const scratchApp = join(
+            h.fake.state.installScratch,
+            "egs-j1",
+            "Hazelnut",
+          );
+          mkdirSync(scratchApp, { recursive: true });
+          writeFileSync(join(scratchApp, "game.bin"), "game");
+          h.fake.state.log = "CG-EGS-DONE version=1.0.3 size=104857600\n";
+          h.fake.state.running = false;
+          yield* h.tick("2 seconds");
+          const appJson = JSON.stringify({
+            appId: 42,
+            appName: "Hazelnut",
+            version: "1.0.3",
+          });
+          const versionBytes =
+            "game".length + appJson.length + `${EGS_PROTON_BUILD}\n`.length;
+          expect(yield* awaitReports(h, 1)).toEqual([
+            { _tag: "InstallNeedsSpace", jobId: "j1", sizeBytes: versionBytes },
+          ]);
+          expect(tree(h.fake.state.shared)).toEqual([".cg-library="]);
+          yield* h.installer.publish("j1");
+          expect(yield* awaitReports(h, 1)).toEqual([
+            {
+              _tag: "InstallFinished",
+              jobId: "j1",
+              sizeBytes: versionBytes,
+              buildId: "1.0.3",
+              shared: {
+                path: "games/42/1.0.3",
+                prefix: {
+                  path: "games/42/1.0.3/prefix",
+                  protonBuild: EGS_PROTON_BUILD,
+                },
+                runtimes: [],
+              },
+            },
+          ]);
+          expect(tree(join(h.fake.state.shared, "games/42/1.0.3"))).toEqual([
+            "prefix/",
+            "prefix/compatdata/",
+            "prefix/compatdata/42/",
+            `prefix/compatdata/42/cg-template=${EGS_PROTON_BUILD}\n`,
+            "steamapps/",
+            "steamapps/egs/",
+            "steamapps/egs/Hazelnut/",
+            "steamapps/egs/Hazelnut/.cg-egs/",
+            `steamapps/egs/Hazelnut/.cg-egs/app.json=${appJson}`,
+            "steamapps/egs/Hazelnut/game.bin=game",
+          ]);
+          // Локальные копии игры и шаблона убраны.
+          const config = testConfig({ libraryDir: h.fake.state.library });
+          expect(existsSync(egsGameDir(config, "Hazelnut"))).toBe(false);
+          expect(
+            existsSync(
+              join(h.fake.state.library, "steamapps", "compatdata", "42"),
+            ),
+          ).toBe(false);
+          expect(h.installer.running()).toEqual([]);
+        }),
+      {
+        shared: true,
+        templates: (appId, fake) =>
+          Effect.sync(() => {
+            const dir = join(
+              fake.state.library,
+              "steamapps",
+              "compatdata",
+              String(appId),
+            );
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(join(dir, "cg-template"), `${EGS_PROTON_BUILD}\n`);
+            return "built" as const;
+          }),
+      },
+    ));
 });
 
 describe("Installer install (EGS) — update", () => {

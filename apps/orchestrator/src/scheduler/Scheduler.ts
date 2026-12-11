@@ -1,6 +1,7 @@
 // Планировщик: сессии из очереди — на свободные слоты подключённых воркеров. Библиотека игр
 // своя у каждого сервера: Steam-игра размещается только там, где стоит; там нет места —
-// сессия резервирует место на свободном сервере без игры и ждёт установку туда.
+// сессия резервирует место на свободном сервере без игры и ждёт установку туда. Облачные
+// серверы в общем режиме берут игру из общей библиотеки: версия одна на все такие серверы.
 import {
   activeReservation,
   cloudServers,
@@ -20,6 +21,7 @@ import {
   loadEgsSettings,
   ownGames,
   sessions,
+  sharedCloudWorkerIds,
 } from "@cg/db";
 import {
   egsNotRunnableReason,
@@ -30,6 +32,7 @@ import {
   isOwnAppId,
   type OwnGamePackage,
   type ProfileRef,
+  type SharedMount,
   accessDeniedReason,
   STREAM_ACCESS_CAPABILITY,
 } from "@cg/rpc";
@@ -48,6 +51,7 @@ import { Selectel } from "../cloud/Selectel";
 import * as EpicRepo from "../epic/EpicRepo";
 import { EpicTokens, exchangeCodeWithin } from "../epic/EpicTokens";
 import * as InstallRepo from "../installs/InstallRepo";
+import * as SharedLibraryRepo from "../installs/SharedLibraryRepo";
 import * as SessionRepo from "../sessions/SessionRepo";
 import {
   ownerFree,
@@ -109,6 +113,8 @@ interface Placement {
     readonly accountId: string;
     readonly displayName: string;
   };
+  /** Слои общей библиотеки; нет поля — игра из библиотеки сервера. */
+  readonly shared?: SharedMount;
 }
 
 /**
@@ -247,7 +253,7 @@ const workersWithActiveSessionOf = (
  * (годные ей подключённые воркеры или один выбранный
  * для новой копии сервер, см. `placeOne`): задача установки — активная этой
  * игры на одном из `eligible` (`lockActiveJob`) или новая `queued` на
- * `targets[0]` с `userId` сессии; `installJobId` и `InstallStarted` (→
+ * первом из `targets` с `userId` сессии; `installJobId` и `InstallStarted` (→
  * `installing`). Слот за сессией здесь не держится — резерв места под
  * установку (если нужен) пишет `placeOne`; после установки сессия снова
  * `queued`. `targets` — серверы, куда можно ставить (с ролью `gamestore`,
@@ -256,6 +262,12 @@ const workersWithActiveSessionOf = (
  * блокируется до проверки библиотеки: если её как раз завершают, видим уже
  * установленную игру (`Retry`), а не завершённую задачу. `egsCatalogBuild`
  * — у игр EGS версия каталога для новой задачи (`InstallRepo.createJob`).
+ *
+ * `shared` — серверы с готовой общей библиотекой. Есть такие среди `eligible`/`targets` —
+ * сначала задача хранилища этой игры (`lockActiveSharedJob`, на любом сервере), под её
+ * блокировкой свежая версия — `Retry`; новая задача на цель из `shared` идёт в хранилище.
+ * Локальные задачи ищутся только на серверах вне `shared`. Цель, где уже идёт задача игры
+ * другой библиотеки, пропускается: новая упёрлась бы в индекс `(worker_id, app_id)`.
  *
  * Гонка: админская отмена могла закоммититься между `installCancellingApps` в `placeOne` и
  * `lockActiveJob` тут — тогда на блокировке видна отмена, и вместо присоединения к обречённой
@@ -272,16 +284,37 @@ export const startInstall = (
   eligible: ReadonlyArray<string>,
   targets: ReadonlyArray<string>,
   egsCatalogBuild: string | null = null,
+  shared: ReadonlySet<string> = new Set(),
 ) =>
   Effect.gen(function* () {
     const db = yield* Db;
-    const locked = yield* InstallRepo.lockActiveJob(session.appId, eligible);
+    const local = eligible.filter((id) => !shared.has(id));
+    const useShared =
+      eligible.some((id) => shared.has(id)) ||
+      targets.some((id) => shared.has(id));
+    const locked =
+      (useShared
+        ? yield* SharedLibraryRepo.lockActiveSharedJob(session.appId)
+        : undefined) ??
+      (yield* InstallRepo.lockActiveJob(session.appId, local));
     const installed = yield* InstallRepo.installedOn(session.appId);
-    if (installed.some((workerId) => eligible.includes(workerId)))
+    if (installed.some((workerId) => local.includes(workerId)))
+      return { _tag: "Retry" } as const;
+    if (
+      useShared &&
+      (yield* SharedLibraryRepo.freshVersion(
+        session.appId,
+        egsCatalogBuild,
+      )) !== undefined
+    )
       return { _tag: "Retry" } as const;
     if (locked !== undefined && locked.cancelRequestedAt !== null)
       return { _tag: "Retry" } as const;
-    const [target] = targets;
+    const installing =
+      locked === undefined
+        ? yield* InstallRepo.installingOn(session.appId, targets)
+        : new Set<string>();
+    const target = targets.find((id) => !installing.has(id));
     if (locked === undefined && target === undefined) return undefined;
     const jobId =
       locked?.id ??
@@ -290,6 +323,7 @@ export const startInstall = (
         session.appId,
         session.userId,
         egsCatalogBuild,
+        shared.has(target!) ? "shared" : null,
       ));
     yield* db
       .update(sessions)
@@ -351,6 +385,8 @@ const startEgsUpdate = (
  * `FOR UPDATE SKIP LOCKED`) просматриваются по очереди — очередь без затора: сессия,
  * которой сейчас некуда, не держит следующие. Занятые слоты — держащие слот
  * сессии (`holdsSlot`) и действующие резервы мест других сессий (`activeReservation`).
+ * `shared` — облачные серверы общего режима (`sharedCloudWorkerIds`), чей агент сообщил
+ * готовую общую библиотеку; остальные серверы общего режима в проходе не участвуют.
  * Для каждой сессии:
  *
  * 1. Пользователь заблокирован админом — сессия валится с
@@ -366,22 +402,31 @@ const startEgsUpdate = (
  * 4. Steam-игра — библиотека сервера: `installed` — серверы, где игра стоит и
  *    не удаляется (`InstallRepo.installedOn`, строки под `FOR SHARE` — api
  *    помечает удаление под `FOR UPDATE` и проверяет сессии этого сервера: либо
- *    мы видим пометку, либо api видит нашу сессию).
+ *    мы видим пометку, либо api видит нашу сессию). Серверы из `shared` своей
+ *    библиотеки не считают: игра стоит на всех них сразу, если в хранилище есть
+ *    свежая версия (`freshVersion`, у EGS — под текущую сборку каталога; под
+ *    `FOR SHARE` по той же причине). Размещение на них пишет `sharedVersionId`, а
+ *    `Placement.shared` несёт слои версии.
  *    a. У сессии резерв (`reservedWorkerId`/`reservedSlot`), его сервер в
  *       `eligible` и игра там стоит — размещение на зарезервированном слоте
  *       (слот вдруг держит другая сессия — ждём). Игры там нет, но идёт
- *       задача установки этой игры на нём — присоединиться к ней
+ *       задача установки этой игры на нём (для сервера из `shared` — задача
+ *       хранилища на любом сервере) — присоединиться к ней
  *       (`startInstall`; отменяемая — ждём). Иначе резерв снимается, и
  *       сессия идёт по шагам b–d.
  *    b. Свободный слот на сервере из `eligible`, где игра стоит: сначала свои
  *       серверы, затем облачные (`cloudWorkerIds`) — размещение.
  *    c. Установку игры не отменяет админ (`installCancellingApps`) и есть
  *       сервер из `eligible` с ролью `gamestore`, без строки этой игры
- *       (удаляемой тоже) и со свободным слотом (облачные первыми): сессия
+ *       (удаляемой тоже; для сервера из `shared` — пока ни одна версия игры
+ *       не удаляется) и со свободным слотом (облачные первыми): сессия
  *       резервирует его наименьший свободный слот, и на этом сервере
  *       начинается установка (`startInstall` только с ним — копия на каждый
  *       сервер, где игра нужна; к задачам на других серверах не
- *       присоединяемся). После установки сессия снова `queued` и по шагу a
+ *       присоединяемся, кроме задачи хранилища: она одна на игру, и вторая
+ *       сессия резервирует свой сервер и ждёт её). Устаревшая общая версия
+ *       EGS-игры не обновляется, а ставится заново в хранилище.
+ *       После установки сессия снова `queued` и по шагу a
  *       запускается на своём слоте, даже если раньше освободился сервер, где
  *       игра уже стояла (место не меняем: проще и предсказуемо).
  *    d. Иначе: игра стоит на каком-то сервере из `eligible` (все заняты) или
@@ -401,7 +446,7 @@ const startEgsUpdate = (
  * в Steam — пометка сброса входа для неё не читается (`steamLoginResetAt:
  * null` без запроса), `Placement.ownGame` несёт её пакет (`slug`/`version`).
  */
-const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
+const placeOne = (now: Date, connected: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const db = yield* Db;
     const hub = yield* AgentHub;
@@ -411,6 +456,17 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
         if (queued.length === 0) return undefined;
         const cancelling = yield* installCancellingApps();
         const cloud = yield* cloudWorkerIds();
+        const sharedMode = yield* sharedCloudWorkerIds();
+        const shared = new Set(
+          [...sharedMode].filter(
+            (id) => hub.info(id)?.sharedLibrary === "ready",
+          ),
+        );
+        // Без общей библиотеки серверу общего режима негде взять игру: своей библиотеки у него
+        // для этого нет, а установка ушла бы мимо хранилища.
+        const candidates = connected.filter(
+          (id) => !sharedMode.has(id) || shared.has(id),
+        );
 
         const held =
           candidates.length === 0
@@ -505,7 +561,18 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
             egsBuildVersion = gameRow!.buildVersion;
           }
 
-          /** Размещение на `workerId`/`slot` (резерв сессии обнуляется). */
+          const freshShared =
+            shared.size > 0 && !isOwnAppId(session.appId)
+              ? yield* SharedLibraryRepo.freshVersion(
+                  session.appId,
+                  egsInfo !== undefined ? egsBuildVersion : undefined,
+                )
+              : undefined;
+
+          /**
+           * Размещение на `workerId`/`slot` (резерв сессии обнуляется). На сервер из `shared`
+           * Steam- и EGS-игры размещаются только со свежей версией (`installed`, ниже).
+           */
           const place = (
             workerId: string,
             slot: number,
@@ -513,6 +580,10 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
             ownGame?: OwnGamePackage,
           ) =>
             Effect.gen(function* () {
+              const version =
+                ownGame === undefined && shared.has(workerId)
+                  ? freshShared
+                  : undefined;
               yield* db
                 .update(sessions)
                 .set({
@@ -523,6 +594,7 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
                   agentSeenAt: now,
                   reservedWorkerId: null,
                   reservedSlot: null,
+                  sharedVersionId: version?.id ?? null,
                 })
                 .where(eq(sessions.id, session.id));
               const profile = yield* SessionRepo.profileOf(session.userId);
@@ -543,6 +615,9 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
                 steamLoginResetAt,
                 ...(ownGame !== undefined && { ownGame }),
                 ...(egsInfo !== undefined && { egs: egsInfo }),
+                ...(version !== undefined && {
+                  shared: SharedLibraryRepo.mountOf(version),
+                }),
               } satisfies Placement;
             });
 
@@ -571,8 +646,10 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
                 copy.egsCatalogBuild === egsBuildVersion)
             );
           };
+          // Своя копия на сервере из `shared` не в счёт: игру там берут из хранилища, и
+          // устаревшая общая версия ведёт к новой установке туда, а не к обновлению копии.
           const egsIsStale = (id: string) =>
-            egsBuilds?.has(id) === true && !egsIsFresh(id);
+            !shared.has(id) && egsBuilds?.has(id) === true && !egsIsFresh(id);
           if (egsBuilds !== undefined) {
             const stale = eligible.filter(egsIsStale);
             if (stale.length > 0) {
@@ -613,11 +690,14 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
             continue;
           }
 
-          const installed = new Set(
-            egsBuilds === undefined
+          const eligibleShared = eligible.filter((id) => shared.has(id));
+          const installed = new Set([
+            ...(egsBuilds === undefined
               ? yield* InstallRepo.installedOn(session.appId)
-              : eligible.filter((id) => egsIsFresh(id)),
-          );
+              : eligible.filter((id) => egsIsFresh(id))
+            ).filter((id) => !shared.has(id)),
+            ...(freshShared !== undefined ? eligibleShared : []),
+          ]);
 
           // a. Резерв места.
           const reservedOn = session.reservedWorkerId;
@@ -635,9 +715,9 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
                 if (heldOf(reservedOn).has(reservedSlot)) continue;
                 return yield* place(reservedOn, reservedSlot, info);
               }
-              const job = yield* InstallRepo.lockActiveJob(session.appId, [
-                reservedOn,
-              ]);
+              const job = shared.has(reservedOn)
+                ? yield* SharedLibraryRepo.lockActiveSharedJob(session.appId)
+                : yield* InstallRepo.lockActiveJob(session.appId, [reservedOn]);
               if (job !== undefined) {
                 if (job.cancelRequestedAt !== null) continue;
                 const outcome = yield* startInstall(
@@ -646,6 +726,7 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
                   [reservedOn],
                   [reservedOn],
                   egsBuildVersion,
+                  shared,
                 );
                 if (outcome === undefined) continue;
                 return outcome as Outcome;
@@ -689,9 +770,12 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
           const inLibrary = new Set(
             yield* InstallRepo.libraryWorkersOf(session.appId),
           );
+          const sharedDeleting =
+            eligibleShared.length > 0 &&
+            (yield* SharedLibraryRepo.hasDeletingVersion(session.appId));
           const gamestores = eligible.filter(
             (id) =>
-              !inLibrary.has(id) &&
+              (shared.has(id) ? !sharedDeleting : !inLibrary.has(id)) &&
               (hub.info(id)?.roles.includes("gamestore") ?? false),
           );
           const cloudFirst = [
@@ -707,6 +791,7 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
               [target],
               [target],
               egsBuildVersion,
+              shared,
             );
             if (outcome === undefined) continue;
             if (outcome._tag === "Installing")
@@ -742,6 +827,7 @@ const placeOne = (now: Date, candidates: ReadonlyArray<string>) =>
             eligible,
             gamestores,
             egsBuildVersion,
+            shared,
           );
           if (outcome === undefined) continue;
           return outcome as Outcome;
@@ -766,6 +852,7 @@ const unplace = (placement: Placement) =>
         agentSeenAt: placement.session.agentSeenAt,
         workerId: null,
         slot: null,
+        sharedVersionId: null,
       })
       .where(
         and(
@@ -821,6 +908,7 @@ export const tick = (now: Date) =>
         steamLoginResetAt,
         ownGame,
         egs,
+        shared,
       } = placement;
 
       // Код обмена Epic — перед самой отправкой: он одноразовый и короткоживущий. Неудача —
@@ -896,6 +984,7 @@ export const tick = (now: Date) =>
           hasStreamAccess && {
             streamToken: Redacted.make(session.streamToken),
           }),
+        ...(shared !== undefined && { shared }),
       });
       if (sent) {
         placed++;

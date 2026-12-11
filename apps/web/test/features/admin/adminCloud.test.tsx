@@ -90,6 +90,7 @@ const settings: CloudSettings = {
   pricePerHourRub: 97,
   classId: null,
   regionId: null,
+  sharedLibrary: { enabled: false, nfsExport: "", sizeGb: 1000 },
 };
 
 const classes: ReadonlyArray<AdminWorkerClass> = [
@@ -111,6 +112,7 @@ const server = (
   error: null,
   busy: false,
   deleteRequested: false,
+  sharedLibrary: false,
   ...patch,
 });
 
@@ -224,6 +226,111 @@ describe("CloudPanel", () => {
       expect(call.payload.flavorId).toBe("3101");
       expect(call.payload.volumeType).toBe("universal2.ru-6a");
     });
+  });
+
+  it("shared library checkbox disabled without export", async () => {
+    renderPanel();
+
+    const checkbox = (await screen.findByLabelText(
+      "Общая библиотека игр",
+    )) as HTMLButtonElement;
+    expect(checkbox.disabled).toBe(true);
+    expect(screen.getByText("Действует на новые серверы")).toBeTruthy();
+
+    const address = screen.getByLabelText("Адрес хранилища (NFS)");
+    fireEvent.change(address, {
+      target: { value: "10.77.0.5:/shares/share-1" },
+    });
+    expect(checkbox.disabled).toBe(false);
+  });
+
+  it("clearing the address keeps the switch on and blocks saving", async () => {
+    renderPanel();
+    const before = updateCalls.length;
+
+    const address = await screen.findByLabelText("Адрес хранилища (NFS)");
+    fireEvent.change(address, {
+      target: { value: "10.77.0.5:/shares/share-1" },
+    });
+    const checkbox = screen.getByLabelText(
+      "Общая библиотека игр",
+    ) as HTMLButtonElement;
+    fireEvent.click(checkbox);
+    fireEvent.change(address, { target: { value: "" } });
+    // Режим молча не выключается; включённую галочку всё ещё можно снять.
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
+    expect(checkbox.disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(
+      await screen.findByText("Адрес вида 10.77.0.5:/shares/share-…"),
+    ).toBeTruthy();
+    expect(updateCalls.length).toBe(before);
+
+    fireEvent.click(checkbox);
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    expect(checkbox.disabled).toBe(true);
+  });
+
+  it("saves shared library settings", async () => {
+    updateResult = settings;
+    renderPanel();
+
+    fireEvent.change(await screen.findByLabelText("Адрес хранилища (NFS)"), {
+      target: { value: " 10.77.0.5:/shares/share-1 " },
+    });
+    fireEvent.change(screen.getByLabelText("Объём, ГБ"), {
+      target: { value: "2000" },
+    });
+    fireEvent.click(screen.getByLabelText("Общая библиотека игр"));
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => {
+      const call = updateCalls.at(-1) as { payload: CloudSettings };
+      expect(call.payload.sharedLibrary).toEqual({
+        enabled: true,
+        nfsExport: "10.77.0.5:/shares/share-1",
+        sizeGb: 2000,
+      });
+    });
+  });
+
+  it("invalid shared library address or size is not sent", async () => {
+    renderPanel();
+    const before = updateCalls.length;
+
+    fireEvent.change(await screen.findByLabelText("Адрес хранилища (NFS)"), {
+      target: { value: "share-1" },
+    });
+    fireEvent.click(screen.getByLabelText("Общая библиотека игр"));
+    fireEvent.change(screen.getByLabelText("Объём, ГБ"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    expect(
+      await screen.findByText("Адрес вида 10.77.0.5:/shares/share-…"),
+    ).toBeTruthy();
+    expect(screen.getByText("Целое число от 100 до 100000")).toBeTruthy();
+    expect(updateCalls.length).toBe(before);
+  });
+
+  it("cloud server row marks shared library mode", async () => {
+    renderPanel(
+      view({
+        servers: [
+          server({ id: "s1", name: "sel-aaa111", sharedLibrary: true }),
+          server({ id: "s2", name: "sel-bbb222" }),
+        ],
+      }),
+    );
+
+    const shared = (await screen.findByText("sel-aaa111")).closest("tr");
+    if (shared === null) throw new Error("row not found");
+    expect(within(shared).getByText("общая библиотека")).toBeTruthy();
+    const local = screen.getByText("sel-bbb222").closest("tr");
+    if (local === null) throw new Error("row not found");
+    expect(within(local).queryByText("общая библиотека")).toBeNull();
   });
 
   it("add server button calls addServer and shows atMax", async () => {

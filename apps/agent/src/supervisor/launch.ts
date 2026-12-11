@@ -1,4 +1,10 @@
-import type { EgsLaunch, ProfileRef, SteamLoginSeed } from "@cg/rpc";
+import { join } from "node:path";
+import type {
+  EgsLaunch,
+  ProfileRef,
+  SharedMount,
+  SteamLoginSeed,
+} from "@cg/rpc";
 import {
   Deferred,
   Effect,
@@ -16,6 +22,7 @@ import { isValidId } from "../ids";
 import { LogSink } from "../logs/LogSink";
 import { startTails, STEAM_LOG_FILES } from "../logs/tails";
 import { holdVolumes, prepare, sessionLayers } from "../Overlay";
+import { EGS_PROTON_BUILD, readProtonTool } from "../PrefixTemplate";
 import { restoreProfile } from "../profile/HomeProfile";
 import { initialDialogState } from "../stageOutput";
 import { CONNECTION_LOG } from "../steam/connectionLog";
@@ -25,6 +32,7 @@ import {
   seedSteamLogin,
   setLaunchOptions,
 } from "../steam/seedContainer";
+import { ShareCommand, sharedPath } from "../SharedLibrary";
 import { SHARED_KEYBOARD_LABEL, streamMasterToken } from "../StreamAccess";
 import type { Checks } from "./checks";
 import type { Cleanup } from "./cleanup";
@@ -347,6 +355,7 @@ export const makeLaunch = ({
           Session,
           | "ownGame"
           | "egs"
+          | "shared"
           | "created"
           | "phase"
           | "gameRunning"
@@ -359,7 +368,15 @@ export const makeLaunch = ({
         ...fields,
         ownGame: fields.ownGame,
         egs: fields.egs,
-        overlays: sessionLayers(config, fields.sessionId),
+        shared: fields.shared,
+        overlays: sessionLayers(
+          config,
+          fields.sessionId,
+          fields.shared,
+          fields.shared === undefined
+            ? undefined
+            : localProtonBuild(fields.egs),
+        ),
         streamUrl: streamUrlFor(fields.sessionId),
         created: fields.created ?? false,
         phase: fields.phase ?? "starting",
@@ -386,6 +403,30 @@ export const makeLaunch = ({
       return session;
     });
 
+  /**
+   * Префикс из хранилища годится, только если его создал тот же Proton, что
+   * запустит игру здесь: EGS-игры идут на своём GE-Proton, Steam — на Proton
+   * Experimental из локальной библиотеки.
+   */
+  const localProtonBuild = (egs: Session["egs"]) =>
+    egs !== undefined
+      ? EGS_PROTON_BUILD
+      : readProtonTool(join(config.libraryDir, "steamapps"))?.build;
+
+  const invalidShared = (shared: SharedMount) => {
+    try {
+      for (const path of [
+        shared.version,
+        ...(shared.prefix !== undefined ? [shared.prefix.path] : []),
+        ...shared.runtimes,
+      ])
+        sharedPath(config, path);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+
   /** `undefined` — команду можно исполнять. */
   const invalidStart = (command: StartSession) => {
     if (!isValidId(command.sessionId)) return "sessionId";
@@ -394,8 +435,21 @@ export const makeLaunch = ({
     if (command.udpPort !== config.udpPortBase + command.slot) return "udpPort";
     if (command.egs !== undefined && !isValidId(command.egs.appName))
       return "egs.appName";
+    if (command.shared !== undefined && invalidShared(command.shared))
+      return "shared";
     return undefined;
   };
+
+  /** В хранилище — асинхронно: `isDirectory` на зависшем NFS встал бы вместе с агентом. */
+  const egsGamePresent = (appName: string, shared: SharedMount | undefined) =>
+    shared === undefined
+      ? Effect.sync(() => isDirectory(egsGameDir(config, appName)))
+      : Effect.gen(function* () {
+          const share = yield* ShareCommand;
+          return yield* share
+            .exists(join(sharedPath(config, shared.version), "egs", appName))
+            .pipe(Effect.orElseSucceed(() => false));
+        });
 
   const start = (command: StartSession) =>
     Effect.gen(function* () {
@@ -459,7 +513,7 @@ export const makeLaunch = ({
       }
       if (
         command.egs !== undefined &&
-        !isDirectory(egsGameDir(config, command.egs.appName))
+        !(yield* egsGamePresent(command.egs.appName, command.shared))
       ) {
         yield* Effect.logError("EGS game is missing", {
           sessionId: command.sessionId,
@@ -492,6 +546,7 @@ export const makeLaunch = ({
           command.egs !== undefined
             ? { appName: command.egs.appName }
             : undefined,
+        shared: command.shared,
         slot: command.slot,
         name: containerName(command.sessionId),
       });

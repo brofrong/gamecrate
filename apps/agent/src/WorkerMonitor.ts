@@ -1,6 +1,6 @@
 // Агент работает в контейнере, но `/proc/{stat,meminfo,cpuinfo,uptime}` и
-// `/sys/block` там показывают хост, а SCRATCH_DIR, STEAM_CLIENT_DIR и
-// LIBRARY_DIR смонтированы по тем же путям, что на хосте.
+// `/sys/block` там показывают хост, а SCRATCH_DIR, STEAM_CLIENT_DIR,
+// LIBRARY_DIR и SHARED_LIBRARY_DIR смонтированы по тем же путям, что на хосте.
 import { readdir, readFile, stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -13,6 +13,7 @@ import {
   Context,
   Duration,
   Effect,
+  Fiber,
   Layer,
   Option,
   Queue,
@@ -21,6 +22,7 @@ import {
 import { AgentConfig } from "./config";
 import { scanLibrary } from "./GameRemoval";
 import { scanOwnGames } from "./OwnGames";
+import { SHARED_MARKER, SHARED_PROBE_TIMEOUT } from "./SharedLibrary";
 import {
   classifyBlockDevice,
   NVIDIA_SMI_ARGS,
@@ -210,16 +212,46 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /**
+   * Без маркера на месте хранилища — локальный диск: его место за общее не
+   * выдаём. Зависшая на жёстком NFS проверка не задерживает снимок дольше
+   * таймаута, а следующие снимки ждут её же, а не копят новые зависшие вызовы.
+   */
+  const monitorScope = yield* Effect.scope;
+  let sharedProbe: Fiber.Fiber<FsInfo | undefined> | undefined;
+  const sharedFsInfo = (dir: string) =>
+    Effect.gen(function* () {
+      sharedProbe ??= yield* Effect.gen(function* () {
+        if ((yield* probe.mtime(join(dir, SHARED_MARKER))) === undefined)
+          return undefined;
+        return yield* probe.fsInfo(dir);
+      }).pipe(Effect.forkIn(monitorScope));
+      const result = yield* Fiber.join(sharedProbe).pipe(
+        Effect.timeoutOption(SHARED_PROBE_TIMEOUT),
+      );
+      if (Option.isNone(result)) return undefined;
+      sharedProbe = undefined;
+      return result.value;
+    });
+
   /** Одна ФС — один элемент; недоступный каталог пропускается. */
   const filesystems = Effect.gen(function* () {
     const byDev = new Map<number, WorkerStats["filesystems"][number]>();
-    const dirs = [
+    const dirs: Array<
+      readonly [WorkerStats["filesystems"][number]["purposes"][number], string]
+    > = [
       ["scratch", config.scratchDir],
       ["steamClient", config.steamClientDir],
       ["library", config.libraryDir],
-    ] as const;
+    ];
+    // Старый оркестратор не знает `sharedLibrary` и отверг бы весь снимок.
+    if (Option.isSome(config.sharedLibraryDir))
+      dirs.push(["sharedLibrary", config.sharedLibraryDir.value]);
     for (const [purpose, dir] of dirs) {
-      const info = yield* probe.fsInfo(dir);
+      const info =
+        purpose === "sharedLibrary"
+          ? yield* sharedFsInfo(dir)
+          : yield* probe.fsInfo(dir);
       if (info === undefined) continue;
       const known = byDev.get(info.dev);
       if (known !== undefined) {

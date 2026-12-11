@@ -26,6 +26,7 @@ import {
   DockerError,
   type DockerClientShape,
   type DockerLogLine,
+  type OverlayVolumeSpec,
 } from "../../src/DockerClient";
 import { LogSink, type LogSinkShape } from "../../src/logs/LogSink";
 import { PACK_OUTPUT } from "../../src/profile/HomeProfile";
@@ -168,6 +169,8 @@ export const makeFake = () => {
     containerLogLines: [] as DockerLogLine[],
     /** Тома, которые есть в dockerd (`volumeExists`). */
     volumes: [] as string[],
+    /** Созданные overlay-тома (`createVolume`) целиком. */
+    createdVolumes: [] as OverlayVolumeSpec[],
     /** Тома с метками для `listVolumes`. */
     labelledVolumes: [] as Array<{
       name: string;
@@ -298,7 +301,10 @@ export const makeFake = () => {
         return label === "cg.helper" ? state.helpers : state.existing;
       }),
     createVolume: (volume) =>
-      Effect.sync(() => record(`createVolume ${volume.name}`)),
+      Effect.sync(() => {
+        state.createdVolumes.push(volume);
+        record(`createVolume ${volume.name}`);
+      }),
     removeVolume: (name) =>
       Effect.suspend(() => {
         record(`removeVolume ${name}`);

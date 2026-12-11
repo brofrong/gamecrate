@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   type AgentCommand,
   type AgentConnect,
@@ -47,6 +50,11 @@ import {
   SessionSupervisor,
   type SessionSupervisorShape,
 } from "../src/SessionSupervisor";
+import { SHARED_MARKER } from "../src/SharedLibrary";
+import {
+  SharedLibraryOps,
+  type SharedLibraryOpsShape,
+} from "../src/SharedLibraryOps";
 import { TunnelClient, type TunnelClientShape } from "../src/TunnelClient";
 import { WorkerMonitor, type WorkerMonitorShape } from "../src/WorkerMonitor";
 import { testConfig } from "./fakes";
@@ -265,6 +273,19 @@ const waitUntil = (condition: () => boolean, ms = 5000) =>
     }
   });
 
+/** Фейковые операции общей библиотеки: по умолчанию ничего не делают. */
+const fakeOps = (patch: Partial<SharedLibraryOpsShape> = {}) =>
+  Effect.gen(function* () {
+    const reports = yield* Queue.unbounded<AgentReport>();
+    const ops: SharedLibraryOpsShape = {
+      deleteVersion: () => Effect.void,
+      sweep: () => Effect.void,
+      reports,
+      ...patch,
+    };
+    return ops;
+  });
+
 /**
  * Минимальный `OrchestratorLink` для тестов логов: сессии и установки не
  * участвуют, нужны только соединение (с `server`, если `configPatch` не
@@ -274,8 +295,10 @@ const waitUntil = (condition: () => boolean, ms = 5000) =>
 const buildWithSink = (
   sink: LogSinkShape,
   configPatch: Partial<AgentConfigValues> = {},
+  shared?: SharedLibraryOpsShape,
 ) =>
   Effect.gen(function* () {
+    const ops = shared ?? (yield* fakeOps());
     const sessionReports = yield* Queue.unbounded<AgentReport>();
     const installReports = yield* Queue.unbounded<AgentReport>();
     const monitorReports = yield* Queue.unbounded<AgentReport>();
@@ -290,6 +313,7 @@ const buildWithSink = (
       cancel: () => Effect.void,
       deleteGame: () => Effect.void,
       running: () => [],
+      publish: () => Effect.void,
       reports: installReports,
     };
     yield* Layer.build(
@@ -297,6 +321,7 @@ const buildWithSink = (
         Layer.provide(Layer.succeed(SessionSupervisor, supervisor)),
         Layer.provide(Layer.succeed(TunnelClient, { open: () => Effect.void })),
         Layer.provide(Layer.succeed(Installer, installer)),
+        Layer.provide(Layer.succeed(SharedLibraryOps, ops)),
         Layer.provide(
           Layer.succeed(WorkerMonitor, fakeMonitor(monitorReports)),
         ),
@@ -317,6 +342,11 @@ describe("OrchestratorLink", () => {
     // Итог удаления игры: без него оркестратор ждал бы его вечно.
     expect(report("GameDeleted")).toBe(true);
     expect(report("GameDeleteFailed")).toBe(true);
+    // Без итога удаления версия навсегда осталась бы в «удаляется».
+    expect(report("SharedVersionDeleted")).toBe(true);
+    expect(report("SharedVersionDeleteFailed")).toBe(true);
+    // Ответ сверки старого соединения устарел: после connect придёт новая.
+    expect(report("SharedLibrarySwept")).toBe(false);
     expect(report("WorkerStats")).toBe(false);
     expect(report("Stopped")).toBe(true);
     expect(report("Failed")).toBe(true);
@@ -387,6 +417,10 @@ describe("OrchestratorLink", () => {
               () => void installed.push({ _tag: "DeleteGame", appId }),
             ),
           running: () => ["j0"],
+          publish: (jobId) =>
+            Effect.sync(
+              () => void installed.push({ _tag: "PublishInstall", jobId }),
+            ),
           reports: installReports,
         };
         const monitorReports = yield* Queue.unbounded<AgentReport>();
@@ -395,6 +429,7 @@ describe("OrchestratorLink", () => {
             Layer.provide(Layer.succeed(SessionSupervisor, supervisor)),
             Layer.provide(Layer.succeed(TunnelClient, tunnels)),
             Layer.provide(Layer.succeed(Installer, installer)),
+            Layer.provide(Layer.succeed(SharedLibraryOps, yield* fakeOps())),
             Layer.provide(
               Layer.succeed(WorkerMonitor, fakeMonitor(monitorReports)),
             ),
@@ -430,6 +465,8 @@ describe("OrchestratorLink", () => {
           versions,
           capabilities: [LOGS_CAPABILITY, STREAM_ACCESS_CAPABILITY],
         });
+        // Без SHARED_LIBRARY_DIR поля нет вовсе: старый оркестратор его не знает.
+        expect("sharedLibrary" in server.connects[0]!).toBe(false);
 
         expect(yield* Fiber.join(early)).toBe(true);
         expect(
@@ -485,12 +522,14 @@ describe("OrchestratorLink", () => {
           installGame,
           { _tag: "CancelInstall", jobId: "j1" },
           { _tag: "DeleteGame", appId: 2379780 },
+          { _tag: "PublishInstall", jobId: "j1" },
         ]);
-        yield* waitUntil(() => installed.length === 3);
+        yield* waitUntil(() => installed.length === 4);
         expect(installed).toEqual([
           installGame,
           { _tag: "CancelInstall", jobId: "j1" },
           { _tag: "DeleteGame", appId: 2379780 },
+          { _tag: "PublishInstall", jobId: "j1" },
         ]);
         expect(handled).toEqual([start, stop]);
 
@@ -602,6 +641,7 @@ describe("OrchestratorLink", () => {
         cancel: () => Effect.void,
         deleteGame: () => Effect.void,
         running: () => [],
+        publish: () => Effect.void,
         reports: installReports,
       };
       const before = server.streams.length;
@@ -613,6 +653,7 @@ describe("OrchestratorLink", () => {
             Layer.succeed(TunnelClient, { open: () => Effect.void }),
           ),
           Layer.provide(Layer.succeed(Installer, installer)),
+          Layer.provide(Layer.succeed(SharedLibraryOps, yield* fakeOps())),
           Layer.provide(
             Layer.succeed(WorkerMonitor, fakeMonitor(monitorReports)),
           ),
@@ -863,6 +904,96 @@ describe("OrchestratorLink", () => {
       ),
     15_000,
   );
+
+  it(
+    "routes shared library commands and interrupts a running sweep when the link drops",
+    () =>
+      Effect.gen(function* () {
+        const deletes: Array<string> = [];
+        const sweeps: Array<AgentCommand> = [];
+        let sweepInterrupted = false;
+        const ops = yield* fakeOps({
+          deleteVersion: (versionId, path) =>
+            Effect.sync(() => void deletes.push(`${versionId} ${path}`)),
+          sweep: (keep) =>
+            Effect.sync(
+              () => void sweeps.push({ _tag: "SweepSharedLibrary", ...keep }),
+            ).pipe(
+              Effect.andThen(Effect.never),
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  sweepInterrupted = true;
+                }),
+              ),
+            ),
+        });
+        const before = server.streams.length;
+        yield* buildWithSink(LogSink.make(), {}, ops);
+        yield* waitUntil(() => server.streams.length > before);
+        const sweep: AgentCommand = {
+          _tag: "SweepSharedLibrary",
+          keepVersions: ["games/736260/12345"],
+          keepRuntimes: [],
+          keepStaging: ["j1"],
+        };
+        // Сверка идёт в фоне: удаление следом за ней не ждёт её конца.
+        yield* Queue.offerAll(server.streams.at(-1)!, [
+          sweep,
+          {
+            _tag: "DeleteSharedVersion",
+            versionId: "v1",
+            path: "games/42/7",
+          },
+        ]);
+        yield* waitUntil(() => deletes.length === 1 && sweeps.length === 1);
+        expect(deletes).toEqual(["v1 games/42/7"]);
+        expect(sweeps).toEqual([sweep]);
+
+        const reportsBefore = server.reports.length;
+        yield* Queue.offer(ops.reports, {
+          _tag: "SharedVersionDeleted",
+          versionId: "v1",
+        });
+        yield* waitUntil(() => server.reports.length > reportsBefore);
+        expect(server.reports.at(-1)).toEqual({
+          _tag: "SharedVersionDeleted",
+          versionId: "v1",
+        });
+
+        expect(sweepInterrupted).toBe(false);
+        yield* Queue.end(server.streams.at(-1)!);
+        yield* waitUntil(() => sweepInterrupted);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(References.MinimumLogLevel, "None"),
+        Effect.runPromise,
+      ),
+    15_000,
+  );
+
+  it("connects with sharedLibrary ready or unavailable by the storage marker", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cg-link-shared-"));
+    try {
+      const connectWith = () =>
+        Effect.gen(function* () {
+          const before = server.connects.length;
+          yield* buildWithSink(LogSink.make(), {
+            sharedLibraryDir: Option.some(dir),
+          });
+          yield* waitUntil(() => server.connects.length > before);
+          return server.connects.at(-1)?.sharedLibrary;
+        }).pipe(
+          Effect.scoped,
+          Effect.provideService(References.MinimumLogLevel, "None"),
+          Effect.runPromise,
+        );
+      expect(await connectWith()).toBe("unavailable");
+      writeFileSync(join(dir, SHARED_MARKER), "");
+      expect(await connectWith()).toBe("ready");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
 
   it(
     "FlushLogs while sending is disabled (old orchestrator) sends nothing",

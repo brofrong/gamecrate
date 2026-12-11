@@ -216,6 +216,9 @@ const backToReady = (row: CloudRow) =>
 const FAILED_ROWS_LIMIT = 3;
 const FAILED_ROWS_WINDOW_MIN = 60;
 
+/** Причина отказа сервера общего режима, у которого нет общей библиотеки. */
+const SHARED_LIBRARY_UNAVAILABLE = "Общая библиотека недоступна";
+
 /**
  * `requested` здесь не обрабатывается — их создают отдельно, после остальных строк.
  */
@@ -225,6 +228,17 @@ const advance = (ctx: TickContext, row: CloudRow) =>
     const hub = yield* AgentHub;
     const selectel = yield* Selectel;
     const { now, settings } = ctx;
+    // Серверу общего режима без смонтированного хранилища игры брать неоткуда: ставить их себе он
+    // не должен, а нет поля — агент общую библиотеку не поднимал. Удаляется, как не поднявшийся,
+    // с паузой: при сбое хранилища иначе заказывали бы GPU-сервер за сервером.
+    if (
+      row.sharedLibrary &&
+      (row.state === "booting" || row.state === "ready") &&
+      row.workerId !== null &&
+      hub.connected().has(row.workerId) &&
+      hub.info(row.workerId)?.sharedLibrary !== "ready"
+    )
+      return yield* failCreating(ctx, row, SHARED_LIBRARY_UNAVAILABLE, "api");
     switch (row.state) {
       case "creating": {
         // Нет id сервера — процесс упал между заказом и записью: строку

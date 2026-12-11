@@ -163,6 +163,47 @@ describe("agentConfig GAMES_DIR", () => {
   });
 });
 
+describe("agentConfig SHARED_LIBRARY_DIR", () => {
+  it("not given or empty — Option.none", async () => {
+    expect((await ok(base)).sharedLibraryDir).toEqual(Option.none());
+    expect(
+      (await ok({ ...base, SHARED_LIBRARY_DIR: "" })).sharedLibraryDir,
+    ).toEqual(Option.none());
+  });
+
+  it("given — Option.some", async () => {
+    const config = await ok({
+      ...base,
+      SHARED_LIBRARY_DIR: "/srv/cg/shared-library",
+    });
+    expect(config.sharedLibraryDir).toEqual(
+      Option.some("/srv/cg/shared-library"),
+    );
+  });
+
+  it("rejects paths that would break the overlay lowerdir option", async () => {
+    for (const dir of ["srv/cg", "/srv/cg:/etc", "/srv/cg,x"])
+      expect(await error({ ...base, SHARED_LIBRARY_DIR: dir })).toContain(
+        "SHARED_LIBRARY_DIR",
+      );
+  });
+
+  it("must not share a directory tree with the session or install scratch", async () => {
+    for (const dir of [base.SCRATCH_DIR, `${base.SCRATCH_DIR}/shared`])
+      expect(
+        await error({ ...base, SHARED_LIBRARY_DIR: dir as string }),
+      ).toContain("SHARED_LIBRARY_DIR must not be SCRATCH_DIR");
+    expect(
+      await error({
+        ...base,
+        ROLES: "worker,gamestore",
+        INSTALL_SCRATCH_DIR: "/raid/cloud-gaming/install-scratch",
+        SHARED_LIBRARY_DIR: "/raid/cloud-gaming/install-scratch/shared",
+      }),
+    ).toContain("SHARED_LIBRARY_DIR must not be INSTALL_SCRATCH_DIR");
+  });
+});
+
 describe("agentConfig MIN_FREE_GB", () => {
   it("defaults to 20 GB and reads a non-negative integer", async () => {
     expect((await ok(base)).minFreeGb).toBe(20);

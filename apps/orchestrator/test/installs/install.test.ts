@@ -10,6 +10,7 @@ import {
   profiles,
   sessions,
   settings,
+  sharedRuntimes,
   user,
   workerClasses,
   workers,
@@ -1366,6 +1367,90 @@ describe("install jobs per server (спека 2026-11-09 §5)", () => {
             { workerId: "gs-b", sizeBytes: 77, buildId: "9" },
           ],
         );
+      }),
+    ));
+});
+
+describe("shared install jobs", () => {
+  it("InstallGame of a shared job carries the newest shared runtimes", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        const db = yield* Db;
+        const dispatcher = yield* InstallDispatcher;
+        yield* seed("u1", "u2");
+        yield* connectAgent(fake, "sh-a", GAME_SERVER, 0);
+        yield* connectAgent(fake, "gs-b", GAME_SERVER, 0);
+        yield* db.insert(sharedRuntimes).values([
+          {
+            appId: 1628350,
+            buildId: "19",
+            path: "runtimes/1628350/19",
+            sizeBytes: 10,
+            publishedAt: at(t0, -100),
+          },
+          {
+            appId: 1628350,
+            buildId: "20",
+            path: "runtimes/1628350/20",
+            sizeBytes: 10,
+            publishedAt: at(t0, -50),
+          },
+        ]);
+        const shared = yield* InstallRepo.createJob(
+          "sh-a",
+          DOTA,
+          "u1",
+          null,
+          "shared",
+        );
+        const local = yield* InstallRepo.createJob("gs-b", DOTA, "u2");
+        // Брошенные задачи диспетчер отменяет: каждую ждёт сессия.
+        yield* db.insert(sessions).values([
+          {
+            id: "s1",
+            userId: "u1",
+            appId: DOTA,
+            state: "installing",
+            installJobId: shared,
+          },
+          {
+            id: "s2",
+            userId: "u2",
+            appId: DOTA,
+            state: "installing",
+            installJobId: local,
+          },
+        ]);
+
+        yield* dispatcher.tick(t0);
+        expect(installCommands(fake)).toEqual([
+          {
+            workerId: "sh-a",
+            command: {
+              _tag: "InstallGame",
+              jobId: shared,
+              appId: DOTA,
+              userId: "u1",
+              profile: null,
+              steamLogin: null,
+              steamLoginTimeoutSeconds: 90,
+              shared: { runtimes: ["runtimes/1628350/20"] },
+            },
+          },
+          {
+            workerId: "gs-b",
+            command: {
+              _tag: "InstallGame",
+              jobId: local,
+              appId: DOTA,
+              userId: "u2",
+              profile: null,
+              steamLogin: null,
+              steamLoginTimeoutSeconds: 90,
+            },
+          },
+        ]);
       }),
     ));
 });

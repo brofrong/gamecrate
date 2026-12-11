@@ -121,6 +121,15 @@ describe("installStageLabel", () => {
     );
     expect(installStageLabel("running", null)).toBe("—");
   });
+
+  it("этапы общей библиотеки — подписи админки, а не экрана игрока", () => {
+    expect(installStageLabel("running", "space")).toBe(
+      "Ждёт место в общей библиотеке",
+    );
+    expect(installStageLabel("running", "publishing")).toBe(
+      "Копирует в общую библиотеку",
+    );
+  });
 });
 
 describe("installProgressLabel", () => {

@@ -3,10 +3,12 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Option, Schema } from "effect";
+import type { SharedMount } from "@cg/rpc";
 import { AgentConfig, type AgentConfigValues } from "./config";
 import { DockerClient, type DockerError } from "./DockerClient";
 import { helperSpec, runHelper } from "./Helper";
 import { isValidId } from "./ids";
+import { sharedPath } from "./SharedLibrary";
 
 export class OverlayError extends Schema.TaggedError<OverlayError>()(
   "OverlayError",
@@ -19,7 +21,8 @@ export class OverlayError extends Schema.TaggedError<OverlayError>()(
 export interface Layer {
   /** Имя тома: `<prefix>-<id>-client|apps`. */
   readonly volume: string;
-  readonly lower: string;
+  /** Стопка нижних слоёв, верхний первым (как в `lowerdir=`). */
+  readonly lower: ReadonlyArray<string>;
   readonly upper: string;
   readonly work: string;
   readonly volatile: boolean;
@@ -64,6 +67,8 @@ export const layers = (
     readonly id: string;
     readonly labels: Readonly<Record<string, string>>;
     readonly volatile: { readonly client: boolean; readonly apps: boolean };
+    /** Нет — только локальная библиотека. */
+    readonly appsLower?: ReadonlyArray<string>;
   },
 ): Overlays => {
   if (!isValidId(options.id))
@@ -72,7 +77,10 @@ export const layers = (
     throw new Error(
       `invalid overlay prefix: ${JSON.stringify(options.prefix)}`,
     );
-  const layer = (name: "client" | "apps", lower: string): Layer => {
+  const layer = (
+    name: "client" | "apps",
+    lower: ReadonlyArray<string>,
+  ): Layer => {
     const dir = join(options.roots[name], options.id);
     return {
       volume: `${options.prefix}-${options.id}-${name}`,
@@ -92,19 +100,44 @@ export const layers = (
     prefix: options.prefix,
     labels: options.labels,
     scratch,
-    client: layer("client", config.steamClientDir),
-    apps: layer("apps", join(config.libraryDir, "steamapps")),
+    client: layer("client", [config.steamClientDir]),
+    apps: layer("apps", options.appsLower ?? [localSteamapps(config)]),
   };
 };
 
-/** `SCRATCH_DIR` — NVMe. */
-export const sessionLayers = (config: AgentConfigValues, sessionId: string) =>
+const localSteamapps = (config: AgentConfigValues) =>
+  join(config.libraryDir, "steamapps");
+
+/**
+ * `SCRATCH_DIR` — NVMe. С `shared` над локальной библиотекой лежат версия игры,
+ * шаблон префикса и рантаймы из хранилища: файлы игры важнее локальных. Шаблон
+ * собран под конкретную сборку Proton; с другой сборкой (или неизвестной)
+ * префикс создаёт Steam.
+ */
+export const sessionLayers = (
+  config: AgentConfigValues,
+  sessionId: string,
+  shared?: SharedMount,
+  localProtonBuild?: string,
+) =>
   layers(config, {
     roots: { client: config.scratchDir, apps: config.scratchDir },
     prefix: "cg-s",
     id: sessionId,
     labels: { "cg.session": sessionId },
     volatile: { client: true, apps: true },
+    ...(shared !== undefined && {
+      appsLower: [
+        sharedPath(config, shared.version),
+        ...(shared.prefix !== undefined &&
+        localProtonBuild !== undefined &&
+        shared.prefix.protonBuild === localProtonBuild
+          ? [sharedPath(config, shared.prefix.path)]
+          : []),
+        ...shared.runtimes.map((runtime) => sharedPath(config, runtime)),
+        localSteamapps(config),
+      ],
+    }),
   });
 
 /**
@@ -113,8 +146,14 @@ export const sessionLayers = (config: AgentConfigValues, sessionId: string) =>
  * (готовая игра переносится `rename`) и без `volatile`: его upper уходит в
  * библиотеку, и после сбоя хоста без fsync там оказалась бы битая игра.
  * Без `INSTALL_SCRATCH_DIR` бросает: `agentConfig` требует его для роли gamestore.
+ * `runtimes` из хранилища — под локальной библиотекой: Steam их не докачивает,
+ * а то, что он скачает, ляжет в upper.
  */
-export const installLayers = (config: AgentConfigValues, jobId: string) =>
+export const installLayers = (
+  config: AgentConfigValues,
+  jobId: string,
+  runtimes: ReadonlyArray<string> = [],
+) =>
   layers(config, {
     roots: {
       client: join(config.scratchDir, INSTALL_CLIENT_DIR),
@@ -127,6 +166,10 @@ export const installLayers = (config: AgentConfigValues, jobId: string) =>
     id: jobId,
     labels: { "cg.install": jobId },
     volatile: { client: true, apps: false },
+    appsLower: [
+      localSteamapps(config),
+      ...runtimes.map((runtime) => sharedPath(config, runtime)),
+    ],
   });
 
 export const mountsFor = (overlays: Overlays) => [

@@ -6,12 +6,20 @@ import {
   gamestoreApps,
   installJobs,
   ownGames,
+  saveCloudSettings,
   sessions,
+  sharedRuntimes,
+  sharedVersions,
   user,
   workers,
 } from "@cg/db";
 import { DbTest } from "@cg/db/test";
-import { type CurrentUserShape, AdminRpcs, OWN_APP_ID_MIN } from "@cg/rpc";
+import {
+  type CurrentUserShape,
+  AdminRpcs,
+  defaultCloudSettings,
+  OWN_APP_ID_MIN,
+} from "@cg/rpc";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Option, type Scope } from "effect";
 import { RpcTest } from "effect/rpc";
@@ -505,6 +513,295 @@ describe("admin.games", () => {
   });
 });
 
+describe("admin.games (общая библиотека)", () => {
+  const GiB = 1024 ** 3;
+  const t0 = new Date("2026-12-01T00:00:00Z");
+  const at = (hours: number) => new Date(t0.getTime() + hours * 3600_000);
+
+  const insertVersion = (
+    db: Db["Service"],
+    values: Partial<typeof sharedVersions.$inferInsert> & {
+      id: string;
+      appId: number;
+      buildId: string;
+    },
+  ) =>
+    db.insert(sharedVersions).values({
+      path: `games/${values.appId}/${values.buildId}`,
+      sizeBytes: 10 * GiB,
+      publishedAt: t0,
+      ...values,
+    });
+
+  const enableShared = (sizeGb: number) =>
+    saveCloudSettings({
+      ...defaultCloudSettings,
+      sharedLibrary: {
+        enabled: true,
+        nfsExport: "10.77.0.5:/shares/share-1",
+        sizeGb,
+      },
+    });
+
+  /** `deleting_at`/`delete_error` версии. */
+  const versionRow = (db: Db["Service"], id: string) =>
+    db
+      .select({
+        deletingAt: sharedVersions.deletingAt,
+        deleteError: sharedVersions.deleteError,
+      })
+      .from(sharedVersions)
+      .where(eq(sharedVersions.id, id))
+      .pipe(Effect.map(([row]) => row));
+
+  it("games.list: shared is null while the switch is off and the storage is empty", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        return yield* (yield* client)["admin.games.list"]();
+      }),
+    );
+    expect(result.shared).toBeNull();
+  });
+
+  it("lists shared library with used and total", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertUser(db, "u1");
+        yield* insertGame(db, 100, "Balatro");
+        yield* insertGame(db, 200, "Peglin");
+        yield* insertWorker(db, { id: "sel-1" });
+        yield* enableShared(500);
+        // У Balatro две версии: старая устарела. У Peglin новая удаляется — старая
+        // остаётся свежайшей.
+        yield* insertVersion(db, {
+          id: "v-old",
+          appId: 100,
+          buildId: "b1",
+          sizeBytes: 10 * GiB,
+          publishedAt: at(0),
+        });
+        yield* insertVersion(db, {
+          id: "v-new",
+          appId: 100,
+          buildId: "b2",
+          sizeBytes: 12 * GiB,
+          publishedAt: at(5),
+        });
+        yield* insertVersion(db, {
+          id: "p-old",
+          appId: 200,
+          buildId: "b1",
+          sizeBytes: 3 * GiB,
+          publishedAt: at(0),
+          deleteError: "rm: Device or resource busy",
+        });
+        yield* insertVersion(db, {
+          id: "p-new",
+          appId: 200,
+          buildId: "b2",
+          sizeBytes: 4 * GiB,
+          publishedAt: at(5),
+          deletingAt: at(6),
+        });
+        yield* db.insert(sharedRuntimes).values({
+          appId: 1628350,
+          buildId: "r1",
+          path: "runtimes/1628350/r1",
+          sizeBytes: 1 * GiB,
+          publishedAt: at(0),
+        });
+        yield* insertSession(db, {
+          id: "s1",
+          userId: "u1",
+          appId: 100,
+          workerId: "sel-1",
+          state: "ended",
+          sharedVersionId: "v-old",
+          createdAt: at(1),
+        });
+        yield* insertSession(db, {
+          id: "s2",
+          userId: "u1",
+          appId: 100,
+          workerId: "sel-1",
+          slot: 0,
+          state: "playing",
+          sharedVersionId: "v-old",
+          createdAt: at(2),
+        });
+        // Локальная установка той же игры в счёт версии не идёт.
+        yield* insertSession(db, {
+          id: "s3",
+          userId: "u1",
+          appId: 100,
+          workerId: "sel-1",
+          state: "ended",
+          createdAt: at(3),
+        });
+        return yield* (yield* client)["admin.games.list"]();
+      }),
+    );
+    expect(result.shared).not.toBeNull();
+    const shared = result.shared!;
+    // Замера с сервера нет — объём из настроек, занято — все версии и рантаймы.
+    expect(shared.totalBytes).toBe(500 * GiB);
+    expect(shared.usedBytes).toBe((10 + 12 + 3 + 4 + 1) * GiB);
+    const byId = new Map(shared.versions.map((v) => [v.id, v]));
+    expect(byId.get("v-old")).toEqual({
+      id: "v-old",
+      appId: 100,
+      name: "Balatro",
+      buildId: "b1",
+      sizeBytes: 10 * GiB,
+      publishedAt: at(0).toISOString(),
+      lastLaunchAt: at(2).toISOString(),
+      launches: 2,
+      activeSessions: 1,
+      stale: true,
+      deleting: false,
+      deleteError: null,
+    });
+    expect(byId.get("v-new")).toMatchObject({
+      launches: 0,
+      lastLaunchAt: null,
+      activeSessions: 0,
+      stale: false,
+    });
+    expect(byId.get("p-old")).toMatchObject({
+      stale: false,
+      deleting: false,
+      deleteError: "rm: Device or resource busy",
+    });
+    expect(byId.get("p-new")).toMatchObject({ stale: false, deleting: true });
+    expect(shared.versions).toHaveLength(4);
+  });
+
+  it("games.list: shared stays visible with versions after the switch is off", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertGame(db, 100, "Balatro");
+        yield* insertVersion(db, { id: "v1", appId: 100, buildId: "b1" });
+        return yield* (yield* client)["admin.games.list"]();
+      }),
+    );
+    expect(result.shared?.versions.map((v) => v.id)).toEqual(["v1"]);
+    expect(result.shared?.totalBytes).toBe(
+      defaultCloudSettings.sharedLibrary.sizeGb * GiB,
+    );
+  });
+
+  it("deleteShared refuses a busy version", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertUser(db, "u1");
+        yield* insertGame(db, 100, "Balatro");
+        yield* insertGame(db, 200, "Peglin");
+        yield* insertWorker(db, { id: "sel-1" });
+        yield* insertVersion(db, {
+          id: "v-playing",
+          appId: 100,
+          buildId: "b1",
+          deleteError: "старая ошибка",
+        });
+        yield* insertSession(db, {
+          id: "s1",
+          userId: "u1",
+          appId: 100,
+          workerId: "sel-1",
+          slot: 0,
+          state: "starting",
+          sharedVersionId: "v-playing",
+        });
+        // Сессию в очереди запустят со свежайшей версии игры.
+        yield* insertVersion(db, { id: "v-queued", appId: 200, buildId: "b1" });
+        // Активная сессия у игрока одна — очередь у другого.
+        yield* insertUser(db, "u2");
+        yield* insertSession(db, {
+          id: "s2",
+          userId: "u2",
+          appId: 200,
+          state: "queued",
+        });
+        const rpc = yield* client;
+        const playing = yield* rpc["admin.games.deleteShared"]({
+          versionId: "v-playing",
+        });
+        const queued = yield* rpc["admin.games.deleteShared"]({
+          versionId: "v-queued",
+        });
+        return {
+          playing,
+          queued,
+          playingRow: yield* versionRow(db, "v-playing"),
+          queuedRow: yield* versionRow(db, "v-queued"),
+        };
+      }),
+    );
+    expect(result.playing).toBe("inUse");
+    expect(result.queued).toBe("inUse");
+    expect(result.playingRow).toEqual({
+      deletingAt: null,
+      deleteError: "старая ошибка",
+    });
+    expect(result.queuedRow).toEqual({ deletingAt: null, deleteError: null });
+  });
+
+  it("deleteShared marks a free version", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertUser(db, "u1");
+        yield* insertGame(db, 100, "Balatro");
+        yield* insertWorker(db, { id: "sel-1" });
+        // Прошлое удаление не удалось — повтор из админки снимает ошибку.
+        yield* insertVersion(db, {
+          id: "v1",
+          appId: 100,
+          buildId: "b1",
+          deleteError: "rm: Device or resource busy",
+        });
+        // Сессия закончилась и слот отпущен — версия свободна.
+        yield* insertSession(db, {
+          id: "s1",
+          userId: "u1",
+          appId: 100,
+          workerId: "sel-1",
+          slot: 0,
+          slotReleasedAt: new Date(),
+          state: "ended",
+          sharedVersionId: "v1",
+        });
+        const rpc = yield* client;
+        const started = yield* rpc["admin.games.deleteShared"]({
+          versionId: "v1",
+        });
+        const first = yield* versionRow(db, "v1");
+        yield* Effect.sleep("10 millis");
+        const again = yield* rpc["admin.games.deleteShared"]({
+          versionId: "v1",
+        });
+        const second = yield* versionRow(db, "v1");
+        const notFound = yield* rpc["admin.games.deleteShared"]({
+          versionId: "missing",
+        });
+        return { started, first, again, second, notFound };
+      }),
+    );
+    expect(result.started).toBe("started");
+    expect(result.first?.deletingAt).toBeInstanceOf(Date);
+    expect(result.first?.deleteError).toBeNull();
+    expect(result.again).toBe("started");
+    // Повторный клик не сдвигает очередь удаления оркестратора.
+    expect(result.second?.deletingAt?.getTime()).toBe(
+      result.first?.deletingAt?.getTime(),
+    );
+    expect(result.notFound).toBe("notFound");
+  });
+});
+
 describe("admin.games (свои сборки)", () => {
   const ALPHA = OWN_APP_ID_MIN;
   const ZETA = OWN_APP_ID_MIN + 1;
@@ -850,12 +1147,16 @@ describe("admin.games/installs access", () => {
         const setPublished = yield* Effect.flip(
           rpc["admin.games.setPublished"]({ appId: 100, published: true }),
         );
+        const deleteShared = yield* Effect.flip(
+          rpc["admin.games.deleteShared"]({ versionId: "v1" }),
+        );
         return {
           gamesList,
           gamesDelete,
           installsList,
           installsCancel,
           setPublished,
+          deleteShared,
         };
       }),
     );
@@ -864,5 +1165,6 @@ describe("admin.games/installs access", () => {
     expect(result.installsList._tag).toBe("Forbidden");
     expect(result.installsCancel._tag).toBe("Forbidden");
     expect(result.setPublished._tag).toBe("Forbidden");
+    expect(result.deleteShared._tag).toBe("Forbidden");
   });
 });

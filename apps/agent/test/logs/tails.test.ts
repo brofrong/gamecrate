@@ -41,7 +41,7 @@ const makeOverlays = (root: string): Overlays => ({
   scratch: [],
   client: {
     volume: "v-client",
-    lower: join(root, "lower"),
+    lower: [join(root, "lower")],
     upper: join(root, "upper"),
     work: join(root, "work"),
     volatile: true,
@@ -49,7 +49,7 @@ const makeOverlays = (root: string): Overlays => ({
   },
   apps: {
     volume: "v-apps",
-    lower: join(root, "apps-lower"),
+    lower: [join(root, "apps-lower")],
     upper: join(root, "apps-upper"),
     work: join(root, "apps-work"),
     volatile: true,

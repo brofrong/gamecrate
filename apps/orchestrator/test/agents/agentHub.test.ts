@@ -449,8 +449,10 @@ describe("agent hub", () => {
           ...hello("w-snapshot"),
           hardware,
           versions,
+          sharedLibrary: "ready",
         });
         yield* waitEvent(events, isTag("Connected", "w-snapshot"));
+        expect(hub.info("w-snapshot")?.sharedLibrary).toBe("ready");
 
         const [row] = yield* db
           .select()

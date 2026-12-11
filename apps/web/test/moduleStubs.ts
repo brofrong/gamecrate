@@ -173,6 +173,11 @@ export const rpcStubs = {
       payload: { appId },
       reactivityKeys: adminKeys,
     }),
+    adminDeleteSharedVersionAtom: mutation(),
+    adminDeleteSharedVersionArgs: (versionId: string) => ({
+      payload: { versionId },
+      reactivityKeys: adminKeys,
+    }),
     adminGameRequirementsAtom: queryFamily(),
     adminSetGameRequirementsAtom: mutation(),
     adminSetGameRequirementsArgs: (appId: number, requirements: unknown) => ({

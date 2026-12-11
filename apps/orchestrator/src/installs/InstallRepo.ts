@@ -19,10 +19,13 @@ import {
   type InstallStage,
   isActiveInstallJob,
   sessions,
+  sharedRuntimes,
+  sharedVersions,
   user,
   workers,
 } from "@cg/db";
 import {
+  type AgentReport,
   type ProfileRef,
   EGS_APP_ID_MAX,
   EGS_APP_ID_MIN,
@@ -50,6 +53,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import type { LifecycleEvent } from "../lifecycle";
 import * as SessionRepo from "../sessions/SessionRepo";
+import * as SharedLibraryRepo from "./SharedLibraryRepo";
 
 /**
  * Серверы, на которых игра `appId` стоит и не удаляется (`deleting_at is
@@ -131,11 +135,14 @@ export const libraryWorkersOf = (appId: number) =>
  * увидеть задачу как не отменяемую чуть раньше (отдельным запросом, до
  * коммита отмены) — на блокировке он уже видит отмену и не присоединяет
  * сессию к задаче, которую немедленно провалит админ. Пустой `workerIds` —
- * `undefined` без запроса.
+ * `undefined` без запроса. По умолчанию только локальные задачи: задача хранилища на том же
+ * сервере не ставит игру в его библиотеку, ждущая её локальная сессия пошла бы на второй круг
+ * установки. `"any"` — любая задача сервера (её держит индекс `(worker_id, app_id)`).
  */
 export const lockActiveJob = (
   appId: number,
   workerIds: ReadonlyArray<string>,
+  library: "local" | "any" = "local",
 ) =>
   Effect.gen(function* () {
     if (workerIds.length === 0) return undefined;
@@ -152,6 +159,7 @@ export const lockActiveJob = (
           eq(installJobs.appId, appId),
           inArray(installJobs.workerId, [...workerIds]),
           isActiveInstallJob,
+          library === "local" ? isNull(installJobs.library) : undefined,
         ),
       )
       .orderBy(asc(installJobs.createdAt))
@@ -161,18 +169,44 @@ export const lockActiveJob = (
   });
 
 /**
+ * Серверы из `workerIds` с активной задачей игры `appId` любой библиотеки: новая задача туда
+ * упёрлась бы в индекс `(worker_id, app_id)`.
+ */
+export const installingOn = (appId: number, workerIds: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    if (workerIds.length === 0) return new Set<string>();
+    const db = yield* Db;
+    const rows = yield* db
+      .select({ workerId: installJobs.workerId })
+      .from(installJobs)
+      .where(
+        and(
+          eq(installJobs.appId, appId),
+          inArray(installJobs.workerId, [...workerIds]),
+          isActiveInstallJob,
+        ),
+      );
+    return new Set(
+      rows.flatMap((r) => (r.workerId === null ? [] : [r.workerId])),
+    );
+  });
+
+/**
  * Новая `queued`-задача `appId` на сервере `workerId` с `userId` — чьим Steam
  * качать (вызывать в транзакции, когда `lockActiveJob` ничего не нашёл).
  * `egsCatalogBuild` — у игр EGS версия каталога (`egs_games.buildVersion`),
  * под которую ставится копия (`null` — Steam, своя игра или версия не
  * известна). Параллельная вставка той же задачи упирается в частичный
  * уникальный индекс `(worker_id, app_id)` — тогда берём вставленную ею.
+ * `library = "shared"` — установка в общую библиотеку: задача одна на игру по всем серверам
+ * (свой частичный индекс), при конфликте берём её, на каком бы сервере она ни шла.
  */
 export const createJob = (
   workerId: string,
   appId: number,
   userId: string,
   egsCatalogBuild: string | null = null,
+  library: "shared" | null = null,
 ) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -184,11 +218,16 @@ export const createJob = (
         appId,
         userId,
         egsCatalogBuild,
+        library,
       })
       .onConflictDoNothing()
       .returning({ id: installJobs.id });
     if (inserted !== undefined) return inserted.id;
-    const existing = yield* lockActiveJob(appId, [workerId]);
+    // Задача хранилища могла упереться и в индекс сервера: на нём идёт локальная установка игры.
+    const existing =
+      (library === "shared"
+        ? yield* SharedLibraryRepo.lockActiveSharedJob(appId)
+        : undefined) ?? (yield* lockActiveJob(appId, [workerId], "any"));
     if (existing === undefined)
       return yield* Effect.die(
         `install job for app ${appId} on ${workerId} vanished`,
@@ -202,6 +241,8 @@ export interface Claim {
     readonly id: string;
     readonly appId: number;
     readonly userId: string;
+    /** `"shared"` — после скачивания опубликовать в общую библиотеку. */
+    readonly library: "shared" | null;
   };
   readonly workerId: string;
   readonly profile: ProfileRef | null;
@@ -214,6 +255,12 @@ export interface Claim {
  * сессиям); `InstallDispatcher.installErrors.cancelledByAdmin`.
  */
 export const cancelledByAdminError = "Установка отменена администратором";
+
+/**
+ * Агент перезапустился без установки или молчит; заодно — итог задачи хранилища без
+ * опубликованной версии (агент без общей библиотеки). `InstallDispatcher.installErrors.interrupted`.
+ */
+export const interruptedError = "Установка прервана";
 
 /** Владелец задачи (`install_jobs.user_id`) заблокирован админом (`user.blocked_at`). */
 const ownerBlocked = sql<boolean>`exists (select 1 from ${user} where ${user.id} = ${installJobs.userId} and ${user.blockedAt} is not null)`;
@@ -241,6 +288,7 @@ export const claimNext = (candidates: ReadonlyArray<string>, now: Date) =>
               id: installJobs.id,
               appId: installJobs.appId,
               userId: installJobs.userId,
+              library: installJobs.library,
               workerId: installJobs.workerId,
               ownerBlocked,
             })
@@ -459,6 +507,67 @@ const notifyWaiters = (
     return waiters;
   });
 
+/** Опубликованная установка из `InstallFinished.shared`. */
+export type SharedResult = NonNullable<
+  Extract<AgentReport, { readonly _tag: "InstallFinished" }>["shared"]
+>;
+
+/**
+ * Итог задачи хранилища: строки версии и новых рантаймов (повтор той же сборки оставляет
+ * существующие — агент в этом случае тоже оставил папку). Рантаймы версии — новые этой
+ * установки и самые новые из хранилища: они были нижними слоями установки, и игре они нужны
+ * в сессии так же; задача не помнит, какие ушли в `InstallGame`.
+ */
+const publishShared = (
+  job: { readonly appId: number; readonly egsCatalogBuild: string | null },
+  result: { readonly sizeBytes: number; readonly buildId: string },
+  shared: SharedResult,
+  now: Date,
+) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    if (shared.runtimes.length > 0)
+      yield* db
+        .insert(sharedRuntimes)
+        .values(
+          shared.runtimes.map((r) => ({
+            appId: r.appId,
+            buildId: r.buildId,
+            path: r.path,
+            sizeBytes: r.sizeBytes,
+            publishedAt: now,
+          })),
+        )
+        .onConflictDoNothing();
+    const runtimes = new Map(
+      (yield* SharedLibraryRepo.latestRuntimeBuilds()).map((r) => [
+        r.appId,
+        r.path,
+      ]),
+    );
+    for (const r of shared.runtimes) runtimes.set(r.appId, r.path);
+    const target = [sharedVersions.appId, sharedVersions.buildId];
+    const insert = db.insert(sharedVersions).values({
+      id: crypto.randomUUID(),
+      appId: job.appId,
+      buildId: result.buildId,
+      path: shared.path,
+      sizeBytes: result.sizeBytes,
+      egsCatalogBuild: job.egsCatalogBuild,
+      prefixProton: shared.prefix?.protonBuild ?? null,
+      runtimes: [...runtimes.values()],
+      publishedAt: now,
+    });
+    // Legendary ставит ту же сборку и под новой версией каталога EGS: без переноса
+    // `egsCatalogBuild` `freshVersion` её не узнает, и каждая сессия переустанавливает игру.
+    yield* job.egsCatalogBuild === null
+      ? insert.onConflictDoNothing({ target })
+      : insert.onConflictDoUpdate({
+          target,
+          set: { egsCatalogBuild: job.egsCatalogBuild },
+        });
+  });
+
 /**
  * `InstallFinished` агента `workerId`: игра в библиотеке сервера задачи
  * (upsert `gamestore_apps` по `(worker_id, app_id)`, вместе с
@@ -467,12 +576,17 @@ const notifyWaiters = (
  * сессии — снова `queued` (планировщик разместит их на этом сервере, как
  * только там освободится слот). Первый итог побеждает: задача уже не
  * активна (или чужая) — `undefined`, ничего не меняется. Иначе — id
- * переведённых сессий.
+ * переведённых сессий. Задача хранилища пишет версию в общую библиотеку, а не в библиотеку
+ * сервера; без `shared` она проваливается: игра осталась только на диске сервера.
  */
 export const finish = (
   workerId: string,
   jobId: string,
-  result: { readonly sizeBytes: number; readonly buildId: string },
+  result: {
+    readonly sizeBytes: number;
+    readonly buildId: string;
+    readonly shared?: SharedResult | undefined;
+  },
   now: Date,
 ) =>
   Effect.gen(function* () {
@@ -481,10 +595,26 @@ export const finish = (
       Effect.gen(function* () {
         const job = yield* lockJob(jobId, workerId);
         if (job === undefined || job.workerId === null) return undefined;
+        const { shared, ...size } = result;
+        if (job.library === "shared") {
+          if (shared === undefined) {
+            yield* Effect.logWarning(
+              "Shared install finished without a published version",
+              { jobId, workerId },
+            );
+            return yield* fail(jobId, interruptedError, now, { workerId });
+          }
+          yield* publishShared(job, size, shared, now);
+          yield* db
+            .update(installJobs)
+            .set({ state: "done" })
+            .where(eq(installJobs.id, jobId));
+          return yield* notifyWaiters(jobId, { _tag: "InstallFinished" }, now);
+        }
         // Сервер задачи (`lockJob` уже сверил его с агентом, приславшим
         // итог): библиотека своя у каждого сервера.
         const installed = {
-          ...result,
+          ...size,
           egsCatalogBuild: job.egsCatalogBuild,
           installedAt: now,
         };

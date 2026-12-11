@@ -537,6 +537,76 @@ describe("loading screen", () => {
     ).toBeTruthy();
     expect(screen.queryByText("Ждём свободный сервер")).toBeNull();
   });
+
+  it("shared library stages show moving row with correct label and no bar jump", () => {
+    const space = view("installing", {
+      installStage: "space",
+      installPercent: null,
+    });
+    expect(stepsOf(space, "install")).toEqual([
+      { label: "Готовим установщик", status: "done" },
+      { label: "Входим в Steam", status: "done" },
+      { label: "Steam готовит загрузку", status: "done" },
+      { label: "Ставим компоненты Steam", status: "done" },
+      { label: "Скачиваем игру", status: "done" },
+      { label: "Готовим место для игры", status: "now" },
+    ]);
+
+    const publishing = view("installing", {
+      installStage: "publishing",
+      installPercent: null,
+    });
+    expect(stepsOf(publishing, "install")).toEqual([
+      { label: "Готовим установщик", status: "done" },
+      { label: "Входим в Steam", status: "done" },
+      { label: "Steam готовит загрузку", status: "done" },
+      { label: "Ставим компоненты Steam", status: "done" },
+      { label: "Скачиваем игру", status: "done" },
+      { label: "Сохраняем игру в библиотеку", status: "now" },
+    ]);
+
+    const movingLate = loadingProgress(
+      view("installing", { installStage: "moving" }),
+      14_000,
+    );
+    const spaceFresh = loadingProgress(space, 0);
+    expect(spaceFresh).toBeGreaterThanOrEqual(movingLate - 0.01);
+
+    const publishingFresh = loadingProgress(publishing, 0);
+    expect(publishingFresh).toBeGreaterThanOrEqual(spaceFresh - 0.01);
+  });
+
+  it("shared library stage shows the current stage's timer and norm", () => {
+    const installTiming = timing({
+      install: [
+        mark("preparing", -60_000, -55_000),
+        mark("login", -55_000, -10_000),
+        mark("library", -10_000, 5_000),
+        mark("components", 5_000, 20_000),
+        mark("downloading", 20_000, 80_000),
+        mark("moving", 80_000, null),
+      ],
+    });
+    const moving = view("installing", {
+      installStage: "moving",
+      timing: installTiming,
+    });
+    const space = view("installing", {
+      installStage: "space",
+      timing: {
+        ...installTiming,
+        install: [...installTiming.install, mark("space", 95_000, null)],
+      },
+    });
+
+    const movingSteps = stepsOf(moving, "install");
+    const spaceSteps = stepsOf(space, "install");
+    const movingRow = movingSteps[5]!;
+    const spaceRow = spaceSteps[5]!;
+
+    expect(movingRow.label).toMatch(/Переносим/);
+    expect(spaceRow.label).toMatch(/место/);
+  });
 });
 
 describe("loading screen: queue upsell", () => {
@@ -728,6 +798,7 @@ describe("loading screen timers", () => {
     // `login` есть и у запуска, и у установки — нормы у них свои.
     expect(stageNormMs(t, "install", "login")).toBe(40_000);
     expect(stageNormMs(timing(), "install", "login")).toBe(45_000);
+    expect(stageNormMs(timing(), "install", "publishing")).toBe(120_000);
     // У скачивания нормы нет — там процент.
     expect(stageNormMs(t, "install", "downloading")).toBeNull();
     expect(stageNormMs(t, "install", "components")).toBeNull();

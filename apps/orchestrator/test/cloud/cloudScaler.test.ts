@@ -170,7 +170,10 @@ const waiting = (id: string, userId: string, appId = 570) =>
 const agentConnects = (
   hub: FakeHub,
   workerId: string,
-  opts: { readonly steamClient?: boolean } = {},
+  opts: {
+    readonly steamClient?: boolean;
+    readonly sharedLibrary?: "ready" | "unavailable";
+  } = {},
 ) =>
   Effect.gen(function* () {
     const db = yield* Db;
@@ -191,6 +194,9 @@ const agentConnects = (
       slots: 1,
       udpPortBase: 59000,
       roles: ["worker"],
+      ...(opts.sharedLibrary === undefined
+        ? {}
+        : { sharedLibrary: opts.sharedLibrary }),
     });
   });
 
@@ -235,6 +241,13 @@ const hardware24GiB: WorkerHardware = {
   disks: [],
 };
 
+/** Режим общей библиотеки включён. */
+const SHARED_ON: CloudSettings["sharedLibrary"] = {
+  enabled: true,
+  nfsExport: "10.77.0.5:/shares/share-1",
+  sizeGb: 1000,
+};
+
 const quotaError = new SelectelError({
   kind: "quota",
   message: "Quota exceeded for instances",
@@ -255,6 +268,53 @@ describe("userData", () => {
     );
     expect(text).toContain("/var/log/cg-install.log");
     expect(text).toContain("> /dev/ttyS0");
+  });
+
+  it("userData passes --shared-library when set", async () => {
+    const opts = {
+      publicUrl: "https://game.example.ru",
+      code: "ABCD2345",
+      publicIp: "198.51.100.7",
+    };
+    // Аргументы install.sh так, как их увидит sh после разбора YAML.
+    const installArgs = async (sharedLibrary: string) => {
+      const line = userData({ ...opts, sharedLibrary })
+        .split("\n")
+        .find((l) => l.startsWith("  - '"))!;
+      const command = line.slice(5, -1).replaceAll("''", "'");
+      const args = /bash -s -- (.*?); echo "cg-net mtu/.exec(command)![1]!;
+      const proc = Bun.spawn(["sh", "-c", `printf '%s\\n' ${args}`], {
+        stdout: "pipe",
+      });
+      const out = await new Response(proc.stdout).text();
+      expect(await proc.exited).toBe(0);
+      return out.split("\n").slice(0, -1);
+    };
+
+    expect(
+      userData({ ...opts, sharedLibrary: "10.77.0.5:/shares/share-1" }),
+    ).toContain(
+      "bash -s -- ABCD2345 --public-ip 198.51.100.7 --shared-library ''10.77.0.5:/shares/share-1''",
+    );
+    expect(await installArgs("10.77.0.5:/shares/share-1")).toEqual([
+      "ABCD2345",
+      "--public-ip",
+      "198.51.100.7",
+      "--shared-library",
+      "10.77.0.5:/shares/share-1",
+    ]);
+    // Адрес хранилища — одно слово для sh, даже с кавычками и `;` внутри.
+    const hostile = "10.77.0.5:/x'; touch /tmp/cg-pwned; echo '$(id)";
+    expect((await installArgs(hostile)).at(-1)).toBe(hostile);
+  });
+
+  it("omits it otherwise", () => {
+    const text = userData({
+      publicUrl: "https://game.example.ru",
+      code: "ABCD2345",
+      publicIp: "198.51.100.7",
+    });
+    expect(text).not.toContain("--shared-library");
   });
 
   it("stamps every install log line with the UTC time before the console and the log file", async () => {
@@ -450,6 +510,130 @@ describe("CloudScaler.tick", () => {
         expect(yield* rows()).toHaveLength(1);
         expect(sel.callsOf("createServer")).toHaveLength(1);
         expect(sel.callsOf("ensureInfra")).toHaveLength(1);
+      }),
+    ));
+
+  it("createServer records shared mode from settings", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        const settings = yield* setup({ maxServers: 2 });
+        yield* requestServer("sel-local1");
+        yield* CloudScaler.tick(T0, T0);
+        const local = yield* onlyRow();
+        expect(local.sharedLibrary).toBe(false);
+
+        yield* saveCloudSettings({ ...settings, sharedLibrary: SHARED_ON });
+        yield* requestServer("sel-share1");
+        yield* CloudScaler.tick(at(T0, 5), T0);
+        const all = yield* rows();
+        const shared = all.find((r) => r.name === "sel-share1")!;
+        expect(shared.sharedLibrary).toBe(true);
+        expect(all.find((r) => r.id === local.id)!.sharedLibrary).toBe(false);
+        const request = (name: string) =>
+          [...sel.state.servers.values()].find((s) => s.request.name === name)!
+            .request.userData;
+        expect(request("sel-share1")).toContain(
+          "--shared-library ''10.77.0.5:/shares/share-1''",
+        );
+        expect(request("sel-local1")).not.toContain("--shared-library");
+
+        // Режим запоминается при создании: выключение настройки строку не меняет.
+        yield* saveCloudSettings(settings);
+        yield* CloudScaler.tick(at(T0, 10), T0);
+        expect(
+          (yield* rows()).find((r) => r.id === shared.id)!.sharedLibrary,
+        ).toBe(true);
+      }),
+    ));
+
+  it("fails a shared-mode server whose agent reports unavailable", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup({ sharedLibrary: SHARED_ON });
+        yield* requestServer("sel-a1b2c3");
+        yield* CloudScaler.tick(T0, T0);
+        const created = yield* onlyRow();
+        sel.setStatus(created.osServerId!, "ACTIVE");
+        yield* CloudScaler.tick(at(T0, 10), T0);
+        expect((yield* onlyRow()).state).toBe("booting");
+
+        yield* agentConnects(hub, created.workerId!, {
+          sharedLibrary: "unavailable",
+        });
+        yield* CloudScaler.tick(at(T0, 20), T0);
+        const failed = yield* onlyRow();
+        expect(failed.state).toBe("failed");
+        expect(failed.error).toBe("Общая библиотека недоступна");
+        expect((yield* workerRow(created.workerId!)).draining).toBe(true);
+        // Как не поднявшийся сервер: пауза перед следующим заказом и причина в статусе.
+        const status = yield* loadCloudStatus;
+        expect(status.createFailures).toBe(1);
+        expect(status.pausedUntil).toBe(at(T0, 20 + 30).toISOString());
+        expect(status.error).toBe("Общая библиотека недоступна");
+        expect(status.errorKind).toBe("api");
+
+        yield* CloudScaler.tick(at(T0, 30), T0);
+        expect((yield* onlyRow()).state).toBe("deleted");
+        expect(sel.state.servers.has(created.osServerId!)).toBe(false);
+      }),
+    ));
+
+  it("fails a shared-mode server whose agent sends no sharedLibrary", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup({ sharedLibrary: SHARED_ON });
+        yield* requestServer("sel-a1b2c3");
+        yield* CloudScaler.tick(T0, T0);
+        const created = yield* onlyRow();
+        sel.setStatus(created.osServerId!, "ACTIVE");
+        yield* CloudScaler.tick(at(T0, 10), T0);
+        yield* agentConnects(hub, created.workerId!);
+        yield* CloudScaler.tick(at(T0, 20), T0);
+        const failed = yield* onlyRow();
+        expect(failed.state).toBe("failed");
+        expect(failed.error).toBe("Общая библиотека недоступна");
+      }),
+    ));
+
+  it("shared-mode server becomes ready with the library, fails once it reports unavailable", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup({ sharedLibrary: SHARED_ON });
+        yield* requestServer("sel-a1b2c3");
+        yield* CloudScaler.tick(T0, T0);
+        const created = yield* onlyRow();
+        sel.setStatus(created.osServerId!, "ACTIVE");
+        yield* CloudScaler.tick(at(T0, 10), T0);
+        yield* agentConnects(hub, created.workerId!, {
+          sharedLibrary: "ready",
+        });
+        yield* CloudScaler.tick(at(T0, 20), T0);
+        expect((yield* onlyRow()).state).toBe("ready");
+        yield* CloudScaler.tick(at(T0, 30), T0);
+        expect((yield* onlyRow()).state).toBe("ready");
+
+        // Агент переподключился, а хранилище не смонтировано.
+        yield* agentConnects(hub, created.workerId!, {
+          sharedLibrary: "unavailable",
+        });
+        yield* CloudScaler.tick(at(T0, 40), T0);
+        const failed = yield* onlyRow();
+        expect(failed.state).toBe("failed");
+        expect(failed.error).toBe("Общая библиотека недоступна");
+      }),
+    ));
+
+  it("keeps a local-mode server whose agent has no sharedLibrary", () =>
+    runCloud((hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        const ready = yield* readyServer(hub, sel, T0);
+        expect(ready.sharedLibrary).toBe(false);
+        expect(hub.infos.get(ready.workerId!)!.sharedLibrary).toBeUndefined();
+        yield* CloudScaler.tick(at(T0, 30), T0);
+        const kept = yield* onlyRow();
+        expect(kept.state).toBe("ready");
+        expect(kept.error).toBeNull();
       }),
     ));
 

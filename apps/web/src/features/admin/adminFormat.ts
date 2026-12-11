@@ -136,6 +136,7 @@ const PURPOSES: Readonly<Record<Purposes[number], string>> = {
   scratch: "scratch",
   steamClient: "шаблон Steam",
   library: "библиотека игр",
+  sharedLibrary: "общая библиотека",
 };
 
 /** «scratch и шаблон Steam», «библиотека игр» — что лежит на ФС. */
@@ -190,13 +191,24 @@ export function sessionStageLabel(
   return steamDialog ? `${base} · окно Steam: ${steamDialog}` : base;
 }
 
+/** Админу — текст про общую библиотеку, игроку — свой (`loadingSteps.ts`). */
+const ADMIN_INSTALL_STAGES: Partial<Record<InstallStage, string>> = {
+  space: "Ждёт место в общей библиотеке",
+  publishing: "Копирует в общую библиотеку",
+};
+
 /** `queued` — «В очереди», иначе подпись этапа с экрана загрузки; этап ещё не пришёл от агента — «—». */
 export function installStageLabel(
   state: AdminInstall["state"],
   stage: InstallStage | null,
 ): string {
   if (state === "queued") return "В очереди";
-  return installSteps.find(([key]) => key === stage)?.[1] ?? "—";
+  if (stage === null) return "—";
+  return (
+    ADMIN_INSTALL_STAGES[stage] ??
+    installSteps.find(([key]) => key === stage)?.[1] ??
+    "—"
+  );
 }
 
 /** «45 % · 1,2 из 2,0 ГБ» — прогресс закачки; размеры ещё не пришли от Steam — «—». */

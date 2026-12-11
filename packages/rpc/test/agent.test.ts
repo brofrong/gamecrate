@@ -482,4 +482,45 @@ describe("agent protocol", () => {
       expect(Schema.decodeUnknownSync(ProfileCommit)(commit)).toEqual(commit);
     }
   });
+
+  it("decodes StartSession with shared mount", () => {
+    const json = {
+      ...startSessionBase,
+      shared: {
+        version: "games/570/123/steamapps",
+        prefix: {
+          path: "games/570/123/prefix/compatdata/570",
+          protonBuild: "9.0-4",
+        },
+        runtimes: ["runtimes/1628350/77/steamapps"],
+      },
+    } as const;
+    const decoded = Schema.decodeUnknownSync(AgentCommand)(json);
+    if (decoded._tag !== "StartSession" || decoded.shared === undefined)
+      throw new Error("expected StartSession with shared");
+    expect(decoded.shared.runtimes).toEqual(["runtimes/1628350/77/steamapps"]);
+    expect(Schema.encodeSync(AgentCommand)(decoded)).toEqual(json);
+  });
+
+  it("decodes AgentConnect without sharedLibrary", () => {
+    const base = {
+      token: "cgw_test",
+      workerId: "w1",
+      publicIp: "203.0.113.7",
+      slots: 1,
+      udpPortBase: 59000,
+      running: [],
+      roles: ["worker"],
+      installs: [],
+    } as const;
+    expect(
+      Schema.decodeUnknownSync(AgentConnect)(base).sharedLibrary,
+    ).toBeUndefined();
+    expect(
+      Schema.decodeUnknownSync(AgentConnect)({
+        ...base,
+        sharedLibrary: "ready",
+      }).sharedLibrary,
+    ).toBe("ready");
+  });
 });

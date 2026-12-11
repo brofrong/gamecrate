@@ -1,7 +1,12 @@
 // Строка — пара (сервер, игра): библиотека своя у каждого сервера. Служебные пакеты
 // (Proton, Steam Linux Runtime…) без кнопки удаления: их не удаляют никогда, это не
 // `gamestore_apps`.
-import type { AdminGame, AdminGames, AdminOwnGame } from "@cg/rpc";
+import type {
+  AdminGame,
+  AdminGames,
+  AdminOwnGame,
+  AdminSharedVersion,
+} from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -11,6 +16,7 @@ import { DeleteCell } from "@/features/admin/DeleteGameCell";
 import { EgsGamesTable } from "@/features/admin/EgsGamesTable";
 import { GameRequirementsPanel } from "@/features/admin/GameRequirementsPanel";
 import { Polled } from "@/features/admin/Polled";
+import { SharedLibraryCard } from "@/features/admin/SharedLibraryTable";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +37,8 @@ import { cn } from "@/shared/lib/utils";
 import {
   adminDeleteGameArgs,
   adminDeleteGameAtom,
+  adminDeleteSharedVersionArgs,
+  adminDeleteSharedVersionAtom,
   adminGamesAtom,
   adminSetEgsBlockedArgs,
   adminSetEgsBlockedAtom,
@@ -248,19 +256,45 @@ function GamesTable({
   );
 }
 
-function deleteToast(result: "started" | "inUse" | "notFound") {
-  if (result === "inUse") toast.error("Игру сейчас используют");
+type DeleteTarget =
+  | { readonly kind: "game"; readonly game: AdminGame }
+  | { readonly kind: "shared"; readonly version: AdminSharedVersion };
+
+function deleteToast(
+  kind: DeleteTarget["kind"],
+  result: "started" | "inUse" | "notFound",
+) {
+  if (kind === "shared") {
+    if (result === "inUse") toast.error("Нельзя удалить: игра в сессии");
+    else if (result === "notFound") toast.error("Версии уже нет");
+    else toast.success("Версия удаляется");
+  } else if (result === "inUse") toast.error("Игру сейчас используют");
   else if (result === "notFound") toast.error("Игры уже нет");
   else toast.success("Игра удаляется");
 }
 
+function deleteTitle(target: DeleteTarget): string {
+  return target.kind === "game"
+    ? `Удалить ${target.game.name} с сервера ${target.game.workerId}?`
+    : `Удалить ${target.version.name} (сборка ${target.version.buildId}) из общей библиотеки?`;
+}
+
+function deleteDescription(target: DeleteTarget): string {
+  return target.kind === "game"
+    ? `${formatBytes(target.game.sizeBytes)} освободится на сервере. Запуск игры потом поставит её заново.`
+    : `${formatBytes(target.version.sizeBytes)} освободится в общей библиотеке. Запуск игры потом поставит её заново.`;
+}
+
 export function GamesTab() {
   const games = usePolledValue(adminGamesAtom);
-  const [toDelete, setToDelete] = React.useState<AdminGame | null>(null);
+  const [toDelete, setToDelete] = React.useState<DeleteTarget | null>(null);
   // Общий на все разделы: диапазоны appId не пересекаются. Ключ — `String(appId)` у своих
   // сборок (дублей по серверам нет) и `${workerId}:${appId}` у игр библиотеки.
   const [expandedKey, setExpandedKey] = React.useState<string | null>(null);
   const deleteGame = useAtomSet(adminDeleteGameAtom, { mode: "promiseExit" });
+  const deleteShared = useAtomSet(adminDeleteSharedVersionAtom, {
+    mode: "promiseExit",
+  });
   const setOwnGamePublished = useAtomSet(adminSetOwnGamePublishedAtom, {
     mode: "promiseExit",
   });
@@ -270,12 +304,17 @@ export function GamesTab() {
 
   const onConfirm = async () => {
     if (toDelete === null) return;
-    const exit = await deleteGame(
-      adminDeleteGameArgs(toDelete.workerId, toDelete.appId),
-    );
+    const exit =
+      toDelete.kind === "game"
+        ? await deleteGame(
+            adminDeleteGameArgs(toDelete.game.workerId, toDelete.game.appId),
+          )
+        : await deleteShared(adminDeleteSharedVersionArgs(toDelete.version.id));
     if (Exit.isFailure(exit)) toast.error("Не удалось удалить игру");
-    else deleteToast(exit.value);
+    else deleteToast(toDelete.kind, exit.value);
   };
+
+  const onDeleteGame = (game: AdminGame) => setToDelete({ kind: "game", game });
 
   const onToggleOwn = (appId: number) => {
     const key = String(appId);
@@ -366,7 +405,7 @@ export function GamesTab() {
                 <GamesTable
                   games={value.games}
                   service={value.service}
-                  onDelete={setToDelete}
+                  onDelete={onDeleteGame}
                   expandedKey={expandedKey}
                   onToggle={onToggleGame}
                 />
@@ -375,6 +414,13 @@ export function GamesTab() {
           </Polled>
         </CardContent>
       </Card>
+
+      {summary !== undefined && summary.shared !== null && (
+        <SharedLibraryCard
+          shared={summary.shared}
+          onDelete={(version) => setToDelete({ kind: "shared", version })}
+        />
+      )}
 
       <Card>
         <CardHeader>
@@ -396,7 +442,7 @@ export function GamesTab() {
                   games={value.egs}
                   expandedKey={expandedKey}
                   onToggle={onToggleGame}
-                  onDelete={setToDelete}
+                  onDelete={onDeleteGame}
                   onSaveBlocked={(appId, reason) =>
                     void onSaveBlocked(appId, reason)
                   }
@@ -415,10 +461,11 @@ export function GamesTab() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{`Удалить ${toDelete?.name ?? ""} с сервера ${toDelete?.workerId ?? ""}?`}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {toDelete !== null && deleteTitle(toDelete)}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {toDelete !== null &&
-                `${formatBytes(toDelete.sizeBytes)} освободится на сервере. Запуск игры потом поставит её заново.`}
+              {toDelete !== null && deleteDescription(toDelete)}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

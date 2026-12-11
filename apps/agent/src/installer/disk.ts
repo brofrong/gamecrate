@@ -57,6 +57,20 @@ export const DownloadingBytes = Context.Reference<DownloadingBytesShape>(
 
 const lstat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 
+/**
+ * Сумма `size` обычных файлов дерева (ссылки не разыменовываются): сверка копии в
+ * хранилище с исходником. Отсутствующий путь — 0.
+ */
+export const treeBytes = (path: string): number => {
+  const info = lstat(path);
+  if (info === undefined) return 0;
+  if (info.isFile()) return info.size;
+  if (!info.isDirectory()) return 0;
+  let total = 0;
+  for (const entry of readdirSync(path)) total += treeBytes(join(path, entry));
+  return total;
+};
+
 /** Ошибка `Effect.try` из-за отсутствующего каталога (`ENOENT`). */
 export const isMissing = (error: unknown) => {
   const cause = (error as { cause?: unknown } | undefined)?.cause ?? error;
@@ -82,7 +96,12 @@ export interface PromotionPlan {
  * если в библиотеке нет ни того, ни другого. Всё прочее (`compatdata`, `workshop`,
  * `shadercache`, обновления игр библиотеки, ссылки, whiteout-устройства) остаётся.
  */
-export const planPromotion = (upper: string, lower: string): PromotionPlan => {
+export const planPromotion = (
+  upper: string,
+  lower: string,
+  /** Рантаймы из хранилища: их файлы в upper — копии при записи, не установка. */
+  shadowed: ReadonlySet<number> = new Set(),
+): PromotionPlan => {
   const moves: Array<Promotion> = [];
   const existing: Array<number> = [];
   const dirs = new Set<string>();
@@ -93,7 +112,7 @@ export const planPromotion = (upper: string, lower: string): PromotionPlan => {
     const match = MANIFEST_FILE.exec(entry.name);
     if (match === null) continue;
     const appId = Number(match[1]);
-    if (lstat(join(lower, entry.name)) !== undefined) {
+    if (shadowed.has(appId) || lstat(join(lower, entry.name)) !== undefined) {
       existing.push(appId);
       continue;
     }

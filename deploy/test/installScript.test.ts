@@ -81,6 +81,7 @@ beforeEach(() => {
     url: "",
   };
   mkdirSync(sandbox.bin);
+  mkdirSync(join(sandbox.root, "var/log"), { recursive: true });
   mkdirSync(join(sandbox.root, "usr/lib/x86_64-linux-gnu/nvidia/current"), {
     recursive: true,
   });
@@ -158,7 +159,17 @@ esac
 exit 0`,
   );
   stub("stat", "echo 995");
+  stub("timeout", `shift; "$@"`);
   stub("chown", `echo "chown $*" >> "${log}"`);
+  // Монтирование общей библиотеки: mount падает, если в песочнице есть файл mount-fails;
+  // точка уже смонтирована, если есть файл mounted.
+  stub("mount", `echo "mount $*" >> "${log}"\n[ ! -e "${dir}/mount-fails" ]`);
+  stub("mountpoint", `[ -e "${dir}/mounted" ]`);
+  stub(
+    "apt-get",
+    `echo "apt-get $*" >> "${log}"
+[ -z "$CG_APT_FAIL" ] || exit 1`,
+  );
   stub("id", `[ "$1" = -u ] && echo 0`);
   // curl: то подмножество, которым пользуется установка (-X, -H, -o, -w, --data-binary @-,
   // -f), через fetch к фейковому главному; в CI-образе (oven/bun) настоящего curl нет.
@@ -226,6 +237,17 @@ const install = async (args: string[], env: Record<string, string> = {}) => {
 };
 
 const envFile = () => join(sandbox.root, "opt/cloud-gaming/.env");
+
+const EXPORT = "10.77.0.5:/shares/share-1f2e3d";
+const SHARED_FSTAB = `${EXPORT} /srv/cg/shared-library nfs nfsvers=4.2,hard,noatime,_netdev 0 0`;
+const FSTAB_BASE = "UUID=abc / ext4 defaults 0 1\n";
+
+/** /etc/fstab песочницы с `content`. */
+const seedFstab = (content: string) => {
+  mkdirSync(join(sandbox.root, "etc"), { recursive: true });
+  writeFileSync(join(sandbox.root, "etc/fstab"), content);
+};
+const fstab = () => readFileSync(join(sandbox.root, "etc/fstab"), "utf8");
 
 describe("install.sh", () => {
   it("refuses without modeset", async () => {
@@ -306,6 +328,10 @@ describe("install.sh", () => {
     ])
       expect(env).toContain(line);
     expect(statSync(envFile()).mode & 0o777).toBe(0o600);
+    // Без --shared-library общей библиотеки нет: ни переменной, ни монтирования.
+    expect(env.some((l) => l.startsWith("SHARED_LIBRARY_DIR"))).toBe(false);
+    expect(r.log).not.toContain("mount ");
+    expect(r.log).not.toContain("apt-get");
 
     // Пароль реестра — только через stdin, не в аргументах и не в выводе.
     expect(readFileSync(join(sandbox.dir, "login-stdin"), "utf8")).toBe(
@@ -412,5 +438,139 @@ describe("install.sh", () => {
     expect(sandbox.enrolls).toBe(1);
     expect(existsSync(envFile())).toBe(false);
     expect(r.log).not.toContain("docker login");
+  });
+
+  it("dry run shows shared library mount", async () => {
+    seedFstab(FSTAB_BASE);
+    const r = await install([
+      "--dry-run",
+      "--public-ip",
+      "203.0.113.7",
+      "--shared-library",
+      EXPORT,
+      CODE,
+    ]);
+    expect(r.stderr).toBe("");
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain(EXPORT);
+    expect(r.stdout).toContain("/srv/cg/shared-library");
+    expect(r.stdout).toContain("nfsvers=4.2,hard,noatime,_netdev");
+    expect(r.stdout).toContain("SHARED_LIBRARY_DIR=/srv/cg/shared-library");
+    expect(sandbox.enrolls).toBe(0);
+    expect(r.log).not.toContain("mount ");
+    expect(r.log).not.toContain("apt-get");
+    expect(fstab()).toBe(FSTAB_BASE);
+    expect(existsSync(join(sandbox.root, "srv"))).toBe(false);
+  });
+
+  it("rejects malformed shared library export", async () => {
+    for (const bad of [
+      "10.77.0.5:/shares/share 1",
+      "10.77.0.5:/shares/$(id)",
+      "10.77.0.5/shares/share-1",
+      "nfs.example.ru:/shares/share-1",
+      "",
+    ]) {
+      const r = await install([
+        "--public-ip",
+        "203.0.113.7",
+        "--shared-library",
+        bad,
+        CODE,
+      ]);
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("--shared-library: нужен адрес");
+    }
+    expect(sandbox.enrolls).toBe(0);
+    expect(existsSync(envFile())).toBe(false);
+  });
+
+  it("writes SHARED_LIBRARY_DIR when flag given", async () => {
+    seedFstab(FSTAB_BASE);
+    const r = await install([
+      "--public-ip",
+      "203.0.113.7",
+      "--shared-library",
+      EXPORT,
+      CODE,
+    ]);
+    expect(r.stderr).not.toContain("ОШИБКА");
+    expect(r.exitCode).toBe(0);
+    const env = readFileSync(envFile(), "utf8").split("\n");
+    expect(env).toContain("SHARED_LIBRARY_DIR=/srv/cg/shared-library");
+    expect(fstab()).toBe(`${FSTAB_BASE}${SHARED_FSTAB}\n`);
+    expect(existsSync(join(sandbox.root, "srv/cg/shared-library"))).toBe(true);
+    // mount.nfs в песочнице нет — nfs-common ставится; монтирование — до старта агента.
+    const lines = r.log.split("\n");
+    const apt = lines.findIndex(
+      (l) => l.includes("apt-get install") && l.includes("nfs-common"),
+    );
+    const mount = lines.findIndex((l) => l === "mount /srv/cg/shared-library");
+    const up = lines.findIndex((l) => /^docker compose .* up -d$/.test(l));
+    expect(apt).toBeGreaterThanOrEqual(0);
+    expect(mount).toBeGreaterThan(apt);
+    expect(up).toBeGreaterThan(mount);
+    expect(r.stdout).toContain("Сервер spb-1 подключён");
+  });
+
+  it("fstab line is added once on rerun", async () => {
+    // Старая строка той же точки (другой адрес) заменяется, чужие строки остаются.
+    seedFstab(
+      `${FSTAB_BASE}10.77.0.9:/shares/old /srv/cg/shared-library nfs defaults 0 0\n`,
+    );
+    const args = [
+      "--public-ip",
+      "203.0.113.7",
+      "--shared-library",
+      EXPORT,
+      CODE,
+    ];
+    expect((await install(args)).exitCode).toBe(0);
+    writeFileSync(join(sandbox.dir, "mounted"), "");
+    const again = await install(args);
+    expect(again.exitCode).toBe(0);
+    expect(fstab()).toBe(`${FSTAB_BASE}${SHARED_FSTAB}\n`);
+    expect(statSync(join(sandbox.root, "etc/fstab")).mode & 0o777).toBe(0o644);
+    // Уже смонтированное второй раз не монтируется.
+    expect(
+      again.log.split("\n").filter((l) => l === "mount /srv/cg/shared-library")
+        .length,
+    ).toBe(1);
+    const env = readFileSync(envFile(), "utf8").split("\n");
+    expect(env.filter((l) => l.startsWith("SHARED_LIBRARY_DIR="))).toEqual([
+      "SHARED_LIBRARY_DIR=/srv/cg/shared-library",
+    ]);
+  });
+
+  it("apt timeout or failure during nfs-common install warns and continues", async () => {
+    seedFstab(FSTAB_BASE);
+    const r = await install(
+      ["--public-ip", "203.0.113.7", "--shared-library", EXPORT, CODE],
+      { CG_APT_FAIL: "1" },
+    );
+    expect(r.exitCode).toBe(0);
+    expect(r.stderr).toContain("ПРЕДУПРЕЖДЕНИЕ");
+    expect(r.stderr).toContain("nfs-common");
+    const env = readFileSync(envFile(), "utf8").split("\n");
+    expect(env).toContain("SHARED_LIBRARY_DIR=/srv/cg/shared-library");
+    expect(r.log).toMatch(/docker compose .* up -d/);
+  });
+
+  it("a failed shared library mount warns and the install goes on", async () => {
+    seedFstab(FSTAB_BASE);
+    writeFileSync(join(sandbox.dir, "mount-fails"), "");
+    const r = await install([
+      "--public-ip",
+      "203.0.113.7",
+      "--shared-library",
+      EXPORT,
+      CODE,
+    ]);
+    expect(r.exitCode).toBe(0);
+    expect(r.stderr).toContain("ПРЕДУПРЕЖДЕНИЕ");
+    expect(r.stderr).toContain(EXPORT);
+    const env = readFileSync(envFile(), "utf8").split("\n");
+    expect(env).toContain("SHARED_LIBRARY_DIR=/srv/cg/shared-library");
+    expect(r.log).toMatch(/docker compose .* up -d/);
   });
 });

@@ -9,5 +9,6 @@ export * from "./minutes";
 export * from "./ownGames";
 export * from "./placement";
 export * from "./schema";
+export * from "./sharedLibrary";
 export * from "./tariffs";
 export * from "./workerTokens";

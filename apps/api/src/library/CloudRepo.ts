@@ -1,14 +1,17 @@
-// «В облаке» — игра установлена хотя бы на одном игровом сервере.
+// «В облаке» — игра установлена хотя бы на одном игровом сервере или лежит в общей
+// библиотеке облачных серверов.
 import {
   Db,
   gamestoreApps,
   installJobs,
   isActiveInstallJob,
+  loadCloudSettings,
   profiles,
   sessions,
+  sharedVersions,
 } from "@cg/db";
 import { type CloudStatus, isOwnAppId } from "@cg/rpc";
-import { and, eq, inArray, max, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, max, ne } from "drizzle-orm";
 import { Effect } from "effect";
 
 /** `null` — размер ещё не определён. */
@@ -42,6 +45,21 @@ export const cloudStatuses = (
       .from(gamestoreApps)
       .where(inArray(gamestoreApps.appId, ids));
     for (const row of ready) status.set(row.appId, { _tag: "Ready" });
+
+    // Выключенный режим — новые серверы локальные и ставят игру себе. Удаляемую версию
+    // оркестратор уже не размещает.
+    if ((yield* loadCloudSettings).sharedLibrary.enabled) {
+      const shared = yield* db
+        .selectDistinct({ appId: sharedVersions.appId })
+        .from(sharedVersions)
+        .where(
+          and(
+            inArray(sharedVersions.appId, ids),
+            isNull(sharedVersions.deletingAt),
+          ),
+        );
+      for (const row of shared) status.set(row.appId, { _tag: "Ready" });
+    }
 
     const active = yield* db
       .select({
