@@ -6,6 +6,7 @@ import {
   installJobs,
   profiles,
   sessions,
+  sharedVersions,
   user,
   userGames,
   workers,
@@ -149,6 +150,38 @@ describe("cloud status and steam profile in library.list", () => {
     expect(byId.get(3)).toEqual({ _tag: "Installing", percent: null });
     expect(byId.get(4)).toEqual({ _tag: "Missing" });
     expect(byId.get(5)).toEqual({ _tag: "Installing", percent: null });
+  });
+
+  it("game is ready when only a shared version exists", async () => {
+    const statuses = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertGames(db, [1, 2]);
+        yield* db.insert(sharedVersions).values([
+          {
+            id: "v1",
+            appId: 1,
+            buildId: "b1",
+            path: "games/1/b1",
+            sizeBytes: 1000,
+            publishedAt: new Date(),
+          },
+          // Удаляемую версию уже не запускают.
+          {
+            id: "v2",
+            appId: 2,
+            buildId: "b1",
+            path: "games/2/b1",
+            sizeBytes: 1000,
+            publishedAt: new Date(),
+            deletingAt: new Date(),
+          },
+        ]);
+        return yield* CloudRepo.cloudStatuses([1, 2]);
+      }),
+    );
+    expect(CloudRepo.cloudStatusOf(statuses, 1)).toEqual({ _tag: "Ready" });
+    expect(CloudRepo.cloudStatusOf(statuses, 2)).toEqual({ _tag: "Missing" });
   });
 
   it("done install jobs do not count as installing", async () => {

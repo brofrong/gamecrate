@@ -1,6 +1,7 @@
 // Библиотека своя у каждого сервера, поэтому строка — пара (сервер, игра).
 // Api только ставит `deleting_at`; файлы удаляет агент, строку убирает
-// оркестратор (`GameDeleter.ts`, событие `GameDeleted`).
+// оркестратор (`GameDeleter.ts`, событие `GameDeleted`; у общей библиотеки —
+// `SharedLibrary.ts`, событие `SharedVersionDeleted`).
 // У своих сборок нет размера, установки и удаления: только где раскатан пакет
 // и флаг «Открыта игрокам».
 import {
@@ -8,11 +9,16 @@ import {
   egsGames,
   games,
   gamestoreApps,
+  hasNewerSharedVersion,
   hasPackage,
   installJobs,
   isActiveInstallJob,
+  librarySpace,
+  loadCloudSettings,
   ownGames,
   sessions,
+  sharedVersionBusy,
+  sharedVersions,
   workers,
 } from "@cg/db";
 import {
@@ -20,6 +26,7 @@ import {
   type AdminGame,
   type AdminGames,
   type AdminOwnGame,
+  type AdminSharedVersion,
   EGS_APP_ID_MAX,
   EGS_APP_ID_MIN,
 } from "@cg/rpc";
@@ -30,6 +37,7 @@ import {
   asc,
   desc,
   eq,
+  not,
   or,
   sql,
 } from "drizzle-orm";
@@ -207,11 +215,68 @@ const listOwnGames = (): Effect.Effect<
   }).pipe(Effect.orDie);
 
 /**
+ * Запуски версии — сессии, размещённые на ней (`shared_version_id` ставит
+ * оркестратор при размещении и снимает при откате).
+ */
+const sharedVersionColumns = {
+  id: sharedVersions.id,
+  appId: sharedVersions.appId,
+  name: games.name,
+  buildId: sharedVersions.buildId,
+  sizeBytes: sharedVersions.sizeBytes,
+  publishedAt: sharedVersions.publishedAt,
+  deletingAt: sharedVersions.deletingAt,
+  deleteError: sharedVersions.deleteError,
+  launches: sql<number>`(select count(*)::int from ${sessions} where ${sessions.sharedVersionId} = ${sharedVersions.id})`,
+  lastLaunchAt: sql<Date | null>`(select max(${sessions.createdAt}) from ${sessions} where ${sessions.sharedVersionId} = ${sharedVersions.id})`,
+  activeSessions: sql<number>`(select count(*)::int from ${sessions} where ${sessions.sharedVersionId} = ${sharedVersions.id} and ${isActive})`,
+  stale: sql<boolean>`${hasNewerSharedVersion}`.mapWith(Boolean),
+};
+
+/** Место — тот же расчёт, по которому оркестратор решает о вытеснении. */
+const listShared = (
+  now: Date,
+): Effect.Effect<AdminGames["shared"], never, Db> =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const rows = yield* db
+      .select(sharedVersionColumns)
+      .from(sharedVersions)
+      .innerJoin(games, eq(sharedVersions.appId, games.appId))
+      .orderBy(
+        asc(games.name),
+        desc(sharedVersions.publishedAt),
+        asc(sharedVersions.id),
+      );
+    const cloudSettings = yield* loadCloudSettings;
+    if (!cloudSettings.sharedLibrary.enabled && rows.length === 0) return null;
+    const space = yield* librarySpace(now);
+    return {
+      usedBytes: space.usedBytes,
+      totalBytes: space.totalBytes,
+      versions: rows.map((row): AdminSharedVersion => ({
+        id: row.id,
+        appId: row.appId,
+        name: row.name,
+        buildId: row.buildId,
+        sizeBytes: row.sizeBytes,
+        publishedAt: row.publishedAt.toISOString(),
+        lastLaunchAt: row.lastLaunchAt?.toISOString() ?? null,
+        launches: row.launches,
+        activeSessions: row.activeSessions,
+        stale: row.stale,
+        deleting: row.deletingAt !== null,
+        deleteError: row.deleteError,
+      })),
+    };
+  }).pipe(Effect.orDie);
+
+/**
  * `service` — служебные пакеты (Proton, Steam Linux Runtime и т. п.): часть
  * библиотеки первого по `id` воркера `gamestore`, которой нет в его строках
  * `gamestore_apps`. `null` — нет такого воркера или снимка его библиотеки.
  */
-export const listGames = (): Effect.Effect<AdminGames, never, Db> =>
+export const listGames = (now: Date): Effect.Effect<AdminGames, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
     const rows = yield* db
@@ -225,6 +290,7 @@ export const listGames = (): Effect.Effect<AdminGames, never, Db> =>
         asc(gamestoreApps.appId),
       );
     const own = yield* listOwnGames();
+    const shared = yield* listShared(now);
 
     const [gamestoreWorker] = yield* db
       .select({ id: workers.id, stats: workers.stats })
@@ -257,7 +323,7 @@ export const listGames = (): Effect.Effect<AdminGames, never, Db> =>
               ),
               names: serviceApps.map((app) => app.name),
             },
-      shared: null,
+      shared,
     };
   }).pipe(Effect.orDie);
 
@@ -339,6 +405,42 @@ export const deleteGame = (
           })
           .where(entry);
         return "started" as const;
+      }),
+    );
+  }).pipe(Effect.orDie);
+
+/**
+ * Строка версии берётся `FOR UPDATE`, а `Scheduler` читает свежайшую версию `FOR SHARE`
+ * перед размещением (`SharedLibraryRepo.freshVersion`): либо он видит пометку, либо
+ * мы — его сессию. Занятость проверяет отдельный запрос после блокировки: под
+ * READ COMMITTED он видит сессии, закоммиченные до неё. `coalesce` сохраняет место
+ * версии в очереди удаления оркестратора.
+ */
+export const deleteShared = (
+  versionId: string,
+  now: Date,
+): Effect.Effect<"started" | "inUse" | "notFound", never, Db> =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    return yield* db.transaction(() =>
+      Effect.gen(function* () {
+        const [version] = yield* db
+          .select({ id: sharedVersions.id })
+          .from(sharedVersions)
+          .where(eq(sharedVersions.id, versionId))
+          .for("update");
+        if (version === undefined) return "notFound" as const;
+
+        const marked = yield* db
+          .update(sharedVersions)
+          .set({
+            deletingAt: sql`coalesce(${sharedVersions.deletingAt}, ${now.toISOString()}::timestamptz)`,
+            // Не ждём итога агента, чтобы рядом с новой попыткой не висела старая ошибка.
+            deleteError: null,
+          })
+          .where(and(eq(sharedVersions.id, versionId), not(sharedVersionBusy)))
+          .returning({ id: sharedVersions.id });
+        return marked.length > 0 ? ("started" as const) : ("inUse" as const);
       }),
     );
   }).pipe(Effect.orDie);

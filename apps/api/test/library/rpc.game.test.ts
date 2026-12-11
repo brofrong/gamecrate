@@ -9,6 +9,7 @@ import {
   gamestoreApps,
   playSegments,
   sessions,
+  sharedVersions,
   user,
   userGames,
   workerClasses,
@@ -436,6 +437,56 @@ describe("library.game", () => {
     );
     expect(view.achievements).toEqual({ _tag: "None" });
     expect(state.schemaCalls).toBe(0);
+  });
+
+  it("size is the larger of local installs and shared versions", async () => {
+    reset();
+    const view = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* seedGame(db);
+        yield* db
+          .insert(workers)
+          .values({ id: "gs1", publicIp: "203.0.113.8", slots: 0 });
+        yield* db.insert(gamestoreApps).values({
+          workerId: "gs1",
+          appId: 1086940,
+          sizeBytes: 100 * 2 ** 30,
+          buildId: "b1",
+        });
+        yield* db.insert(sharedVersions).values({
+          id: "v1",
+          appId: 1086940,
+          buildId: "b2",
+          path: "games/1086940/b2",
+          sizeBytes: 130 * 2 ** 30,
+          publishedAt: new Date(),
+        });
+        return yield* game();
+      }),
+    );
+    expect(view.sizeBytes).toBe(130 * 2 ** 30);
+  });
+
+  it("shared version alone gives Ready and its size", async () => {
+    reset();
+    const view = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* seedGame(db);
+        yield* db.insert(sharedVersions).values({
+          id: "v1",
+          appId: 1086940,
+          buildId: "b2",
+          path: "games/1086940/b2",
+          sizeBytes: 90 * 2 ** 30,
+          publishedAt: new Date(),
+        });
+        return yield* game();
+      }),
+    );
+    expect(view.cloud).toEqual({ _tag: "Ready" });
+    expect(view.sizeBytes).toBe(90 * 2 ** 30);
   });
 
   it("Unlinked when user has no steamId; still returns details", async () => {

@@ -27,6 +27,7 @@ export {
   AdminGameRequirements,
   AdminGames,
   AdminOwnGame,
+  AdminSharedVersion,
   Requirements,
 } from "./games";
 export { AdminInstall, AdminInstalls } from "./installs";
@@ -96,6 +97,7 @@ export const AdminRpcs = RpcGroup.make(
   users.resetEpic,
   logs.list,
   cloud.archive,
+  games.deleteShared,
 )
   .middleware(AdminMiddleware)
   .middleware(AuthMiddleware);

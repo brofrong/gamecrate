@@ -11,6 +11,7 @@ import {
   ownGameOf,
   playSegments,
   sessions,
+  sharedVersions,
   userGames,
 } from "@cg/db";
 import {
@@ -283,6 +284,11 @@ const egsGameView = (
     };
   });
 
+const largerSize = (
+  a: number | null | undefined,
+  b: number | null | undefined,
+): number | null => (a == null ? (b ?? null) : b == null ? a : Math.max(a, b));
+
 export const gameView = (
   userId: string,
   steamId: string | null,
@@ -304,7 +310,7 @@ export const gameView = (
       .pipe(Effect.orDie);
     if (gameRow === undefined) return yield* new GameNotFound({ appId });
 
-    const [owned, installed, cloud, sessionList, cached, available] =
+    const [owned, installed, shared, cloud, sessionList, cached, available] =
       yield* Effect.all(
         [
           db
@@ -314,11 +320,17 @@ export const gameView = (
               and(eq(userGames.userId, userId), eq(userGames.appId, appId)),
             )
             .pipe(Effect.orDie),
-          // Игра может стоять на нескольких серверах — берём наибольший размер.
+          // Игра может стоять на нескольких серверах и в общей библиотеке разных
+          // сборок — берём наибольший размер.
           db
             .select({ sizeBytes: max(gamestoreApps.sizeBytes) })
             .from(gamestoreApps)
             .where(eq(gamestoreApps.appId, appId))
+            .pipe(Effect.orDie),
+          db
+            .select({ sizeBytes: max(sharedVersions.sizeBytes) })
+            .from(sharedVersions)
+            .where(eq(sharedVersions.appId, appId))
             .pipe(Effect.orDie),
           CloudRepo.cloudStatuses([appId]),
           userSessions(userId, appId, now),
@@ -346,7 +358,7 @@ export const gameView = (
         : "pending",
       inLibrary: owned.length > 0,
       playtimeMinutes: owned[0]?.playtimeMinutes ?? 0,
-      sizeBytes: installed[0]?.sizeBytes ?? null,
+      sizeBytes: largerSize(installed[0]?.sizeBytes, shared[0]?.sizeBytes),
       lastSession: sessionList[0] ?? null,
       sessions: sessionList,
       details,

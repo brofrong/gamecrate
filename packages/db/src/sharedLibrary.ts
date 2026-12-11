@@ -23,8 +23,11 @@ import { sessions, sharedRuntimes, sharedVersions, workers } from "./schema";
 
 const newerVersion = alias(sharedVersions, "newer_version");
 
-/** Есть не удаляемая версия той же игры, опубликованная позже. */
-const hasNewerVersion: SQL = sql`exists (select 1 from ${sharedVersions} as ${newerVersion} where ${newerVersion.appId} = ${sharedVersions.appId} and ${newerVersion.deletingAt} is null and ${newerVersion.publishedAt} > ${sharedVersions.publishedAt})`;
+/**
+ * Версия устарела: есть не удаляемая версия той же игры, опубликованная позже. Объект
+ * общий, а `mapWith` меняет сам SQL — перед ним оборачивать в новый `sql`.
+ */
+export const hasNewerSharedVersion: SQL = sql`exists (select 1 from ${sharedVersions} as ${newerVersion} where ${newerVersion.appId} = ${sharedVersions.appId} and ${newerVersion.deletingAt} is null and ${newerVersion.publishedAt} > ${sharedVersions.publishedAt})`;
 
 /**
  * Версию нельзя удалять: на ней идёт или ещё не выгружена сессия, либо это свежайшая
@@ -34,7 +37,7 @@ export const sharedVersionBusy: SQL = or(
   sql`exists (select 1 from ${sessions} where ${sessions.sharedVersionId} = ${sharedVersions.id} and (${or(isActive, holdsSlot)}))`,
   and(
     isNull(sharedVersions.deletingAt),
-    not(hasNewerVersion),
+    not(hasNewerSharedVersion),
     sql`exists (select 1 from ${sessions} where ${sessions.appId} = ${sharedVersions.appId} and ${inArray(sessions.state, ["queued", "installing"])})`,
   ),
 )!;
@@ -62,8 +65,7 @@ export const evictionCandidates = (): Effect.Effect<
   Effect.gen(function* () {
     const db = yield* Db;
     const lastLaunchAt = max(sessions.createdAt);
-    // Обёртка: `mapWith` меняет сам объект SQL, а `hasNewerVersion` общий.
-    const stale = sql<boolean>`${hasNewerVersion}`.mapWith(Boolean);
+    const stale = sql<boolean>`${hasNewerSharedVersion}`.mapWith(Boolean);
     return yield* db
       .select({
         id: sharedVersions.id,

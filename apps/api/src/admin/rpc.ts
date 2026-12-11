@@ -16,7 +16,13 @@ import {
   deleteCloudServer,
   updateCloudSettings,
 } from "./cloud";
-import { deleteGame, listGames, setEgsBlocked, setPublished } from "./games";
+import {
+  deleteGame,
+  deleteShared,
+  listGames,
+  setEgsBlocked,
+  setPublished,
+} from "./games";
 import { cancelInstall, listInstalls } from "./installs";
 import { adminLogsList } from "./logs";
 import {
@@ -74,11 +80,20 @@ export const AdminRpcHandlers = AdminRpcs.toLayer({
       return yield* listSessions(failedOnly, now);
     }),
   "admin.sessions.stop": ({ sessionId }) => adminStop(sessionId),
-  "admin.games.list": () => listGames(),
+  "admin.games.list": () =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      return yield* listGames(now);
+    }),
   "admin.games.delete": ({ workerId, appId }) =>
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
       return yield* deleteGame(workerId, appId, now);
+    }),
+  "admin.games.deleteShared": ({ versionId }) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      return yield* deleteShared(versionId, now);
     }),
   "admin.games.requirements": ({ appId }) => adminGameRequirements(appId),
   "admin.games.setRequirements": ({ appId, requirements }) =>
