@@ -64,7 +64,8 @@ export const STAGE_MS: {
     library: 45_000,
     moving: 15_000,
     space: 15_000,
-    publishing: 15_000,
+    // Копия игры в сетевое хранилище — минуты.
+    publishing: 120_000,
   },
 };
 
@@ -170,30 +171,24 @@ function groupPlans(
   const timed =
     (stage: Timed, stageMs: number) =>
     (msInStage: number, nowServerMs?: number) => {
-      const isCurrentSharedStage =
+      // Оба этапа хранилища — в одной последней строке: доля с нуля на смене `space` →
+      // `publishing` увела бы полоску назад, поэтому она сразу на потолке.
+      if (
         isSharedStage &&
-        (stage.stage === "space" || stage.stage === "publishing");
+        (stage.stage === "space" || stage.stage === "publishing")
+      )
+        return STAGE_CAP;
       const timing = view.timing;
-      if (timing === null || nowServerMs === undefined) {
-        const fraction = creep(msInStage, stageMs);
-        return isCurrentSharedStage
-          ? STAGE_CAP + fraction * (1 - STAGE_CAP)
-          : fraction;
-      }
-      const mark = markOf(timing, stage);
-      if (!mark) {
-        const fraction = creep(msInStage, stageMs);
-        return isCurrentSharedStage
-          ? STAGE_CAP + fraction * (1 - STAGE_CAP)
-          : fraction;
-      }
-      const baseFraction = creep(
+      const mark =
+        timing === null || nowServerMs === undefined
+          ? undefined
+          : markOf(timing, stage);
+      if (timing === null || nowServerMs === undefined || !mark)
+        return creep(msInStage, stageMs);
+      return creep(
         msIn(mark, nowServerMs),
         stageNormMs(timing, stage.kind, stage.stage) ?? stageMs,
       );
-      return isCurrentSharedStage
-        ? STAGE_CAP + baseFraction * (1 - STAGE_CAP)
-        : baseFraction;
     };
   const queued = view.state === "queued";
   // Место в очереди приходит не сразу (снимок планировщика) — до него строка прежняя.

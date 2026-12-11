@@ -798,6 +798,7 @@ describe("loading screen timers", () => {
     // `login` есть и у запуска, и у установки — нормы у них свои.
     expect(stageNormMs(t, "install", "login")).toBe(40_000);
     expect(stageNormMs(timing(), "install", "login")).toBe(45_000);
+    expect(stageNormMs(timing(), "install", "publishing")).toBe(120_000);
     // У скачивания нормы нет — там процент.
     expect(stageNormMs(t, "install", "downloading")).toBeNull();
     expect(stageNormMs(t, "install", "components")).toBeNull();

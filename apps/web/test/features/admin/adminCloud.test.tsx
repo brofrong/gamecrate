@@ -242,13 +242,34 @@ describe("CloudPanel", () => {
       target: { value: "10.77.0.5:/shares/share-1" },
     });
     expect(checkbox.disabled).toBe(false);
+  });
 
-    // Стёртый адрес снимает галочку: иначе форма не сохранится, а снять её нечем.
+  it("clearing the address keeps the switch on and blocks saving", async () => {
+    renderPanel();
+    const before = updateCalls.length;
+
+    const address = await screen.findByLabelText("Адрес хранилища (NFS)");
+    fireEvent.change(address, {
+      target: { value: "10.77.0.5:/shares/share-1" },
+    });
+    const checkbox = screen.getByLabelText(
+      "Общая библиотека игр",
+    ) as HTMLButtonElement;
     fireEvent.click(checkbox);
-    expect(checkbox.getAttribute("aria-checked")).toBe("true");
     fireEvent.change(address, { target: { value: "" } });
-    expect(checkbox.disabled).toBe(true);
+    // Режим молча не выключается; включённую галочку всё ещё можно снять.
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
+    expect(checkbox.disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(
+      await screen.findByText("Адрес вида 10.77.0.5:/shares/share-…"),
+    ).toBeTruthy();
+    expect(updateCalls.length).toBe(before);
+
+    fireEvent.click(checkbox);
     expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    expect(checkbox.disabled).toBe(true);
   });
 
   it("saves shared library settings", async () => {

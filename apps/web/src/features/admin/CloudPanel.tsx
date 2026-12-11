@@ -238,12 +238,7 @@ function SharedLibraryFields({
   const noExport = values.nfsExport.trim() === "";
   const onExportChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const value = event.currentTarget.value;
-    // Включённая галочка при пустом адресе не сохранится, а неактивную не снять.
-    setValues((prev) => ({
-      ...prev,
-      nfsExport: value,
-      sharedEnabled: value.trim() === "" ? false : prev.sharedEnabled,
-    }));
+    setValues((prev) => ({ ...prev, nfsExport: value }));
   };
   return (
     <div className="flex flex-col gap-3">
@@ -252,7 +247,9 @@ function SharedLibraryFields({
           <Switch
             id="cloud-sharedLibrary"
             checked={values.sharedEnabled}
-            disabled={noExport}
+            // Стёртый адрес режим не выключает (сохранение остановит `validate`), а включённую
+            // галочку должно быть можно снять.
+            disabled={noExport && !values.sharedEnabled}
             onCheckedChange={(checked) =>
               setValues((prev) => ({ ...prev, sharedEnabled: checked }))
             }
