@@ -32,7 +32,6 @@ export interface SharedLibraryOpsShape {
 }
 
 /** Версия — ровно `games/<appId>/<build>`: путь глубже или мельче снёс бы чужое. */
-// Версия может быть с точками (EGS версии типа 1.0.2), но не . или ..
 const VERSION_PATH = /^games\/[A-Za-z0-9._+-]+\/[A-Za-z0-9._+-]+$/;
 
 const SWEPT_KINDS = ["games", "runtimes"] as const;
@@ -189,10 +188,7 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  /**
-   * Переносит неизвестные версии/рантаймы и dead staging-папки в корзину и вычисляет
-   * `missing`. Не удаляет содержимое `trash/` — это долгая операция делается отдельно.
-   */
+  /** До ответа — только `rename`: `rm -rf` большой версии на NFS идёт минутами. */
   const moveToTrash = (root: string, keep: SharedKeep) =>
     Effect.gen(function* () {
       // Пустая точка монтирования: «нет ничего» вычеркнуло бы из базы все версии.
@@ -218,6 +214,11 @@ const make = Effect.gen(function* () {
 
       const kept = new Set([...keep.keepVersions, ...keep.keepRuntimes]);
       const batch = join(root, "trash", `sweep-${crypto.randomUUID()}`);
+      const moves: Array<{
+        readonly what: string;
+        readonly from: string;
+        readonly to: string;
+      }> = [];
       for (const kind of SWEPT_KINDS) {
         for (const app of yield* step(
           `list ${kind}`,
@@ -230,22 +231,14 @@ const make = Effect.gen(function* () {
             [],
           )) {
             const relative = `${kind}/${app}/${build}`;
-            if (kept.has(relative)) continue;
-            const destination = join(batch, relative);
-            yield* step(
-              `move ${relative}`,
-              share
-                .run(["mkdir", "-p", "--", dirname(destination)])
-                .pipe(
-                  Effect.andThen(
-                    share.run(["mv", "-T", join(root, relative), destination]),
-                  ),
-                ),
-              undefined,
-            );
+            if (!kept.has(relative))
+              moves.push({
+                what: relative,
+                from: join(root, relative),
+                to: join(batch, relative),
+              });
           }
       }
-
       const staging = new Set(keep.keepStaging);
       for (const job of yield* step(
         "list staging",
@@ -253,20 +246,24 @@ const make = Effect.gen(function* () {
         [],
       ))
         if (!staging.has(job))
-          yield* step(
-            `move staging/${job} to trash`,
-            share.run([
-              "mv",
-              "-T",
-              join(root, "staging", job),
-              join(batch, `staging-${job}`),
-            ]),
-            undefined,
-          );
+          moves.push({
+            what: `staging/${job}`,
+            from: join(root, "staging", job),
+            to: join(batch, `staging-${job}`),
+          });
+
+      for (const move of moves)
+        yield* step(
+          `move ${move.what} to trash`,
+          share
+            .run(["mkdir", "-p", "--", dirname(move.to)])
+            .pipe(Effect.andThen(share.run(["mv", "-T", move.from, move.to]))),
+          undefined,
+        );
       return { missing, batch, root };
     });
 
-  /** Удаляет всё содержимое `trash/`, включая только что перенесённое в batch. */
+  /** Чистит весь `trash/`: там же остатки прерванных удалений и прошлых сверок. */
   const emptyTrash = (batch: string | undefined, root?: string) =>
     Effect.gen(function* () {
       if (batch === undefined || root === undefined) return;
@@ -311,9 +308,9 @@ const make = Effect.gen(function* () {
             ),
         },
       );
-      // Ответ перед удалением файлов из корзины: оркестратор сразу начинает выдавать версии.
+      // Ответ до очистки корзины: до него оркестратор не выдаёт место. Очистка в этом
+      // же fiber, чтобы обрыв канала (закрытие его скоупа) прерывал и её.
       yield* emit({ _tag: "SharedLibrarySwept", missing });
-      // Очистка корзины синхронно, в этом же fiber в скоупе соединения (прерывается при обрыве канала).
       yield* emptyTrash(batch, root);
     });
 

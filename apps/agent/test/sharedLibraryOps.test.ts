@@ -9,10 +9,13 @@ import {
   Context,
   Deferred,
   Effect,
+  Exit,
+  Fiber,
   Layer,
   Option,
   Queue,
   References,
+  Scope,
 } from "effect";
 import { AgentConfig } from "../src/config";
 import {
@@ -298,62 +301,169 @@ describe("SharedLibraryOps.sweep", () => {
       "trash/sweep-old/games/1/1/a": "leftover",
       "staging/j7/version/a": "dead job",
     });
-    const { share, commands } = recording();
-    const report = await using(
-      (ops) => ops.sweep(keep).pipe(Effect.andThen(nextReport(ops))),
-      { share },
+    const report = await using((ops) =>
+      ops.sweep(keep).pipe(Effect.andThen(nextReport(ops))),
     );
     expect(report).toEqual({
       _tag: "SharedLibrarySwept",
       missing: ["games/42/7", "runtimes/1391110/3"],
     });
-    expect(
-      commands.filter((argv) => argv[0] === "mv").map((argv) => argv[2]),
-    ).toEqual(
-      expect.arrayContaining([
-        join(shared, "games/736260/111"),
-        join(shared, "games/555/1"),
-        join(shared, "runtimes/1628350/19"),
-      ]),
-    );
-    expect(
-      commands
-        .filter((argv) => argv[0] === "mv")
-        .every((argv) => argv[3]?.startsWith(join(shared, "trash/sweep-"))),
-    ).toBe(true);
-    // После ответа содержимое trash/ удаляется в фоне; проверяем только то, что перемещено.
-    const hasGamesMoved = commands.some((argv) =>
-      argv[2]?.includes("games/736260/111"),
-    );
-    const hasStagingMoved = commands.some((argv) =>
-      argv[2]?.includes("staging/j7"),
-    );
-    expect(hasGamesMoved && hasStagingMoved).toBe(true);
+    expect(tree(shared)).toEqual([
+      ".cg-library=",
+      "games/",
+      "games/555/",
+      "games/736260/",
+      "games/736260/12345/",
+      "games/736260/12345/steamapps/",
+      "games/736260/12345/steamapps/a=known",
+      "runtimes/",
+      "runtimes/1628350/",
+      "runtimes/1628350/20/",
+      "runtimes/1628350/20/steamapps/",
+      "runtimes/1628350/20/steamapps/r=known runtime",
+      "staging/",
+      "trash/",
+    ]);
   });
 
   it("sweep keeps staging of running jobs", async () => {
     write(shared, {
+      "games/9/9/steamapps/a": "unknown",
       "staging/j1/version/steamapps/a": "copying",
       "staging/j2/version/steamapps/a": "dead",
     });
-    const { share, commands } = recording();
+    const report = await using((ops) =>
+      ops
+        .sweep({ ...keep, keepStaging: ["j1"] })
+        .pipe(Effect.andThen(nextReport(ops))),
+    );
+    expect(report._tag).toBe("SharedLibrarySwept");
+    expect(tree(shared)).toEqual([
+      ".cg-library=",
+      "games/",
+      "games/9/",
+      "staging/",
+      "staging/j1/",
+      "staging/j1/version/",
+      "staging/j1/version/steamapps/",
+      "staging/j1/version/steamapps/a=copying",
+      "trash/",
+    ]);
+  });
+
+  it("sweep removes dead staging when no version moves", async () => {
+    write(shared, {
+      "staging/j1/version/steamapps/a": "copying",
+      "staging/j2/version/steamapps/a": "dead",
+    });
+    const report = await using((ops) =>
+      ops
+        .sweep({ keepVersions: [], keepRuntimes: [], keepStaging: ["j1"] })
+        .pipe(Effect.andThen(nextReport(ops))),
+    );
+    expect(report).toEqual({ _tag: "SharedLibrarySwept", missing: [] });
+    expect(existsSync(join(shared, "staging/j2"))).toBe(false);
+    expect(tree(shared)).toEqual([
+      ".cg-library=",
+      "staging/",
+      "staging/j1/",
+      "staging/j1/version/",
+      "staging/j1/version/steamapps/",
+      "staging/j1/version/steamapps/a=copying",
+      "trash/",
+    ]);
+  });
+
+  /** `rm` в корзине ждёт `gate`; `started` — что он уже начался. */
+  const gatedTrash = () => {
+    const started = Effect.runSync(Deferred.make<void>());
+    const gate = Effect.runSync(Deferred.make<void>());
+    const state = { interrupted: false, completed: false };
+    const share: ShareCommandShape = {
+      ...syncShare,
+      run: (argv) =>
+        argv[0] === "rm"
+          ? Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Deferred.await(gate)),
+              Effect.andThen(syncShare.run(argv)),
+              Effect.andThen(
+                Effect.sync(() => {
+                  state.completed = true;
+                }),
+              ),
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  state.interrupted = true;
+                }),
+              ),
+            )
+          : syncShare.run(argv),
+    };
+    return { started, gate, state, share };
+  };
+
+  it("sweep replies before emptying trash", async () => {
+    write(shared, {
+      "games/555/1/steamapps/a": "unknown",
+      "trash/v9/steamapps/a": "leftover",
+    });
+    const { started, gate, share } = gatedTrash();
+    const result = await using(
+      (ops) =>
+        Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(ops.sweep(keep));
+          yield* Deferred.await(started);
+          // `rm` стоит на `gate`: ответ уже должен лежать в очереди.
+          const early = yield* Queue.poll(ops.reports);
+          const trashWhileBlocked = existsSync(join(shared, "trash/v9"));
+          yield* Deferred.succeed(gate, undefined);
+          yield* Fiber.join(fiber);
+          return { early, trashWhileBlocked };
+        }),
+      { share },
+    );
+    expect(result.early).toEqual(
+      Option.some({
+        _tag: "SharedLibrarySwept",
+        missing: [
+          "games/736260/12345",
+          "games/42/7",
+          "runtimes/1628350/20",
+          "runtimes/1391110/3",
+        ],
+      }),
+    );
+    expect(result.trashWhileBlocked).toBe(true);
+    expect(tree(shared)).toEqual([
+      ".cg-library=",
+      "games/",
+      "games/555/",
+      "trash/",
+    ]);
+  });
+
+  it("closing the link scope interrupts emptying the trash", async () => {
+    write(shared, { "trash/v9/steamapps/a": "leftover" });
+    const { started, gate, state, share } = gatedTrash();
     const report = await using(
       (ops) =>
-        ops
-          .sweep({ ...keep, keepStaging: ["j1"] })
-          .pipe(Effect.andThen(nextReport(ops))),
+        Effect.gen(function* () {
+          const link = yield* Scope.make();
+          yield* Effect.forkIn(ops.sweep(keep), link);
+          const report = yield* Queue.take(ops.reports);
+          yield* Deferred.await(started);
+          yield* Scope.close(link, Exit.void);
+          yield* Deferred.succeed(gate, undefined);
+          // Живой `rm` после открытия `gate` успел бы выполниться за это время.
+          yield* Effect.sleep("20 millis");
+          return report;
+        }),
       { share },
     );
     expect(report._tag).toBe("SharedLibrarySwept");
-    expect(existsSync(join(shared, "staging/j1/version/steamapps/a"))).toBe(
-      true,
-    );
-    // j2 переносится в корзину, не удаляется сразу (удаление идёт в фоне).
-    expect(
-      commands
-        .filter((argv) => argv[0] === "mv")
-        .some((argv) => argv[2]?.includes("staging/j2")),
-    ).toBe(true);
+    expect(state.interrupted).toBe(true);
+    expect(state.completed).toBe(false);
+    expect(existsSync(join(shared, "trash/v9/steamapps/a"))).toBe(true);
   });
 
   it("sweep skips an entry it cannot move and still replies", async () => {
@@ -406,6 +516,17 @@ describe("SharedLibraryOps.sweep", () => {
     expect(existsSync(join(shared, "games/1/1/steamapps/a"))).toBe(true);
   });
 
+  it("sweep without SHARED_LIBRARY_DIR still replies", async () => {
+    write(shared, { "games/1/1/steamapps/a": "a" });
+    const { share, commands } = recording();
+    const report = await using(
+      (ops) => ops.sweep(keep).pipe(Effect.andThen(nextReport(ops))),
+      { share, dir: Option.none() },
+    );
+    expect(report).toEqual({ _tag: "SharedLibrarySwept", missing: [] });
+    expect(commands).toEqual([]);
+    expect(existsSync(join(shared, "games/1/1/steamapps/a"))).toBe(true);
+  });
 
   describe("path validation", () => {
     it("deleteVersion accepts dotted EGS version paths like games/x/1.0.2", async () => {
