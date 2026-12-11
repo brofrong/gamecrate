@@ -32,7 +32,7 @@ export interface SharedLibraryOpsShape {
 }
 
 /** Версия — ровно `games/<appId>/<build>`: путь глубже или мельче снёс бы чужое. */
-const VERSION_PATH = /^games\/[^/]+\/[^/]+$/;
+const VERSION_PATH = /^games\/[^/.]+\/[^/.]+$/;
 
 const SWEPT_KINDS = ["games", "runtimes"] as const;
 
@@ -179,12 +179,15 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const reconcile = (root: string, keep: SharedKeep) =>
+  /**
+   * Переносит неизвестные версии/рантаймы и dead staging-папки в корзину и вычисляет
+   * `missing`. Не удаляет содержимое `trash/` — это долгая операция делается отдельно.
+   */
+  const moveToTrash = (root: string, keep: SharedKeep) =>
     Effect.gen(function* () {
       if (!(yield* mounted(root))) {
-        // Пустая точка монтирования: «нет ничего» вычеркнуло бы из базы все версии.
         yield* Effect.logWarning("Shared library sweep skipped: not mounted");
-        return [];
+        return { missing: [], batch: undefined };
       }
       const missing: Array<string> = [];
       for (const relative of [...keep.keepVersions, ...keep.keepRuntimes]) {
@@ -193,7 +196,6 @@ const make = Effect.gen(function* () {
           yield* Effect.logWarning("Sweep keeps an invalid path", { relative });
           continue;
         }
-        // Ошибка проверки — не «нет»: зависший NFS не должен стирать версии из базы.
         const present = yield* step(
           `stat ${relative}`,
           share.exists(path),
@@ -240,10 +242,22 @@ const make = Effect.gen(function* () {
       ))
         if (!staging.has(job))
           yield* step(
-            `remove staging/${job}`,
-            share.run(["rm", "-rf", "--", join(root, "staging", job)]),
+            `move staging/${job} to trash`,
+            share.run([
+              "mv",
+              "-T",
+              join(root, "staging", job),
+              join(batch, "staging", job),
+            ]),
             undefined,
           );
+      return { missing, batch, root };
+    });
+
+  /** Удаляет всё содержимое `trash/`, включая только что перенесённое в batch. */
+  const emptyTrash = (batch: string | undefined, root?: string) =>
+    Effect.gen(function* () {
+      if (batch === undefined || root === undefined) return;
       for (const entry of yield* step(
         "list trash",
         share.list(join(root, "trash")),
@@ -254,29 +268,41 @@ const make = Effect.gen(function* () {
           share.run(["rm", "-rf", "--", join(root, "trash", entry)]),
           undefined,
         );
-      return missing;
     });
 
   const sweep = (keep: SharedKeep) =>
     Effect.gen(function* () {
-      const missing = yield* Option.match(config.sharedLibraryDir, {
-        onNone: () =>
-          Effect.logWarning(
-            "SweepSharedLibrary without SHARED_LIBRARY_DIR",
-          ).pipe(Effect.as<ReadonlyArray<string>>([])),
-        onSome: (root) =>
-          reconcile(root, keep).pipe(
-            Effect.catchCause((cause) =>
-              Cause.hasInterrupts(cause)
-                ? Effect.interrupt
-                : Effect.logError("Shared library sweep crashed", {
-                    cause: Cause.pretty(cause),
-                  }).pipe(Effect.as<ReadonlyArray<string>>([])),
+      const { missing, batch, root } = yield* Option.match(
+        config.sharedLibraryDir,
+        {
+          onNone: () =>
+            Effect.logWarning(
+              "SweepSharedLibrary without SHARED_LIBRARY_DIR",
+            ).pipe(
+              Effect.as({ missing: [], batch: undefined, root: undefined }),
             ),
-          ),
-      });
-      // Ответ нужен всегда: пока его нет, оркестратор не выдаёт версии с хранилища.
+          onSome: (root) =>
+            moveToTrash(root, keep).pipe(
+              Effect.catchCause((cause) =>
+                Cause.hasInterrupts(cause)
+                  ? Effect.interrupt
+                  : Effect.logError("Shared library sweep crashed", {
+                      cause: Cause.pretty(cause),
+                    }).pipe(
+                      Effect.as({
+                        missing: [],
+                        batch: undefined,
+                        root: undefined,
+                      }),
+                    ),
+              ),
+            ),
+        },
+      );
+      // Ответ перед удалением файлов из корзины: оркестратор сразу начинает выдавать версии.
       yield* emit({ _tag: "SharedLibrarySwept", missing });
+      // Очистка корзины в фоне, в скоупе соединения (прерывается при обрыве канала).
+      yield* Effect.forkIn(emptyTrash(batch, root), scope);
     });
 
   return { deleteVersion, sweep, reports } satisfies SharedLibraryOpsShape;
