@@ -546,22 +546,26 @@ const publishShared = (
       ]),
     );
     for (const r of shared.runtimes) runtimes.set(r.appId, r.path);
-    yield* db
-      .insert(sharedVersions)
-      .values({
-        id: crypto.randomUUID(),
-        appId: job.appId,
-        buildId: result.buildId,
-        path: shared.path,
-        sizeBytes: result.sizeBytes,
-        egsCatalogBuild: job.egsCatalogBuild,
-        prefixProton: shared.prefix?.protonBuild ?? null,
-        runtimes: [...runtimes.values()],
-        publishedAt: now,
-      })
-      .onConflictDoNothing({
-        target: [sharedVersions.appId, sharedVersions.buildId],
-      });
+    const target = [sharedVersions.appId, sharedVersions.buildId];
+    const insert = db.insert(sharedVersions).values({
+      id: crypto.randomUUID(),
+      appId: job.appId,
+      buildId: result.buildId,
+      path: shared.path,
+      sizeBytes: result.sizeBytes,
+      egsCatalogBuild: job.egsCatalogBuild,
+      prefixProton: shared.prefix?.protonBuild ?? null,
+      runtimes: [...runtimes.values()],
+      publishedAt: now,
+    });
+    // Legendary ставит ту же сборку и под новой версией каталога EGS: без переноса
+    // `egsCatalogBuild` `freshVersion` её не узнает, и каждая сессия переустанавливает игру.
+    yield* job.egsCatalogBuild === null
+      ? insert.onConflictDoNothing({ target })
+      : insert.onConflictDoUpdate({
+          target,
+          set: { egsCatalogBuild: job.egsCatalogBuild },
+        });
   });
 
 /**

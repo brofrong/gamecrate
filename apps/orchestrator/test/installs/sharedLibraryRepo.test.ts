@@ -375,6 +375,40 @@ describe("shared install jobs", () => {
       }),
     ));
 
+  it("finish of the same egs build under a new catalog build moves the version to it", () =>
+    run(
+      Effect.gen(function* () {
+        yield* seed({ users: ["u1"], workers: ["sh-a"] });
+        const publish = (egsCatalogBuild: string, now: Date) =>
+          Effect.gen(function* () {
+            const jobId = yield* runningSharedJob(
+              "sh-a",
+              GAME,
+              "u1",
+              now,
+              egsCatalogBuild,
+            );
+            yield* InstallRepo.finish(
+              "sh-a",
+              jobId,
+              {
+                sizeBytes: 5000,
+                buildId: "B",
+                shared: { path: `games/${GAME}/B`, prefix: null, runtimes: [] },
+              },
+              at(now, 10),
+            );
+          });
+        yield* publish("cat-X", t0);
+        yield* publish("cat-Y", at(t0, 100));
+
+        like(yield* versionRows(), [{ buildId: "B", egsCatalogBuild: "cat-Y" }]);
+        expect(
+          (yield* SharedLibraryRepo.freshVersion(GAME, "cat-Y"))?.buildId,
+        ).toBe("B");
+      }),
+    ));
+
   it("finish fails a shared job from an agent that did not publish it", () =>
     run(
       Effect.gen(function* () {
