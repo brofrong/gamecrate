@@ -90,7 +90,7 @@ describe("Overlay", () => {
       scratch: [{ root: scratch, dir: `${scratch}/s1` }],
       client: {
         volume: "cg-s-s1-client",
-        lower: "/raid/cloud-gaming/steam-client",
+        lower: ["/raid/cloud-gaming/steam-client"],
         upper: `${scratch}/s1/client/upper`,
         work: `${scratch}/s1/client/work`,
         volatile: true,
@@ -98,7 +98,7 @@ describe("Overlay", () => {
       },
       apps: {
         volume: "cg-s-s1-apps",
-        lower: "/raid/cloud-gaming/library/steamapps",
+        lower: ["/raid/cloud-gaming/library/steamapps"],
         upper: `${scratch}/s1/apps/upper`,
         work: `${scratch}/s1/apps/work`,
         volatile: true,
@@ -143,7 +143,7 @@ describe("Overlay", () => {
       ],
       client: {
         volume: "cg-i-j1-client",
-        lower: "/raid/cloud-gaming/steam-client",
+        lower: ["/raid/cloud-gaming/steam-client"],
         upper: `${scratch}/.install/j1/client/upper`,
         work: `${scratch}/.install/j1/client/work`,
         volatile: true,
@@ -151,7 +151,7 @@ describe("Overlay", () => {
       },
       apps: {
         volume: "cg-i-j1-apps",
-        lower: "/raid/cloud-gaming/library/steamapps",
+        lower: ["/raid/cloud-gaming/library/steamapps"],
         upper: `${install}/j1/apps/upper`,
         work: `${install}/j1/apps/work`,
         volatile: false,
@@ -180,6 +180,97 @@ describe("Overlay", () => {
     // metacopy: upper с одними метаданными без lower пуст — в библиотеку его не переносить.
     expect(overlays.client.metacopy).toBe(true);
     expect(overlays.apps.metacopy).toBe(false);
+  });
+
+  it("session layers stack version, prefix, runtimes, local library", () => {
+    const cfg = testConfig({
+      scratchDir: scratch,
+      sharedLibraryDir: Option.some("/srv/cg/shared-library"),
+    });
+    const overlays = sessionLayers(
+      cfg,
+      "s1",
+      {
+        version: "games/10/42/steamapps",
+        prefix: { path: "games/10/42/prefix", protonBuild: "proton-9" },
+        runtimes: [
+          "runtimes/1628350/7/steamapps",
+          "runtimes/1493710/3/steamapps",
+        ],
+      },
+      "proton-9",
+    );
+    expect(overlays.apps.lower).toEqual([
+      "/srv/cg/shared-library/games/10/42/steamapps",
+      "/srv/cg/shared-library/games/10/42/prefix",
+      "/srv/cg/shared-library/runtimes/1628350/7/steamapps",
+      "/srv/cg/shared-library/runtimes/1493710/3/steamapps",
+      "/raid/cloud-gaming/library/steamapps",
+    ]);
+    // Клиент Steam и верхние слои — как у локальной сессии.
+    expect(overlays).toEqual({
+      ...sessionLayers(cfg, "s1"),
+      apps: { ...sessionLayers(cfg, "s1").apps, lower: overlays.apps.lower },
+    });
+  });
+
+  it("session layers skip prefix built on another Proton", () => {
+    const cfg = testConfig({
+      scratchDir: scratch,
+      sharedLibraryDir: Option.some("/srv/cg/shared-library"),
+    });
+    const shared = {
+      version: "games/10/42/steamapps",
+      prefix: { path: "games/10/42/prefix", protonBuild: "proton-9" },
+      runtimes: [],
+    };
+    const expected = [
+      "/srv/cg/shared-library/games/10/42/steamapps",
+      "/raid/cloud-gaming/library/steamapps",
+    ];
+    expect(sessionLayers(cfg, "s1", shared, "proton-10").apps.lower).toEqual(
+      expected,
+    );
+    // Сборка Proton сервера неизвестна — шаблону тоже не верим.
+    expect(sessionLayers(cfg, "s1", shared).apps.lower).toEqual(expected);
+    expect(
+      sessionLayers(cfg, "s1", { ...shared, prefix: undefined }, "proton-9")
+        .apps.lower,
+    ).toEqual(expected);
+  });
+
+  it("session layers reject a shared path escaping the storage root", () => {
+    const cfg = testConfig({
+      scratchDir: scratch,
+      sharedLibraryDir: Option.some("/srv/cg/shared-library"),
+    });
+    expect(() =>
+      sessionLayers(cfg, "s1", {
+        version: "games/10/../../../etc",
+        runtimes: [],
+      }),
+    ).toThrow();
+  });
+
+  it("install layers add shared runtimes", () => {
+    const cfg = testConfig({
+      scratchDir: scratch,
+      installScratchDir: Option.some("/raid/install-scratch"),
+      sharedLibraryDir: Option.some("/srv/cg/shared-library"),
+    });
+    expect(
+      installLayers(cfg, "j1", [
+        "runtimes/1628350/7/steamapps",
+        "runtimes/1493710/3/steamapps",
+      ]).apps.lower,
+    ).toEqual([
+      "/raid/cloud-gaming/library/steamapps",
+      "/srv/cg/shared-library/runtimes/1628350/7/steamapps",
+      "/srv/cg/shared-library/runtimes/1493710/3/steamapps",
+    ]);
+    expect(installLayers(cfg, "j1").apps.lower).toEqual([
+      "/raid/cloud-gaming/library/steamapps",
+    ]);
   });
 
   it("cleanup of install layers removes both scratch dirs with one root helper", async () => {
@@ -294,7 +385,7 @@ describe("Overlay", () => {
         name: "cg-s-s1-apps",
         labels: { "cg.session": "s1" },
         overlay: {
-          lower: "/lib/steamapps",
+          lower: ["/lib/steamapps"],
           upper: "/scratch/s1/apps/upper",
           work: "/scratch/s1/apps/work",
           volatile: false,
@@ -313,13 +404,31 @@ describe("Overlay", () => {
     });
   });
 
+  it("docker volume joins lower dirs with colon", () => {
+    expect(
+      volumeBody({
+        name: "cg-s-s1-apps",
+        labels: { "cg.session": "s1" },
+        overlay: {
+          lower: ["/shared/games/10/42/steamapps", "/lib/steamapps"],
+          upper: "/scratch/s1/apps/upper",
+          work: "/scratch/s1/apps/work",
+          volatile: true,
+          metacopy: true,
+        },
+      }).DriverOpts.o,
+    ).toBe(
+      "lowerdir=/shared/games/10/42/steamapps:/lib/steamapps,upperdir=/scratch/s1/apps/upper,workdir=/scratch/s1/apps/work,volatile,metacopy=on",
+    );
+  });
+
   it("createVolume body adds volatile", () => {
     expect(
       volumeBody({
         name: "cg-s-s1-apps",
         labels: { "cg.session": "s1" },
         overlay: {
-          lower: "/lib/steamapps",
+          lower: ["/lib/steamapps"],
           upper: "/scratch/s1/apps/upper",
           work: "/scratch/s1/apps/work",
           volatile: true,
@@ -337,7 +446,7 @@ describe("Overlay", () => {
         name: "cg-s-s1-apps",
         labels: { "cg.session": "s1" },
         overlay: {
-          lower: "/lib/steamapps",
+          lower: ["/lib/steamapps"],
           upper: "/scratch/s1/apps/upper",
           work: "/scratch/s1/apps/work",
           volatile: true,
@@ -361,7 +470,7 @@ describe("Overlay", () => {
         name: "cg-s-s1-client",
         labels: { "cg.session": "s1" },
         overlay: {
-          lower: "/raid/cloud-gaming/steam-client",
+          lower: ["/raid/cloud-gaming/steam-client"],
           upper: `${scratch}/s1/client/upper`,
           work: `${scratch}/s1/client/work`,
           volatile: true,
@@ -372,7 +481,7 @@ describe("Overlay", () => {
         name: "cg-s-s1-apps",
         labels: { "cg.session": "s1" },
         overlay: {
-          lower: "/raid/cloud-gaming/library/steamapps",
+          lower: ["/raid/cloud-gaming/library/steamapps"],
           upper: `${scratch}/s1/apps/upper`,
           work: `${scratch}/s1/apps/work`,
           volatile: true,

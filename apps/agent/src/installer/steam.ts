@@ -518,7 +518,9 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         withServices,
         Effect.mapError(abortWith(installReasons.stop)),
       );
-      const { upper, lower } = job.overlays.apps;
+      const { upper } = job.overlays.apps;
+      // Не `apps.lower`: под библиотекой могут лежать рантаймы хранилища.
+      const lower = join(config.libraryDir, "steamapps");
       const promoteFailed = abortWith(installReasons.promote);
       const plan = yield* Effect.try({
         try: () => planPromotion(upper, lower),

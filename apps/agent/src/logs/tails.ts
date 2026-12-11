@@ -219,11 +219,15 @@ export const startTails = (
     const fileKey = (file: string) => `${spec.container}:${file}`;
     const outKey = `${spec.container}:out`;
 
+    // У слоя клиента Steam один нижний каталог — чистый клиент.
+    const [clientLower] = spec.overlays.client.lower;
     const fileStates = new Map<string, FileTailState>();
     for (const file of spec.files) {
       const offset = spec.fromNow
         ? yield* sizeOf(logPath(spec.overlays.client.upper, file))
-        : yield* initialOffset(logPath(spec.overlays.client.lower, file));
+        : clientLower === undefined
+          ? 0
+          : yield* initialOffset(logPath(clientLower, file));
       fileStates.set(file, { offset, partial: "" });
     }
 

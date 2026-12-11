@@ -62,7 +62,8 @@ export interface OverlayVolumeSpec {
   readonly name: string;
   readonly labels: Readonly<Record<string, string>>;
   readonly overlay: {
-    readonly lower: string;
+    /** Верхний первым. */
+    readonly lower: ReadonlyArray<string>;
     readonly upper: string;
     readonly work: string;
     /**
@@ -268,7 +269,7 @@ export const volumeBody = (spec: OverlayVolumeSpec) => ({
   DriverOpts: {
     type: "overlay",
     device: "overlay",
-    o: `lowerdir=${spec.overlay.lower},upperdir=${spec.overlay.upper},workdir=${spec.overlay.work}${spec.overlay.volatile ? ",volatile" : ""}${spec.overlay.metacopy ? ",metacopy=on" : ""}`,
+    o: `lowerdir=${spec.overlay.lower.join(":")},upperdir=${spec.overlay.upper},workdir=${spec.overlay.work}${spec.overlay.volatile ? ",volatile" : ""}${spec.overlay.metacopy ? ",metacopy=on" : ""}`,
   },
   Labels: spec.labels,
 });

@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   type AgentCommand,
   type AgentConnect,
@@ -47,6 +50,7 @@ import {
   SessionSupervisor,
   type SessionSupervisorShape,
 } from "../src/SessionSupervisor";
+import { SHARED_MARKER } from "../src/SharedLibrary";
 import { TunnelClient, type TunnelClientShape } from "../src/TunnelClient";
 import { WorkerMonitor, type WorkerMonitorShape } from "../src/WorkerMonitor";
 import { testConfig } from "./fakes";
@@ -430,6 +434,8 @@ describe("OrchestratorLink", () => {
           versions,
           capabilities: [LOGS_CAPABILITY, STREAM_ACCESS_CAPABILITY],
         });
+        // Без SHARED_LIBRARY_DIR поля нет вовсе: старый оркестратор его не знает.
+        expect("sharedLibrary" in server.connects[0]!).toBe(false);
 
         expect(yield* Fiber.join(early)).toBe(true);
         expect(
@@ -863,6 +869,30 @@ describe("OrchestratorLink", () => {
       ),
     15_000,
   );
+
+  it("connects with sharedLibrary ready or unavailable by the storage marker", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cg-link-shared-"));
+    try {
+      const connectWith = () =>
+        Effect.gen(function* () {
+          const before = server.connects.length;
+          yield* buildWithSink(LogSink.make(), {
+            sharedLibraryDir: Option.some(dir),
+          });
+          yield* waitUntil(() => server.connects.length > before);
+          return server.connects.at(-1)?.sharedLibrary;
+        }).pipe(
+          Effect.scoped,
+          Effect.provideService(References.MinimumLogLevel, "None"),
+          Effect.runPromise,
+        );
+      expect(await connectWith()).toBe("unavailable");
+      writeFileSync(join(dir, SHARED_MARKER), "");
+      expect(await connectWith()).toBe("ready");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
 
   it(
     "FlushLogs while sending is disabled (old orchestrator) sends nothing",

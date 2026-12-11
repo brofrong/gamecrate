@@ -472,7 +472,7 @@ describe("DockerClient", () => {
         name: "cg-s-s1-apps",
         labels: { "cg.session": "s1" },
         overlay: {
-          lower: "/l",
+          lower: ["/l"],
           upper: "/u",
           work: "/w",
           volatile: true,

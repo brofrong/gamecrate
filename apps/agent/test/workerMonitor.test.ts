@@ -14,6 +14,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { AgentConfig, type AgentConfigValues } from "../src/config";
+import { SHARED_MARKER, SHARED_PROBE_TIMEOUT } from "../src/SharedLibrary";
 import {
   defaultHostProbe,
   HostProbe,
@@ -123,6 +124,10 @@ const makeHost = () => {
     mtimes: new Map<string, Date>([
       ["/raid/cloud-gaming/steam-client", new Date("2026-10-27T23:11:00.000Z")],
     ]),
+    /** Пути, на которых `fsInfo`/`mtime` висят (жёсткое монтирование NFS без сервера). */
+    hang: new Set<string>(),
+    /** Пути вызовов `fsInfo`/`mtime` по порядку. */
+    probed: [] as Array<string>,
   };
   const sys = (path: string): string | undefined => {
     const match = /^\/sys\/block\/([^/]+)\/(.+)$/.exec(path);
@@ -164,8 +169,20 @@ const makeHost = () => {
         const match = /^\/sys\/block\/([^/]+)\/md\/slaves$/.exec(path);
         return match === null ? [] : (blockDevices[match[1]!]?.slaves ?? []);
       }),
-    fsInfo: (dir) => Effect.sync(() => host.fs.get(dir)),
-    mtime: (path) => Effect.sync(() => host.mtimes.get(path)),
+    fsInfo: (dir) =>
+      Effect.suspend(() => {
+        host.probed.push(dir);
+        return host.hang.has(dir)
+          ? Effect.never
+          : Effect.succeed(host.fs.get(dir));
+      }),
+    mtime: (path) =>
+      Effect.suspend(() => {
+        host.probed.push(path);
+        return host.hang.has(path)
+          ? Effect.never
+          : Effect.succeed(host.mtimes.get(path));
+      }),
     nvidiaSmi: Effect.sync(() => {
       host.smiReads++;
       return host.smi;
@@ -513,6 +530,98 @@ describe("WorkerMonitor ownGames", () => {
         expect(stats).toBeDefined();
         expect(stats !== undefined && "ownGames" in stats).toBe(false);
       }),
+    ));
+});
+
+describe("WorkerMonitor sharedLibrary", () => {
+  const dir = "/srv/cg/shared-library";
+  const marker = `${dir}/${SHARED_MARKER}`;
+  const mount = (host: Host) => {
+    host.fs.set(dir, {
+      dev: 77,
+      totalBytes: 1000 * GiB,
+      usedBytes: 300 * GiB,
+      freeBytes: 700 * GiB,
+    });
+    host.mtimes.set(marker, new Date(0));
+  };
+
+  it("stats include shared library filesystem", () =>
+    run(
+      ({ monitor, tick }) =>
+        Effect.gen(function* () {
+          yield* tick(STATS_INTERVAL);
+          const [stats] = statsOf(yield* Queue.clear(monitor.reports));
+          expect(stats?.filesystems).toContainEqual({
+            purposes: ["sharedLibrary"],
+            totalBytes: 1000 * GiB,
+            usedBytes: 300 * GiB,
+            freeBytes: 700 * GiB,
+          });
+        }),
+      mount,
+      { sharedLibraryDir: Option.some(dir) },
+    ));
+
+  // Старый оркестратор не знает `sharedLibrary` и отверг бы весь снимок.
+  it("без SHARED_LIBRARY_DIR каталог не проверяется и в снимке его нет", () =>
+    run(
+      ({ host, monitor, tick }) =>
+        Effect.gen(function* () {
+          yield* tick(STATS_INTERVAL);
+          const [stats] = statsOf(yield* Queue.clear(monitor.reports));
+          expect(stats?.filesystems.flatMap((fs) => fs.purposes)).not.toContain(
+            "sharedLibrary",
+          );
+          expect(host.probed).not.toContain(marker);
+        }),
+      mount,
+    ));
+
+  // Без маркера на месте хранилища — локальный диск: его место за общее не выдаём.
+  it("без маркера ФС общей библиотеки в снимок не попадает", () =>
+    run(
+      ({ host, monitor, tick }) =>
+        Effect.gen(function* () {
+          yield* tick(STATS_INTERVAL);
+          const [stats] = statsOf(yield* Queue.clear(monitor.reports));
+          expect(stats?.filesystems.flatMap((fs) => fs.purposes)).not.toContain(
+            "sharedLibrary",
+          );
+          expect(host.probed).not.toContain(dir);
+        }),
+      (host) => {
+        mount(host);
+        host.mtimes.delete(marker);
+      },
+      { sharedLibraryDir: Option.some(dir) },
+    ));
+
+  it("зависшее хранилище не задерживает снимки и не плодит новых проверок", () =>
+    run(
+      ({ host, monitor, tick }) =>
+        Effect.gen(function* () {
+          yield* tick(Duration.sum(STATS_INTERVAL, SHARED_PROBE_TIMEOUT));
+          const [first] = statsOf(yield* Queue.clear(monitor.reports));
+          expect(first?.filesystems.map((fs) => fs.purposes)).toEqual([
+            ["scratch", "steamClient"],
+            ["library"],
+          ]);
+          yield* tick(
+            Duration.times(
+              Duration.sum(STATS_INTERVAL, SHARED_PROBE_TIMEOUT),
+              2,
+            ),
+          );
+          expect(statsOf(yield* Queue.clear(monitor.reports))).toHaveLength(1);
+          // Висит первая проверка; следующие снимки ждут её, а не начинают свою.
+          expect(host.probed.filter((path) => path === marker)).toHaveLength(1);
+        }),
+      (host) => {
+        mount(host);
+        host.hang.add(marker);
+      },
+      { sharedLibraryDir: Option.some(dir) },
     ));
 });
 

@@ -122,6 +122,11 @@ const fields = Config.all({
   /** Не задан — агент своих игр не умеет (`WorkerStats.ownGames` не присылается). */
   gamesDir: Config.option(HostDir("GAMES_DIR")),
   /**
+   * Точка монтирования общей библиотеки (NFS). Не задан — сервер без общего режима:
+   * `AgentConnect.sharedLibrary` и ФС `sharedLibrary` в `WorkerStats` не присылаются.
+   */
+  sharedLibraryDir: Config.option(HostDir("SHARED_LIBRARY_DIR")),
+  /**
    * ГиБ на ФС `SCRATCH_DIR`/`INSTALL_SCRATCH_DIR`: меньше — `StartSession` и
    * `InstallGame` отклоняются, чтобы upper-слои не заполнили общий диск хоста.
    */
@@ -138,7 +143,8 @@ const firstOverlap = (
 /**
  * Каталоги scratch агент при старте чистит от «чужих» подкаталогов (`rm -rf`
  * от root), поэтому они не должны совпадать или быть вложены (в любую сторону)
- * ни друг с другом, ни с `LIBRARY_DIR`, `STEAM_CLIENT_DIR` и `GAMES_DIR`.
+ * ни друг с другом, ни с `LIBRARY_DIR`, `STEAM_CLIENT_DIR`, `GAMES_DIR` и
+ * `SHARED_LIBRARY_DIR`.
  */
 export const agentConfig = fields.pipe(
   Config.flatMap((values) => {
@@ -170,6 +176,19 @@ export const agentConfig = fields.pipe(
       if (Option.isSome(values.installScratchDir))
         pairs.push([
           ...games,
+          "INSTALL_SCRATCH_DIR",
+          values.installScratchDir.value,
+        ]);
+    }
+    if (Option.isSome(values.sharedLibraryDir)) {
+      const sharedLibrary = [
+        "SHARED_LIBRARY_DIR",
+        values.sharedLibraryDir.value,
+      ] as const;
+      pairs.push([...sharedLibrary, ...scratch]);
+      if (Option.isSome(values.installScratchDir))
+        pairs.push([
+          ...sharedLibrary,
           "INSTALL_SCRATCH_DIR",
           values.installScratchDir.value,
         ]);

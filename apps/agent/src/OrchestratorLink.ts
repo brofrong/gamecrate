@@ -32,6 +32,7 @@ import { Installer } from "./Installer";
 import { LogSink } from "./logs/LogSink";
 import { ProfileCommitter } from "./profile/ProfileCommitter";
 import { SessionSupervisor } from "./SessionSupervisor";
+import { sharedStatus } from "./SharedLibrary";
 import { TunnelClient } from "./TunnelClient";
 import { WorkerMonitor } from "./WorkerMonitor";
 
@@ -121,6 +122,7 @@ export const run = Effect.gen(function* () {
     const buffered = yield* Queue.clear(outbox);
     carry.push(...buffered.filter(isTerminal));
     const { hardware, versions } = yield* monitor.snapshot;
+    const sharedLibrary = yield* sharedStatus(config);
     const payload: AgentConnect = {
       // Оркестратор сверяет, что токен принадлежит именно `workerId`.
       token: config.workerToken,
@@ -134,12 +136,14 @@ export const run = Effect.gen(function* () {
       hardware,
       versions,
       capabilities: [LOGS_CAPABILITY, STREAM_ACCESS_CAPABILITY],
+      ...(sharedLibrary !== undefined && { sharedLibrary }),
     };
     yield* Effect.logInfo("Connecting to orchestrator", {
       url: config.orchestratorUrl,
       running: payload.running.length,
       roles: payload.roles,
       installs: payload.installs,
+      sharedLibrary: payload.sharedLibrary,
     });
 
     /**
