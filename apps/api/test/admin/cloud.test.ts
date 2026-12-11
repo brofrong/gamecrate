@@ -11,7 +11,7 @@ import {
 } from "@cg/rpc";
 import { Effect, Layer, Option, type Scope } from "effect";
 import { RpcTest } from "effect/rpc";
-import { adminCloudGet } from "../../src/admin/cloud";
+import { adminCloudArchive, adminCloudGet } from "../../src/admin/cloud";
 import { AdminRpcHandlers } from "../../src/admin/rpc";
 import { BetterAuth } from "../../src/auth/auth";
 import { RpcMiddlewares } from "../../src/auth/currentUser";
@@ -76,6 +76,7 @@ describe("admin.cloud", () => {
     expect(result.status).toBeNull();
     expect(result.servers).toEqual([]);
     expect(result.spend).toEqual({ todayRub: 0, monthRub: 0 });
+    expect(result.archivedCount).toBe(0);
   });
 
   it("update saves and get returns it", async () => {
@@ -274,6 +275,104 @@ describe("admin.cloud", () => {
   });
 });
 
+describe("admin.cloud archive", () => {
+  it("get hides deleted servers and counts them", async () => {
+    const now = new Date();
+    const result = await runDb(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* db.insert(cloudServers).values([
+          { name: "sel-ready", state: "ready", imageId: "i", flavorId: "f" },
+          { name: "sel-failed", state: "failed", imageId: "i", flavorId: "f" },
+          {
+            name: "sel-del1",
+            state: "deleted",
+            imageId: "i",
+            flavorId: "f",
+            deletedAt: new Date(now.getTime() - 60_000),
+          },
+          {
+            name: "sel-del2",
+            state: "deleted",
+            imageId: "i",
+            flavorId: "f",
+            deletedAt: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000),
+          },
+        ]);
+        return yield* adminCloudGet(now);
+      }),
+    );
+    expect(result.servers.map((s) => s.name).sort()).toEqual([
+      "sel-failed",
+      "sel-ready",
+    ]);
+    expect(result.archivedCount).toBe(2);
+  });
+
+  it("archive returns the latest 100 deleted servers by deletedAt desc", async () => {
+    const base = Date.UTC(2026, 11, 1);
+    const result = await runDb(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* db.insert(cloudServers).values(
+          Array.from({ length: 101 }, (_, i) => ({
+            name: `sel-${String(i).padStart(3, "0")}`,
+            state: "deleted" as const,
+            imageId: "i",
+            flavorId: "f",
+            createdAt: new Date(base + i * 60_000),
+            deletedAt: new Date(base + i * 60_000 + 30_000),
+          })),
+        );
+        yield* db.insert(cloudServers).values({
+          name: "sel-live",
+          state: "ready",
+          imageId: "i",
+          flavorId: "f",
+        });
+        return yield* adminCloudArchive();
+      }),
+    );
+    expect(result).toHaveLength(100);
+    expect(result[0]).toEqual({
+      id: expect.any(String),
+      name: "sel-100",
+      workerId: null,
+      createdAt: new Date(base + 100 * 60_000).toISOString(),
+      readyAt: null,
+      deletedAt: new Date(base + 100 * 60_000 + 30_000).toISOString(),
+      error: null,
+    });
+    expect(result[99]!.name).toBe("sel-001");
+    expect(result.some((s) => s.name === "sel-live")).toBe(false);
+  });
+
+  it("archive over rpc: admin gets the list, player gets Forbidden", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* db.insert(cloudServers).values({
+          name: "sel-gone",
+          state: "deleted",
+          imageId: "i",
+          flavorId: "f",
+          deletedAt: new Date(),
+          error: "Selectel: boom",
+        });
+        const rpc = yield* client;
+        const list = yield* rpc["admin.cloud.archive"]();
+        auth.current = player;
+        const forbidden = yield* Effect.flip(rpc["admin.cloud.archive"]());
+        return { list, forbidden };
+      }),
+    );
+    expect(result.list.map((s) => [s.name, s.error])).toEqual([
+      ["sel-gone", "Selectel: boom"],
+    ]);
+    expect(result.forbidden._tag).toBe("Forbidden");
+  });
+});
+
 describe("admin.cloud spend", () => {
   const price = 97;
 
@@ -346,7 +445,7 @@ describe("admin.cloud spend", () => {
     expect(result.spend).toEqual({ todayRub: 0, monthRub: price });
   });
 
-  it("a deleted row older than the 7-day server-list window still counts in monthRub", async () => {
+  it("a deleted row hidden from the server list still counts in monthRub", async () => {
     const result = await runDb(
       Effect.gen(function* () {
         yield* saveCloudSettings({
@@ -366,8 +465,7 @@ describe("admin.cloud spend", () => {
         return { spend: view.spend, servers: view.servers };
       }),
     );
-    // 8 дней до `now` — вне окна списка (7 дней), список её не покажет, но
-    // расход считает всю историю месяца, а не только список.
+    // Удалённые строки список не показывает, но расход считает всю историю месяца.
     expect(result.spend).toEqual({ todayRub: 0, monthRub: 194 });
     expect(result.servers).toEqual([]);
   });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   account,
+  cloudServers,
   Db,
   games,
   regions,
@@ -14,7 +15,7 @@ import {
 import { DbTest } from "@cg/db/test";
 import { type CurrentUserShape, AdminRpcs } from "@cg/rpc";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option, type Scope } from "effect";
+import { Effect, Exit, Layer, Option, type Scope } from "effect";
 import { RpcTest } from "effect/rpc";
 import { AdminRpcHandlers } from "../../src/admin/rpc";
 import { BetterAuth } from "../../src/auth/auth";
@@ -296,6 +297,125 @@ describe("admin.workers", () => {
     expect(result.ok).toBe(true);
     expect(result.draining).toBe(true);
     expect(result.unknown).toBe(false);
+  });
+});
+
+const insertCloudServer = (
+  db: Db["Service"],
+  values: Partial<typeof cloudServers.$inferInsert> & {
+    name: string;
+    state: (typeof cloudServers.$inferInsert)["state"];
+  },
+) =>
+  db
+    .insert(cloudServers)
+    .values({ imageId: "img", flavorId: "flavor", ...values });
+
+const listIds = (
+  setup: (db: Db["Service"]) => Effect.Effect<unknown, unknown>,
+) =>
+  run(
+    Effect.gen(function* () {
+      const db = yield* Db;
+      yield* setup(db);
+      const rpc = yield* client;
+      const list = yield* rpc["admin.workers.list"]();
+      return list.map((w) => w.id);
+    }),
+  );
+
+describe("admin.workers archive filter", () => {
+  const longAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+  it("hides the worker of a deleted cloud server, keeps own offline workers", async () => {
+    const ids = await listIds((db) =>
+      Effect.gen(function* () {
+        yield* insertWorker(db, { id: "sel-old", statsAt: longAgo });
+        yield* insertCloudServer(db, {
+          name: "sel-old",
+          workerId: "sel-old",
+          state: "deleted",
+          deletedAt: longAgo,
+        });
+        yield* insertWorker(db, { id: "own", statsAt: longAgo });
+        yield* insertWorker(db, { id: "own-never-seen" });
+      }),
+    );
+    expect(ids).toEqual(["own", "own-never-seen"]);
+  });
+
+  it("shows the worker of a deleted cloud server while it still sends stats", async () => {
+    const ids = await listIds((db) =>
+      Effect.gen(function* () {
+        yield* insertWorker(db, { id: "sel-zombie", statsAt: new Date() });
+        yield* insertCloudServer(db, {
+          name: "sel-zombie",
+          workerId: "sel-zombie",
+          state: "deleted",
+          deletedAt: longAgo,
+        });
+      }),
+    );
+    expect(ids).toEqual(["sel-zombie"]);
+  });
+
+  it("shows offline workers of live, deleting and failed cloud servers", async () => {
+    const ids = await listIds((db) =>
+      Effect.gen(function* () {
+        for (const state of ["ready", "deleting", "failed"] as const) {
+          yield* insertWorker(db, { id: `sel-${state}`, statsAt: longAgo });
+          yield* insertCloudServer(db, {
+            name: `sel-${state}`,
+            workerId: `sel-${state}`,
+            state,
+          });
+        }
+      }),
+    );
+    expect(ids).toEqual(["sel-deleting", "sel-failed", "sel-ready"]);
+  });
+
+  it("a deleted server without a worker does not break the list", async () => {
+    const ids = await listIds((db) =>
+      Effect.gen(function* () {
+        yield* insertCloudServer(db, {
+          name: "sel-noenroll",
+          state: "deleted",
+          deletedAt: longAgo,
+        });
+        yield* insertWorker(db, { id: "own" });
+      }),
+    );
+    expect(ids).toEqual(["own"]);
+  });
+
+  // Второй строки облака с тем же воркером (старая `deleted` + новая живая) быть не может:
+  // `worker_id` уникален. Если ограничение уберут, воркер с живой строкой должен остаться виден.
+  it("a worker with a deleted row and a new live row stays visible", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* insertWorker(db, { id: "sel-reused", statsAt: longAgo });
+        yield* insertCloudServer(db, {
+          name: "sel-reused-old",
+          workerId: "sel-reused",
+          state: "deleted",
+          deletedAt: longAgo,
+        });
+        const second = yield* Effect.exit(
+          insertCloudServer(db, {
+            name: "sel-reused-new",
+            workerId: "sel-reused",
+            state: "ready",
+          }),
+        );
+        const rpc = yield* client;
+        const list = yield* rpc["admin.workers.list"]();
+        return { inserted: Exit.isSuccess(second), ids: list.map((w) => w.id) };
+      }),
+    );
+    if (result.inserted) expect(result.ids).toEqual(["sel-reused"]);
+    else expect(result.ids).toEqual([]);
   });
 });
 
