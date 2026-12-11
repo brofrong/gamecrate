@@ -164,6 +164,24 @@ export const latestRuntimeBuilds = (): Effect.Effect<
       );
   }).pipe(Effect.orDie);
 
+/**
+ * Версии, у которых последний автоматический удалить не удался: пока `deleteError` установлен,
+ * от повторного вытеснения их пропускаем.
+ */
+export const failingVersionIds = (): Effect.Effect<
+  ReadonlySet<string>,
+  never,
+  Db
+> =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const rows = yield* db
+      .select({ id: sharedVersions.id })
+      .from(sharedVersions)
+      .where(isNotNull(sharedVersions.deleteError));
+    return new Set(rows.map((r) => r.id));
+  }).pipe(Effect.orDie);
+
 /** Пути самой новой сборки каждого рантайма: нижние слои установки в хранилище. */
 export const latestRuntimes = (): Effect.Effect<
   ReadonlyArray<string>,

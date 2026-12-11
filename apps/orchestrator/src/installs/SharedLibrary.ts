@@ -186,6 +186,8 @@ const make = Effect.gen(function* () {
       let deletingCount = (yield* withDb(SharedLibraryRepo.deletingVersions()))
         .length;
       let candidates = yield* withDb(evictionCandidates());
+      const failing = yield* withDb(SharedLibraryRepo.failingVersionIds());
+      candidates = candidates.filter((c) => !failing.has(c.id));
       for (const { jobId, workerId, sizeBytes } of pending) {
         const plan = planSpace({
           freeBytes: space.freeBytes,

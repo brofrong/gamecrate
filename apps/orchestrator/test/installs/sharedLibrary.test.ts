@@ -438,6 +438,60 @@ describe("SharedLibrary", () => {
       }),
     ));
 
+  it("skips versions with delete errors from automatic eviction", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        yield* seed(100);
+        yield* connectShared(fake, W1);
+        // Two versions; first will fail to delete.
+        yield* insertVersion({
+          id: "v-fail1",
+          appId: GAME,
+          sizeBytes: 50 * GiB,
+          publishedAt: at(t0, -200),
+        });
+        yield* insertVersion({
+          id: "v-fallback",
+          appId: OTHER,
+          sizeBytes: 30 * GiB,
+          publishedAt: at(t0, -100),
+        });
+        const jobId = yield* runningSharedJob(W1, OTHER);
+        yield* needsSpace(W1, jobId, 10 * GiB);
+
+        // First tick: evicts v-fail1.
+        yield* tick();
+        expect(
+          commandsOf(fake, "DeleteSharedVersion").map(
+            (c) => c.command.versionId,
+          ),
+        ).toEqual(["v-fail1"]);
+
+        // Delete fails: v-fail1 now has deleteError set, deletingAt cleared.
+        yield* report(W1, {
+          _tag: "SharedVersionDeleteFailed",
+          versionId: "v-fail1",
+          reason: "EACCES",
+        });
+        let rows = yield* versionRows();
+        expect(rows.find((r) => r.id === "v-fail1")?.deleteError).toBe(
+          "EACCES",
+        );
+        expect(rows.find((r) => r.id === "v-fail1")?.deletingAt).toBeNull();
+
+        // Second tick: does NOT re-evict v-fail1, tries v-fallback instead.
+        yield* tick(at(t0, 2));
+        const deletes = commandsOf(fake, "DeleteSharedVersion").map(
+          (c) => c.command.versionId,
+        );
+        expect(deletes).toEqual(["v-fail1", "v-fallback"]);
+        rows = yield* versionRows();
+        expect(rows.find((r) => r.id === "v-fail1")?.deleteError).toBe(
+          "EACCES",
+        );
+      }),
+    ));
+
   it("removes version row on SharedVersionDeleted", () =>
     run((fake) =>
       Effect.gen(function* () {
