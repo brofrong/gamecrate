@@ -7,6 +7,7 @@ import {
   gameAvailable,
   games,
   gamestoreApps,
+  loadCloudSettings,
   loadEgsSettings,
   ownGameOf,
   playSegments,
@@ -25,7 +26,7 @@ import {
   ownGameAssetUrl,
   ProtonTier,
 } from "@cg/rpc";
-import { and, desc, eq, inArray, max, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, max, ne } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SteamApi } from "../steam/SteamApi";
 import { SteamStoreApi } from "../steam/SteamStoreApi";
@@ -327,11 +328,23 @@ export const gameView = (
             .from(gamestoreApps)
             .where(eq(gamestoreApps.appId, appId))
             .pipe(Effect.orDie),
-          db
-            .select({ sizeBytes: max(sharedVersions.sizeBytes) })
-            .from(sharedVersions)
-            .where(eq(sharedVersions.appId, appId))
-            .pipe(Effect.orDie),
+          // Как в `cloudStatuses`: выключенный режим и удаляемые версии не в счёт.
+          loadCloudSettings.pipe(
+            Effect.flatMap((settings) =>
+              settings.sharedLibrary.enabled
+                ? db
+                    .select({ sizeBytes: max(sharedVersions.sizeBytes) })
+                    .from(sharedVersions)
+                    .where(
+                      and(
+                        eq(sharedVersions.appId, appId),
+                        isNull(sharedVersions.deletingAt),
+                      ),
+                    )
+                    .pipe(Effect.orDie)
+                : Effect.succeed([]),
+            ),
+          ),
           CloudRepo.cloudStatuses([appId]),
           userSessions(userId, appId, now),
           resolveDetails(appId, now),

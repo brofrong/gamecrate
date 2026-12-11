@@ -5,6 +5,7 @@ import {
   games,
   installJobs,
   profiles,
+  saveCloudSettings,
   sessions,
   sharedVersions,
   user,
@@ -12,7 +13,11 @@ import {
   workers,
 } from "@cg/db";
 import { DbTest } from "@cg/db/test";
-import { type CurrentUserShape, LibraryRpcs } from "@cg/rpc";
+import {
+  type CurrentUserShape,
+  defaultCloudSettings,
+  LibraryRpcs,
+} from "@cg/rpc";
 import { Effect, Layer, Option, type Scope } from "effect";
 import { RpcTest } from "effect/rpc";
 import { BetterAuth } from "../../src/auth/auth";
@@ -95,6 +100,38 @@ const insertOwned = (
 
 const client = RpcTest.makeClient(LibraryRpcs);
 
+const setSharedLibrary = (enabled: boolean) =>
+  saveCloudSettings({
+    ...defaultCloudSettings,
+    sharedLibrary: {
+      enabled,
+      nfsExport: "10.77.0.5:/shares/share-1",
+      sizeGb: 1000,
+    },
+  });
+
+const insertSharedVersions = (db: Db["Service"]) =>
+  db.insert(sharedVersions).values([
+    {
+      id: "v1",
+      appId: 1,
+      buildId: "b1",
+      path: "games/1/b1",
+      sizeBytes: 1000,
+      publishedAt: new Date(),
+    },
+    // Удаляемую версию уже не запускают.
+    {
+      id: "v2",
+      appId: 2,
+      buildId: "b1",
+      path: "games/2/b1",
+      sizeBytes: 1000,
+      publishedAt: new Date(),
+      deletingAt: new Date(),
+    },
+  ]);
+
 describe("cloud status and steam profile in library.list", () => {
   it("cloud statuses: ready, installing with percent, installing without size, missing", async () => {
     const view = await run(
@@ -156,32 +193,27 @@ describe("cloud status and steam profile in library.list", () => {
     const statuses = await run(
       Effect.gen(function* () {
         const db = yield* Db;
+        yield* setSharedLibrary(true);
         yield* insertGames(db, [1, 2]);
-        yield* db.insert(sharedVersions).values([
-          {
-            id: "v1",
-            appId: 1,
-            buildId: "b1",
-            path: "games/1/b1",
-            sizeBytes: 1000,
-            publishedAt: new Date(),
-          },
-          // Удаляемую версию уже не запускают.
-          {
-            id: "v2",
-            appId: 2,
-            buildId: "b1",
-            path: "games/2/b1",
-            sizeBytes: 1000,
-            publishedAt: new Date(),
-            deletingAt: new Date(),
-          },
-        ]);
+        yield* insertSharedVersions(db);
         return yield* CloudRepo.cloudStatuses([1, 2]);
       }),
     );
     expect(CloudRepo.cloudStatusOf(statuses, 1)).toEqual({ _tag: "Ready" });
     expect(CloudRepo.cloudStatusOf(statuses, 2)).toEqual({ _tag: "Missing" });
+  });
+
+  it("shared version does not make a game ready while the switch is off", async () => {
+    const statuses = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setSharedLibrary(false);
+        yield* insertGames(db, [1, 2]);
+        yield* insertSharedVersions(db);
+        return yield* CloudRepo.cloudStatuses([1, 2]);
+      }),
+    );
+    expect(CloudRepo.cloudStatusOf(statuses, 1)).toEqual({ _tag: "Missing" });
   });
 
   it("done install jobs do not count as installing", async () => {

@@ -8,6 +8,7 @@ import {
   games,
   gamestoreApps,
   playSegments,
+  saveCloudSettings,
   sessions,
   sharedVersions,
   user,
@@ -16,7 +17,11 @@ import {
   workers,
 } from "@cg/db";
 import { DbTest } from "@cg/db/test";
-import { type CurrentUserShape, LibraryRpcs } from "@cg/rpc";
+import {
+  type CurrentUserShape,
+  defaultCloudSettings,
+  LibraryRpcs,
+} from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, type Scope } from "effect";
 import { RpcTest } from "effect/rpc";
@@ -179,6 +184,26 @@ const reset = () => {
   state.schemaCalls = 0;
   state.player = { _tag: "None" };
 };
+
+const setSharedLibrary = (enabled: boolean) =>
+  saveCloudSettings({
+    ...defaultCloudSettings,
+    sharedLibrary: {
+      enabled,
+      nfsExport: "10.77.0.5:/shares/share-1",
+      sizeGb: 1000,
+    },
+  });
+
+const insertSharedVersion = (db: Db["Service"]) =>
+  db.insert(sharedVersions).values({
+    id: "v1",
+    appId: 1086940,
+    buildId: "b2",
+    path: "games/1086940/b2",
+    sizeBytes: 90 * 2 ** 30,
+    publishedAt: new Date(),
+  });
 
 describe("library.game", () => {
   it("fresh cache: Steam Store not called, details from DB", async () => {
@@ -444,6 +469,7 @@ describe("library.game", () => {
     const view = await run(
       Effect.gen(function* () {
         const db = yield* Db;
+        yield* setSharedLibrary(true);
         yield* seedGame(db);
         yield* db
           .insert(workers)
@@ -454,14 +480,26 @@ describe("library.game", () => {
           sizeBytes: 100 * 2 ** 30,
           buildId: "b1",
         });
-        yield* db.insert(sharedVersions).values({
-          id: "v1",
-          appId: 1086940,
-          buildId: "b2",
-          path: "games/1086940/b2",
-          sizeBytes: 130 * 2 ** 30,
-          publishedAt: new Date(),
-        });
+        yield* db.insert(sharedVersions).values([
+          {
+            id: "v1",
+            appId: 1086940,
+            buildId: "b2",
+            path: "games/1086940/b2",
+            sizeBytes: 130 * 2 ** 30,
+            publishedAt: new Date(),
+          },
+          // Удаляемая версия в размер не идёт.
+          {
+            id: "v0",
+            appId: 1086940,
+            buildId: "b0",
+            path: "games/1086940/b0",
+            sizeBytes: 200 * 2 ** 30,
+            publishedAt: new Date(),
+            deletingAt: new Date(),
+          },
+        ]);
         return yield* game();
       }),
     );
@@ -473,20 +511,29 @@ describe("library.game", () => {
     const view = await run(
       Effect.gen(function* () {
         const db = yield* Db;
+        yield* setSharedLibrary(true);
         yield* seedGame(db);
-        yield* db.insert(sharedVersions).values({
-          id: "v1",
-          appId: 1086940,
-          buildId: "b2",
-          path: "games/1086940/b2",
-          sizeBytes: 90 * 2 ** 30,
-          publishedAt: new Date(),
-        });
+        yield* insertSharedVersion(db);
         return yield* game();
       }),
     );
     expect(view.cloud).toEqual({ _tag: "Ready" });
     expect(view.sizeBytes).toBe(90 * 2 ** 30);
+  });
+
+  it("shared version is ignored while the switch is off", async () => {
+    reset();
+    const view = await run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setSharedLibrary(false);
+        yield* seedGame(db);
+        yield* insertSharedVersion(db);
+        return yield* game();
+      }),
+    );
+    expect(view.cloud).toEqual({ _tag: "Missing" });
+    expect(view.sizeBytes).toBeNull();
   });
 
   it("Unlinked when user has no steamId; still returns details", async () => {
