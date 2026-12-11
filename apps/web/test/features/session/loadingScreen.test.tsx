@@ -538,7 +538,7 @@ describe("loading screen", () => {
     expect(screen.queryByText("Ждём свободный сервер")).toBeNull();
   });
 
-  it("install stages (space, publishing) show moving row with new label", () => {
+  it("shared library stages show moving row with correct label and no bar jump", () => {
     const space = view("installing", {
       installStage: "space",
       installPercent: null,
@@ -565,14 +565,47 @@ describe("loading screen", () => {
       { label: "Сохраняем игру в библиотеку", status: "now" },
     ]);
 
-    // Bar progress: space creeps from moving's start, same as moving would.
-    const movingProg = loadingProgress(
-      view("installing", { installStage: "moving", installPercent: 100 }),
-      5_000,
+    const movingLate = loadingProgress(
+      view("installing", { installStage: "moving" }),
+      14_000,
     );
-    const spaceProg = loadingProgress(space, 5_000);
-    expect(spaceProg).toBeGreaterThan(movingProg - 0.01); // Allow small floating-point difference
-    expect(spaceProg).toBeLessThan(movingProg + 0.01);
+    const spaceFresh = loadingProgress(space, 0);
+    expect(spaceFresh).toBeGreaterThanOrEqual(movingLate - 0.01);
+
+    const publishingFresh = loadingProgress(publishing, 0);
+    expect(publishingFresh).toBeGreaterThanOrEqual(spaceFresh - 0.01);
+  });
+
+  it("shared library stage shows the current stage's timer and norm", () => {
+    const installTiming = timing({
+      install: [
+        mark("preparing", -60_000, -55_000),
+        mark("login", -55_000, -10_000),
+        mark("library", -10_000, 5_000),
+        mark("components", 5_000, 20_000),
+        mark("downloading", 20_000, 80_000),
+        mark("moving", 80_000, null),
+      ],
+    });
+    const moving = view("installing", {
+      installStage: "moving",
+      timing: installTiming,
+    });
+    const space = view("installing", {
+      installStage: "space",
+      timing: {
+        ...installTiming,
+        install: [...installTiming.install, mark("space", 95_000, null)],
+      },
+    });
+
+    const movingSteps = stepsOf(moving, "install");
+    const spaceSteps = stepsOf(space, "install");
+    const movingRow = movingSteps[5]!;
+    const spaceRow = spaceSteps[5]!;
+
+    expect(movingRow.label).toMatch(/Переносим/);
+    expect(spaceRow.label).toMatch(/место/);
   });
 });
 

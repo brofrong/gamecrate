@@ -162,21 +162,38 @@ function groupPlans(
 ): ReadonlyArray<GroupPlan> {
   const creep = (ms: number, stageMs: number) =>
     1 - Math.exp(-Math.max(0, ms) / stageMs);
+  const isSharedStage =
+    (view.installStage === "space" || view.installStage === "publishing") &&
+    view.state === "installing";
   // По серверной отметке перезагрузка страницы полоску не обнуляет; без неё — время,
   // которое этап видит клиент, по `STAGE_MS`.
   const timed =
     (stage: Timed, stageMs: number) =>
     (msInStage: number, nowServerMs?: number) => {
+      const isCurrentSharedStage =
+        isSharedStage &&
+        (stage.stage === "space" || stage.stage === "publishing");
       const timing = view.timing;
       if (timing === null || nowServerMs === undefined) {
-        return creep(msInStage, stageMs);
+        const fraction = creep(msInStage, stageMs);
+        return isCurrentSharedStage
+          ? STAGE_CAP + fraction * (1 - STAGE_CAP)
+          : fraction;
       }
       const mark = markOf(timing, stage);
-      if (!mark) return creep(msInStage, stageMs);
-      return creep(
+      if (!mark) {
+        const fraction = creep(msInStage, stageMs);
+        return isCurrentSharedStage
+          ? STAGE_CAP + fraction * (1 - STAGE_CAP)
+          : fraction;
+      }
+      const baseFraction = creep(
         msIn(mark, nowServerMs),
         stageNormMs(timing, stage.kind, stage.stage) ?? stageMs,
       );
+      return isCurrentSharedStage
+        ? STAGE_CAP + (baseFraction - STAGE_CAP)
+        : baseFraction;
     };
   const queued = view.state === "queued";
   // Место в очереди приходит не сразу (снимок планировщика) — до него строка прежняя.
