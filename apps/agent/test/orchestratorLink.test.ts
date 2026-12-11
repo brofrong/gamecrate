@@ -294,6 +294,7 @@ const buildWithSink = (
       cancel: () => Effect.void,
       deleteGame: () => Effect.void,
       running: () => [],
+      publish: () => Effect.void,
       reports: installReports,
     };
     yield* Layer.build(
@@ -391,6 +392,10 @@ describe("OrchestratorLink", () => {
               () => void installed.push({ _tag: "DeleteGame", appId }),
             ),
           running: () => ["j0"],
+          publish: (jobId) =>
+            Effect.sync(
+              () => void installed.push({ _tag: "PublishInstall", jobId }),
+            ),
           reports: installReports,
         };
         const monitorReports = yield* Queue.unbounded<AgentReport>();
@@ -491,12 +496,14 @@ describe("OrchestratorLink", () => {
           installGame,
           { _tag: "CancelInstall", jobId: "j1" },
           { _tag: "DeleteGame", appId: 2379780 },
+          { _tag: "PublishInstall", jobId: "j1" },
         ]);
-        yield* waitUntil(() => installed.length === 3);
+        yield* waitUntil(() => installed.length === 4);
         expect(installed).toEqual([
           installGame,
           { _tag: "CancelInstall", jobId: "j1" },
           { _tag: "DeleteGame", appId: 2379780 },
+          { _tag: "PublishInstall", jobId: "j1" },
         ]);
         expect(handled).toEqual([start, stop]);
 
@@ -608,6 +615,7 @@ describe("OrchestratorLink", () => {
         cancel: () => Effect.void,
         deleteGame: () => Effect.void,
         running: () => [],
+        publish: () => Effect.void,
         reports: installReports,
       };
       const before = server.streams.length;

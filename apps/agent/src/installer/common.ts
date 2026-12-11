@@ -32,6 +32,8 @@ export const installReasons = {
   egsFailed: "Не удалось установить игру Epic Games",
   /** `update` без каталога игры: иначе бинд создал бы его Docker, от root. */
   egsGameMissing: "Игра для обновления не найдена",
+  /** Копия в общую библиотеку не удалась или хранилище недоступно. */
+  publish: "Не удалось скопировать игру в общую библиотеку",
 } as const;
 
 /** Причины `GameDeleteFailed` (их видит администратор); иначе — текст ошибки. */
@@ -59,6 +61,8 @@ export interface InstallerShape {
   readonly deleteGame: (appId: number) => Effect.Effect<void>;
   /** Идущие установки для `agent.connect.installs` (не больше одной). */
   readonly running: () => ReadonlyArray<string>;
+  /** `PublishInstall`: место в общей библиотеке выделено; чужой `jobId` и повтор — без эффекта. */
+  readonly publish: (jobId: string) => Effect.Effect<void>;
   readonly reports: Queue.Queue<AgentReport>;
 }
 
@@ -76,6 +80,8 @@ export interface InstallJob {
   readonly cancelRequested: Deferred.Deferred<void>;
   /** `finishing` — игра скачана: отмена больше не принимается. */
   phase: "downloading" | "finishing";
+  /** Есть, пока задача ждёт `PublishInstall`: отмена в это время снова принимается. */
+  publishGrant: Deferred.Deferred<void> | undefined;
 }
 
 export interface InstallState {

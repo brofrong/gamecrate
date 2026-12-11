@@ -8,6 +8,7 @@ import { FreeSpace } from "./DiskSpace";
 import { emptyTrash } from "./GameRemoval";
 import { isValidId } from "./ids";
 import { PrefixTemplates } from "./PrefixTemplate";
+import { sharedPath, sharedStatus } from "./SharedLibrary";
 import { parseAppManifest } from "./steam/vdf";
 import {
   deleteReasons,
@@ -21,6 +22,7 @@ import { makeEgsPipeline } from "./installer/egs";
 import { makePipeline, type Services } from "./installer/pipeline";
 import { makeReconcile } from "./installer/reconcile";
 import { makeRemoval } from "./installer/removal";
+import { makeSharedPublish } from "./installer/shared";
 import { makeSteamPipeline } from "./installer/steam";
 
 export {
@@ -80,6 +82,7 @@ const make = Effect.gen(function* () {
     emit,
   });
   const { cleanupLogged } = pipeline;
+  const sharedPublish = makeSharedPublish({ config, scope, emit, clearTrash });
   const egs = makeEgsPipeline({
     config,
     docker,
@@ -90,6 +93,7 @@ const make = Effect.gen(function* () {
     failed,
     clearTrash,
     pipeline,
+    sharedPublish,
   });
   const steam = makeSteamPipeline({
     config,
@@ -102,7 +106,23 @@ const make = Effect.gen(function* () {
     emit,
     failed,
     pipeline,
+    sharedPublish,
   });
+
+  /** Общий режим: хранилище должно отвечать уже сейчас, иначе скачанное некуда деть. */
+  const sharedRejection = (command: InstallGame) =>
+    Effect.gen(function* () {
+      if (command.shared === undefined) return undefined;
+      const runtimes = command.shared.runtimes;
+      if ((yield* sharedStatus(config)) !== "ready")
+        return installReasons.publish;
+      try {
+        for (const path of runtimes) sharedPath(config, path);
+      } catch {
+        return installReasons.invalidCommand;
+      }
+      return undefined;
+    });
 
   const install = (command: InstallGame) =>
     Effect.gen(function* () {
@@ -130,6 +150,14 @@ const make = Effect.gen(function* () {
         });
         return yield* failed(command.jobId, installReasons.busy);
       }
+      const rejected = yield* sharedRejection(command);
+      if (rejected !== undefined) {
+        yield* Effect.logError("Rejected shared InstallGame", {
+          jobId: command.jobId,
+          reason: rejected,
+        });
+        return yield* failed(command.jobId, rejected);
+      }
       if (command.egs !== undefined)
         return yield* egs.start(command, command.egs);
       return yield* steam.start(command);
@@ -143,7 +171,11 @@ const make = Effect.gen(function* () {
           { jobId },
         );
       if (state.current?.jobId === jobId) {
-        if (state.current.phase === "finishing")
+        // Ожидание места в хранилище отменить можно: копирование ещё не начато.
+        if (
+          state.current.phase === "finishing" &&
+          state.current.publishGrant === undefined
+        )
           return yield* Effect.logInfo(
             "CancelInstall after the download finished: completing",
             { jobId },
@@ -153,6 +185,17 @@ const make = Effect.gen(function* () {
       }
       // Неизвестная задача: оркестратору всё равно нужен итог.
       yield* failed(jobId, installReasons.cancelled);
+    });
+
+  const publish = (jobId: string) =>
+    Effect.gen(function* () {
+      const grant =
+        state.current?.jobId === jobId ? state.current.publishGrant : undefined;
+      if (grant === undefined)
+        return yield* Effect.logInfo("PublishInstall for no waiting job", {
+          jobId,
+        });
+      yield* Deferred.succeed(grant, undefined);
     });
 
   const reconcile = makeReconcile({ config, docker, cleanupLogged });
@@ -176,6 +219,7 @@ const make = Effect.gen(function* () {
     cancel,
     deleteGame,
     running: () => (state.current === undefined ? [] : [state.current.jobId]),
+    publish,
     reports,
   } satisfies InstallerShape;
 });
@@ -214,6 +258,10 @@ const disabled = Effect.gen(function* () {
         Effect.asVoid,
       ),
     running: () => [],
+    publish: (jobId) =>
+      Effect.logWarning("PublishInstall on an agent without role gamestore", {
+        jobId,
+      }),
     reports,
   } satisfies InstallerShape;
 });

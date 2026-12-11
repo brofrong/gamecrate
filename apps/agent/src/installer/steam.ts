@@ -60,6 +60,13 @@ import {
 } from "./disk";
 import { abortWith, type Pipeline, type WithServices } from "./pipeline";
 import {
+  type SharedInstall,
+  type SharedPublish,
+  type SharedResult,
+  sharedRuntimeIds,
+  steamSharedPlan,
+} from "./shared";
+import {
   componentProgress,
   installContainerName,
   installSpec,
@@ -82,6 +89,8 @@ export interface Job extends InstallJob {
   /** Момент сброса входа Steam админом; `undefined` — сброса не было, дом не трогаем. */
   readonly steamLoginResetAt: string | undefined;
   readonly overlays: Overlays;
+  /** Общий режим: после скачивания — в хранилище, а не в библиотеку сервера. */
+  readonly shared: SharedInstall | undefined;
   /** Вход вписан в этот запуск (для `ProfileCommit.steamLoginSeeded` и предупреждения). */
   seeded: boolean;
   /** Метка вписанного входа (`SteamLoginSeed.putAt`, для `ProfileCommit.steamLoginPutAt`). */
@@ -112,6 +121,7 @@ export interface SteamPipelineDeps {
   readonly emit: (report: AgentReport) => Effect.Effect<void>;
   readonly failed: (jobId: string, reason: string) => Effect.Effect<void>;
   readonly pipeline: Pipeline;
+  readonly sharedPublish: SharedPublish;
 }
 
 export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
@@ -523,7 +533,12 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
       const lower = join(config.libraryDir, "steamapps");
       const promoteFailed = abortWith(installReasons.promote);
       const plan = yield* Effect.try({
-        try: () => planPromotion(upper, lower),
+        try: () =>
+          planPromotion(
+            upper,
+            lower,
+            job.shared && sharedRuntimeIds(job.shared),
+          ),
         catch: promoteFailed,
       });
       if (
@@ -539,6 +554,20 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
       });
       // Первая сессия игрока — уже с шаблоном (без `sync()` Proton в ней).
       const prefixTemplate = yield* ensureTemplate(job.appId);
+      let published: SharedResult | undefined;
+      if (job.shared !== undefined) {
+        const sharedPlan = yield* Effect.try({
+          try: () =>
+            steamSharedPlan({
+              config,
+              jobId: job.jobId,
+              appId: job.appId,
+              promotion: plan,
+            }),
+          catch: abortWith(installReasons.publish),
+        });
+        published = yield* deps.sharedPublish.publish(job, sharedPlan);
+      }
       yield* Effect.logInfo("Install finished", {
         jobId: job.jobId,
         appId: job.appId,
@@ -548,15 +577,22 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         buildId,
         profileSaved: Result.isSuccess(saved),
         prefixTemplate,
+        shared: published?.shared.path,
       });
       // Установщик свободен до отчёта: оркестратор может сразу прислать следующую.
       release(job);
-      yield* emit({
-        _tag: "InstallFinished",
-        jobId: job.jobId,
-        sizeBytes,
-        buildId,
-      });
+      yield* emit(
+        published === undefined
+          ? { _tag: "InstallFinished", jobId: job.jobId, sizeBytes, buildId }
+          : {
+              _tag: "InstallFinished",
+              jobId: job.jobId,
+              // Версия без `buildid` всё равно получает свою папку.
+              sizeBytes: published.sizeBytes,
+              buildId: buildId || job.jobId,
+              shared: published.shared,
+            },
+      );
       yield* removeScratch(job.overlays).pipe(
         withServices,
         Effect.catchTag("OverlayError", (error) =>
@@ -613,9 +649,15 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         steamLoginTimeoutSeconds: command.steamLoginTimeoutSeconds,
         steamLoginResetAt: command.steamLoginResetAt,
         name: installContainerName(command.jobId),
-        overlays: installLayers(config, command.jobId),
+        overlays: installLayers(
+          config,
+          command.jobId,
+          command.shared?.runtimes.map((path) => `${path}/steamapps`),
+        ),
+        shared: command.shared,
         cancelRequested: yield* Deferred.make<void>(),
         phase: "downloading",
+        publishGrant: undefined,
         seeded: false,
         seedPutAt: undefined,
         loginResetAt: undefined,

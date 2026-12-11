@@ -36,8 +36,13 @@ import {
   parseLegendaryLine,
   putExchangeCode,
 } from "../egs/EgsGames";
-import { type GameRemovalError, TRASH_DIR } from "../GameRemoval";
+import {
+  type GameRemovalError,
+  planEgsRemoval,
+  TRASH_DIR,
+} from "../GameRemoval";
 import { isValidId } from "../ids";
+import { EGS_PROTON_BUILD } from "../PrefixTemplate";
 import {
   Abort,
   INSTALL_POLL,
@@ -47,12 +52,19 @@ import {
   installReasons,
 } from "./common";
 import { abortWith, type Pipeline } from "./pipeline";
+import {
+  egsSharedPlan,
+  type SharedInstall,
+  type SharedPublish,
+  type SharedResult,
+} from "./shared";
 
 export interface EgsJob extends InstallJob {
   readonly appName: string;
   /** Одноразовый код входа Legendary (секрет — распаковывается только при `putArchive`). */
   readonly exchangeCode: Redacted.Redacted<string>;
   readonly update: boolean;
+  readonly shared: SharedInstall | undefined;
 }
 
 export interface EgsPipelineDeps {
@@ -66,6 +78,7 @@ export interface EgsPipelineDeps {
   readonly failed: (jobId: string, reason: string) => Effect.Effect<void>;
   readonly clearTrash: Effect.Effect<void, GameRemovalError>;
   readonly pipeline: Pipeline;
+  readonly sharedPublish: SharedPublish;
 }
 
 export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
@@ -331,21 +344,53 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
           catch: promoteFailed,
         });
       }
+      let published: SharedResult | undefined;
+      if (job.shared !== undefined) {
+        // В хранилище шаблон уходит вместе с игрой: собрать его до копирования.
+        yield* ensureTemplate(job.appId);
+        published = yield* deps.sharedPublish.publish(
+          job,
+          egsSharedPlan({
+            config,
+            appId: job.appId,
+            appName: job.appName,
+            gameDir: target,
+            buildId: result.version || job.jobId,
+            protonBuild: EGS_PROTON_BUILD,
+            local: planEgsRemoval(
+              join(config.libraryDir, "steamapps"),
+              job.appId,
+              target,
+            ),
+          }),
+        );
+      }
       yield* Effect.logInfo("EGS install finished", {
         jobId: job.jobId,
         appId: job.appId,
         appName: job.appName,
         sizeBytes: result.sizeBytes,
         buildId: result.version,
+        shared: published?.shared.path,
       });
       release(job);
-      yield* emit({
-        _tag: "InstallFinished",
-        jobId: job.jobId,
-        sizeBytes: result.sizeBytes,
-        buildId: result.version,
-      });
-      yield* ensureTemplate(job.appId);
+      yield* emit(
+        published === undefined
+          ? {
+              _tag: "InstallFinished",
+              jobId: job.jobId,
+              sizeBytes: result.sizeBytes,
+              buildId: result.version,
+            }
+          : {
+              _tag: "InstallFinished",
+              jobId: job.jobId,
+              sizeBytes: published.sizeBytes,
+              buildId: result.version || job.jobId,
+              shared: published.shared,
+            },
+      );
+      if (published === undefined) yield* ensureTemplate(job.appId);
       if (!job.update) yield* removeEgsScratch(job.jobId);
     });
 
@@ -398,9 +443,11 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
         appName: egs.appName,
         exchangeCode: egs.exchangeCode,
         update: egs.update,
+        shared: command.shared,
         name: egsInstallContainerName(command.jobId),
         cancelRequested: yield* Deferred.make<void>(),
         phase: "downloading",
+        publishGrant: undefined,
       };
       state.current = job;
       yield* Effect.logInfo("InstallGame (EGS) accepted", {

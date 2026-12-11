@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -35,6 +36,7 @@ import {
   DockerError,
   type DockerClientShape,
   type DockerLogLine,
+  type OverlayVolumeSpec,
 } from "../../src/DockerClient";
 import {
   DownloadingBytes,
@@ -54,7 +56,36 @@ import {
   PrefixTemplates,
   type TemplateOutcome,
 } from "../../src/PrefixTemplate";
+import { treeBytes } from "../../src/installer/disk";
+import {
+  SHARED_MARKER,
+  ShareCommand,
+  type ShareCommandShape,
+  ShareError,
+} from "../../src/SharedLibrary";
 import { tarOfFile, testConfig, unusedDocker } from "../fakes";
+
+/**
+ * Хранилище в тестах — обычный каталог, команды синхронные (промис в цикле на
+ * TestClock недетерминирован). `mv -T` — через `rename`: у BSD `mv` нет `-T`.
+ */
+export const syncShare: ShareCommandShape = {
+  run: (argv) =>
+    Effect.try({
+      try: () => {
+        if (argv[0] === "mv" && argv[1] === "-T") {
+          renameSync(argv[2] ?? "", argv[3] ?? "");
+          return;
+        }
+        const result = Bun.spawnSync([...argv], { stderr: "pipe" });
+        if (result.exitCode !== 0)
+          throw new Error(`${argv[0]}: ${result.stderr.toString()}`);
+      },
+      catch: (error) => new ShareError({ message: String(error) }),
+    }),
+  exists: (path) => Effect.sync(() => existsSync(path)),
+  treeBytes: (path) => Effect.sync(() => treeBytes(path)),
+};
 
 export const fixture = (name: string) =>
   readFileSync(
@@ -119,14 +150,21 @@ export const makeFake = () => {
   const lower = join(library, "steamapps");
   const installScratch = join(root, "install");
   const scratch = join(root, "scratch");
+  const shared = join(root, "shared");
   mkdirSync(join(lower, "common"), { recursive: true });
   mkdirSync(installScratch);
   mkdirSync(scratch);
+  mkdirSync(shared);
+  writeFileSync(join(shared, SHARED_MARKER), "");
   const state = {
     root,
     library,
     lower,
     installScratch,
+    /** Общая библиотека (с маркером); агенту видна только с опцией `shared`. */
+    shared,
+    /** Тома overlay, которые создавал установщик. */
+    volumes: [] as OverlayVolumeSpec[],
     /** SCRATCH_DIR (NVMe): там слой клиента установщика, `.install/<jobId>`. */
     scratch,
     /** `remove` этого контейнера падает (контейнер остаётся, тома смонтированы). */
@@ -242,7 +280,10 @@ export const makeFake = () => {
         return [];
       }),
     createVolume: (volume) =>
-      Effect.sync(() => record(`createVolume ${volume.name}`)),
+      Effect.sync(() => {
+        record(`createVolume ${volume.name}`);
+        state.volumes.push(volume);
+      }),
     removeVolume: (name) =>
       Effect.sync(() => {
         record(`removeVolume ${name}`);
@@ -464,6 +505,10 @@ export const run = (
     readonly templateBuilding?: (appId: number) => boolean;
     /** `LogSink`: нет — хвосты Steam/контейнера ничего не делают (как в проде без центральных логов). */
     readonly logSink?: LogSinkShape;
+    /** `SHARED_LIBRARY_DIR` — `fake.state.shared`. */
+    readonly shared?: boolean;
+    /** Команды хранилища; нет — `syncShare`. */
+    readonly share?: (fake: Fake) => ShareCommandShape;
   } = {},
 ) => {
   const fake = makeFake();
@@ -482,6 +527,9 @@ export const run = (
               libraryDir: fake.state.library,
               scratchDir: fake.state.scratch,
               installScratchDir: Option.some(fake.state.installScratch),
+              ...(options.shared === true
+                ? { sharedLibraryDir: Option.some(fake.state.shared) }
+                : {}),
               ...options.config,
             }),
           ),
@@ -507,6 +555,7 @@ export const run = (
     program.pipe(
       Effect.scoped,
       Effect.provide(TestClock.layer()),
+      Effect.provideService(ShareCommand, options.share?.(fake) ?? syncShare),
       Effect.provideService(FreeSpace, (dir) =>
         Effect.suspend(() => {
           fake.disk.checked.push(dir);
@@ -640,3 +689,12 @@ export const removedWithScratch = [
   "wait cg-i-j1-cleanup",
   "remove cg-i-j1-cleanup",
 ];
+
+/** Та же установка в общем режиме: оркестратор прислал рантаймы хранилища. */
+export const sharedInstall = (
+  runtimes: ReadonlyArray<string> = [],
+): InstallGame => ({ ...install, shared: { runtimes: [...runtimes] } });
+
+/** Сумма длин содержимого (тестовые файлы — ASCII, байт на символ). */
+export const bytesOf = (...contents: ReadonlyArray<string>) =>
+  contents.reduce((sum, text) => sum + text.length, 0);

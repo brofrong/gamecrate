@@ -268,6 +268,7 @@ export const run = Effect.gen(function* () {
         case "FlushLogs":
           return flushLogs(command.flushId);
         case "PublishInstall":
+          return installer.publish(command.jobId);
         case "DeleteSharedVersion":
         case "SweepSharedLibrary":
           // Агент без общей библиотеки не шлёт `sharedLibrary: "ready"`, и оркестратор

@@ -1,9 +1,9 @@
 // Хранилище смонтировано NFS с `hard`: без сервера любой вызов на его пути
 // висит, пока сервер не вернётся. Поэтому проверки здесь только асинхронные и с
 // таймаутом — синхронный `existsSync` остановил бы весь агент.
-import { stat } from "node:fs/promises";
+import { lstat, readdir, stat } from "node:fs/promises";
 import { join, posix } from "node:path";
-import { Duration, Effect, Option } from "effect";
+import { Context, Data, Duration, Effect, Option } from "effect";
 import type { AgentConfigValues } from "./config";
 
 /** Кладётся в корень хранилища при ручной подготовке: без него там локальный диск. */
@@ -71,3 +71,99 @@ export const asGameUser = (
   "--",
   ...argv,
 ];
+
+export class ShareError extends Data.TaggedError("ShareError")<{
+  readonly message: string;
+}> {}
+
+export interface ShareCommandShape {
+  /** Запись в хранилище отдельным процессом; ненулевой код выхода — ошибка. */
+  readonly run: (
+    argv: ReadonlyArray<string>,
+  ) => Effect.Effect<void, ShareError>;
+  readonly exists: (path: string) => Effect.Effect<boolean, ShareError>;
+  /** `treeBytes` по хранилищу — асинхронно. */
+  readonly treeBytes: (path: string) => Effect.Effect<number, ShareError>;
+}
+
+const shareError = (error: unknown) =>
+  new ShareError({
+    message: error instanceof Error ? error.message : String(error),
+  });
+
+/**
+ * Агент в compose — уже uid 1000 без прав на `setgroups`: там `setpriv
+ * --clear-groups` упал бы с EPERM, а файлы и так получат владельца 1000.
+ */
+const asWriter = (argv: ReadonlyArray<string>) =>
+  process.getuid?.() === 0 ? asGameUser(argv) : argv;
+
+const spawnShare = (argv: ReadonlyArray<string>) =>
+  Effect.tryPromise({
+    try: async (signal) => {
+      const proc = Bun.spawn([...asWriter(argv)], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "pipe",
+        signal,
+      });
+      const [code, stderr] = await Promise.all([
+        proc.exited,
+        new Response(proc.stderr).text(),
+      ]);
+      if (code !== 0)
+        throw new Error(
+          `${argv[0]} exited with ${code}: ${stderr.trim().slice(-500)}`,
+        );
+    },
+    catch: shareError,
+  });
+
+const existsShared = (path: string) =>
+  Effect.tryPromise({
+    try: () => lstat(path),
+    catch: (error) => error,
+  }).pipe(
+    Effect.as(true),
+    Effect.catch((error) =>
+      (error as { code?: unknown }).code === "ENOENT"
+        ? Effect.succeed(false)
+        : Effect.fail(shareError(error)),
+    ),
+    Effect.timeoutOrElse({
+      duration: SHARED_PROBE_TIMEOUT,
+      orElse: () =>
+        Effect.fail(new ShareError({ message: `stat timed out: ${path}` })),
+    }),
+  );
+
+const treeBytesShared = (path: string) =>
+  Effect.tryPromise({
+    try: async () => {
+      const walk = async (dir: string): Promise<number> => {
+        let total = 0;
+        for (const entry of await readdir(dir, { withFileTypes: true })) {
+          const full = join(dir, entry.name);
+          if (entry.isDirectory()) total += await walk(full);
+          else if (entry.isFile()) total += (await lstat(full)).size;
+        }
+        return total;
+      };
+      const top = await lstat(path);
+      if (top.isDirectory()) return walk(path);
+      return top.isFile() ? top.size : 0;
+    },
+    catch: shareError,
+  });
+
+/** Подменяют только тесты: там хранилище — локальный каталог, а команды синхронные. */
+export const ShareCommand = Context.Reference<ShareCommandShape>(
+  "@cg/agent/ShareCommand",
+  {
+    defaultValue: () => ({
+      run: spawnShare,
+      exists: existsShared,
+      treeBytes: treeBytesShared,
+    }),
+  },
+);

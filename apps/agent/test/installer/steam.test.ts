@@ -36,6 +36,8 @@ import {
   steamInstalls,
   failed,
   removedWithScratch,
+  sharedInstall,
+  bytesOf,
 } from "./harness";
 
 describe("Installer", () => {
@@ -1221,5 +1223,351 @@ describe("Installer download progress", () => {
         for (const r of reports)
           expect(r.bytesDownloaded).toBeLessThanOrEqual(r.bytesTotal);
       }),
+    ));
+});
+
+/** Proton Experimental и его рантайм — то, что `readProtonTool` ищет в библиотеке. */
+const PROTON_BUILD = "1791989105 experimental-11.0-20261014";
+const TOOL_MANIFEST = '"manifest"\n{\n  "require_tool_appid" "1628350"\n}\n';
+const PROTON_MANIFEST = installed(1493710, "Proton - Experimental", {
+  buildid: "900",
+});
+const SNIPER_MANIFEST = installed(1628350, "SteamLinuxRuntime_sniper");
+const SOLDIER = "runtimes/1391110/5";
+
+/** Слои установки `j1` без отчётов `InstallStage`, но с порядком этапов. */
+const sharedStages = (reports: ReadonlyArray<AgentReport>) =>
+  reports.flatMap((report) =>
+    report._tag === "InstallStage"
+      ? [report.stage]
+      : report._tag === "InstallNeedsSpace"
+        ? [`needs ${report.sizeBytes}`]
+        : [],
+  );
+
+/** Локальная библиотека без игр и рантаймов (пустые служебные каталоги не в счёт). */
+const appsIn = (lower: string) =>
+  tree(lower).filter((path) => path !== "common/" && path !== "compatdata/");
+
+describe("Installer shared library", () => {
+  it("steam shared install waits for PublishInstall before copying", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(sharedInstall());
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          yield* h.tick("2 seconds");
+          const needed = bytesOf(
+            h.fake.state.manifest ?? "",
+            "game",
+            "levels",
+            SNIPER_MANIFEST,
+            "runtime",
+          );
+          const reports = yield* h.drainAll;
+          expect(sharedStages(reports).slice(-3)).toEqual([
+            "moving",
+            "space",
+            `needs ${needed}`,
+          ]);
+          // До разрешения оркестратора в хранилище ничего не пишется.
+          expect(tree(h.fake.state.shared)).toEqual([".cg-library="]);
+          expect(h.installer.running()).toEqual(["j1"]);
+          // Чужая задача и повтор не мешают.
+          yield* h.installer.publish("j2");
+          yield* h.tick("0 seconds");
+          expect(yield* h.drainAll).toEqual([]);
+          yield* h.installer.publish("j1");
+          yield* h.installer.publish("j1");
+          yield* h.tick("0 seconds");
+          const finished = yield* h.drainAll;
+          expect(sharedStages(finished)).toEqual(["publishing"]);
+          expect(finished.filter((r) => r._tag !== "InstallStage")).toEqual([
+            {
+              _tag: "InstallFinished",
+              jobId: "j1",
+              sizeBytes: bytesOf(h.fake.state.manifest ?? "", "game", "levels"),
+              buildId: "12345",
+              shared: {
+                path: "games/736260/12345",
+                prefix: null,
+                runtimes: [
+                  {
+                    appId: 1628350,
+                    buildId: "1",
+                    path: "runtimes/1628350/1",
+                    sizeBytes: bytesOf(SNIPER_MANIFEST, "runtime"),
+                  },
+                ],
+              },
+            },
+          ]);
+          expect(h.installer.running()).toEqual([]);
+          yield* h.installer.publish("j1");
+          expect(yield* h.drainAll).toEqual([]);
+        }),
+      { shared: true },
+    ));
+
+  it("steam shared install publishes runtimes separately and clears local copies", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(sharedInstall([SOLDIER]));
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          write(upperOf(h.fake), {
+            "common/SteamLinuxRuntime_sniper/_v2-entry-point": "entry",
+            "appmanifest_1493710.acf": PROTON_MANIFEST,
+            "common/Proton - Experimental/version": `${PROTON_BUILD}\n`,
+            "common/Proton - Experimental/toolmanifest.vdf": TOOL_MANIFEST,
+            "common/Proton - Experimental/proton": "py",
+            // Steam тронул рантайм из хранилища: в upper — его копия частями.
+            "appmanifest_1391110.acf": installed(
+              1391110,
+              "SteamLinuxRuntime_soldier",
+              { buildid: "6" },
+            ),
+            "common/SteamLinuxRuntime_soldier/partial": "copied-up",
+          });
+          yield* h.tick("2 seconds");
+          const versionBytes = bytesOf(
+            h.fake.state.manifest ?? "",
+            "game",
+            "levels",
+            `${PROTON_BUILD}\n`,
+            "reg",
+          );
+          const protonBytes = bytesOf(
+            PROTON_MANIFEST,
+            `${PROTON_BUILD}\n`,
+            TOOL_MANIFEST,
+            "py",
+          );
+          const sniperBytes = bytesOf(SNIPER_MANIFEST, "runtime", "entry");
+          // Место — под версию и оба рантайма; копия soldier из upper не в счёт.
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "InstallNeedsSpace",
+              jobId: "j1",
+              sizeBytes: versionBytes + protonBytes + sniperBytes,
+            },
+          ]);
+          yield* h.installer.publish("j1");
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([
+            {
+              _tag: "InstallFinished",
+              jobId: "j1",
+              sizeBytes: versionBytes,
+              buildId: "12345",
+              shared: {
+                path: "games/736260/12345",
+                prefix: {
+                  path: "games/736260/12345/prefix",
+                  protonBuild: PROTON_BUILD,
+                },
+                runtimes: [
+                  {
+                    appId: 1493710,
+                    buildId: "900",
+                    path: "runtimes/1493710/900",
+                    sizeBytes: protonBytes,
+                  },
+                  {
+                    appId: 1628350,
+                    buildId: "1",
+                    path: "runtimes/1628350/1",
+                    sizeBytes: sniperBytes,
+                  },
+                ],
+              },
+            },
+          ]);
+          // Рантаймы хранилища — нижние слои установки (папка `steamapps`).
+          expect(
+            h.fake.state.volumes.find((v) => v.name === "cg-i-j1-apps")?.overlay
+              .lower,
+          ).toEqual([
+            h.fake.state.lower,
+            join(h.fake.state.shared, SOLDIER, "steamapps"),
+          ]);
+          const shared = h.fake.state.shared;
+          expect(tree(join(shared, "games/736260/12345"))).toEqual([
+            "prefix/",
+            "prefix/compatdata/",
+            "prefix/compatdata/736260/",
+            `prefix/compatdata/736260/cg-template=${PROTON_BUILD}\n`,
+            "prefix/compatdata/736260/system.reg=reg",
+            "steamapps/",
+            `steamapps/appmanifest_736260.acf=${h.fake.state.manifest}`,
+            "steamapps/common/",
+            "steamapps/common/Baba Is You/",
+            "steamapps/common/Baba Is You/Chowdren=game",
+            "steamapps/common/Baba Is You/Data/",
+            "steamapps/common/Baba Is You/Data/levels.ld=levels",
+          ]);
+          expect(tree(join(shared, "runtimes/1628350/1"))).toEqual([
+            "steamapps/",
+            `steamapps/appmanifest_1628350.acf=${SNIPER_MANIFEST}`,
+            "steamapps/common/",
+            "steamapps/common/SteamLinuxRuntime_sniper/",
+            "steamapps/common/SteamLinuxRuntime_sniper/_v2-entry-point=entry",
+            "steamapps/common/SteamLinuxRuntime_sniper/run=runtime",
+          ]);
+          expect(
+            tree(join(shared, "runtimes/1493710/900/steamapps/common")),
+          ).toEqual([
+            "Proton - Experimental/",
+            `Proton - Experimental/proton=py`,
+            `Proton - Experimental/toolmanifest.vdf=${TOOL_MANIFEST}`,
+            `Proton - Experimental/version=${PROTON_BUILD}\n`,
+          ]);
+          // Скопированное вверх из рантайма хранилища не публикуется и не
+          // переносится в библиотеку: оно уходит вместе со scratch.
+          expect(readdirSync(join(shared, "runtimes/1391110"))).toEqual(["5"]);
+          expect(tree(join(shared, SOLDIER))).toEqual([
+            "steamapps/",
+            "steamapps/common/",
+            "steamapps/common/SteamLinuxRuntime_soldier/",
+            "steamapps/common/SteamLinuxRuntime_soldier/run=soldier",
+          ]);
+          expect(appsIn(h.fake.state.lower)).toEqual([]);
+          const staging = join(shared, "staging");
+          expect(existsSync(staging) ? readdirSync(staging) : []).toEqual([]);
+          expect(layerDirsExist(h.fake)).toEqual([false, false]);
+        }),
+      {
+        shared: true,
+        setup: (fake) =>
+          write(join(fake.state.shared, SOLDIER), {
+            "steamapps/common/SteamLinuxRuntime_soldier/run": "soldier",
+          }),
+        templates: (appId, fake) =>
+          Effect.sync(() => {
+            write(join(fake.state.lower, "compatdata", String(appId)), {
+              "cg-template": `${PROTON_BUILD}\n`,
+              "system.reg": "reg",
+            });
+            return "built" as const;
+          }),
+      },
+    ));
+
+  it("waiting for space does not trip the stall watchdog", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(sharedInstall());
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          yield* h.tick("2 seconds");
+          expect((yield* h.drain).map((report) => report._tag)).toEqual([
+            "InstallNeedsSpace",
+          ]);
+          yield* h.tick(Duration.sum(STALL_TIMEOUT, Duration.minutes(20)));
+          expect(yield* h.drain).toEqual([]);
+          expect(h.installer.running()).toEqual(["j1"]);
+          yield* h.installer.publish("j1");
+          yield* h.tick("0 seconds");
+          expect((yield* h.drain).map((report) => report._tag)).toEqual([
+            "InstallFinished",
+          ]);
+        }),
+      { shared: true },
+    ));
+
+  it("cancel while waiting for space fails the job and clears local copies", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(sharedInstall());
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          yield* h.tick("2 seconds");
+          expect((yield* h.drain).map((report) => report._tag)).toEqual([
+            "InstallNeedsSpace",
+          ]);
+          yield* h.installer.cancel("j1");
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([failed(installReasons.cancelled)]);
+          expect(h.installer.running()).toEqual([]);
+          expect(appsIn(h.fake.state.lower)).toEqual([]);
+          expect(tree(h.fake.state.shared)).toEqual([".cg-library="]);
+          expect(layerDirsExist(h.fake)).toEqual([false, false]);
+        }),
+      { shared: true },
+    ));
+
+  it("storage lost before copying fails with publish and clears local copies", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(sharedInstall());
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          yield* h.tick("2 seconds");
+          yield* h.drain;
+          rmSync(join(h.fake.state.shared, ".cg-library"));
+          yield* h.installer.publish("j1");
+          yield* h.tick("0 seconds");
+          expect(yield* h.drain).toEqual([failed(installReasons.publish)]);
+          expect(appsIn(h.fake.state.lower)).toEqual([]);
+          expect(tree(h.fake.state.shared)).toEqual([]);
+          expect(layerDirsExist(h.fake)).toEqual([false, false]);
+        }),
+      { shared: true },
+    ));
+
+  it("shared install without a ready storage fails before touching Docker", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          rmSync(join(h.fake.state.shared, ".cg-library"));
+          yield* h.installer.install(sharedInstall());
+          yield* h.tick("0 seconds");
+          expect(yield* h.drainAll).toEqual([failed(installReasons.publish)]);
+          expect(h.fake.state.calls).not.toContain("create cg-install-j1");
+          expect(h.installer.running()).toEqual([]);
+        }),
+      { shared: true },
+    ));
+
+  it("shared install on an agent without SHARED_LIBRARY_DIR fails", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(sharedInstall());
+        yield* h.tick("0 seconds");
+        expect(yield* h.drainAll).toEqual([failed(installReasons.publish)]);
+        expect(h.fake.state.calls).not.toContain("create cg-install-j1");
+      }),
+    ));
+
+  it("local mode install unchanged", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          yield* h.tick("2 seconds");
+          const reports = yield* h.drainAll;
+          expect(sharedStages(reports)).not.toContain("space");
+          expect(sharedStages(reports)).not.toContain("publishing");
+          expect(reports.filter((r) => r._tag !== "InstallStage")).toEqual([
+            {
+              _tag: "InstallFinished",
+              jobId: "j1",
+              sizeBytes: 88382496,
+              buildId: "12345",
+            },
+          ]);
+          expect(tree(h.fake.state.shared)).toEqual([".cg-library="]);
+          expect(tree(h.fake.state.lower)).toContain(
+            "common/Baba Is You/Chowdren=game",
+          );
+        }),
+      { shared: true },
     ));
 });
