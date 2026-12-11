@@ -1580,7 +1580,7 @@ describe("Installer shared library", () => {
           yield* h.tick("0 seconds");
           steamInstalls(h.fake);
           yield* h.tick("2 seconds");
-          // Template is blocked; moving was emitted, awaitSpace not reached.
+          // `templates` заблокированы: `moving` уже был, до ожидания места не дошли.
           const beforeCancelReports = yield* h.drainAll;
           const beforeCancel = beforeCancelReports.flatMap((r) =>
             r._tag === "InstallStage" ? [r.stage] : [],
@@ -1588,10 +1588,10 @@ describe("Installer shared library", () => {
           expect(beforeCancel).toContain("moving");
           expect(beforeCancel).not.toContain("space");
           yield* h.installer.cancel("j1");
-          // Release block so awaitSpace's check can run.
+          // Снимаем блокировку, чтобы дойти до проверки отмены в ожидании места.
           yield* Deferred.succeed(templateBlock.deferred, undefined);
           yield* h.tick("0 seconds");
-          // awaitSpace's early cancel check prevents emitting space stages, then fails.
+          // Проверка отмены в начале ожидания места: этапа `space` нет, задача сразу проваливается.
           const afterCancel = (yield* h.drainAll).map((r) => r._tag);
           expect(afterCancel).not.toContain("space");
           expect(afterCancel).toEqual(["InstallFailed"]);
