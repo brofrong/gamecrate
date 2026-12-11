@@ -10,6 +10,7 @@ import {
   installJobs,
   saveEgsSettings,
   sessions,
+  sharedRuntimes,
   workers,
 } from "@cg/db";
 import { DbTest } from "@cg/db/test";
@@ -27,6 +28,7 @@ import { AgentHub, type AgentHubEvent } from "../../src/agents/AgentHub";
 import { Selectel } from "../../src/cloud/Selectel";
 import { EpicTokenError, EpicTokens } from "../../src/epic/EpicTokens";
 import { InstallDispatcher } from "../../src/installs/InstallDispatcher";
+import * as InstallRepo from "../../src/installs/InstallRepo";
 import * as Scheduler from "../../src/scheduler/Scheduler";
 import { SessionRunner } from "../../src/sessions/SessionRunner";
 import { SteamLoginSeeds } from "../../src/steamLogin/SteamLoginSeeds";
@@ -574,6 +576,71 @@ describe("egs scheduler: размещение, установка и запус�
                   exchangeCode: Redacted.make("code-u1"),
                   update: true,
                 },
+              },
+            },
+          ]);
+        }),
+      { u1: "code-u1" },
+    ));
+
+  it("shared install of an egs game is a full install, never an update", () =>
+    run(
+      (fake) =>
+        Effect.gen(function* () {
+          const t0 = new Date();
+          const db = yield* Db;
+          const dispatcher = yield* InstallDispatcher;
+          yield* saveEgsSettings({ enabled: true });
+          yield* seedUsers("u1");
+          yield* seedEgsGame(EGS_APP, { appName: "mytown", buildVersion: "2" });
+          yield* linkEpicAccount("u1", { accountId: "acc-1" });
+          yield* connectWorker(fake, "gs", 0, {
+            roles: GAME_SERVER,
+            library: [],
+          });
+          // Копия на диске сервера не в счёт: версия в хранилище ставится целиком.
+          yield* installOn("gs", EGS_APP, { buildId: "1" });
+          yield* db.insert(sharedRuntimes).values({
+            appId: 1628350,
+            buildId: "20",
+            path: "runtimes/1628350/20",
+            sizeBytes: 10,
+            publishedAt: t0,
+          });
+          const jobId = yield* InstallRepo.createJob(
+            "gs",
+            EGS_APP,
+            "u1",
+            "2",
+            "shared",
+          );
+          // Брошенную задачу диспетчер отменил бы: её ждёт сессия.
+          yield* db.insert(sessions).values({
+            id: "s1",
+            userId: "u1",
+            appId: EGS_APP,
+            state: "installing",
+            installJobId: jobId,
+          });
+
+          yield* dispatcher.tick(t0);
+          expect(installCommands(fake)).toEqual([
+            {
+              workerId: "gs",
+              command: {
+                _tag: "InstallGame",
+                jobId,
+                appId: EGS_APP,
+                userId: "u1",
+                profile: null,
+                steamLogin: null,
+                steamLoginTimeoutSeconds: 0,
+                egs: {
+                  appName: "mytown",
+                  exchangeCode: Redacted.make("code-u1"),
+                  update: false,
+                },
+                shared: { runtimes: ["runtimes/1628350/20"] },
               },
             },
           ]);
