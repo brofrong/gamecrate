@@ -135,11 +135,14 @@ export const libraryWorkersOf = (appId: number) =>
  * увидеть задачу как не отменяемую чуть раньше (отдельным запросом, до
  * коммита отмены) — на блокировке он уже видит отмену и не присоединяет
  * сессию к задаче, которую немедленно провалит админ. Пустой `workerIds` —
- * `undefined` без запроса.
+ * `undefined` без запроса. По умолчанию только локальные задачи: задача хранилища на том же
+ * сервере не ставит игру в его библиотеку, ждущая её локальная сессия пошла бы на второй круг
+ * установки. `"any"` — любая задача сервера (её держит индекс `(worker_id, app_id)`).
  */
 export const lockActiveJob = (
   appId: number,
   workerIds: ReadonlyArray<string>,
+  library: "local" | "any" = "local",
 ) =>
   Effect.gen(function* () {
     if (workerIds.length === 0) return undefined;
@@ -156,12 +159,36 @@ export const lockActiveJob = (
           eq(installJobs.appId, appId),
           inArray(installJobs.workerId, [...workerIds]),
           isActiveInstallJob,
+          library === "local" ? isNull(installJobs.library) : undefined,
         ),
       )
       .orderBy(asc(installJobs.createdAt))
       .limit(1)
       .for("update");
     return job;
+  });
+
+/**
+ * Серверы из `workerIds` с активной задачей игры `appId` любой библиотеки: новая задача туда
+ * упёрлась бы в индекс `(worker_id, app_id)`.
+ */
+export const installingOn = (appId: number, workerIds: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    if (workerIds.length === 0) return new Set<string>();
+    const db = yield* Db;
+    const rows = yield* db
+      .select({ workerId: installJobs.workerId })
+      .from(installJobs)
+      .where(
+        and(
+          eq(installJobs.appId, appId),
+          inArray(installJobs.workerId, [...workerIds]),
+          isActiveInstallJob,
+        ),
+      );
+    return new Set(
+      rows.flatMap((r) => (r.workerId === null ? [] : [r.workerId])),
+    );
   });
 
 /**
@@ -200,7 +227,7 @@ export const createJob = (
     const existing =
       (library === "shared"
         ? yield* SharedLibraryRepo.lockActiveSharedJob(appId)
-        : undefined) ?? (yield* lockActiveJob(appId, [workerId]));
+        : undefined) ?? (yield* lockActiveJob(appId, [workerId], "any"));
     if (existing === undefined)
       return yield* Effect.die(
         `install job for app ${appId} on ${workerId} vanished`,
