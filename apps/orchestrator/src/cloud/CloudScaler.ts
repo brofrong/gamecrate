@@ -229,7 +229,8 @@ const advance = (ctx: TickContext, row: CloudRow) =>
     const selectel = yield* Selectel;
     const { now, settings } = ctx;
     // Серверу общего режима без смонтированного хранилища игры брать неоткуда: ставить их себе он
-    // не должен, а нет поля — агент общую библиотеку не поднимал. Удаляется, как не поднявшийся.
+    // не должен, а нет поля — агент общую библиотеку не поднимал. Удаляется, как не поднявшийся,
+    // с паузой: при сбое хранилища иначе заказывали бы GPU-сервер за сервером.
     if (
       row.sharedLibrary &&
       (row.state === "booting" || row.state === "ready") &&
@@ -237,7 +238,7 @@ const advance = (ctx: TickContext, row: CloudRow) =>
       hub.connected().has(row.workerId) &&
       hub.info(row.workerId)?.sharedLibrary !== "ready"
     )
-      return yield* failRow(row, SHARED_LIBRARY_UNAVAILABLE);
+      return yield* failCreating(ctx, row, SHARED_LIBRARY_UNAVAILABLE, "api");
     switch (row.state) {
       case "creating": {
         // Нет id сервера — процесс упал между заказом и записью: строку

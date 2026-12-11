@@ -565,6 +565,12 @@ describe("CloudScaler.tick", () => {
         expect(failed.state).toBe("failed");
         expect(failed.error).toBe("Общая библиотека недоступна");
         expect((yield* workerRow(created.workerId!)).draining).toBe(true);
+        // Как не поднявшийся сервер: пауза перед следующим заказом и причина в статусе.
+        const status = yield* loadCloudStatus;
+        expect(status.createFailures).toBe(1);
+        expect(status.pausedUntil).toBe(at(T0, 20 + 30).toISOString());
+        expect(status.error).toBe("Общая библиотека недоступна");
+        expect(status.errorKind).toBe("api");
 
         yield* CloudScaler.tick(at(T0, 30), T0);
         expect((yield* onlyRow()).state).toBe("deleted");
