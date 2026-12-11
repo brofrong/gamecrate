@@ -121,7 +121,15 @@ export function CloudServersList({
         <tbody>
           {servers.map((server) => (
             <tr key={server.id} className="border-t">
-              <td className={td}>{server.name}</td>
+              <td className={td}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>{server.name}</span>
+                  {/* Режим запомнен у сервера при создании, галочка в настройках его не меняет. */}
+                  {server.sharedLibrary && (
+                    <Badge variant="secondary">общая библиотека</Badge>
+                  )}
+                </div>
+              </td>
               <td className={td}>
                 <Badge
                   variant={

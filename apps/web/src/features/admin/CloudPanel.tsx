@@ -3,7 +3,7 @@ import type {
   AdminWorkerClass,
   CloudProviderStatus,
 } from "@cg/rpc";
-import { CloudSettings } from "@cg/rpc";
+import { CloudSettings, NFS_EXPORT_RE, SharedLibrarySettings } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Exit, Schema } from "effect";
 import { LoaderCircle } from "lucide-react";
@@ -73,13 +73,26 @@ const rangeMessage = (key: NumberKey) => {
 const isValidNumber = (key: NumberKey, value: number) =>
   Schema.is(CloudSettings.fields[key])(value);
 
+const sharedSizeMessage = (() => {
+  const doc = Schema.toJsonSchemaDocument(SharedLibrarySettings);
+  const { minimum, maximum } =
+    (doc.schema as { properties?: Record<string, Bounds> }).properties
+      ?.sizeGb ?? {};
+  return minimum !== undefined && maximum !== undefined
+    ? `Целое число от ${minimum} до ${maximum}`
+    : "Недопустимое значение";
+})();
+
 type Values = {
   enabled: boolean;
   imageId: string;
   classId: string | null;
   regionId: string | null;
+  sharedEnabled: boolean;
+  nfsExport: string;
+  sharedSizeGb: string;
 } & Record<NumberKey, string>;
-type Errors = Partial<Record<NumberKey, string>>;
+type Errors = Partial<Record<NumberKey | "nfsExport" | "sharedSizeGb", string>>;
 
 const toValues = (settings: CloudSettings): Values => ({
   enabled: settings.enabled,
@@ -95,11 +108,15 @@ const toValues = (settings: CloudSettings): Values => ({
   pricePerHourRub: String(settings.pricePerHourRub),
   classId: settings.classId,
   regionId: settings.regionId,
+  sharedEnabled: settings.sharedLibrary.enabled,
+  nfsExport: settings.sharedLibrary.nfsExport,
+  sharedSizeGb: String(settings.sharedLibrary.sizeGb),
 });
 
 /**
- * Перекрёстные условия схемы `CloudSettings` (`minServers <= maxServers`, окно удаления)
- * проверяются и здесь — с понятным текстом у того же поля, а не общей надписью над формой.
+ * Перекрёстные условия схемы `CloudSettings` (`minServers <= maxServers`, окно удаления,
+ * адрес общей библиотеки) проверяются и здесь — с понятным текстом у того же поля, а не
+ * общей надписью над формой.
  * `flavorId`/`volumeType` в форме не редактируются и уходят как были загружены.
  */
 const validate = (
@@ -124,6 +141,17 @@ const validate = (
     if (isValidNumber(key, value)) parsed[key] = value;
     else errors[key] = rangeMessage(key);
   }
+  const nfsExport = values.nfsExport.trim();
+  // Схема требует адрес только при включённой галочке; выключенная хранит любой.
+  if (values.sharedEnabled && !NFS_EXPORT_RE.test(nfsExport)) {
+    errors.nfsExport = "Адрес вида 10.77.0.5:/shares/share-…";
+  }
+  const sharedSizeRaw = values.sharedSizeGb.trim();
+  const sharedSizeGb =
+    sharedSizeRaw === "" ? Number.NaN : Number(sharedSizeRaw);
+  if (!Schema.is(SharedLibrarySettings.fields.sizeGb)(sharedSizeGb)) {
+    errors.sharedSizeGb = sharedSizeMessage;
+  }
   if (Object.keys(errors).length > 0) return { errors };
   if (parsed.minServers > parsed.maxServers) {
     return {
@@ -147,7 +175,11 @@ const validate = (
       volumeType: initial.volumeType,
       classId: values.classId,
       regionId: values.regionId,
-      sharedLibrary: initial.sharedLibrary,
+      sharedLibrary: {
+        enabled: values.sharedEnabled,
+        nfsExport,
+        sizeGb: sharedSizeGb,
+      },
     },
   };
 };
@@ -169,7 +201,7 @@ const saveErrorText = (
 const setStringField =
   (
     setValues: React.Dispatch<React.SetStateAction<Values>>,
-    key: NumberKey | "imageId",
+    key: NumberKey | "imageId" | "sharedSizeGb",
   ) =>
   (event: React.ChangeEvent<HTMLInputElement>) => {
     const value = event.currentTarget.value;
@@ -185,6 +217,101 @@ const setNullableField =
     const value = event.currentTarget.value;
     setValues((prev) => ({ ...prev, [key]: value === "" ? null : value }));
   };
+
+function FieldError({ id, error }: { id: string; error: string | undefined }) {
+  return error ? (
+    <p id={`${id}-error`} className="text-xs text-destructive">
+      {error}
+    </p>
+  ) : null;
+}
+
+function SharedLibraryFields({
+  values,
+  errors,
+  setValues,
+}: {
+  values: Values;
+  errors: Errors;
+  setValues: React.Dispatch<React.SetStateAction<Values>>;
+}) {
+  const noExport = values.nfsExport.trim() === "";
+  const onExportChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const value = event.currentTarget.value;
+    // Включённая галочка при пустом адресе не сохранится, а неактивную не снять.
+    setValues((prev) => ({
+      ...prev,
+      nfsExport: value,
+      sharedEnabled: value.trim() === "" ? false : prev.sharedEnabled,
+    }));
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <Switch
+            id="cloud-sharedLibrary"
+            checked={values.sharedEnabled}
+            disabled={noExport}
+            onCheckedChange={(checked) =>
+              setValues((prev) => ({ ...prev, sharedEnabled: checked }))
+            }
+          />
+          <label htmlFor="cloud-sharedLibrary" className="text-sm font-medium">
+            Общая библиотека игр
+          </label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Действует на новые серверы
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
+        <div className="col-span-2 flex flex-col gap-1.5">
+          <label htmlFor="cloud-nfsExport" className="text-sm font-medium">
+            Адрес хранилища (NFS)
+          </label>
+          <input
+            id="cloud-nfsExport"
+            value={values.nfsExport}
+            placeholder="10.77.0.5:/shares/share-…"
+            aria-invalid={errors.nfsExport !== undefined}
+            aria-describedby={
+              errors.nfsExport ? "cloud-nfsExport-error" : undefined
+            }
+            onChange={onExportChange}
+            className={cn(
+              inputClass,
+              errors.nfsExport && "border-destructive ring-destructive/20",
+            )}
+          />
+          <FieldError id="cloud-nfsExport" error={errors.nfsExport} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="cloud-sharedSizeGb" className="text-sm font-medium">
+            Объём, ГБ
+          </label>
+          <input
+            id="cloud-sharedSizeGb"
+            type="number"
+            inputMode="numeric"
+            step={1}
+            value={values.sharedSizeGb}
+            aria-invalid={errors.sharedSizeGb !== undefined}
+            aria-describedby={
+              errors.sharedSizeGb ? "cloud-sharedSizeGb-error" : undefined
+            }
+            onChange={setStringField(setValues, "sharedSizeGb")}
+            className={cn(
+              inputClass,
+              errors.sharedSizeGb && "border-destructive ring-destructive/20",
+            )}
+          />
+          <FieldError id="cloud-sharedSizeGb" error={errors.sharedSizeGb} />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function CloudSettingsForm({
   initial,
@@ -326,6 +453,11 @@ function CloudSettingsForm({
           </select>
         </div>
       </div>
+      <SharedLibraryFields
+        values={values}
+        errors={errors}
+        setValues={setValues}
+      />
       {serverError && (
         <p role="alert" className="text-sm text-destructive">
           {serverError}

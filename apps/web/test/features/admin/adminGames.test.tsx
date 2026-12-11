@@ -2,7 +2,7 @@
 // статически импортирует все вкладки, и при запуске файла одного неполная подмена
 // роняет загрузку `UsersTab`/`InstallsTab` с «export not found». `errorTag`/`resultErrorTag`
 // живут в `src/shared/rpc` и не подменяются — ветка `Unauthorized` → «landing» настоящая.
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import {
   egsNotRunnableReason,
   type AdminEgsGame,
@@ -10,6 +10,7 @@ import {
   type AdminGameRequirements,
   type AdminGames,
   type AdminOwnGame,
+  type AdminSharedVersion,
   type CurrentUserShape,
 } from "@cg/rpc";
 import {
@@ -27,6 +28,7 @@ import {
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider } from "@effect/atom-react";
+import { toast } from "sonner";
 import { mockRpc } from "../../moduleStubs";
 
 /** Элемент `initialValues` у `RegistryProvider` — без своего `any` в этом файле. */
@@ -54,6 +56,17 @@ const adminDeleteGameAtom = Atom.fn((arg: unknown) => {
 });
 const adminDeleteGameArgs = (workerId: string, appId: number) => ({
   payload: { workerId, appId },
+  reactivityKeys: ["admin"],
+});
+
+const deleteSharedCalls: unknown[] = [];
+let deleteSharedResult: "started" | "inUse" | "notFound" = "started";
+const adminDeleteSharedVersionAtom = Atom.fn((arg: unknown) => {
+  deleteSharedCalls.push(arg);
+  return Effect.succeed(deleteSharedResult);
+});
+const adminDeleteSharedVersionArgs = (versionId: string) => ({
+  payload: { versionId },
   reactivityKeys: ["admin"],
 });
 
@@ -126,6 +139,8 @@ mockRpc(() => ({
   adminGamesAtom,
   adminDeleteGameAtom,
   adminDeleteGameArgs,
+  adminDeleteSharedVersionAtom,
+  adminDeleteSharedVersionArgs,
   adminGameRequirementsAtom,
   adminSetGameRequirementsAtom,
   adminSetGameRequirementsArgs,
@@ -262,6 +277,26 @@ const egsGame = (
   appName: null,
   blockedReason: null,
   thirdParty: null,
+  ...patch,
+});
+
+/** Версия общей библиотеки. */
+const sharedVersion = (
+  patch: Partial<AdminSharedVersion> & {
+    id: string;
+    appId: number;
+    name: string;
+  },
+): AdminSharedVersion => ({
+  buildId: "100",
+  sizeBytes: 10 * 1024 ** 3,
+  publishedAt: new Date("2026-12-10T10:00:00Z").toISOString(),
+  lastLaunchAt: null,
+  launches: 0,
+  activeSessions: 0,
+  stale: false,
+  deleting: false,
+  deleteError: null,
   ...patch,
 });
 
@@ -739,6 +774,200 @@ describe("GamesTab EGS games section", () => {
         reactivityKeys: ["admin"],
       });
     });
+  });
+});
+
+describe("GamesTab shared library group", () => {
+  const valheimOld = sharedVersion({
+    id: "v-old",
+    appId: 892970,
+    name: "Valheim",
+    buildId: "15000001",
+    sizeBytes: 2 * 1024 ** 3,
+    lastLaunchAt: new Date("2026-12-09T10:00:00Z").toISOString(),
+    launches: 4,
+    stale: true,
+  });
+  const valheimNew = sharedVersion({
+    id: "v-new",
+    appId: 892970,
+    name: "Valheim",
+    buildId: "15000002",
+    sizeBytes: 3 * 1024 ** 3,
+    launches: 7,
+    activeSessions: 2,
+  });
+
+  it("hides the group when shared is null", async () => {
+    renderGames({ games: [], service: null, shared: null });
+
+    expect(await screen.findByText("Игр на хранилище нет")).toBeTruthy();
+    expect(screen.queryByText("Общая библиотека")).toBeNull();
+  });
+
+  it("shows shared library group with usage", async () => {
+    renderGames({
+      games: [],
+      service: null,
+      shared: {
+        usedBytes: 5 * 1024 ** 3,
+        totalBytes: 1000 * 1024 ** 3,
+        versions: [valheimOld, valheimNew],
+      },
+    });
+
+    expect(await screen.findByText("Общая библиотека")).toBeTruthy();
+    expect(screen.getByText("занято 5,0 из 1000 ГБ")).toBeTruthy();
+    for (const name of [
+      "Игра",
+      "Версия",
+      "Размер",
+      "Последний запуск",
+      "Запусков",
+      "В сессиях",
+      "Устарела",
+    ]) {
+      expect(
+        screen.getAllByRole("columnheader", { name }).length,
+      ).toBeGreaterThan(0);
+    }
+
+    const oldRow = screen.getByText("15000001").closest("tr");
+    if (oldRow === null) throw new Error("row not found");
+    expect(within(oldRow).getByText("Valheim")).toBeTruthy();
+    expect(within(oldRow).getByText("2,0 ГБ")).toBeTruthy();
+    expect(within(oldRow).getByText("4")).toBeTruthy();
+    expect(within(oldRow).getByText("устарела")).toBeTruthy();
+    expect(
+      (
+        within(oldRow).getByRole("button", {
+          name: "Удалить",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+
+    const newRow = screen.getByText("15000002").closest("tr");
+    if (newRow === null) throw new Error("row not found");
+    expect(within(newRow).getByText("3,0 ГБ")).toBeTruthy();
+    expect(within(newRow).getByText("7")).toBeTruthy();
+    expect(within(newRow).getByText("2")).toBeTruthy();
+    expect(within(newRow).getByText("—")).toBeTruthy();
+    expect(within(newRow).queryByText("устарела")).toBeNull();
+    // В сессии — удалить нельзя, как у игр на серверах.
+    expect(
+      (
+        within(newRow).getByRole("button", {
+          name: "Удалить",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("shows a deleting version without a button and the delete error under the name", async () => {
+    renderGames({
+      games: [],
+      service: null,
+      shared: {
+        usedBytes: 0,
+        totalBytes: 1000 * 1024 ** 3,
+        versions: [
+          sharedVersion({
+            id: "v-deleting",
+            appId: 1091500,
+            name: "Katana ZERO",
+            buildId: "201",
+            deleting: true,
+          }),
+          sharedVersion({
+            id: "v-failed",
+            appId: 2379780,
+            name: "Balatro",
+            buildId: "202",
+            deleteError: "нет доступа к хранилищу",
+          }),
+        ],
+      },
+    });
+
+    const deletingRow = (await screen.findByText("201")).closest("tr");
+    if (deletingRow === null) throw new Error("row not found");
+    expect(within(deletingRow).getByText("Удаляется…")).toBeTruthy();
+    expect(within(deletingRow).queryByRole("button")).toBeNull();
+
+    const failedRow = screen.getByText("202").closest("tr");
+    if (failedRow === null) throw new Error("row not found");
+    expect(
+      within(failedRow).getByText(
+        "Не удалось удалить: нет доступа к хранилищу",
+      ),
+    ).toBeTruthy();
+    // Повторить можно: кнопка на месте.
+    expect(
+      within(failedRow).getByRole("button", { name: "Удалить" }),
+    ).toBeTruthy();
+  });
+
+  it("delete shared version asks for confirmation and sends versionId", async () => {
+    deleteSharedResult = "started";
+    const toastSuccess = spyOn(toast, "success").mockImplementation(
+      () => "toast",
+    );
+    renderGames({
+      games: [],
+      service: null,
+      shared: {
+        usedBytes: 0,
+        totalBytes: 1000 * 1024 ** 3,
+        versions: [valheimOld],
+      },
+    });
+
+    const row = (await screen.findByText("15000001")).closest("tr");
+    if (row === null) throw new Error("row not found");
+    fireEvent.click(within(row).getByRole("button", { name: "Удалить" }));
+
+    expect(
+      await screen.findByText(
+        "Удалить Valheim (сборка 15000001) из общей библиотеки?",
+      ),
+    ).toBeTruthy();
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Удалить" }));
+
+    await waitFor(() => {
+      expect(deleteSharedCalls.at(-1)).toEqual({
+        payload: { versionId: "v-old" },
+        reactivityKeys: ["admin"],
+      });
+      expect(toastSuccess).toHaveBeenCalledWith("Версия удаляется");
+    });
+    toastSuccess.mockRestore();
+  });
+
+  it("delete shared version shows in-use message", async () => {
+    deleteSharedResult = "inUse";
+    const toastError = spyOn(toast, "error").mockImplementation(() => "toast");
+    renderGames({
+      games: [],
+      service: null,
+      shared: {
+        usedBytes: 0,
+        totalBytes: 1000 * 1024 ** 3,
+        versions: [valheimOld],
+      },
+    });
+
+    const row = (await screen.findByText("15000001")).closest("tr");
+    if (row === null) throw new Error("row not found");
+    fireEvent.click(within(row).getByRole("button", { name: "Удалить" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Удалить" }));
+
+    await waitFor(() => {
+      expect(toastError).toHaveBeenCalledWith("Нельзя удалить: игра в сессии");
+    });
+    toastError.mockRestore();
+    deleteSharedResult = "started";
   });
 });
 

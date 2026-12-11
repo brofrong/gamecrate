@@ -137,6 +137,13 @@ export const adminDeleteGameAtom = Api.mutation("admin.games.delete");
 export const adminDeleteGameArgs = (workerId: string, appId: number) =>
   ({ payload: { workerId, appId }, reactivityKeys: adminKeys }) as const;
 
+/** Пометить версию общей библиотеки к удалению («Удалить» в группе «Общая библиотека»). */
+export const adminDeleteSharedVersionAtom = Api.mutation(
+  "admin.games.deleteShared",
+);
+export const adminDeleteSharedVersionArgs = (versionId: string) =>
+  ({ payload: { versionId }, reactivityKeys: adminKeys }) as const;
+
 /** Требования и замеры по моделям GPU одной игры (панель на вкладке «Игры»). */
 export const adminGameRequirementsAtom = Atom.family((appId: number) =>
   Api.query(
