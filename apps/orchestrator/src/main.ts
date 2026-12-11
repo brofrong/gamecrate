@@ -15,6 +15,7 @@ import { EpicTokens } from "./epic/EpicTokens";
 import { GameDeleter } from "./installs/GameDeleter";
 import { HttpApp } from "./http";
 import { InstallDispatcher } from "./installs/InstallDispatcher";
+import { SharedLibrary } from "./installs/SharedLibrary";
 import * as DbLogger from "./logs/DbLogger";
 import * as LogPruner from "./logs/LogPruner";
 import {
@@ -88,6 +89,7 @@ const Sessions = Layer.mergeAll(
   QueueSnapshot,
   InstallDispatcher.layer,
   GameDeleter.layer,
+  SharedLibrary.layer,
   SteamLoginRunner.layer.pipe(Layer.provide(SteamQr.live)),
   EpicRunner.layer.pipe(
     Layer.provide(EpicTokensLayer),

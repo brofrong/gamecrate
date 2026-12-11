@@ -46,6 +46,8 @@ export interface WorkerInfo {
   readonly versions?: WorkerVersions | undefined;
   /** Что умеет агент сверх базового протокола (`LOGS_CAPABILITY` и т. п.); нет поля — старый агент. */
   readonly capabilities?: ReadonlyArray<string> | undefined;
+  /** Общая библиотека игр сервера (`AgentConnect.sharedLibrary`); нет поля — сервер без неё. */
+  readonly sharedLibrary?: "ready" | "unavailable" | undefined;
 }
 
 /**
