@@ -192,7 +192,7 @@ function groupPlans(
         stageNormMs(timing, stage.kind, stage.stage) ?? stageMs,
       );
       return isCurrentSharedStage
-        ? STAGE_CAP + (baseFraction - STAGE_CAP)
+        ? STAGE_CAP + baseFraction * (1 - STAGE_CAP)
         : baseFraction;
     };
   const queued = view.state === "queued";
@@ -231,30 +231,27 @@ function groupPlans(
     label: "Установка игры",
     status: installing ? "now" : view.hadInstall ? "done" : "next",
     rows: installSteps.map(([stage, label]) => {
-      // Этапы общей библиотеки (space, publishing) показываются как последний этап moving
-      const isStageLab =
-        installStage === "space" || installStage === "publishing";
       const isMoveRow = stage === "moving";
       const displayLabel =
-        isStageLab && isMoveRow
+        isSharedStage && isMoveRow
           ? installStage === "space"
             ? "Готовим место для игры"
             : "Сохраняем игру в библиотеку"
           : label;
+      const rowStage = isSharedStage && isMoveRow ? installStage : stage;
       return {
         label:
           installing &&
-          ((isStageLab && isMoveRow) || stage === installStage) &&
+          ((isSharedStage && isMoveRow) || stage === installStage) &&
           percentInstallStages.has(installStage)
             ? `${displayLabel} · ${percent} %`
             : displayLabel,
-        stage: { kind: "install", stage },
+        stage: { kind: "install", stage: rowStage },
       };
     }),
-    current:
-      installStage === "space" || installStage === "publishing"
-        ? installSteps.length - 1 // Последний этап (moving)
-        : installSteps.findIndex(([key]) => key === installStage),
+    current: isSharedStage
+      ? installSteps.length - 1
+      : installSteps.findIndex(([key]) => key === installStage),
     fraction: percentInstallStages.has(installStage)
       ? () => percent / 100
       : timed(
