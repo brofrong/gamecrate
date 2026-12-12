@@ -564,9 +564,10 @@ timeout 3600 bash /opt/cloud-gaming/build-steam-client.sh --env-file /opt/cloud-
 }
 echo "==> nfs-common для общей библиотеки (таймаут 20 мин)"
 # Образ без nfs-common роняет сборку: иначе каждый сервер общего режима ставит его при загрузке
-# через медленный apt.
-if ! DEBIAN_FRONTEND=noninteractive timeout 600 apt-get update -qq ||
-  ! DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -qq nfs-common; then
+# через медленный apt. Здесь stdin — сам этот скрипт (heredoc в `bash -s`): apt и скрипты пакетов
+# без </dev/null съедают его хвост, и bash падает на обрывке с кодом 2.
+if ! DEBIAN_FRONTEND=noninteractive timeout 600 apt-get update -qq </dev/null ||
+  ! DEBIAN_FRONTEND=noninteractive timeout 600 apt-get install -y -qq nfs-common </dev/null; then
   echo "ОШИБКА: nfs-common не встал (apt-get update/install упал или не успел за 10 мин)" >&2
   exit 1
 fi
@@ -579,9 +580,9 @@ runtimes_ok=1
 rm -rf "$stage" "$steamcmd_dir"
 mkdir -p "$stage" "$steamcmd_dir"
 export DEBIAN_FRONTEND=noninteractive
-if ! dpkg --add-architecture i386 ||
-  ! timeout 600 apt-get update -qq ||
-  ! timeout 600 apt-get install -y -qq lib32gcc-s1 >/dev/null; then
+if ! dpkg --add-architecture i386 </dev/null ||
+  ! timeout 600 apt-get update -qq </dev/null ||
+  ! timeout 600 apt-get install -y -qq lib32gcc-s1 </dev/null >/dev/null; then
   echo "ПРЕДУПРЕЖДЕНИЕ: lib32gcc-s1 не встал — образ без рантаймов Steam" >&2
   runtimes_ok=0
 elif ! curl -fsSL --max-time 300 https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz |
@@ -623,9 +624,9 @@ if [ "$runtimes_ok" = 1 ]; then
   chown -R 1000:1000 /srv/cloud-gaming/library
 fi
 rm -rf "$stage" "$steamcmd_dir"
-apt-get purge -y -qq lib32gcc-s1 >/dev/null 2>&1 || true
-apt-get autoremove -y -qq >/dev/null 2>&1 || true
-dpkg --remove-architecture i386 2>/dev/null || true
+apt-get purge -y -qq lib32gcc-s1 </dev/null >/dev/null 2>&1 || true
+apt-get autoremove -y -qq </dev/null >/dev/null 2>&1 || true
+dpkg --remove-architecture i386 </dev/null 2>/dev/null || true
 echo "==> зачистка следов"
 docker network rm cg-sessions >/dev/null 2>&1 || true
 if docker network inspect cg-sessions >/dev/null 2>&1; then
