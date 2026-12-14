@@ -1339,6 +1339,48 @@ describe("wait summary", () => {
     ).toBe("До игры ≈ 2 мин");
   });
 
+  it("between percent changes the download estimate only counts down", () => {
+    // 1 % пришёл на 18-й секунде, сейчас 36-я: оценка от момента смены (18 × 99 − 18 с),
+    // а не растёт каждую секунду, пока процент стоит.
+    const v = view("installing", {
+      installStage: "downloading",
+      installPercent: 1,
+      timing: timing({ install: [mark("downloading", -36_000, null)] }),
+    });
+    expect(
+      waitSummary(v, T, { percent: 1, atServerMs: T - 18_000 })?.left,
+    ).toBe("До игры ≈ 32 мин");
+    // Снимок другого процента не годится — оценка по средней скорости.
+    expect(
+      waitSummary(v, T, { percent: 0, atServerMs: T - 30_000 })?.left,
+    ).toBe("До игры ≈ 42 мин");
+  });
+
+  it("the loading screen keeps the download estimate steady while the percent stands", () =>
+    withClock(0, () => {
+      const v = view("installing", {
+        installStage: "downloading",
+        installPercent: 1,
+        timing: timing({ install: [mark("downloading", -18_000, null)] }),
+      });
+      renderPlayer(v);
+      expect(screen.getByText("До игры ≈ 32 мин")).toBeTruthy();
+      act(() => jest.advanceTimersByTime(18_000));
+      expect(screen.getByText("До игры ≈ 32 мин")).toBeTruthy();
+    }));
+
+  it("space also counts the publishing that always follows it", () => {
+    // 15 с места + 120 с копии + 100 с запуска.
+    expect(
+      left(
+        view("installing", {
+          installStage: "space",
+          timing: timing({ install: [mark("space", 0, null)] }),
+        }),
+      ),
+    ).toBe("До игры ≈ 4 мин");
+  });
+
   it("launch past its norm is «почти готово», without timing there is nothing", () => {
     expect(left(atSteam(110_000))).toBe("До игры: почти готово");
     expect(waitSummary(view("starting", { stage: "steam" }), T)).toBeNull();

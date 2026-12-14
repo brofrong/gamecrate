@@ -2,7 +2,7 @@
 import { isEgsAppId, isOwnAppId, type SessionView } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Bell, Check, ChevronRight, Monitor } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,6 +17,7 @@ import {
 import { Button } from "@/shared/ui/button";
 import { coverUrl, heroUrl } from "@/shared/lib/gameHero";
 import {
+  type DownloadSample,
   type LoadingGroup,
   type LoadingStep,
   loadingGroups,
@@ -26,6 +27,22 @@ import {
 } from "@/features/session/loadingSteps";
 import { steamDialogHint } from "@/features/session/steamDialog";
 import { cn } from "@/shared/lib/utils";
+
+/**
+ * Когда пришёл текущий процент скачивания: по этому моменту `waitSummary` держит оценку
+ * между сменами процента. Ref, а не state: снимок нужен в том же рендере, где сменился процент.
+ */
+function useDownloadSample(
+  percent: number | null,
+  nowServerMs: number,
+): DownloadSample | undefined {
+  const sample = useRef<DownloadSample | undefined>(undefined);
+  if (percent === null) sample.current = undefined;
+  else if (sample.current?.percent !== percent) {
+    sample.current = { percent, atServerMs: nowServerMs };
+  }
+  return sample.current;
+}
 
 /** «Отменить» с подтверждением: случайный клик не должен обрывать долгую установку. */
 function CancelButton({
@@ -196,7 +213,13 @@ export function LoadingScreen({
   const backdrop = heroUrl(view.appId);
   const cover = coverUrl(view.appId);
   const groups = loadingGroups(view, nowServerMs, { waitingPrevious });
-  const wait = waitSummary(view, nowServerMs);
+  const downloadSample = useDownloadSample(
+    view.state === "installing" && view.installStage === "downloading"
+      ? view.installPercent
+      : null,
+    nowServerMs,
+  );
+  const wait = waitSummary(view, nowServerMs, downloadSample);
   const progress = loadingProgress(view, msInStage, nowServerMs, {
     waitingPrevious,
   });

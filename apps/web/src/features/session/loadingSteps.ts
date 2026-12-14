@@ -381,6 +381,12 @@ export type WaitSummary = { readonly left: string; readonly waited: string };
 /** Остаток части пути, мс; иначе — не знаем или оркестратор оценил очередь больше часа. */
 type Part = number | "unknown" | "overHour";
 
+/** Когда экран увидел текущий процент скачивания (часы сервера). */
+export type DownloadSample = {
+  readonly percent: number;
+  readonly atServerMs: number;
+};
+
 /** Скачивание моложе этого или ниже 1 % — скорость ещё случайна. */
 const MIN_DOWNLOAD_SAMPLE_MS = 10_000;
 
@@ -401,11 +407,15 @@ function queuePart(view: SessionView, nowServerMs: number): Part {
 /**
  * Пока скачивание не началось, его длительность не угадать — вся установка неизвестна.
  * Начало `downloading` считаем нулём процента: докачку после обрыва оценка видит быстрее.
+ * api округляет процент вниз: считать скорость на каждом тике — оценка растёт, пока процент
+ * стоит, и прыгает на смене. Поэтому скорость — на момент смены (`sample`), дальше только
+ * отсчёт; без снимка — середина целого процента.
  */
 function installPart(
   view: SessionView,
   timing: SessionTiming,
   nowServerMs: number,
+  sample: DownloadSample | undefined,
 ): Part {
   if (view.state === "queued") {
     return view.installExpected && !view.hadInstall ? "unknown" : 0;
@@ -425,10 +435,21 @@ function installPart(
       if (!mark || percent < 1) return "unknown";
       const elapsed = msIn(mark, nowServerMs);
       if (elapsed < MIN_DOWNLOAD_SAMPLE_MS) return "unknown";
-      return (elapsed * (100 - percent)) / percent + moving;
+      const startMs = Date.parse(mark.startedAt);
+      const download =
+        sample?.percent === percent && sample.atServerMs > startMs
+          ? Math.max(
+              0,
+              ((sample.atServerMs - startMs) * (100 - percent)) / percent -
+                (nowServerMs - sample.atServerMs),
+            )
+          : (elapsed * (100 - percent)) / (percent + 0.5);
+      return download + moving;
     }
-    case "moving":
+    // Агент всегда шлёт `space`, затем `publishing`.
     case "space":
+      return rest(stage) + (stageNormMs(timing, "install", "publishing") ?? 0);
+    case "moving":
     case "publishing":
       return rest(stage);
     default:
@@ -456,19 +477,20 @@ function launchPart(
 }
 
 /**
- * Без `timing` — null: синтетический вид `/launch` без `createdAt` и старый агент без этапов.
+ * Без `timing` только синтетический вид `/launch`, у него нет `createdAt` — блока нет.
  * «Больше часа» важнее «считаем…»: это уже нижняя граница.
  */
 export function waitSummary(
   view: SessionView,
   nowServerMs: number,
+  downloadSample?: DownloadSample,
 ): WaitSummary | null {
   const timing = view.timing;
   if (timing === null) return null;
   const waited = `вы ждёте ${formatElapsed(nowServerMs - Date.parse(view.createdAt))}`;
   const parts = [
     queuePart(view, nowServerMs),
-    installPart(view, timing, nowServerMs),
+    installPart(view, timing, nowServerMs, downloadSample),
     launchPart(view, timing, nowServerMs),
   ];
   if (parts.includes("overHour")) {
