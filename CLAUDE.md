@@ -50,7 +50,7 @@ drizzle-kit грузит их без резолва TS-пакетов монор
 
 ## Стиль Effect
 
-- Effect 4 (`effect@4.0.5`). Сервис — `class X extends Context.Service<X, Shape>()("@cg/<пакет>/X")`
+- Effect 4 (`effect@4.2.1`). Сервис — `class X extends Context.Service<X, Shape>()("@cg/<пакет>/X")`
   со `static readonly layer = Layer.effect(X, …)`; `Context.Tag` и `Effect.Service` не используем.
   Значение, которое подменяют только тесты, — `Context.Reference` с `defaultValue`
   (`StreamUpstream` в `apps/api/src/session/streamProxy.ts`).
@@ -90,8 +90,9 @@ drizzle-kit грузит их без резолва TS-пакетов монор
 
 ## Зависимости и база
 
-- Версии зависимостей точные, без `^` и `~` (`exact = true` в `bunfig.toml`). Патчи пакетов —
-  `patches/` и `patchedDependencies` в корневом `package.json`.
+- Версии зависимостей точные, без `^` и `~` (`exact = true` в `bunfig.toml`). Патчи пакетов, если
+  нужны, — `patches/` и `patchedDependencies` в корневом `package.json` (и `COPY patches/` в
+  `deploy/Dockerfile` до `bun install`).
 - Схема — `packages/db/src/schema/`. Миграции только генерирует drizzle-kit:
   `cd packages/db && bunx drizzle-kit generate`. Готовые файлы в `packages/db/migrations/` руками
   не правим и не удаляем; линт и формат их пропускают. Применяет миграции `runMigrations`

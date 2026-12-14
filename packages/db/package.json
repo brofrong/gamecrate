@@ -16,13 +16,13 @@
   },
   "dependencies": {
     "@cg/rpc": "workspace:*",
-    "@effect/sql-pg": "4.0.5",
-    "drizzle-orm": "1.0.0-rc.4",
-    "effect": "4.0.5"
+    "@effect/sql-pg": "4.2.1",
+    "drizzle-orm": "1.0.0-rc.6",
+    "effect": "4.2.1"
   },
   "devDependencies": {
-    "better-auth": "1.7.10",
-    "better-auth-steam": "0.2.3",
-    "drizzle-kit": "1.0.0-rc.4"
+    "better-auth": "1.7.30",
+    "better-auth-steam": "0.3.0",
+    "drizzle-kit": "1.0.0-rc.6"
   }
 }
