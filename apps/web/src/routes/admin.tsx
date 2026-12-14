@@ -12,6 +12,7 @@ import {
   EgsSettingsCard,
   GamesTab,
   InstallsTab,
+  LaunchesTab,
   LogsTab,
   parseLogsSearch,
   type LogsSearch,
@@ -86,6 +87,7 @@ function NoAccess() {
 const ADMIN_TABS = [
   ["workers", "Серверы"],
   ["sessions", "Сессии"],
+  ["launches", "Запуски"],
   ["games", "Игры"],
   ["installs", "Установки"],
   ["logs", "Логи"],
@@ -137,6 +139,7 @@ function AdminHome() {
         <Tabs tab={tab} />
         {tab === "workers" && <WorkersTab onStop={setStopId} />}
         {tab === "sessions" && <SessionsTab onStop={setStopId} />}
+        {tab === "launches" && <LaunchesTab />}
         {tab === "games" && <GamesTab />}
         {tab === "installs" && <InstallsTab />}
         {tab === "logs" && <LogsTab />}

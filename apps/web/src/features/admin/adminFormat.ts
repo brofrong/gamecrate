@@ -1,5 +1,7 @@
 import type {
   AdminInstall,
+  AdminLaunchPhase,
+  AdminLaunchStage,
   AgentRoles,
   CloudServerState,
   InstallStage,
@@ -72,6 +74,16 @@ export function formatDuration(ms: number): string {
   const days = Math.floor(hours / 24);
   const rest = hours % 24;
   return rest === 0 ? `${days} дн` : `${days} дн ${rest} ч`;
+}
+
+/** «3:40», «12:10», «1:02:05» — время запуска с точностью до секунды. */
+export function formatClock(ms: number): string {
+  const total = Math.floor(Math.max(0, ms) / 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const seconds = total % 60;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes}:${pad(seconds)}`;
+  return `${Math.floor(minutes / 60)}:${pad(minutes % 60)}:${pad(seconds)}`;
 }
 
 /** «28.10 04:41» — по местному времени (строки «Последних сбоев», дата шаблона Steam). */
@@ -221,4 +233,42 @@ export function installProgressLabel(
   }
   const percent = Math.round((bytesDownloaded / bytesTotal) * 100);
   return `${percent} % · ${formatUsage(bytesDownloaded, bytesTotal)}`;
+}
+
+const LAUNCH_PHASE_LABELS: Readonly<Record<AdminLaunchPhase, string>> = {
+  queue: "Очередь",
+  cloud: "Запуск сервера (облако)",
+  install: "Установка",
+  afterInstall: "После установки",
+  launch: "Запуск игры",
+};
+
+/** Фаза запуска по-русски (вкладка «Запуски»). */
+export function launchPhaseLabel(phase: AdminLaunchPhase): string {
+  return LAUNCH_PHASE_LABELS[phase];
+}
+
+/**
+ * Этап внутри фазы: у `login` разный смысл в установке и запуске, поэтому подпись ищем по фазе;
+ * этап без подписи — как прислал агент.
+ */
+export function launchStageLabel(
+  phase: AdminLaunchPhase,
+  stage: AdminLaunchStage,
+): string {
+  const label =
+    phase === "install"
+      ? (ADMIN_INSTALL_STAGES[stage as InstallStage] ??
+        installSteps.find(([key]) => key === stage)?.[1])
+      : launchSteps.find(([key]) => key === stage)?.[1];
+  return label ?? stage;
+}
+
+/** «Установка → Скачиваем игру», «Очередь» — где запуск оборвался или застрял чаще всего. */
+export function launchStepLabel(
+  phase: AdminLaunchPhase,
+  stage: AdminLaunchStage | null,
+): string {
+  const base = launchPhaseLabel(phase);
+  return stage === null ? base : `${base} → ${launchStageLabel(phase, stage)}`;
 }
