@@ -16,42 +16,28 @@ const queue = (
 });
 
 describe("queueLine", () => {
-  it("renders position, total and the eta estimate", () => {
+  it("renders position and the eta estimate without the queue size", () => {
     expect(
       queueLine(queue({ position: 3, total: 7, etaMinutes: 10 }), NOW),
-    ).toBe("Вы 3-й в очереди · ждут 7 человек · ≈ 10 мин");
+    ).toBe("Вы 3-й в очереди · ≈ 10 мин");
   });
 
-  it("switches to «человека» for 2–4, except 12–14", () => {
+  it("first in line is «Вы следующий», with the people behind if any", () => {
     expect(
-      queueLine(queue({ position: 1, total: 2, etaMinutes: 5 }), NOW),
-    ).toBe("Вы 1-й в очереди · ждут 2 человека · ≈ 5 мин");
+      queueLine(queue({ position: 1, total: 1, etaMinutes: 5 }), NOW),
+    ).toBe("Вы следующий · ≈ 5 мин");
     expect(
-      queueLine(queue({ position: 1, total: 4, etaMinutes: 5 }), NOW),
-    ).toBe("Вы 1-й в очереди · ждут 4 человека · ≈ 5 мин");
-    // 22 — последняя цифра 2, но не 12–14 — «человека».
-    expect(
-      queueLine(queue({ position: 1, total: 22, etaMinutes: 5 }), NOW),
-    ).toBe("Вы 1-й в очереди · ждут 22 человека · ≈ 5 мин");
-    // 12 — исключение диапазона 12–14 — «человек», как и 11.
-    expect(
-      queueLine(queue({ position: 1, total: 12, etaMinutes: 5 }), NOW),
-    ).toBe("Вы 1-й в очереди · ждут 12 человек · ≈ 5 мин");
-    expect(
-      queueLine(queue({ position: 1, total: 11, etaMinutes: 5 }), NOW),
-    ).toBe("Вы 1-й в очереди · ждут 11 человек · ≈ 5 мин");
-    expect(
-      queueLine(queue({ position: 1, total: 5, etaMinutes: 5 }), NOW),
-    ).toBe("Вы 1-й в очереди · ждут 5 человек · ≈ 5 мин");
+      queueLine(queue({ position: 1, total: 3, etaMinutes: 5 }), NOW),
+    ).toBe("Вы следующий · ≈ 5 мин · за вами ещё 2");
   });
 
   it("eta null shows «оцениваем…», 61 shows «больше часа»", () => {
     expect(
       queueLine(queue({ position: 2, total: 3, etaMinutes: null }), NOW),
-    ).toBe("Вы 2-й в очереди · ждут 3 человека · оцениваем…");
+    ).toBe("Вы 2-й в очереди · оцениваем…");
     expect(
       queueLine(queue({ position: 2, total: 3, etaMinutes: 61 }), NOW),
-    ).toBe("Вы 2-й в очереди · ждут 3 человека · больше часа");
+    ).toBe("Вы 2-й в очереди · больше часа");
   });
 
   it("cloud starting 30 с назад → «≈ 2 мин»", () => {
@@ -110,7 +96,7 @@ describe("queueLine", () => {
     ).toBe("Запускаем для вас сервер · система загружается · почти готово");
   });
 
-  it("без облака — старая строка места в очереди", () => {
+  it("без облака — строка места в очереди", () => {
     expect(
       queueLine(
         queue({
@@ -121,6 +107,6 @@ describe("queueLine", () => {
         }),
         NOW,
       ),
-    ).toBe("Вы 1-й в очереди · ждут 1 человек · ≈ 5 мин");
+    ).toBe("Вы следующий · ≈ 5 мин");
   });
 });

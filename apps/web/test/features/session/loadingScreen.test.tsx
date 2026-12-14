@@ -533,7 +533,7 @@ describe("loading screen", () => {
       }),
     );
     expect(
-      screen.getByText("Вы 3-й в очереди · ждут 7 человек · ≈ 10 мин"),
+      screen.getByText("Вы 3-й в очереди · ≈ 10 мин"),
     ).toBeTruthy();
     expect(screen.queryByText("Ждём свободный сервер")).toBeNull();
   });
@@ -636,9 +636,7 @@ describe("loading screen: queue upsell", () => {
     );
 
     expect(
-      await screen.findByText(
-        "Вы 1-й в очереди · ждут 2 человека · оцениваем…",
-      ),
+      await screen.findByText("Вы следующий · оцениваем… · за вами ещё 1"),
     ).toBeTruthy();
     const link = screen.getByRole("link", {
       name: "В тарифе выше очередь короче",
