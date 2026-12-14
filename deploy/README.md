@@ -12,9 +12,9 @@
 
 ## Что здесь
 
-- `Dockerfile` — один образ приложения `cg-app:<тег>`: `bun install --frozen-lockfile` (с патчами
-  из `patches/`), `bun run build` (SPA в `apps/web/dist`), `CG_COMMIT`/`CG_VERSION` зашиты (CI
-  передаёт коммит и тег). По умолчанию запускает api; `cg-orchestrator` и `cg-agent` берут тот же
+- `Dockerfile` — один образ приложения `cg-app:<тег>`: `bun install --frozen-lockfile`,
+  `bun run build` (SPA в `apps/web/dist`), `CG_COMMIT`/`CG_VERSION` зашиты (CI передаёт коммит
+  и тег). По умолчанию запускает api; `cg-orchestrator` и `cg-agent` берут тот же
   образ со своим `command`. Всё запускается из исходников; копия репозитория в образе нужна и
   оркестратору — он отдаёт из неё файлы установки игрового сервера. Секретов в образе нет
   (`.dockerignore`).

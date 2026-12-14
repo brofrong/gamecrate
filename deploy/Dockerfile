@@ -7,7 +7,6 @@ WORKDIR /app
 
 # Манифесты отдельным слоем — кэш `bun install` не сбрасывается от правок исходников.
 COPY package.json bun.lock bunfig.toml ./
-COPY patches/ ./patches/
 COPY apps/agent/package.json apps/agent/package.json
 COPY apps/api/package.json apps/api/package.json
 COPY apps/orchestrator/package.json apps/orchestrator/package.json
@@ -16,7 +15,6 @@ COPY packages/brands/package.json packages/brands/package.json
 COPY packages/db/package.json packages/db/package.json
 COPY packages/rpc/package.json packages/rpc/package.json
 
-# patches/ нужны до install: patchedDependencies применяются при установке.
 RUN bun install --frozen-lockfile
 
 COPY . .
