@@ -1,5 +1,5 @@
 // Heartbeat `queueOnly` сервер учитывает только пока сессия `queued`. «Сервер готов»
-// (сигнал и уведомление при скрытой вкладке) — только на `queued → starting/playing/
+// (уведомление при скрытой вкладке) — только на `queued → starting/playing/
 // idle_warning`: `ended`/`failed` (таймаут очереди, отмена из другой вкладки) и
 // `installing` (вернётся в очередь после установки) — не готовность; ложное
 // уведомление на `queued → ended` уже случалось.
@@ -196,12 +196,14 @@ describe("QueueWatcher", () => {
     }
   });
 
-  it("notifies when the session leaves queued to starting while the tab is hidden", () => {
+  it("notifies without a sound when the session leaves queued to starting while the tab is hidden", () => {
     Object.defineProperty(document, "hidden", {
       value: true,
       configurable: true,
     });
     const { ctor: notifyCtor } = stubNotification();
+    // Звука нет — только уведомление.
+    const audio = stubAudioContext();
 
     const apiRef: { set?: (v: SessionView) => void } = {};
     render(
@@ -221,6 +223,7 @@ describe("QueueWatcher", () => {
     expect(notifyCtor).toHaveBeenCalledWith(
       "Сервер готов — возвращайтесь в игру",
     );
+    expect(audio.calls).toBe(0);
   });
 
   it("does not notify when the tab is visible, even leaving to a running state", () => {
@@ -250,13 +253,12 @@ describe("QueueWatcher", () => {
     expect(notifyCtor).not.toHaveBeenCalled();
   });
 
-  it("queued → ended while hidden: no notification and no chime (left the queue, not server ready)", () => {
+  it("queued → ended while hidden: no notification (left the queue, not server ready)", () => {
     Object.defineProperty(document, "hidden", {
       value: true,
       configurable: true,
     });
     const { ctor: notifyCtor } = stubNotification();
-    const audio = stubAudioContext();
 
     const apiRef: { set?: (v: SessionView) => void } = {};
     render(
@@ -276,16 +278,14 @@ describe("QueueWatcher", () => {
     );
 
     expect(notifyCtor).not.toHaveBeenCalled();
-    expect(audio.calls).toBe(0);
   });
 
-  it("queued → installing: no notification and no chime (returns to the queue afterwards)", () => {
+  it("queued → installing: no notification (returns to the queue afterwards)", () => {
     Object.defineProperty(document, "hidden", {
       value: true,
       configurable: true,
     });
     const { ctor: notifyCtor } = stubNotification();
-    const audio = stubAudioContext();
 
     const apiRef: { set?: (v: SessionView) => void } = {};
     render(
@@ -303,7 +303,6 @@ describe("QueueWatcher", () => {
     act(() => apiRef.set?.(view("installing")));
 
     expect(notifyCtor).not.toHaveBeenCalled();
-    expect(audio.calls).toBe(0);
   });
 
   it("stops heartbeating once the watched session turns terminal", () => {

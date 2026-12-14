@@ -2,15 +2,6 @@
 // поднимается облачный сервер (`queue.cloudStartingSince`), вместо места — своя строка.
 import type { CloudStage, SessionQueue } from "@cg/rpc";
 
-/** «12 человек», но «22 человека». */
-function waitingWord(total: number): string {
-  const mod10 = total % 10;
-  const mod100 = total % 100;
-  if (mod100 >= 11 && mod100 <= 14) return "человек";
-  if (mod10 >= 2 && mod10 <= 4) return "человека";
-  return "человек";
-}
-
 /** `null` — окно оценки не набрало данных; 61 оркестратор отдаёт в смысле «больше часа». */
 function etaPart(etaMinutes: number | null): string {
   if (etaMinutes === null) return "оцениваем…";
@@ -18,8 +9,8 @@ function etaPart(etaMinutes: number | null): string {
   return `≈ ${etaMinutes} мин`;
 }
 
-/** Обычное время поднятия облачного сервера. */
-const CLOUD_BOOT_MS = 120_000;
+/** Обычное время поднятия облачного сервера (его же берёт оценка «До игры»). */
+export const CLOUD_BOOT_MS = 120_000;
 
 /**
  * Решение владельца: игроку видно, на каком этапе сервер. `ordering` — Selectel выделяет
@@ -51,13 +42,20 @@ function cloudLine(since: Date, stage: CloudStage | null, now: Date): string {
 }
 
 /**
- * `position` считает самого игрока. `now` — «сейчас» экрана загрузки, общее с его таймерами
- * (`loadingSteps.ts`).
+ * `position` и `total` считают самого игрока. Первому — «Вы следующий», а не «1-й из 1»:
+ * игрок должен понять, что следующий сервер его. Размер очереди не пишем, только тех, кто
+ * за первым.
  */
 export function queueLine(queue: SessionQueue, now: Date): string {
   const { position, total, etaMinutes, cloudStartingSince, cloudStage } = queue;
   if (cloudStartingSince !== null) {
     return cloudLine(new Date(cloudStartingSince), cloudStage, now);
   }
-  return `Вы ${position}-й в очереди · ждут ${total} ${waitingWord(total)} · ${etaPart(etaMinutes)}`;
+  if (position > 1) {
+    return `Вы ${position}-й в очереди · ${etaPart(etaMinutes)}`;
+  }
+  const behind = total - position;
+  return behind > 0
+    ? `Вы следующий · ${etaPart(etaMinutes)} · за вами ещё ${behind}`
+    : `Вы следующий · ${etaPart(etaMinutes)}`;
 }

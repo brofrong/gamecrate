@@ -35,6 +35,7 @@ import {
   loadingProgress,
   revealDue,
   stageNormMs,
+  waitSummary,
 } from "../../../src/features/session/loadingSteps";
 import { testRouter } from "../../router";
 
@@ -532,9 +533,7 @@ describe("loading screen", () => {
         },
       }),
     );
-    expect(
-      screen.getByText("Вы 3-й в очереди · ждут 7 человек · ≈ 10 мин"),
-    ).toBeTruthy();
+    expect(screen.getByText("Вы 3-й в очереди · ≈ 10 мин")).toBeTruthy();
     expect(screen.queryByText("Ждём свободный сервер")).toBeNull();
   });
 
@@ -636,9 +635,7 @@ describe("loading screen: queue upsell", () => {
     );
 
     expect(
-      await screen.findByText(
-        "Вы 1-й в очереди · ждут 2 человека · оцениваем…",
-      ),
+      await screen.findByText("Вы следующий · оцениваем… · за вами ещё 1"),
     ).toBeTruthy();
     const link = screen.getByRole("link", {
       name: "В тарифе выше очередь короче",
@@ -885,10 +882,11 @@ describe("loading screen timers", () => {
     );
   });
 
-  it("header: launch total with its norm, install total without one", () =>
+  it("header: time to play and time waited", () =>
     withClock(0, () => {
       const launchView = view("starting", {
         stage: "login",
+        createdAt: at(-70_000),
         timing: timing({
           launch: [
             mark("computer", -65_000, -57_000),
@@ -897,9 +895,10 @@ describe("loading screen timers", () => {
           ],
         }),
       });
-      // Нормы всего запуска с сервера нет — сумма норм этапов (10+30+15+30+15 с).
+      // Нормы всего запуска с сервера нет — сумма норм этапов (10+30+15+30+15 с): осталось 35 с.
       const r = renderPlayer(launchView);
-      expect(screen.getByText("Запуск идёт 1:05 · обычно ~1:40")).toBeTruthy();
+      expect(screen.getByText("До игры ≈ 1 мин")).toBeTruthy();
+      expect(screen.getByText("вы ждёте 1:10")).toBeTruthy();
       expect(screen.getByText("Готовим компьютер · 0:08")).toBeTruthy();
       expect(screen.getByText("Запускаем Steam · 0:54")).toBeTruthy();
       expect(
@@ -916,7 +915,8 @@ describe("loading screen timers", () => {
           }),
         }),
       );
-      expect(screen.getByText("Запуск идёт 0:04 · обычно ~1:35")).toBeTruthy();
+      // 93 − 4 = 89 с.
+      expect(screen.getByText("До игры ≈ 2 мин")).toBeTruthy();
       withNorm.unmount();
 
       const installing = view("installing", {
@@ -933,7 +933,8 @@ describe("loading screen timers", () => {
         }),
       });
       renderPlayer(installing);
-      expect(screen.getByText("Установка идёт 2:10")).toBeTruthy();
+      // 42 % за 72 с: ещё ~99 с скачивания + перенос 15 с + запуск 100 с.
+      expect(screen.getByText("До игры ≈ 4 мин")).toBeTruthy();
       expect(screen.getByText("Скачиваем игру · 42 % · 1:12")).toBeTruthy();
       expect(screen.getByText("Готовим установщик · 0:10")).toBeTruthy();
       expect(screen.queryByText(/обычно/)).toBeNull();
@@ -1009,7 +1010,7 @@ describe("loading screen timers", () => {
       expect(
         screen.getByText("Запускаем Steam · обычно ~30 с · 0:12"),
       ).toBeTruthy();
-      expect(screen.getByText("Запуск идёт 0:20 · обычно ~1:40")).toBeTruthy();
+      expect(screen.getByText("До игры ≈ 2 мин")).toBeTruthy();
       // Часы браузера на 2 минуты впереди — но 2× по серверу не превышено.
       expect(reveal()).toBeNull();
       act(() => jest.advanceTimersByTime(2_000));
@@ -1022,7 +1023,7 @@ describe("loading screen timers", () => {
     withClock(0, () => {
       renderPlayer(view("starting", { stage: "steam", streamReady: true }));
       expect(screen.getByText("Запускаем Steam")).toBeTruthy();
-      expect(screen.queryByText(/Запуск идёт/)).toBeNull();
+      expect(screen.queryByText(/До игры/)).toBeNull();
       expect(screen.queryByText(/обычно/)).toBeNull();
       expect(reveal()).toBeTruthy();
     }));
@@ -1035,6 +1036,7 @@ describe("loading screen timers", () => {
         }),
       );
       expect(screen.getByText("Ждём свободный сервер")).toBeTruthy();
+      expect(screen.getByText("До игры: считаем…")).toBeTruthy();
       expect(screen.queryByText(/идёт/)).toBeNull();
       expect(screen.queryByText(/обычно/)).toBeNull();
     }));
@@ -1249,12 +1251,140 @@ describe("own game loading screen", () => {
           }),
         }),
       );
-      // 10 + 15 с, а не сумма всех этапов Steam-запуска.
-      expect(screen.getByText("Запуск идёт 0:12 · обычно ~25 с")).toBeTruthy();
+      // 10 + 15 с, а не сумма всех этапов Steam-запуска: осталось 13 с.
+      expect(screen.getByText("До игры ≈ 1 мин")).toBeTruthy();
       expect(
         screen.getByText("Запускаем игру · обычно ~15 с · 0:04"),
       ).toBeTruthy();
     }));
+});
+
+describe("wait summary", () => {
+  const queue = (patch: Partial<NonNullable<SessionView["queue"]>> = {}) => ({
+    position: 1,
+    total: 1,
+    etaMinutes: 5,
+    cloudStartingSince: null,
+    cloudStage: null,
+    ...patch,
+  });
+  const queued = (patch: Partial<SessionView> = {}) =>
+    view("queued", {
+      createdAt: at(-80_000),
+      timing: timing(),
+      queue: queue(),
+      ...patch,
+    });
+  const left = (v: SessionView) => waitSummary(v, T)?.left;
+
+  it("queue eta plus the launch norm, and the time waited", () => {
+    // 5 мин + 100 с.
+    expect(waitSummary(queued(), T)).toEqual({
+      left: "До игры ≈ 7 мин",
+      waited: "вы ждёте 1:20",
+    });
+    // После установки — снова очередь, установки в оценке уже нет.
+    expect(left(queued({ hadInstall: true, installExpected: true }))).toBe(
+      "До игры ≈ 7 мин",
+    );
+  });
+
+  it("cloud server boot counts down from 2 min and never goes negative", () => {
+    expect(
+      left(queued({ queue: queue({ cloudStartingSince: at(-30_000) }) })),
+    ).toBe("До игры ≈ 4 мин");
+    expect(
+      left(queued({ queue: queue({ cloudStartingSince: at(-180_000) }) })),
+    ).toBe("До игры ≈ 2 мин");
+  });
+
+  it("unknown queue or install is «считаем…», over an hour wins", () => {
+    expect(left(queued({ queue: null }))).toBe("До игры: считаем…");
+    expect(left(queued({ queue: queue({ etaMinutes: null }) }))).toBe(
+      "До игры: считаем…",
+    );
+    expect(left(queued({ installExpected: true }))).toBe("До игры: считаем…");
+    expect(
+      left(queued({ installExpected: true, queue: queue({ etaMinutes: 61 }) })),
+    ).toBe("До игры: больше часа");
+  });
+
+  it("download estimate comes from the percent speed once there is data", () => {
+    const downloading = (percent: number, sinceMs: number) =>
+      view("installing", {
+        installStage: "downloading",
+        installPercent: percent,
+        timing: timing({ install: [mark("downloading", -sinceMs, null)] }),
+      });
+    // 60 с скачивания + 15 с переноса + 100 с запуска.
+    expect(left(downloading(50, 60_000))).toBe("До игры ≈ 3 мин");
+    expect(left(downloading(40, 5_000))).toBe("До игры: считаем…");
+    expect(left(downloading(0, 30_000))).toBe("До игры: считаем…");
+    expect(
+      left(
+        view("installing", {
+          installStage: "library",
+          timing: timing({ install: [mark("library", -5_000, null)] }),
+        }),
+      ),
+    ).toBe("До игры: считаем…");
+    // Перенос: 10 с из нормы 15 с + 100 с запуска.
+    expect(
+      left(
+        view("installing", {
+          installStage: "moving",
+          timing: timing({ install: [mark("moving", -5_000, null)] }),
+        }),
+      ),
+    ).toBe("До игры ≈ 2 мин");
+  });
+
+  it("between percent changes the download estimate only counts down", () => {
+    // 1 % пришёл на 18-й секунде, сейчас 36-я: оценка от момента смены (18 × 99 − 18 с),
+    // а не растёт каждую секунду, пока процент стоит.
+    const v = view("installing", {
+      installStage: "downloading",
+      installPercent: 1,
+      timing: timing({ install: [mark("downloading", -36_000, null)] }),
+    });
+    expect(
+      waitSummary(v, T, { percent: 1, atServerMs: T - 18_000 })?.left,
+    ).toBe("До игры ≈ 32 мин");
+    // Снимок другого процента не годится — оценка по средней скорости.
+    expect(
+      waitSummary(v, T, { percent: 0, atServerMs: T - 30_000 })?.left,
+    ).toBe("До игры ≈ 42 мин");
+  });
+
+  it("the loading screen keeps the download estimate steady while the percent stands", () =>
+    withClock(0, () => {
+      const v = view("installing", {
+        installStage: "downloading",
+        installPercent: 1,
+        timing: timing({ install: [mark("downloading", -18_000, null)] }),
+      });
+      renderPlayer(v);
+      expect(screen.getByText("До игры ≈ 32 мин")).toBeTruthy();
+      act(() => jest.advanceTimersByTime(18_000));
+      expect(screen.getByText("До игры ≈ 32 мин")).toBeTruthy();
+    }));
+
+  it("space also counts the publishing that always follows it", () => {
+    // 15 с места + 120 с копии + 100 с запуска.
+    expect(
+      left(
+        view("installing", {
+          installStage: "space",
+          timing: timing({ install: [mark("space", 0, null)] }),
+        }),
+      ),
+    ).toBe("До игры ≈ 4 мин");
+  });
+
+  it("launch past its norm is «почти готово», without timing there is nothing", () => {
+    expect(left(atSteam(110_000))).toBe("До игры: почти готово");
+    expect(waitSummary(view("starting", { stage: "steam" }), T)).toBeNull();
+  });
 });
 
 describe("EGS game loading screen", () => {
