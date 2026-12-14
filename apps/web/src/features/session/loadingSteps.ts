@@ -12,7 +12,7 @@ import {
   type StageTiming,
 } from "@cg/rpc";
 import { formatClock } from "../../shared/lib/formatTime";
-import { queueLine } from "./queueText";
+import { CLOUD_BOOT_MS, queueLine } from "./queueText";
 
 export type StepStatus = "done" | "now" | "next";
 
@@ -375,28 +375,113 @@ export function loadingGroups(
   }));
 }
 
-/** Норма — `launchNormMs`, без неё — сумма норм этапов; у установки нормы нет. */
-export function loadingTotal(
-  view: SessionView,
-  nowServerMs: number,
-): string | null {
-  const timing = view.timing;
-  if (timing === null || view.state === "queued") return null;
-  if (view.state === "installing") {
-    const first = timing.install[0];
-    return first
-      ? `Установка идёт ${formatElapsed(nowServerMs - Date.parse(first.startedAt))}`
-      : null;
+/** Крупная строка «До игры …» и мелкая «вы ждёте m:ss» под названием игры. */
+export type WaitSummary = { readonly left: string; readonly waited: string };
+
+/** Остаток части пути, мс; иначе — не знаем или оркестратор оценил очередь больше часа. */
+type Part = number | "unknown" | "overHour";
+
+/** Скачивание моложе этого или ниже 1 % — скорость ещё случайна. */
+const MIN_DOWNLOAD_SAMPLE_MS = 10_000;
+
+function queuePart(view: SessionView, nowServerMs: number): Part {
+  if (view.state !== "queued") return 0;
+  const queue = view.queue;
+  if (queue === null) return "unknown";
+  if (queue.cloudStartingSince !== null) {
+    return Math.max(
+      0,
+      CLOUD_BOOT_MS - (nowServerMs - Date.parse(queue.cloudStartingSince)),
+    );
   }
-  const first = timing.launch[0];
-  if (!first) return null;
+  if (queue.etaMinutes === null) return "unknown";
+  return queue.etaMinutes > 60 ? "overHour" : queue.etaMinutes * 60_000;
+}
+
+/**
+ * Пока скачивание не началось, его длительность не угадать — вся установка неизвестна.
+ * Начало `downloading` считаем нулём процента: докачку после обрыва оценка видит быстрее.
+ */
+function installPart(
+  view: SessionView,
+  timing: SessionTiming,
+  nowServerMs: number,
+): Part {
+  if (view.state === "queued") {
+    return view.installExpected && !view.hadInstall ? "unknown" : 0;
+  }
+  if (view.state !== "installing") return 0;
+  const stage = view.installStage;
+  const rest = (s: TimedInstallStage) => {
+    const norm = stageNormMs(timing, "install", s) ?? 0;
+    const mark = markOf(timing, { kind: "install", stage: s });
+    return Math.max(0, norm - (mark ? msIn(mark, nowServerMs) : 0));
+  };
+  const moving = stageNormMs(timing, "install", "moving") ?? 0;
+  switch (stage) {
+    case "downloading": {
+      const mark = markOf(timing, { kind: "install", stage });
+      const percent = view.installPercent ?? 0;
+      if (!mark || percent < 1) return "unknown";
+      const elapsed = msIn(mark, nowServerMs);
+      if (elapsed < MIN_DOWNLOAD_SAMPLE_MS) return "unknown";
+      return (elapsed * (100 - percent)) / percent + moving;
+    }
+    case "moving":
+    case "space":
+    case "publishing":
+      return rest(stage);
+    default:
+      return "unknown";
+  }
+}
+
+/** Норма — `launchNormMs`, без неё — сумма норм этапов; до начала запуска — целиком. */
+function launchPart(
+  view: SessionView,
+  timing: SessionTiming,
+  nowServerMs: number,
+): Part {
   const norm =
     timing.launchNormMs ??
     launchStepsOf(view).reduce(
       (sum, [stage]) => sum + (stageNormMs(timing, "launch", stage) ?? 0),
       0,
     );
-  return `Запуск идёт ${formatElapsed(nowServerMs - Date.parse(first.startedAt))} · обычно ${formatNorm(norm)}`;
+  const first = timing.launch[0];
+  if (view.state === "queued" || view.state === "installing" || !first) {
+    return norm;
+  }
+  return Math.max(0, norm - (nowServerMs - Date.parse(first.startedAt)));
+}
+
+/**
+ * Без `timing` — null: синтетический вид `/launch` без `createdAt` и старый агент без этапов.
+ * «Больше часа» важнее «считаем…»: это уже нижняя граница.
+ */
+export function waitSummary(
+  view: SessionView,
+  nowServerMs: number,
+): WaitSummary | null {
+  const timing = view.timing;
+  if (timing === null) return null;
+  const waited = `вы ждёте ${formatElapsed(nowServerMs - Date.parse(view.createdAt))}`;
+  const parts = [
+    queuePart(view, nowServerMs),
+    installPart(view, timing, nowServerMs),
+    launchPart(view, timing, nowServerMs),
+  ];
+  if (parts.includes("overHour")) {
+    return { left: "До игры: больше часа", waited };
+  }
+  if (parts.includes("unknown")) return { left: "До игры: считаем…", waited };
+  const ms = parts.reduce<number>((sum, part) => sum + (part as number), 0);
+  if (ms <= 0) return { left: "До игры: почти готово", waited };
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  return {
+    left: minutes > 60 ? "До игры: больше часа" : `До игры ≈ ${minutes} мин`,
+    waited,
+  };
 }
 
 /** Этап запуска или установки (у них есть общий `login`, но нормы у каждого свои). */

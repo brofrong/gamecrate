@@ -21,8 +21,8 @@ import {
   type LoadingStep,
   loadingGroups,
   loadingProgress,
-  loadingTotal,
   stageOverdue,
+  waitSummary,
 } from "@/features/session/loadingSteps";
 import { steamDialogHint } from "@/features/session/steamDialog";
 import { cn } from "@/shared/lib/utils";
@@ -196,7 +196,7 @@ export function LoadingScreen({
   const backdrop = heroUrl(view.appId);
   const cover = coverUrl(view.appId);
   const groups = loadingGroups(view, nowServerMs, { waitingPrevious });
-  const total = loadingTotal(view, nowServerMs);
+  const wait = waitSummary(view, nowServerMs);
   const progress = loadingProgress(view, msInStage, nowServerMs, {
     waitingPrevious,
   });
@@ -287,8 +287,15 @@ export function LoadingScreen({
           )}
           <div className="flex w-full max-w-md flex-col gap-5">
             <h1 className="text-2xl font-bold sm:text-3xl">{view.gameName}</h1>
-            {total && (
-              <p className="text-sm text-brand-text/60 tabular-nums">{total}</p>
+            {wait && (
+              <div className="-mt-2 flex flex-col gap-0.5">
+                <p className="text-lg font-semibold tabular-nums">
+                  {wait.left}
+                </p>
+                <p className="text-sm text-brand-text/60 tabular-nums">
+                  {wait.waited}
+                </p>
+              </div>
             )}
             <ol className="flex flex-col gap-3">
               {groups.map((group) => (
