@@ -31,6 +31,10 @@
 | orch `scheduler/Scheduler.ts` | `startInstall`, `startEgsUpdate` | `installJobId`; затем `transition` `InstallStarted` (`queued` → `installing`) |
 | orch `scheduler/QueueSnapshot.ts` | `refreshQueue` | `queuePosition`/`Total`/`EtaMinutes`/`CloudSince` у `queued`, сброс у остальных |
 
+Таблицу `session_state_marks` код не пишет: триггер `session_state_mark()` добавляет строку на
+insert сессии (`created_at`) и на каждую смену `state` (`clock_timestamp()`). Читает её только
+статистика «Запуски» в админке (api `admin/launches.ts`).
+
 ## Задачи установки (`install_jobs`)
 
 | Файл | Функция | Что пишет |
