@@ -1,7 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { Db, games, sessions, sessionStateMarks, user, type SessionState } from "../src/index";
+import {
+  Db,
+  games,
+  sessions,
+  sessionStateMarks,
+  user,
+  type SessionState,
+} from "../src/index";
 import { DbTest } from "./testDb";
 
 const run = <A, E>(eff: Effect.Effect<A, E, Db>) =>
@@ -36,9 +43,13 @@ describe("session_state_marks", () => {
         yield* seed(db);
         const id = crypto.randomUUID();
         const createdAt = new Date("2026-12-01T10:00:00Z");
-        yield* db.insert(sessions).values({ id, userId: "u1", appId: 570, createdAt });
+        yield* db
+          .insert(sessions)
+          .values({ id, userId: "u1", appId: 570, createdAt });
 
-        expect(yield* marks(db, id)).toEqual([{ state: "queued", at: createdAt }]);
+        expect(yield* marks(db, id)).toEqual([
+          { state: "queued", at: createdAt },
+        ]);
       }),
     ));
 

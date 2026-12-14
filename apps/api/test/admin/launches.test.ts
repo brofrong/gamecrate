@@ -78,13 +78,11 @@ const OWN = OWN_APP_ID_MIN + 1;
 
 const seedBase = Effect.gen(function* () {
   const db = yield* Db;
-  yield* db
-    .insert(user)
-    .values([
-      { id: "u1", name: "Игрок", email: "u1@example.com", emailVerified: false },
-      { id: "u2", name: "Второй", email: "u2@example.com", emailVerified: false },
-      { id: "u3", name: "Третий", email: "u3@example.com", emailVerified: false },
-    ]);
+  yield* db.insert(user).values([
+    { id: "u1", name: "Игрок", email: "u1@example.com", emailVerified: false },
+    { id: "u2", name: "Второй", email: "u2@example.com", emailVerified: false },
+    { id: "u3", name: "Третий", email: "u3@example.com", emailVerified: false },
+  ]);
   yield* db.insert(games).values([
     { appId: STEAM, name: "Dota 2" },
     { appId: EPIC, name: "Epic Game" },
@@ -132,15 +130,25 @@ const seedLaunch = (s: Seed) =>
       installJobId: s.installJobId,
       createdAt: at(0, base),
     });
-    yield* db.delete(sessionStateMarks).where(eq(sessionStateMarks.sessionId, s.id));
+    yield* db
+      .delete(sessionStateMarks)
+      .where(eq(sessionStateMarks.sessionId, s.id));
     if (!s.noStateMarks)
-      yield* db
-        .insert(sessionStateMarks)
-        .values(s.states.map(([state, sec]) => ({ sessionId: s.id, state, at: at(sec, base) })));
+      yield* db.insert(sessionStateMarks).values(
+        s.states.map(([state, sec]) => ({
+          sessionId: s.id,
+          state,
+          at: at(sec, base),
+        })),
+      );
     if (s.stages?.length)
-      yield* db
-        .insert(sessionStageMarks)
-        .values(s.stages.map(([stage, sec]) => ({ sessionId: s.id, stage, at: at(sec, base) })));
+      yield* db.insert(sessionStageMarks).values(
+        s.stages.map(([stage, sec]) => ({
+          sessionId: s.id,
+          stage,
+          at: at(sec, base),
+        })),
+      );
   });
 
 const played = (
@@ -223,7 +231,10 @@ describe("admin.launches.list", () => {
       ["queue", 30_000],
       ["launch", 50_000],
     ]);
-    expect(byId.get("s-home")?.phases.map((p) => p.phase)).toEqual(["queue", "launch"]);
+    expect(byId.get("s-home")?.phases.map((p) => p.phase)).toEqual([
+      "queue",
+      "launch",
+    ]);
     expect(byId.get("s-cloud")?.user).toBe("Игрок");
     expect(byId.get("s-cloud")?.gameName).toBe("Dota 2");
   });
@@ -233,9 +244,13 @@ describe("admin.launches.list", () => {
       Effect.gen(function* () {
         yield* seedBase;
         const db = yield* Db;
-        yield* db
-          .insert(installJobs)
-          .values({ id: "job-1", appId: STEAM, userId: "u1", state: "done", workerId: "home" });
+        yield* db.insert(installJobs).values({
+          id: "job-1",
+          appId: STEAM,
+          userId: "u1",
+          state: "done",
+          workerId: "home",
+        });
         yield* db.insert(installStageMarks).values([
           { jobId: "job-1", stage: "preparing", at: at(10) },
           { jobId: "job-1", stage: "downloading", at: at(20) },
@@ -263,7 +278,9 @@ describe("admin.launches.list", () => {
       { stage: "preparing", ms: 10_000 },
       { stage: "downloading", ms: 80_000 },
     ]);
-    expect(result.summary.rows.find((r) => r.stage === "downloading")?.medianMs).toBe(80_000);
+    expect(
+      result.summary.rows.find((r) => r.stage === "downloading")?.medianMs,
+    ).toBe(80_000);
   });
 
   it("filters by store, install, game and period", async () => {
@@ -271,9 +288,13 @@ describe("admin.launches.list", () => {
       Effect.gen(function* () {
         yield* seedBase;
         const db = yield* Db;
-        yield* db
-          .insert(installJobs)
-          .values({ id: "job-e", appId: EPIC, userId: "u2", state: "done", workerId: "home" });
+        yield* db.insert(installJobs).values({
+          id: "job-e",
+          appId: EPIC,
+          userId: "u2",
+          state: "done",
+          workerId: "home",
+        });
         yield* seedLaunch(played("s-steam", "u1", STEAM));
         yield* seedLaunch(
           played("s-epic", "u2", EPIC, {
@@ -295,7 +316,9 @@ describe("admin.launches.list", () => {
           }),
         );
         const ids = (q: AdminLaunchesQuery) =>
-          list(q).pipe(Effect.map((r) => r.launches.map((l) => l.sessionId).sort()));
+          list(q).pipe(
+            Effect.map((r) => r.launches.map((l) => l.sessionId).sort()),
+          );
         return {
           epic: yield* ids({ period: "day", store: "epic" }),
           own: yield* ids({ period: "day", store: "own" }),

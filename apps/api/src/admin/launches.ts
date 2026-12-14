@@ -18,7 +18,18 @@ import {
   EGS_APP_ID_MIN,
   OWN_APP_ID_MIN,
 } from "@cg/rpc";
-import { and, asc, desc, eq, exists, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  lt,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { Effect } from "effect";
 import { type LaunchFacts, launchTimeline, summarize } from "./launchTimeline";
 
@@ -35,7 +46,10 @@ const storeFilter = (store: AdminLaunchesQuery["store"]): SQL | undefined => {
     case undefined:
       return undefined;
     case "epic":
-      return and(gte(sessions.appId, EGS_APP_ID_MIN), sql`${sessions.appId} <= ${EGS_APP_ID_MAX}`);
+      return and(
+        gte(sessions.appId, EGS_APP_ID_MIN),
+        sql`${sessions.appId} <= ${EGS_APP_ID_MAX}`,
+      );
     case "own":
       return gte(sessions.appId, OWN_APP_ID_MIN);
     case "steam":
@@ -43,7 +57,9 @@ const storeFilter = (store: AdminLaunchesQuery["store"]): SQL | undefined => {
   }
 };
 
-const groupBy = <T extends { readonly key: string }>(rows: ReadonlyArray<T>) => {
+const groupBy = <T extends { readonly key: string }>(
+  rows: ReadonlyArray<T>,
+) => {
   const map = new Map<string, T[]>();
   for (const r of rows) {
     const list = map.get(r.key);
@@ -104,13 +120,17 @@ export const adminLaunchesList = (
         and(
           inPeriod,
           storeFilter(query.store),
-          query.appId === undefined ? undefined : eq(sessions.appId, query.appId),
+          query.appId === undefined
+            ? undefined
+            : eq(sessions.appId, query.appId),
         ),
       )
       .orderBy(desc(sessions.createdAt));
 
     const ids = rows.map((r) => r.id);
-    const jobIds = rows.flatMap((r) => (r.installJobId === null ? [] : [r.installJobId]));
+    const jobIds = rows.flatMap((r) =>
+      r.installJobId === null ? [] : [r.installJobId],
+    );
     const stateRows =
       ids.length === 0
         ? []
@@ -162,14 +182,20 @@ export const adminLaunchesList = (
         failReason: r.failReason,
         states: statesOf.get(r.id) ?? [],
         stages: stagesOf.get(r.id) ?? [],
-        installStages: (r.installJobId === null ? undefined : installOf.get(r.installJobId)) ?? [],
+        installStages:
+          (r.installJobId === null
+            ? undefined
+            : installOf.get(r.installJobId)) ?? [],
         cloud:
-          r.cloudCreatedAt === null ? null : { createdAt: r.cloudCreatedAt, readyAt: r.cloudReadyAt },
+          r.cloudCreatedAt === null
+            ? null
+            : { createdAt: r.cloudCreatedAt, readyAt: r.cloudReadyAt },
       }))
       .map((f) => launchTimeline(f, now))
       .filter(
         (l) =>
-          query.install === undefined || l.withInstall === (query.install === "with"),
+          query.install === undefined ||
+          l.withInstall === (query.install === "with"),
       );
 
     return {

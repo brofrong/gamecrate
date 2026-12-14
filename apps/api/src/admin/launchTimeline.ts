@@ -21,11 +21,23 @@ export type LaunchFacts = {
   readonly user: string;
   readonly createdAt: Date;
   readonly failReason: string | null;
-  readonly states: ReadonlyArray<{ readonly state: SessionState; readonly at: Date }>;
-  readonly stages: ReadonlyArray<{ readonly stage: SessionStage; readonly at: Date }>;
-  readonly installStages: ReadonlyArray<{ readonly stage: InstallStage; readonly at: Date }>;
+  readonly states: ReadonlyArray<{
+    readonly state: SessionState;
+    readonly at: Date;
+  }>;
+  readonly stages: ReadonlyArray<{
+    readonly stage: SessionStage;
+    readonly at: Date;
+  }>;
+  readonly installStages: ReadonlyArray<{
+    readonly stage: InstallStage;
+    readonly at: Date;
+  }>;
   /** Облачный сервер, на котором сессия оказалась; `null` — обычный сервер. */
-  readonly cloud: { readonly createdAt: Date; readonly readyAt: Date | null } | null;
+  readonly cloud: {
+    readonly createdAt: Date;
+    readonly readyAt: Date | null;
+  } | null;
 };
 
 /** Короче — шум (пустая очередь, мгновенный этап), в медиану не идёт. */
@@ -38,13 +50,21 @@ const PHASES: ReadonlyArray<AdminLaunchPhase> = [
   "afterInstall",
   "launch",
 ];
-const FINAL: ReadonlySet<SessionState> = new Set(["stopping", "ended", "failed"]);
+const FINAL: ReadonlySet<SessionState> = new Set([
+  "stopping",
+  "ended",
+  "failed",
+]);
 
 type Segment = { phase: AdminLaunchPhase; from: number; to: number };
 
-const phaseOf = (state: SessionState, prev: SessionState | undefined): AdminLaunchPhase => {
+const phaseOf = (
+  state: SessionState,
+  prev: SessionState | undefined,
+): AdminLaunchPhase => {
   if (state === "installing") return "install";
-  if (state === "queued") return prev === "installing" ? "afterInstall" : "queue";
+  if (state === "queued")
+    return prev === "installing" ? "afterInstall" : "queue";
   return "launch";
 };
 
@@ -89,7 +109,9 @@ export function launchTimeline(f: LaunchFacts, now: Date): AdminLaunch {
     else merged.push({ phase, from, to });
   });
   const segments = merged
-    .flatMap((s, i) => (i === 0 && s.phase === "queue" ? splitCloud(s, f.cloud) : [s]))
+    .flatMap((s, i) =>
+      i === 0 && s.phase === "queue" ? splitCloud(s, f.cloud) : [s],
+    )
     .filter((s) => s.to > s.from);
 
   const installs = segments.filter((s) => s.phase === "install");
@@ -170,7 +192,9 @@ const ROW_KEYS: ReadonlyArray<RowKey> = PHASES.flatMap((phase): RowKey[] => [
   ...(phase === "install"
     ? installStageOrder.map((stage) => ({ phase, stage }))
     : phase === "launch"
-      ? sessionStageOrder.filter((s) => s !== "visible").map((stage) => ({ phase, stage }))
+      ? sessionStageOrder
+          .filter((s) => s !== "visible")
+          .map((stage) => ({ phase, stage }))
       : []),
 ]);
 
@@ -184,18 +208,25 @@ const totalsOf = (l: AdminLaunch): Map<number, number> => {
     sums.set(i, (sums.get(i) ?? 0) + ms);
   };
   for (const p of l.phases) add({ phase: p.phase, stage: null }, p.ms);
-  for (const s of l.installStages) add({ phase: "install", stage: s.stage }, s.ms);
-  for (const s of l.launchStages) add({ phase: "launch", stage: s.stage }, s.ms);
+  for (const s of l.installStages)
+    add({ phase: "install", stage: s.stage }, s.ms);
+  for (const s of l.launchStages)
+    add({ phase: "launch", stage: s.stage }, s.ms);
   return sums;
 };
 
-export function summarize(launches: ReadonlyArray<AdminLaunch>): AdminLaunchSummary {
+export function summarize(
+  launches: ReadonlyArray<AdminLaunch>,
+): AdminLaunchSummary {
   const played = launches.filter((l) => l.outcome === "played");
-  const broken = launches.filter((l) => l.outcome === "failed" || l.outcome === "gaveUp");
+  const broken = launches.filter(
+    (l) => l.outcome === "failed" || l.outcome === "gaveUp",
+  );
 
   const samples = ROW_KEYS.map((): number[] => []);
   for (const l of played)
-    for (const [i, ms] of totalsOf(l)) if (ms >= MIN_PHASE_MS) samples[i]!.push(ms);
+    for (const [i, ms] of totalsOf(l))
+      if (ms >= MIN_PHASE_MS) samples[i]!.push(ms);
 
   const breaks = new Map<number, number>();
   for (const l of broken)
@@ -209,7 +240,9 @@ export function summarize(launches: ReadonlyArray<AdminLaunch>): AdminLaunchSumm
 
   return {
     toPlay: played.length === 0 ? null : stat(played.map((l) => l.totalMs)),
-    rows: ROW_KEYS.flatMap((k, i) => (samples[i]!.length > 0 ? [{ ...k, ...stat(samples[i]!) }] : [])),
+    rows: ROW_KEYS.flatMap((k, i) =>
+      samples[i]!.length > 0 ? [{ ...k, ...stat(samples[i]!) }] : [],
+    ),
     notPlayed: broken.length,
     finished: played.length + broken.length,
     topBreak: top === null ? null : { ...ROW_KEYS[top[0]]!, count: top[1] },

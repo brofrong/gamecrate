@@ -124,8 +124,7 @@ function Toolbar({
   // Выбранная игра может пропасть из списка при смене периода — оставляем её в селекте.
   const gameOptions: ReadonlyArray<readonly [string, string]> = [
     ...games.map((g) => [String(g.appId), g.name] as const),
-    ...(filters.appId !== null &&
-    !games.some((g) => g.appId === filters.appId)
+    ...(filters.appId !== null && !games.some((g) => g.appId === filters.appId)
       ? [[String(filters.appId), `#${filters.appId}`] as const]
       : []),
   ];
@@ -170,7 +169,10 @@ function Toolbar({
         value={filters.appId === null ? null : String(filters.appId)}
         options={gameOptions}
         onChange={(appId) =>
-          onFilters({ ...filters, appId: appId === null ? null : Number(appId) })
+          onFilters({
+            ...filters,
+            appId: appId === null ? null : Number(appId),
+          })
         }
       />
       <Button variant="outline" size="sm" onClick={onRefresh}>
@@ -188,7 +190,10 @@ function Totals({ summary }: { summary: AdminLaunchSummary }) {
         <p>Пока нет запусков, дошедших до игры</p>
       ) : (
         <p>
-          До игры: <span className="font-semibold">медиана {formatClock(toPlay.medianMs)}</span>
+          До игры:{" "}
+          <span className="font-semibold">
+            медиана {formatClock(toPlay.medianMs)}
+          </span>
           {" · "}
           <span>плохие 10% {formatClock(toPlay.p90Ms)}</span>
           {" · "}
@@ -236,19 +241,31 @@ function SummaryTable({ rows }: { rows: AdminLaunchSummary["rows"] }) {
         <tbody>
           {rows.map((row) => {
             const few = row.count < FEW;
-            const num = cn(td, "tabular-nums", few && "text-muted-foreground/50");
+            const num = cn(
+              td,
+              "tabular-nums",
+              few && "text-muted-foreground/50",
+            );
             return (
               <tr
                 key={`${row.phase}:${row.stage ?? ""}`}
                 className={cn(row.stage === null && "border-t")}
                 title={few ? "Меньше 3 запусков — цифры случайны" : undefined}
               >
-                <td className={cn(td, row.stage === null ? "font-medium" : "pl-6")}>
+                <td
+                  className={cn(
+                    td,
+                    row.stage === null ? "font-medium" : "pl-6",
+                  )}
+                >
                   {row.stage === null ? (
                     <span className="inline-flex items-center gap-2">
                       <span
                         aria-hidden
-                        className={cn("size-2 rounded-full", PHASE_COLORS[row.phase])}
+                        className={cn(
+                          "size-2 rounded-full",
+                          PHASE_COLORS[row.phase],
+                        )}
                       />
                       {launchPhaseLabel(row.phase)}
                     </span>
@@ -292,7 +309,9 @@ function PhaseBar({ launch }: { launch: AdminLaunch }) {
 function Outcome({ launch }: { launch: AdminLaunch }) {
   switch (launch.outcome) {
     case "played":
-      return <span className="tabular-nums">{formatClock(launch.totalMs)}</span>;
+      return (
+        <span className="tabular-nums">{formatClock(launch.totalMs)}</span>
+      );
     case "inProgress":
       return <Badge variant="outline">идёт</Badge>;
     case "gaveUp":
@@ -378,7 +397,9 @@ function LaunchRow({ launch }: { launch: AdminLaunch }) {
         <span className="truncate">
           {launch.gameName}
           {launch.withInstall && (
-            <span className="ml-2 text-xs text-muted-foreground">с установкой</span>
+            <span className="ml-2 text-xs text-muted-foreground">
+              с установкой
+            </span>
           )}
         </span>
         <span className="truncate text-muted-foreground">{launch.user}</span>

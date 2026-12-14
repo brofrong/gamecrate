@@ -47,10 +47,18 @@ export const AdminLaunch = Schema.Struct({
   totalMs: Schema.Int,
   withInstall: Schema.Boolean,
   phases: Schema.Array(
-    Schema.Struct({ phase: AdminLaunchPhase, startedAt: Schema.String, ms: Schema.Int }),
+    Schema.Struct({
+      phase: AdminLaunchPhase,
+      startedAt: Schema.String,
+      ms: Schema.Int,
+    }),
   ),
-  launchStages: Schema.Array(Schema.Struct({ stage: SessionStage, ms: Schema.Int })),
-  installStages: Schema.Array(Schema.Struct({ stage: InstallStage, ms: Schema.Int })),
+  launchStages: Schema.Array(
+    Schema.Struct({ stage: SessionStage, ms: Schema.Int }),
+  ),
+  installStages: Schema.Array(
+    Schema.Struct({ stage: InstallStage, ms: Schema.Int }),
+  ),
 });
 export type AdminLaunch = typeof AdminLaunch.Type;
 
@@ -92,7 +100,9 @@ export type AdminLaunchSummary = typeof AdminLaunchSummary.Type;
 export const AdminLaunches = Schema.Struct({
   summary: AdminLaunchSummary,
   launches: Schema.Array(AdminLaunch),
-  games: Schema.Array(Schema.Struct({ appId: Schema.Int, name: Schema.String })),
+  games: Schema.Array(
+    Schema.Struct({ appId: Schema.Int, name: Schema.String }),
+  ),
 });
 export type AdminLaunches = typeof AdminLaunches.Type;
 

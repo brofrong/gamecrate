@@ -111,12 +111,26 @@ const running = launch({
   totalMs: 45_000,
 });
 
-const data = (patch: Partial<AdminLaunches["summary"]> = {}): AdminLaunches => ({
+const data = (
+  patch: Partial<AdminLaunches["summary"]> = {},
+): AdminLaunches => ({
   summary: {
     toPlay: { medianMs: 220_000, p90Ms: 730_000, count: 18 },
     rows: [
-      { phase: "queue", stage: null, medianMs: 15_000, p90Ms: 40_000, count: 7 },
-      { phase: "install", stage: null, medianMs: 125_000, p90Ms: 365_000, count: 5 },
+      {
+        phase: "queue",
+        stage: null,
+        medianMs: 15_000,
+        p90Ms: 40_000,
+        count: 7,
+      },
+      {
+        phase: "install",
+        stage: null,
+        medianMs: 125_000,
+        p90Ms: 365_000,
+        count: 5,
+      },
       {
         phase: "install",
         stage: "downloading",
@@ -177,9 +191,7 @@ describe("LaunchesTab", () => {
       }),
     );
 
-    expect(
-      await screen.findByText("Не дошли до игры: 3 из 21"),
-    ).toBeTruthy();
+    expect(await screen.findByText("Не дошли до игры: 3 из 21")).toBeTruthy();
     expect(screen.getByText("Установка → Скачиваем игру")).toBeTruthy();
   });
 

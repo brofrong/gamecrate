@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import type { AdminLaunch } from "@cg/rpc";
-import { launchTimeline, summarize, type LaunchFacts } from "../../src/admin/launchTimeline";
+import {
+  launchTimeline,
+  summarize,
+  type LaunchFacts,
+} from "../../src/admin/launchTimeline";
 
 const T0 = Date.parse("2026-12-14T10:00:00Z");
 const at = (sec: number) => new Date(T0 + sec * 1000);
@@ -209,7 +213,9 @@ describe("launchTimeline", () => {
 
 const launch = (
   outcome: AdminLaunch["outcome"],
-  parts: ReadonlyArray<readonly [AdminLaunch["phases"][number]["phase"], number]>,
+  parts: ReadonlyArray<
+    readonly [AdminLaunch["phases"][number]["phase"], number]
+  >,
   brokeAt: AdminLaunch["brokeAt"] = null,
 ): AdminLaunch => ({
   sessionId: crypto.randomUUID(),
@@ -222,7 +228,11 @@ const launch = (
   brokeAt,
   totalMs: parts.reduce((s, [, ms]) => s + ms, 0),
   withInstall: parts.some(([p]) => p === "install"),
-  phases: parts.map(([phase, ms]) => ({ phase, ms, startedAt: at(0).toISOString() })),
+  phases: parts.map(([phase, ms]) => ({
+    phase,
+    ms,
+    startedAt: at(0).toISOString(),
+  })),
   launchStages: [],
   installStages: [],
 });
@@ -243,18 +253,43 @@ describe("summarize", () => {
         ["launch", 80_000],
       ]),
       launch("inProgress", [["queue", 900_000]]),
-      launch("gaveUp", [["install", 100_000]], { phase: "install", stage: "downloading" }),
-      launch("gaveUp", [["install", 100_000]], { phase: "install", stage: "downloading" }),
-      launch("failed", [["launch", 100_000]], { phase: "launch", stage: "steam" }),
+      launch("gaveUp", [["install", 100_000]], {
+        phase: "install",
+        stage: "downloading",
+      }),
+      launch("gaveUp", [["install", 100_000]], {
+        phase: "install",
+        stage: "downloading",
+      }),
+      launch("failed", [["launch", 100_000]], {
+        phase: "launch",
+        stage: "steam",
+      }),
     ]);
     expect(s.toPlay).toEqual({ medianMs: 80_000, p90Ms: 96_000, count: 3 });
     expect(s.rows).toEqual([
-      { phase: "queue", stage: null, medianMs: 15_000, p90Ms: 19_000, count: 2 },
-      { phase: "launch", stage: null, medianMs: 70_000, p90Ms: 78_000, count: 3 },
+      {
+        phase: "queue",
+        stage: null,
+        medianMs: 15_000,
+        p90Ms: 19_000,
+        count: 2,
+      },
+      {
+        phase: "launch",
+        stage: null,
+        medianMs: 70_000,
+        p90Ms: 78_000,
+        count: 3,
+      },
     ]);
     expect(s.notPlayed).toBe(3);
     expect(s.finished).toBe(6);
-    expect(s.topBreak).toEqual({ phase: "install", stage: "downloading", count: 2 });
+    expect(s.topBreak).toEqual({
+      phase: "install",
+      stage: "downloading",
+      count: 2,
+    });
   });
 
   it("repeated phases are summed within a launch", () => {
@@ -268,7 +303,13 @@ describe("summarize", () => {
     ]);
     expect(s.rows).toEqual([
       { phase: "queue", stage: null, medianMs: 6_000, p90Ms: 6_000, count: 1 },
-      { phase: "launch", stage: null, medianMs: 20_000, p90Ms: 20_000, count: 1 },
+      {
+        phase: "launch",
+        stage: null,
+        medianMs: 20_000,
+        p90Ms: 20_000,
+        count: 1,
+      },
     ]);
   });
 
