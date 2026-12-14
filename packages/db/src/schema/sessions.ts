@@ -329,6 +329,22 @@ export const sessionStageMarks = pgTable(
   ],
 );
 
+// Каждая смена `sessions.state`, с повторами — для статистики «Запуски» в админке. Пишет
+// триггер `session_state_mark()` (миграция session_state_marks_trigger), а не код: состояние
+// меняют несколько мест, и ни одно не должно забыть отметку.
+export const sessionStateMarks = pgTable(
+  "session_state_marks",
+  {
+    id: serial("id").primaryKey(),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    state: text("state", { enum: sessionStates }).notNull(),
+    at: timestamptz("at").notNull(),
+  },
+  (t) => [index("session_state_marks_session_at_idx").on(t.sessionId, t.at)],
+);
+
 /**
  * Отрезок игрового времени для биллинга. `endedAt` при открытии равен
  * `startedAt` и продлевается heartbeat'ом; `billable = false` — ожидание, запуск

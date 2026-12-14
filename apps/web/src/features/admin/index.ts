@@ -2,6 +2,7 @@
 export { EgsSettingsCard } from "./EgsSettingsCard";
 export { GamesTab } from "./GamesTab";
 export { InstallsTab } from "./InstallsTab";
+export { LaunchesTab } from "./LaunchesTab";
 export { parseLogsSearch, type LogsSearch } from "./logsSearch";
 export { LogsTab } from "./LogsTab";
 export { SessionSettingsCard } from "./SessionSettingsCard";

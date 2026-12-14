@@ -3,10 +3,12 @@ import {
   diskLabel,
   formatAgo,
   formatBytes,
+  formatClock,
   formatDuration,
   formatUsage,
   installProgressLabel,
   installStageLabel,
+  launchStepLabel,
   purposeLabel,
   sessionStageLabel,
 } from "../../../src/features/admin/adminFormat";
@@ -137,5 +139,34 @@ describe("installProgressLabel", () => {
     expect(installProgressLabel(45, 100)).toBe("45 % · 45 из 100 Б");
     expect(installProgressLabel(null, 100)).toBe("—");
     expect(installProgressLabel(45, null)).toBe("—");
+  });
+});
+
+describe("formatClock", () => {
+  it("м:сс до часа, ч:мм:сс от часа, секунды вниз", () => {
+    expect(formatClock(0)).toBe("0:00");
+    expect(formatClock(9_999)).toBe("0:09");
+    expect(formatClock(220_000)).toBe("3:40");
+    expect(formatClock(730_000)).toBe("12:10");
+    expect(formatClock(3_725_000)).toBe("1:02:05");
+    expect(formatClock(-5)).toBe("0:00");
+  });
+});
+
+describe("launchStepLabel", () => {
+  it("фаза, этап установки или запуска по-русски, неизвестный этап — как есть", () => {
+    expect(launchStepLabel("queue", null)).toBe("Очередь");
+    expect(launchStepLabel("cloud", null)).toBe("Запуск сервера (облако)");
+    expect(launchStepLabel("install", "downloading")).toBe(
+      "Установка → Скачиваем игру",
+    );
+    expect(launchStepLabel("install", "space")).toBe(
+      "Установка → Ждёт место в общей библиотеке",
+    );
+    expect(launchStepLabel("launch", "steam")).toBe(
+      "Запуск игры → Запускаем Steam",
+    );
+    expect(launchStepLabel("launch", "visible")).toBe("Запуск игры → visible");
+    expect(launchStepLabel("afterInstall", null)).toBe("После установки");
   });
 });

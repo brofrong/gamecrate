@@ -1,4 +1,5 @@
 import type {
+  AdminLaunchesQuery,
   CloudSettings,
   EgsSettings,
   HourPackInput,
@@ -36,6 +37,11 @@ export const adminSessionsAtom = Atom.family((failedOnly: boolean) =>
     { failedOnly },
     { reactivityKeys: adminKeys },
   ),
+);
+
+/** Время от «Играть» до окна игры по фазам за период (вкладка «Запуски»); ключ — фильтр целиком. */
+export const adminLaunchesAtom = Atom.family((query: AdminLaunchesQuery) =>
+  Api.query("admin.launches.list", query, { reactivityKeys: adminKeys }),
 );
 
 /** «Остановить» чужую сессию из админки (тот же `stop_requested_at`, что у игрока). */

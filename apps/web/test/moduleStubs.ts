@@ -95,6 +95,7 @@ export const rpcStubs = {
     }),
     adminWorkersAtom: query(),
     adminSessionsAtom: queryFamily(),
+    adminLaunchesAtom: queryFamily(),
     adminStopSessionAtom: mutation(),
     adminStopSessionArgs: (sessionId: string) => ({
       payload: { sessionId },
