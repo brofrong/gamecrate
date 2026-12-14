@@ -216,6 +216,9 @@ describe("LaunchesTab", () => {
     expect(
       await screen.findByText("ошибка: Не удалось установить игру"),
     ).toBeTruthy();
+    expect(
+      screen.getByText("на шаге: Установка → Скачиваем игру"),
+    ).toBeTruthy();
     expect(screen.getByText("идёт")).toBeTruthy();
   });
 

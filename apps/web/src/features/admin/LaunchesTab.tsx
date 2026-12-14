@@ -324,8 +324,16 @@ function Outcome({ launch }: { launch: AdminLaunch }) {
       );
     case "failed":
       return (
-        <span className="text-destructive">
-          ошибка: {launch.failReason ?? "причина не записана"}
+        <span className="flex flex-col">
+          <span className="text-destructive">
+            ошибка: {launch.failReason ?? "причина не записана"}
+          </span>
+          {launch.brokeAt !== null && (
+            <span className="text-xs text-muted-foreground">
+              на шаге:{" "}
+              {launchStepLabel(launch.brokeAt.phase, launch.brokeAt.stage)}
+            </span>
+          )}
         </span>
       );
   }

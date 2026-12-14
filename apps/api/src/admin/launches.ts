@@ -70,8 +70,8 @@ const groupBy = <T extends { readonly key: string }>(
 };
 
 /**
- * В выборку идут только сессии с отметками состояний: до триггера их не было, и
- * фазы старых сессий не восстановить. Облачный сервер — тот, где сессия
+ * В выборку идут только сессии с отметкой создания (триггер ставит её в `created_at`):
+ * у сессий до триггера и у тех, что шли во время выкладки, начала нет — фазы не восстановить. Облачный сервер — тот, где сессия
  * оказалась: сервер установки, иначе сервер игры, иначе резерв в очереди.
  */
 export const adminLaunchesList = (
@@ -87,7 +87,12 @@ export const adminLaunchesList = (
         db
           .select({ one: sql`1` })
           .from(sessionStateMarks)
-          .where(eq(sessionStateMarks.sessionId, sessions.id)),
+          .where(
+            and(
+              eq(sessionStateMarks.sessionId, sessions.id),
+              eq(sessionStateMarks.at, sessions.createdAt),
+            ),
+          ),
       ),
     );
 

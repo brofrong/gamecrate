@@ -196,6 +196,26 @@ describe("admin.launches.list", () => {
     expect(result.summary.toPlay).toBeNull();
   });
 
+  it("session in flight at deploy (no creation mark) is skipped", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seedBase;
+        yield* seedLaunch(
+          played("s-midflight", "u1", STEAM, {
+            states: [
+              ["starting", 30],
+              ["playing", 50],
+              ["ended", 600],
+            ],
+          }),
+        );
+        return yield* list({ period: "day" });
+      }),
+    );
+    expect(result.launches).toEqual([]);
+    expect(result.games).toEqual([]);
+  });
+
   it("cloud is taken from the server the session landed on", async () => {
     const result = await run(
       Effect.gen(function* () {
