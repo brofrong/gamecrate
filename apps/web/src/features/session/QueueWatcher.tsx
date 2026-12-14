@@ -1,5 +1,5 @@
 // Heartbeat `queueOnly` с любой страницы сайта держит игрока в очереди (сервер учитывает его
-// только в `queued`). Сигнал и уведомление — только при `queued → запуск`: `ended`/`failed`
+// только в `queued`). Уведомление (без звука) — только при `queued → запуск`: `ended`/`failed`
 // (таймаут очереди, отмена в другой вкладке) и `installing` — не «сервер готов». Разрешение на
 // уведомления спрашивает кнопка на экране загрузки: Safari разрешает запрос только по нажатию.
 // `activeSessionAtom` — живой поток: после конца сессии сервер сам пришлёт `null` или новую.
@@ -26,28 +26,6 @@ import {
 const QUEUE_HEARTBEAT_MS = 5_000;
 
 export const queueReadyNotification = "Сервер готов — возвращайтесь в игру";
-
-export function playQueueChime(): void {
-  try {
-    const ctor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!ctor) return;
-    const ctx = new ctor();
-    const oscillator = ctx.createOscillator();
-    const gain = ctx.createGain();
-    oscillator.frequency.value = 880;
-    gain.gain.value = 0.2;
-    oscillator.connect(gain);
-    gain.connect(ctx.destination);
-    oscillator.start();
-    oscillator.stop(ctx.currentTime + 0.3);
-    oscillator.onended = () => void ctx.close();
-  } catch {
-    // Окружение без WebAudio (или он бросил) — тихо пропускаем, игру не ломаем.
-  }
-}
 
 /** Без уже данного разрешения не спрашивает: запрос возможен только по нажатию. */
 export function notifyQueueReady(): void {
@@ -107,12 +85,10 @@ function QueueWatcherActive({ sessionId }: { sessionId: string }) {
     if (isDesktop()) {
       // окно в трее, свёрнуто или за другой программой
       if (!document.hidden && document.hasFocus()) return;
-      playQueueChime();
       void desktopNotify(queueReadyNotification, gameName);
       return;
     }
     if (!document.hidden) return;
-    playQueueChime();
     notifyQueueReady();
   }, [left, gameName]);
 
