@@ -6,6 +6,7 @@ import { classesRpcs as classes } from "./classes";
 import { cloudRpcs as cloud } from "./cloud";
 import { gamesRpcs as games } from "./games";
 import { installsRpcs as installs } from "./installs";
+import { launchesRpcs as launches } from "./launches";
 import { logsRpcs as logs } from "./logs";
 import { regionsRpcs as regions } from "./regions";
 import { sessionsRpcs as sessions } from "./sessions";
@@ -31,6 +32,16 @@ export {
   Requirements,
 } from "./games";
 export { AdminInstall, AdminInstalls } from "./installs";
+export {
+  AdminLaunch,
+  AdminLaunches,
+  AdminLaunchesQuery,
+  AdminLaunchPhase,
+  AdminLaunchStage,
+  AdminLaunchStat,
+  AdminLaunchStep,
+  AdminLaunchSummary,
+} from "./launches";
 export { AdminLogLine, AdminLogsPage, AdminLogsQuery } from "./logs";
 export { AdminRegion } from "./regions";
 export { AdminSession } from "./sessions";
@@ -98,6 +109,7 @@ export const AdminRpcs = RpcGroup.make(
   logs.list,
   cloud.archive,
   games.deleteShared,
+  launches.list,
 )
   .middleware(AdminMiddleware)
   .middleware(AuthMiddleware);
