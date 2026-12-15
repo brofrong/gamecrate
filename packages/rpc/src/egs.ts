@@ -41,6 +41,31 @@ export const egsNotRunnableReason = "Эта игра не запускается
 export const epicExchangeFailedReason =
   "Не удалось войти в Epic Games. Попробуйте ещё раз";
 
+const EPIC_CORRECTIVE_PREFIX = "Epic Games просит ";
+
+/** Известные `correctiveAction` Epic; остальные — общими словами. */
+const epicCorrectiveActions: Readonly<Record<string, string>> = {
+  PRIVACY_POLICY_ACCEPTANCE: "принять политику конфиденциальности",
+  DATE_OF_BIRTH: "указать дату рождения",
+  DISPLAY_NAME_CHANGE: "выбрать отображаемое имя",
+};
+
+/**
+ * Epic не пускает аккаунт, пока владелец не сделает что-то на epicgames.com
+ * (`corrective_action_required`): повтор без этого бесполезен.
+ */
+export const epicCorrectiveActionReason = (action: string | null): string =>
+  `${EPIC_CORRECTIVE_PREFIX}${
+    (action === null ? undefined : epicCorrectiveActions[action]) ??
+    "подтвердить данные аккаунта"
+  }`;
+
+export const isEpicCorrectiveActionReason = (reason: string): boolean =>
+  reason.startsWith(EPIC_CORRECTIVE_PREFIX);
+
+/** Страница аккаунта Epic: после входа она сама показывает, что нужно принять или заполнить. */
+export const EPIC_ACCOUNT_URL = "https://www.epicgames.com/account/personal";
+
 export const epicAccountTakenReason =
   "Этот аккаунт Epic уже подключён к другому профилю";
 

@@ -562,6 +562,40 @@ describe("EpicClient", () => {
     expect(long.errorMessage?.length).toBeLessThanOrEqual(200);
   });
 
+  it("corrective_action_required keeps correctiveAction, drops continuation", async () => {
+    const continuation = "c0ffee11c0ffee22c0ffee33c0ffee44";
+    let correctiveAction: unknown = "PRIVACY_POLICY_ACCEPTANCE";
+    const client = HttpClient.make((request) =>
+      respondJson(request, 400, {
+        errorCode: "errors.com.epicgames.oauth.corrective_action_required",
+        errorMessage: "Corrective action is required to continue.",
+        correctiveAction,
+        continuation,
+      }),
+    );
+    const callLauncher = () =>
+      run(
+        Effect.gen(function* () {
+          const epic = yield* EpicClient;
+          return yield* Effect.flip(
+            epic.launcherTokens(Redacted.make("exchange")),
+          );
+        }),
+        client,
+      ) as Promise<EpicError>;
+
+    const error = await callLauncher();
+    expect(error.kind).toBe("http");
+    expect(error.correctiveAction).toBe("PRIVACY_POLICY_ACCEPTANCE");
+    expect(JSON.stringify(error)).not.toContain(continuation);
+
+    // Не константа (вдруг Epic положит туда токен или текст) — не берём.
+    correctiveAction = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+    expect((await callLauncher()).correctiveAction).toBeNull();
+    correctiveAction = 42;
+    expect((await callLauncher()).correctiveAction).toBeNull();
+  });
+
   it("errorMessage is null when the error body has none", async () => {
     const client = HttpClient.make((request) =>
       Effect.succeed(

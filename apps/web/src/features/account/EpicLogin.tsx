@@ -1,9 +1,14 @@
 // Device code flow по образцу `SteamQrLogin.tsx`, но без `attemptId` (у игрока не больше одной
 // попытки) и без карты «что нажать» (вход идёт на стороне Epic).
-import { type EpicLoginView, epicLoginRetryReason } from "@cg/rpc";
+import {
+  EPIC_ACCOUNT_URL,
+  type EpicLoginView,
+  epicLoginRetryReason,
+  isEpicCorrectiveActionReason,
+} from "@cg/rpc";
 import { useAtomRefresh, useAtomSet } from "@effect/atom-react";
 import { Exit } from "effect";
-import { LoaderCircle } from "lucide-react";
+import { ExternalLink, LoaderCircle, UserRoundCheck } from "lucide-react";
 import QRCode from "qrcode";
 import type * as React from "react";
 import { useEffect, useRef, useState } from "react";
@@ -69,6 +74,13 @@ export function EpicLoginPanel({
     view.status === "failed" ||
     view.status === "cancelled";
 
+  if (
+    view.status === "failed" &&
+    view.reason !== null &&
+    isEpicCorrectiveActionReason(view.reason)
+  )
+    return <EpicCorrectiveAction reason={view.reason} onRetry={onRetry} />;
+
   if (failed) {
     // «Время вышло» — только для `expired`: отменённую игроком попытку так не называем.
     const message =
@@ -109,6 +121,50 @@ export function EpicLoginPanel({
           <p className="text-xs text-muted-foreground">{UNOFFICIAL_WARNING}</p>
         </>
       )}
+    </div>
+  );
+}
+
+/** Epic не пускает аккаунт, пока владелец не сделает что-то на epicgames.com: новый код без этого не поможет. */
+function EpicCorrectiveAction({
+  reason,
+  onRetry,
+}: {
+  reason: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex items-start gap-3">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
+          <UserRoundCheck className="size-5" />
+        </div>
+        <div className="flex flex-col gap-1">
+          <p className="font-medium">{reason}</p>
+          <p className="text-sm text-muted-foreground">
+            Без этого Epic не пускает аккаунт в GameCrate. Повторный вход тут не
+            поможет.
+          </p>
+        </div>
+      </div>
+      <ol className="list-decimal space-y-2 pl-5 text-sm">
+        <li>
+          Откройте{" "}
+          <a
+            href={EPIC_ACCOUNT_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
+          >
+            аккаунт на epicgames.com
+            <ExternalLink className="size-3.5" />
+          </a>{" "}
+          и войдите тем же аккаунтом.
+        </li>
+        <li>Согласитесь с тем, что попросит Epic.</li>
+        <li>Вернитесь сюда и нажмите «Подключить снова».</li>
+      </ol>
+      <Button onClick={onRetry}>Подключить снова</Button>
     </div>
   );
 }

@@ -22,6 +22,7 @@ import {
   epicAccountTakenReason,
   epicDisabledReason,
   epicLoginRetryReason,
+  isEpicCorrectiveActionReason,
 } from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import {
@@ -523,6 +524,60 @@ describe("EpicRunner", () => {
     );
   });
 
+  it("corrective_action_required on launcherTokens → failed with what Epic asks, logged", async () => {
+    const logged: Array<unknown> = [];
+    const fake = makeFakeEpicClient({
+      switchClientToken: () =>
+        Effect.succeed(Redacted.make("switch-client-token")),
+      deviceAuthorization: () => Effect.succeed(deviceAuth()),
+      pollDeviceCode: () => Effect.succeed(Redacted.make("switch-access-1")),
+      exchangeCode: () => Effect.succeed(Redacted.make("exchange-1")),
+      launcherTokens: () =>
+        Effect.fail(
+          new EpicError({
+            kind: "http",
+            status: 400,
+            errorCode: "errors.com.epicgames.oauth.corrective_action_required",
+            errorMessage: "Corrective action is required to continue.",
+            correctiveAction: "PRIVACY_POLICY_ACCEPTANCE",
+          }),
+        ),
+      killSession: () => Effect.void,
+    });
+    await run(
+      Effect.gen(function* () {
+        yield* saveEgsSettings({ enabled: true });
+        const loginId = yield* insertLogin("u1");
+        yield* startRunnerLogged(logged);
+        yield* TestClock.adjust("20 millis");
+        const row = yield* waitFor(
+          loginRow(loginId),
+          (r) => r.state === "failed",
+          "login outcome",
+        );
+        expect(row.reason).toBe(
+          "Epic Games просит принять политику конфиденциальности",
+        );
+        expect(isEpicCorrectiveActionReason(row.reason!)).toBe(true);
+        expect(linkFailures(logged)).toEqual([
+          {
+            step: "launcherTokens",
+            errorTag: "EpicError",
+            errorKind: "http",
+            status: 400,
+            errorCode: "errors.com.epicgames.oauth.corrective_action_required",
+            errorMessage: "Corrective action is required to continue.",
+            correctiveAction: "PRIVACY_POLICY_ACCEPTANCE",
+          },
+        ]);
+        expect(
+          fake.calls.filter((call) => call.name === "killSession"),
+        ).toHaveLength(1);
+      }),
+      fake.layer,
+    );
+  });
+
   it("slow_down raises the poll interval by 5 s", async () => {
     let pollCalls = 0;
     const fake = makeFakeEpicClient({
@@ -929,6 +984,7 @@ describe("EpicRunner", () => {
             errorCode: "errors.com.epicgames.common.oauth.invalid_client",
             errorMessage:
               "Sorry the client credentials you are using are invalid",
+            correctiveAction: null,
           },
         ]);
       }),
@@ -984,6 +1040,7 @@ describe("EpicRunner", () => {
             status: null,
             errorCode: null,
             errorMessage: null,
+            correctiveAction: null,
           },
           {
             step: "pollDeviceCode",
@@ -992,6 +1049,7 @@ describe("EpicRunner", () => {
             status: 503,
             errorCode: null,
             errorMessage: null,
+            correctiveAction: null,
           },
         ]);
         const text = JSON.stringify(logged);
@@ -1062,6 +1120,7 @@ describe("EpicRunner", () => {
               "errors.com.epicgames.common.authentication.token_verification_failed",
             errorMessage:
               "Sorry we couldn't validate your token *** Please try with a new token.",
+            correctiveAction: null,
           },
           {
             step: "launcherTokens",
@@ -1071,6 +1130,7 @@ describe("EpicRunner", () => {
             errorCode:
               "errors.com.epicgames.account.oauth.exchange_code_not_found",
             errorMessage: "Sorry the exchange code you supplied was not found.",
+            correctiveAction: null,
           },
         ]);
         const text = JSON.stringify(logged);

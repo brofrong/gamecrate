@@ -46,6 +46,11 @@ export class EpicError extends Data.TaggedError("EpicError")<{
    * прислал (или ошибка не HTTP).
    */
   readonly errorMessage?: string | null;
+  /**
+   * `correctiveAction` Epic при `corrective_action_required`: что владелец должен сделать в
+   * аккаунте (`PRIVACY_POLICY_ACCEPTANCE`, `DATE_OF_BIRTH`, …). Только `CONSTANT_CASE`, иначе `null`.
+   */
+  readonly correctiveAction?: string | null;
 }> {}
 
 export interface EpicTokenSet {
@@ -103,17 +108,26 @@ const TOKEN_LIKE = /[A-Za-z0-9_~+/=-]{16,}/g;
 const safeErrorMessage = (message: string): string =>
   message.replace(TOKEN_LIKE, "***").slice(0, ERROR_MESSAGE_MAX);
 
+/** Имя действия Epic в `correctiveAction` — константа; всё прочее в логи и игроку не идёт. */
+const CORRECTIVE_ACTION = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+interface ErrorFields {
+  readonly errorCode: string | null;
+  readonly errorMessage: string | null;
+  readonly correctiveAction: string | null;
+}
+
 /**
- * Код и текст ошибки из тела ответа Epic, если они есть (сама форма тела — без доверия
- * заранее); текст — через `safeErrorMessage`.
+ * Код, текст и `correctiveAction` ошибки из тела ответа Epic, если они есть (сама форма тела —
+ * без доверия заранее); текст — через `safeErrorMessage`. Рядом с `correctiveAction` Epic
+ * присылает `continuation` — токен продолжения, его не берём.
  */
-const errorFieldsOf = (
-  text: string,
-): { errorCode: string | null; errorMessage: string | null } => {
+const errorFieldsOf = (text: string): ErrorFields => {
   try {
     const body = JSON.parse(text) as {
       errorCode?: unknown;
       errorMessage?: unknown;
+      correctiveAction?: unknown;
     };
     return {
       errorCode: typeof body.errorCode === "string" ? body.errorCode : null,
@@ -121,9 +135,14 @@ const errorFieldsOf = (
         typeof body.errorMessage === "string"
           ? safeErrorMessage(body.errorMessage)
           : null,
+      correctiveAction:
+        typeof body.correctiveAction === "string" &&
+        CORRECTIVE_ACTION.test(body.correctiveAction)
+          ? body.correctiveAction
+          : null,
     };
   } catch {
-    return { errorCode: null, errorMessage: null };
+    return { errorCode: null, errorMessage: null, correctiveAction: null };
   }
 };
 
@@ -136,28 +155,26 @@ const errorFieldsOf = (
  * (например «такого ресурса нет» в каталоге) — не путать два разных смысла одного кода Epic.
  */
 const classify = (status: number, text: string): EpicError => {
-  const { errorCode, errorMessage } = errorFieldsOf(text);
+  const fields = errorFieldsOf(text);
+  const { errorCode } = fields;
   if (status === 429)
     return new EpicError({
       kind: "rateLimited",
       status,
-      errorCode,
-      errorMessage,
+      ...fields,
     });
   if (errorCode !== null) {
     if (errorCode.endsWith("authorization_pending"))
       return new EpicError({
         kind: "pending",
         status,
-        errorCode,
-        errorMessage,
+        ...fields,
       });
     if (errorCode.endsWith("slow_down"))
       return new EpicError({
         kind: "slowDown",
         status,
-        errorCode,
-        errorMessage,
+        ...fields,
       });
     if (
       errorCode.endsWith("invalid_grant") ||
@@ -167,11 +184,10 @@ const classify = (status: number, text: string): EpicError => {
       return new EpicError({
         kind: "invalidGrant",
         status,
-        errorCode,
-        errorMessage,
+        ...fields,
       });
   }
-  return new EpicError({ kind: "http", status, errorCode, errorMessage });
+  return new EpicError({ kind: "http", status, ...fields });
 };
 
 /** Только для опроса кода устройства: Epic отвечает `errors.com.epicgames.not_found`, когда

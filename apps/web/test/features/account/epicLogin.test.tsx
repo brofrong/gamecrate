@@ -2,7 +2,13 @@
 // `EpicLoginDialog` (подключает настоящие атомы `src/features/account/rpc.ts`) отдельно не
 // тестируется: в `LoginMethods` его заменяет DI-проп `EpicLogin`.
 import { describe, expect, it, mock } from "bun:test";
-import type { AuthProviders, CurrentUserShape, EpicLoginView } from "@cg/rpc";
+import {
+  type AuthProviders,
+  type CurrentUserShape,
+  EPIC_ACCOUNT_URL,
+  type EpicLoginView,
+  epicCorrectiveActionReason,
+} from "@cg/rpc";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   EpicLoginPanel,
@@ -114,6 +120,48 @@ describe("EpicLoginPanel", () => {
     );
     expect(screen.getByText("Сначала отвяжите текущий Epic")).toBeTruthy();
     expect(screen.queryByText("Время вышло")).toBeNull();
+  });
+
+  it("corrective action: says what Epic asks, links to the Epic account, retries", () => {
+    const onRetry = mock(() => {});
+    render(
+      <EpicLoginPanel
+        view={view({
+          status: "failed",
+          userCode: null,
+          verifyUrl: null,
+          reason: epicCorrectiveActionReason("PRIVACY_POLICY_ACCEPTANCE"),
+        })}
+        onRetry={onRetry}
+        onClose={() => {}}
+      />,
+    );
+    expect(
+      screen.getByText("Epic Games просит принять политику конфиденциальности"),
+    ).toBeTruthy();
+    const link = screen.getByRole("link", { name: /epicgames\.com/ });
+    expect(link.getAttribute("href")).toBe(EPIC_ACCOUNT_URL);
+    expect(link.getAttribute("target")).toBe("_blank");
+    fireEvent.click(screen.getByRole("button", { name: "Подключить снова" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("corrective action without a known name asks to confirm account data", () => {
+    render(
+      <EpicLoginPanel
+        view={view({
+          status: "failed",
+          userCode: null,
+          verifyUrl: null,
+          reason: epicCorrectiveActionReason(null),
+        })}
+        onRetry={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(
+      screen.getByText("Epic Games просит подтвердить данные аккаунта"),
+    ).toBeTruthy();
   });
 });
 

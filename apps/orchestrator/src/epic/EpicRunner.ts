@@ -14,6 +14,7 @@
 import { Db, loadEgsSettings } from "@cg/db";
 import {
   epicAccountTakenReason,
+  epicCorrectiveActionReason,
   epicDisabledReason,
   epicExchangeFailedReason,
   epicLoginRetryReason,
@@ -73,7 +74,7 @@ type LinkStep =
 
 /**
  * Предупреждение о неудачном шаге привязки (в центральные логи): шаг, тег и вид ошибки, HTTP-статус
- * и `errorCode`/`errorMessage` Epic. Ни токенов, ни кодов (устройства, обмена, игрока), ни тел
+ * и `errorCode`/`errorMessage`/`correctiveAction` Epic. Ни токенов, ни кодов (устройства, обмена, игрока), ни тел
  * запросов/ответов: `EpicError` их не несёт, а `errorMessage` уже очищен клиентом
  * (`EpicClient.safeErrorMessage`). `attemptId`/`userId` добавляет `annotateLogs` попытки.
  */
@@ -85,7 +86,17 @@ const logLinkFailure = (step: LinkStep) => (error: EpicError) =>
     status: error.status,
     errorCode: error.errorCode,
     errorMessage: error.errorMessage ?? null,
+    correctiveAction: error.correctiveAction ?? null,
   });
+
+/**
+ * Причина неудачи для игрока: при `corrective_action_required` — что сделать на epicgames.com
+ * (повтор без этого бесполезен), иначе `fallback`.
+ */
+const linkFailureReason = (error: EpicError, fallback: string): string =>
+  error.errorCode?.endsWith("corrective_action_required") === true
+    ? epicCorrectiveActionReason(error.correctiveAction ?? null)
+    : fallback;
 
 /**
  * Итог попытки уже записан в БД (отмена/истечение/обмен/крах) — сигнал
@@ -167,7 +178,7 @@ const make = (options: EpicRunnerOptions) =>
             yield* EpicRepo.finishLogin(
               attempt.id,
               "failed",
-              epicLoginRetryReason,
+              linkFailureReason(polled.failure, epicLoginRetryReason),
             );
             return yield* Effect.fail(new AttemptStopped());
         }
@@ -228,7 +239,7 @@ const make = (options: EpicRunnerOptions) =>
                   EpicRepo.finishLogin(
                     attempt.id,
                     "failed",
-                    epicExchangeFailedReason,
+                    linkFailureReason(error, epicExchangeFailedReason),
                   ),
                 ),
                 Effect.andThen(killSwitchSession),
@@ -245,7 +256,7 @@ const make = (options: EpicRunnerOptions) =>
                   EpicRepo.finishLogin(
                     attempt.id,
                     "failed",
-                    epicExchangeFailedReason,
+                    linkFailureReason(error, epicExchangeFailedReason),
                   ),
                 ),
                 Effect.andThen(killSwitchSession),
