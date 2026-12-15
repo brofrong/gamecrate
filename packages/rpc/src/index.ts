@@ -3,6 +3,7 @@
 import { AdminRpcs } from "./admin";
 import { AuthRpcs, PublicAuthRpcs } from "./auth";
 import { EpicRpcs } from "./egs";
+import { FeedbackRpcs } from "./feedback";
 import { LibraryRpcs } from "./library";
 import { SessionRpcs } from "./session";
 import { ShareGuestRpcs, ShareRpcs } from "./share";
@@ -17,6 +18,7 @@ export * from "./auth";
 export * from "./cloud";
 export * from "./runtime/cloudBilling";
 export * from "./egs";
+export * from "./feedback";
 export * from "./library";
 export * from "./runtime/logBuffer";
 export * from "./loginMethods";
@@ -47,4 +49,5 @@ export const AppRpcs = AuthRpcs.merge(
   TimeRpcs,
   SteamLoginRpcs,
   StreamSettingsRpcs,
+  FeedbackRpcs,
 );

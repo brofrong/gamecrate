@@ -4,6 +4,7 @@ import { RpcGroup } from "effect/rpc";
 import { AdminMiddleware, AuthMiddleware } from "../auth";
 import { classesRpcs as classes } from "./classes";
 import { cloudRpcs as cloud } from "./cloud";
+import { feedbackRpcs as feedback } from "./feedback";
 import { gamesRpcs as games } from "./games";
 import { installsRpcs as installs } from "./installs";
 import { launchesRpcs as launches } from "./launches";
@@ -22,6 +23,7 @@ export {
   AdminCloudView,
 } from "./cloud";
 export { AdminWorkerClass } from "./classes";
+export { AdminFeedback, AdminFeedbackImage } from "./feedback";
 export {
   AdminEgsGame,
   AdminGame,
@@ -125,6 +127,7 @@ export const AdminRpcs = RpcGroup.make(
   ownGames.uploadStatus,
   ownGames.completeUpload,
   ownGames.cancelUpload,
+  feedback.list,
 )
   .middleware(AdminMiddleware)
   .middleware(AuthMiddleware);
