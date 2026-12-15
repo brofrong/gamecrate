@@ -34,9 +34,7 @@ export type FeedbackWouldUse = typeof FeedbackWouldUse.Type;
 export const FeedbackImageSlot = Schema.Literals(feedbackImageSlots);
 export type FeedbackImageSlot = typeof FeedbackImageSlot.Type;
 
-const FeedbackText = Schema.String.check(
-  Schema.isMaxLength(FEEDBACK_MAX_TEXT),
-);
+const FeedbackText = Schema.String.check(Schema.isMaxLength(FEEDBACK_MAX_TEXT));
 
 /** JPEG в base64 без префикса `data:`; сервер проверяет сигнатуру и размер после декодирования. */
 export const FeedbackImageUpload = Schema.Struct({

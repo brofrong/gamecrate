@@ -1,10 +1,6 @@
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
-import {
-  FeedbackImageSlot,
-  FeedbackKind,
-  SurveyAnswers,
-} from "../feedback";
+import { FeedbackImageSlot, FeedbackKind, SurveyAnswers } from "../feedback";
 
 /** Картинка отзыва; файл отдаёт `GET /api/admin/feedback-images/<id>` только админу. */
 export const AdminFeedbackImage = Schema.Struct({

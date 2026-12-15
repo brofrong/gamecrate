@@ -29,6 +29,7 @@ import {
   deleteCloudServer,
   updateCloudSettings,
 } from "./cloud";
+import { listFeedback } from "./feedback";
 import {
   deleteGame,
   deleteShared,
@@ -227,6 +228,7 @@ export const AdminRpcHandlers = AdminRpcs.toLayer({
       return yield* deleteCloudServer(id, now);
     }),
   "admin.logs.list": (query) => adminLogsList(query),
+  "admin.feedback.list": ({ kind }) => listFeedback(kind),
   "admin.launches.list": (query) =>
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
