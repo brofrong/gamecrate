@@ -1,5 +1,6 @@
 // Вход фичи admin для других фич и маршрутов. Атомы — в `./rpc` (не реэкспортируются).
 export { EgsSettingsCard } from "./EgsSettingsCard";
+export { FeedbackTab } from "./FeedbackTab";
 export { GamesTab } from "./GamesTab";
 export { InstallsTab } from "./InstallsTab";
 export { LaunchesTab } from "./LaunchesTab";

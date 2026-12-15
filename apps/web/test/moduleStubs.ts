@@ -24,6 +24,7 @@ const sessionKeys = ["session"] as const;
 const settingsKeys = ["settings"] as const;
 const adminKeys = ["admin"] as const;
 const streamSettingsKeys = ["streamSettings"] as const;
+const feedbackKeys = ["feedback"] as const;
 
 /**
  * Экспорты `src/features/<фича>/rpc.ts` по фичам: запросы — `initial`, мутации — успех без
@@ -78,6 +79,24 @@ export const rpcStubs = {
       reactivityKeys: streamSettingsKeys,
     }),
   }),
+  feedback: () => ({
+    feedbackPendingAtom: query(),
+    dismissFeedbackAtom: mutation(),
+    dismissFeedbackArgs: (sessionId: string) => ({
+      payload: { sessionId },
+      reactivityKeys: feedbackKeys,
+    }),
+    submitSurveyAtom: mutation(),
+    submitSurveyArgs: (
+      sessionId: string,
+      answers: unknown,
+      images: unknown,
+    ) => ({
+      payload: { sessionId, answers, images },
+      reactivityKeys: feedbackKeys,
+    }),
+    reportBugAtom: mutation(),
+  }),
   share: () => ({
     shareWatchAtom: queryFamily(),
     shareCreateAtom: mutation(),
@@ -96,6 +115,7 @@ export const rpcStubs = {
     adminWorkersAtom: query(),
     adminSessionsAtom: queryFamily(),
     adminLaunchesAtom: queryFamily(),
+    adminFeedbackAtom: queryFamily(),
     adminStopSessionAtom: mutation(),
     adminStopSessionArgs: (sessionId: string) => ({
       payload: { sessionId },

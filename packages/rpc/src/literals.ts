@@ -114,3 +114,8 @@ export const ownCopyStates = [
 
 /** Форматы архива пакета (`own_game_versions.format`). */
 export const ownArchiveFormats = ["tar.gz", "tar.zst", "zip"] as const;
+
+/** Опрос после сессии или баг-репорт из шапки. */
+export const feedbackKinds = ["survey", "bug"] as const;
+
+export const feedbackImageSlots = ["problems", "other", "bug"] as const;

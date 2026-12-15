@@ -1,5 +1,6 @@
 export * from "./auth";
 export * from "./egs";
+export * from "./feedback";
 export * from "./gamestore";
 export * from "./library";
 export * from "./logs";

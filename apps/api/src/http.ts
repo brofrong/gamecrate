@@ -13,6 +13,8 @@ import { AppConfig, rpcAllowedOrigins } from "./config";
 import { DesktopReleases } from "./download/DesktopReleases";
 import { DesktopRoutes, DesktopUpload } from "./download/routes";
 import { EpicRpcHandlers } from "./epic/rpc";
+import { FeedbackImagesRoute } from "./feedback/imagesRoute";
+import { FeedbackRpcHandlers } from "./feedback/rpc";
 import { LibraryRpcHandlers } from "./library/rpc";
 import { OwnGameImagesRoute } from "./ownGames/imagesRoute";
 import { OwnGameUploadRoute } from "./ownGames/uploadRoute";
@@ -52,6 +54,7 @@ export const RpcHandlers = Layer.mergeAll(
   AccountRpcHandlers,
   AdminRpcHandlers,
   EpicRpcHandlers,
+  FeedbackRpcHandlers,
   LibraryRpcHandlers,
   SessionRpcHandlers.pipe(Layer.provide(SessionEvents.layer)),
   ShareRpcHandlers.pipe(Layer.provide(SessionEvents.layer)),
@@ -120,5 +123,6 @@ export const HttpApp = Layer.mergeAll(
   ShareRoute,
   OwnGameImagesRoute,
   OwnGameUploadRoute,
+  FeedbackImagesRoute,
   BrandedStaticRoute,
 );
