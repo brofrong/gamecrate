@@ -48,10 +48,19 @@ export class SelectelError extends Schema.TaggedError<SelectelError>()(
 const apiError = (status: number | null, message: string): SelectelError =>
   new SelectelError({ kind: "api", message, status });
 
+/**
+ * Признак отказа Nova «No valid host was found»: в зоне нет свободных хостов нужной
+ * конфигурации. Тот же текст приходит и в ответе на заказ, и в `fault` сервера в `ERROR`.
+ */
+export const NO_VALID_HOST = "no valid host";
+
+export const isNoValidHost = (text: string): boolean =>
+  text.toLowerCase().includes(NO_VALID_HOST);
+
 /** 401 → `auth`; 403 с «quota» в тексте / 413 → `quota`; «No valid host» → `capacity`. */
 const classify = (status: number, text: string): SelectelError => {
   const lower = text.toLowerCase();
-  if (lower.includes("no valid host"))
+  if (isNoValidHost(text))
     return new SelectelError({ kind: "capacity", message: text, status });
   if (status === 401)
     return new SelectelError({

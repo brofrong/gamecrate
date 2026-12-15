@@ -766,7 +766,9 @@ describe("CloudScaler.tick", () => {
         expect(status.createFailures).toBe(1);
         expect(status.pausedUntil).toBe(at(T0, 10 + 30).toISOString());
         expect(status.errorKind).toBe("capacity");
-        expect(status.error).toContain("No valid host");
+        expect(status.error).toBe(
+          "В Selectel нет свободных серверов этой конфигурации (зона ru-6a)",
+        );
       }),
     ));
 
@@ -1018,6 +1020,32 @@ describe("CloudScaler.tick", () => {
         expect(after.createFailures).toBe(8);
         expect(after.pausedUntil).toBe(at(T0, 600).toISOString());
         expect((yield* onlyRow()).state).toBe("failed");
+      }),
+    ));
+
+  it("capacity backoff is capped at 5 minutes", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        yield* seedUsers("u1");
+        yield* waiting("s1", "u1");
+        const status = yield* loadCloudStatus;
+        yield* saveCloudStatus({ ...status, createFailures: 7 });
+        sel.fail(
+          "createServer",
+          new SelectelError({
+            kind: "capacity",
+            message:
+              "No valid host was found. There are not enough hosts available.",
+            status: 500,
+          }),
+        );
+        yield* CloudScaler.tick(T0, T0);
+        const after = yield* loadCloudStatus;
+        expect(after.createFailures).toBe(8);
+        expect(after.pausedUntil).toBe(at(T0, 300).toISOString());
+        expect(after.errorKind).toBe("capacity");
+        expect(after.error).toContain("нет свободных серверов");
       }),
     ));
 
@@ -1632,6 +1660,41 @@ describe("CloudScaler.tick", () => {
         // Час от третьего с конца прошёл — снова создаём.
         yield* CloudScaler.tick(at(T0, 10 * 60 + 5), T0);
         expect(sel.callsOf("createServer")).toHaveLength(1);
+      }),
+    ));
+
+  it("servers Selectel had no capacity for do not pause creation for an hour", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* setup();
+        yield* seedUsers("u1");
+        // Ответ на заказ и `fault` сервера в ERROR — оба вида отказа «нет мощностей».
+        const errors = [
+          "No valid host was found. There are not enough hosts available.",
+          "Selectel: ошибка создания сервера — No valid host was found. ",
+          "Selectel: ошибка создания сервера — no valid host was found",
+        ];
+        for (const [i, error] of errors.entries()) {
+          yield* db
+            .insert(workers)
+            .values({ id: `sel-old-${i}`, publicIp: "", slots: 0 });
+          yield* db.insert(cloudServers).values({
+            name: `sel-old-${i}`,
+            state: "deleted",
+            imageId: "img-1",
+            flavorId: "3101",
+            workerId: `sel-old-${i}`,
+            error,
+            createdAt: at(T0, -(30 - i * 5) * 60),
+          });
+        }
+        yield* waiting("s1", "u1");
+
+        yield* CloudScaler.tick(T0, T0);
+
+        expect(sel.callsOf("createServer")).toHaveLength(1);
+        expect((yield* loadCloudStatus).pausedUntil).toBeNull();
       }),
     ));
 

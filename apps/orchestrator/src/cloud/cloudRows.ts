@@ -91,10 +91,21 @@ export const contained = <E, R>(
   );
 
 /**
- * Пауза создания после `failures`-й ошибки подряд: 30 с × 2^(n−1), не больше 10 минут.
+ * Пауза создания после `failures`-й ошибки подряд: 30 с × 2^(n−1), не больше 10 минут. При
+ * нехватке мощностей (`capacity`) — не больше 5 минут: отказ мгновенный и бесплатный, а свободный
+ * хост в Selectel может появиться в любую минуту.
  */
-export const createBackoffMs = (failures: number): number =>
-  Math.min(30_000 * 2 ** Math.max(0, failures - 1), 600_000);
+export const createBackoffMs = (
+  failures: number,
+  kind?: SelectelErrorKind,
+): number =>
+  Math.min(
+    30_000 * 2 ** Math.max(0, failures - 1),
+    kind === "capacity" ? 300_000 : 600_000,
+  );
+
+/** Текст статуса для админки при нехватке мощностей: ответ Nova на английском и без зоны. */
+export const capacityStatusError = `В Selectel нет свободных серверов этой конфигурации (зона ${CLOUD_ZONE})`;
 
 /**
  * Строка → `failed` с причиной. Воркер (если уже заведён) сразу помечается
@@ -148,9 +159,9 @@ export const recordCreateFailure = (
     const failures = status.createFailures + 1;
     status.createFailures = failures;
     status.pausedUntil = new Date(
-      now.getTime() + createBackoffMs(failures),
+      now.getTime() + createBackoffMs(failures, kind),
     ).toISOString();
-    status.error = message;
+    status.error = kind === "capacity" ? capacityStatusError : message;
     status.errorKind = kind;
     yield* Effect.logWarning("Cloud server create failed, pausing", {
       rowId,

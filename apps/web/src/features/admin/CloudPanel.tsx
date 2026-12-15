@@ -7,7 +7,7 @@ import type {
 import { CloudSettings, NFS_EXPORT_RE, SharedLibrarySettings } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Exit, Schema } from "effect";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, ServerOff } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 import { CloudServersList } from "@/features/admin/CloudServersList";
@@ -499,14 +499,44 @@ function CloudSettingsForm({
   );
 }
 
-/** Строка состояния: ошибка Selectel, пауза создания, истечение токена, квота IP — что есть, то и видно. */
+/**
+ * Selectel отказывает «No valid host»: у провайдера кончились свободные серверы, у нас всё
+ * исправно. Это не поломка, поэтому отдельная плашка, а не красная строка.
+ */
+function CapacityNotice({ status }: { status: CloudProviderStatus }) {
+  const retry =
+    status.pausedUntil === null
+      ? ""
+      : ` Следующая попытка в ${formatMoscowTime(status.pausedUntil)}.`;
+  return (
+    <div
+      role="status"
+      className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4"
+    >
+      <ServerOff className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+      <div className="flex flex-col gap-1 text-sm">
+        <p className="font-medium">В облаке не хватает серверов</p>
+        <p>{status.error}</p>
+        <p className="text-muted-foreground">
+          {`Отказов подряд: ${status.createFailures}.${retry} Новые игроки ждут в очереди, работающие серверы не затронуты.`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Строка состояния: ошибка Selectel, пауза создания, истечение токена, квота IP — что есть, то и
+ * видно. Нехватку мощностей показывает `CapacityNotice` вместо ошибки и паузы.
+ */
 function StatusLine({ status }: { status: CloudProviderStatus | null }) {
   if (status === null) return null;
+  const capacity = status.errorKind === "capacity" && status.error !== null;
   const parts: ReadonlyArray<{ text: string; destructive: boolean }> = [
-    ...(status.error !== null
+    ...(status.error !== null && !capacity
       ? [{ text: status.error, destructive: true }]
       : []),
-    ...(status.pausedUntil !== null
+    ...(status.pausedUntil !== null && !capacity
       ? [
           {
             text: `Пауза создания до ${formatMoscowTime(status.pausedUntil)}`,
@@ -526,20 +556,24 @@ function StatusLine({ status }: { status: CloudProviderStatus | null }) {
       ? [{ text: `Квота IP: ${status.floatingIpQuota}`, destructive: false }]
       : []),
   ];
-  if (parts.length === 0) return null;
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-      {parts.map((part) => (
-        <span
-          key={part.text}
-          className={
-            part.destructive ? "text-destructive" : "text-muted-foreground"
-          }
-        >
-          {part.text}
-        </span>
-      ))}
-    </div>
+    <>
+      {capacity && <CapacityNotice status={status} />}
+      {parts.length > 0 && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+          {parts.map((part) => (
+            <span
+              key={part.text}
+              className={
+                part.destructive ? "text-destructive" : "text-muted-foreground"
+              }
+            >
+              {part.text}
+            </span>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 

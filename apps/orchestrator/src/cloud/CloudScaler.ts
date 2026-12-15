@@ -34,6 +34,7 @@ import {
   lt,
   ne,
   not,
+  notIlike,
 } from "drizzle-orm";
 import { Cause, DateTime, Duration, Effect, Layer, Schedule } from "effect";
 import { AgentHub } from "../agents/AgentHub";
@@ -57,7 +58,12 @@ import {
 } from "./cloudRows";
 import { planScale } from "./planScale";
 import { reconcile } from "./reconcile";
-import { Selectel, SelectelError } from "./Selectel";
+import {
+  isNoValidHost,
+  NO_VALID_HOST,
+  Selectel,
+  SelectelError,
+} from "./Selectel";
 
 /** Период цикла автомасштабирования. */
 export const CLOUD_INTERVAL = "5 seconds";
@@ -209,7 +215,9 @@ const backToReady = (row: CloudRow) =>
  * поднимается, но тут же пропадает (агент падает, образ сломан), иначе
  * заказывался бы снова и снова — каждый раз за оплаченный час. Считаются
  * строки с ошибкой и воркером (сервер заказывался); отказ «уже максимум» —
- * без воркера — не считается.
+ * без воркера — не считается. Отказ «No valid host» (у Selectel нет мощностей) тоже не
+ * считается: хост не выделен и сервер не поднимался, а часовая пауза не дала бы взять хост, как
+ * только он освободится. Таким отказам хватает нарастающей паузы (`createBackoffMs`, до 5 мин).
  */
 const FAILED_ROWS_LIMIT = 3;
 const FAILED_ROWS_WINDOW_MIN = 60;
@@ -263,7 +271,7 @@ const advance = (ctx: TickContext, row: CloudRow) =>
             `Selectel: ошибка создания сервера${server.fault === null ? "" : ` — ${server.fault}`}`,
             // «No valid host» — в зоне нет свободных GPU, как у синхронного
             // ответа Nova (`classify` в Selectel.ts).
-            server.fault?.toLowerCase().includes("no valid host")
+            server.fault !== null && isNoValidHost(server.fault)
               ? "capacity"
               : "api",
           );
@@ -535,6 +543,7 @@ export const tick = (
           and(
             inArray(cloudServers.state, ["failed", "deleted"]),
             isNotNull(cloudServers.error),
+            notIlike(cloudServers.error, `%${NO_VALID_HOST}%`),
             isNotNull(cloudServers.workerId),
             gte(
               cloudServers.createdAt,

@@ -126,7 +126,7 @@ const view = (patch: Partial<AdminCloudView> = {}): AdminCloudView => ({
     floatingIpQuota: 12,
     infra: null,
     createFailures: 1,
-    errorKind: "capacity",
+    errorKind: "api",
   },
   servers: [
     server({
@@ -182,6 +182,38 @@ describe("CloudPanel", () => {
     expect(
       screen.getByText("≈ 150 ₽ сегодня · 3200 ₽ за месяц (оценка)"),
     ).toBeTruthy();
+  });
+
+  it("no capacity in Selectel shows a notice with the next attempt instead of a red error", async () => {
+    renderPanel(
+      view({
+        status: {
+          ...view().status!,
+          error:
+            "В Selectel нет свободных серверов этой конфигурации (зона ru-6a)",
+          errorKind: "capacity",
+          createFailures: 3,
+        },
+      }),
+    );
+
+    const notice = await screen.findByRole("status");
+    expect(
+      within(notice).getByText("В облаке не хватает серверов"),
+    ).toBeTruthy();
+    expect(
+      within(notice).getByText(
+        "В Selectel нет свободных серверов этой конфигурации (зона ru-6a)",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(notice).getByText(
+        /Отказов подряд: 3\. Следующая попытка в 14:30\./,
+      ),
+    ).toBeTruthy();
+    // Пауза — в плашке, отдельной строкой не дублируется; токен и квота остаются.
+    expect(screen.queryByText(/Пауза создания до/)).toBeNull();
+    expect(screen.getByText(/Токен истекает 15:00/)).toBeTruthy();
   });
 
   it("failed server shows why it failed", async () => {
