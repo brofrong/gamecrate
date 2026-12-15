@@ -87,6 +87,45 @@ const registryOrNone: Config.Config<Option.Option<RegistryCredentials>> =
     }),
   );
 
+/** Бакет пакетов игр «Из ящика»: оркестратор подписывает ссылки агентам и убирает объекты. */
+export interface OwnGamesS3 {
+  /** Адрес S3, как его видят игровые серверы: на него выписываются ссылки. */
+  readonly publicEndpoint: string;
+  /** Адрес S3 внутри сети главного: удаление объектов. */
+  readonly endpoint: string;
+  readonly bucket: string;
+  readonly accessKey: Redacted.Redacted<string>;
+  readonly secretKey: Redacted.Redacted<string>;
+}
+
+/**
+ * Ключи бакета пакетов: оба или ни одного (по образцу `pairOrNone` в `apps/api/src/config.ts`).
+ * Без ключей оркестратор стартует, а раскладка пакетов выключена.
+ */
+const ownGamesKeysOrNone = Config.all([
+  Config.option(Config.Redacted("OWN_GAMES_S3_ACCESS_KEY")),
+  Config.option(Config.Redacted("OWN_GAMES_S3_SECRET_KEY")),
+]).pipe(
+  Config.mapEffect(([accessKey, secretKey]) => {
+    if (Option.isSome(accessKey) && Option.isSome(secretKey))
+      return Effect.succeed(
+        Option.some({ accessKey: accessKey.value, secretKey: secretKey.value }),
+      );
+    if (Option.isNone(accessKey) && Option.isNone(secretKey))
+      return Effect.succeed(Option.none());
+    return Effect.fail(
+      new Config.ConfigError(
+        new ConfigProvider.SourceError({
+          message:
+            "OWN_GAMES_S3_ACCESS_KEY/OWN_GAMES_S3_SECRET_KEY: переменные должны быть заданы вместе или не заданы вовсе",
+        }),
+      ),
+    );
+  }),
+);
+
+const withoutTrailingSlash = (url: string) => url.replace(/\/+$/, "");
+
 /** `ConfigError` без значения с именами недостающих переменных Selectel (через запятую). */
 const selectelConfigError = (
   missing: ReadonlyArray<string>,
@@ -229,6 +268,17 @@ const orchestratorEnv = Config.all({
   dockerComposeBin: Config.String("DOCKER_COMPOSE_BIN").pipe(
     Config.withDefault("/opt/cg-bin/docker-compose"),
   ),
+  /** Сырое `OWN_GAMES_S3_PUBLIC_ENDPOINT`; не задано — `S3_PUBLIC_ENDPOINT` (`ownGamesS3` ниже). */
+  ownGamesPublicEndpointEnv: Config.option(
+    Config.String("OWN_GAMES_S3_PUBLIC_ENDPOINT"),
+  ),
+  ownGamesEndpoint: Config.String("OWN_GAMES_S3_ENDPOINT").pipe(
+    Config.withDefault("http://cg-rustfs:9000"),
+  ),
+  ownGamesBucket: Config.String("OWN_GAMES_S3_BUCKET").pipe(
+    Config.withDefault("cg-own-games"),
+  ),
+  ownGamesKeys: ownGamesKeysOrNone,
   /** Регион Selectel (пулы GPU `ru-6a`/`ru-7b`). */
   selectelRegion: Config.String("SELECTEL_REGION").pipe(
     Config.withDefault("ru-6"),
@@ -241,13 +291,36 @@ const orchestratorEnv = Config.all({
  * Selectel должны иметь разные метки, иначе сверка одного трогает серверы другого.
  */
 export const orchestratorConfig = orchestratorEnv.pipe(
-  Config.map(({ cloudInstallTagEnv, ...values }) => ({
-    ...values,
-    cloudInstallTag: Option.getOrElse(
-      Option.filter(cloudInstallTagEnv, (tag) => tag.trim() !== ""),
-      () => new URL(values.publicUrl).host,
-    ),
-  })),
+  Config.map(
+    ({
+      cloudInstallTagEnv,
+      ownGamesPublicEndpointEnv,
+      ownGamesEndpoint,
+      ownGamesBucket,
+      ownGamesKeys,
+      ...values
+    }) => ({
+      ...values,
+      cloudInstallTag: Option.getOrElse(
+        Option.filter(cloudInstallTagEnv, (tag) => tag.trim() !== ""),
+        () => new URL(values.publicUrl).host,
+      ),
+      ownGamesS3: Option.map(ownGamesKeys, (keys): OwnGamesS3 => ({
+        publicEndpoint: withoutTrailingSlash(
+          Option.getOrElse(
+            Option.filter(
+              ownGamesPublicEndpointEnv,
+              (url) => url.trim() !== "",
+            ),
+            () => values.s3PublicEndpoint,
+          ),
+        ),
+        endpoint: withoutTrailingSlash(ownGamesEndpoint),
+        bucket: ownGamesBucket,
+        ...keys,
+      })),
+    }),
+  ),
 );
 
 export type OrchestratorConfigValues = Config.Success<

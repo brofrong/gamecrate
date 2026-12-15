@@ -13,6 +13,7 @@ import {
   installJobs,
   loadCloudSettings,
   loadCloudStatus,
+  ownGameCopies,
   regions,
   retireWorker,
   saveCloudSettings,
@@ -26,7 +27,8 @@ import {
   workerCredentials,
   workers,
 } from "../src/index";
-import { DbTest } from "./testDb";
+import { ownGameVersions } from "../src/schema";
+import { DbTest, seedOwnGame } from "./testDb";
 
 const run = <A, E>(eff: Effect.Effect<A, E, Db>) =>
   Effect.runPromise(Effect.scoped(eff.pipe(Effect.provide(DbTest))));
@@ -145,6 +147,39 @@ describe("retireWorker", () => {
         expect(worker?.draining).toBe(true);
         expect(own).toHaveLength(0);
         expect(other).toHaveLength(1);
+      }),
+    ));
+
+  it("удаляет копии игр удаляемого воркера, но не shared", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* seedOwnGame({ slug: "soh", name: "SoH" });
+        yield* db.insert(workers).values([
+          { id: "w-local", publicIp: "", slots: 1 },
+          { id: "w-other", publicIp: "", slots: 1 },
+        ]);
+
+        const [ver] = yield* db
+          .select({ id: ownGameVersions.id })
+          .from(ownGameVersions);
+        const versionId = ver?.id;
+        expect(versionId).toBeDefined();
+
+        yield* db.insert(ownGameCopies).values([
+          { versionId: versionId!, place: "w-local", state: "ready" },
+          { versionId: versionId!, place: "w-other", state: "ready" },
+          { versionId: versionId!, place: "shared", state: "ready" },
+        ]);
+
+        const now = new Date();
+        yield* retireWorker("w-local", now);
+
+        const copies = yield* db
+          .select({ place: ownGameCopies.place })
+          .from(ownGameCopies)
+          .orderBy(ownGameCopies.place);
+        expect(copies.map((c) => c.place)).toEqual(["shared", "w-other"]);
       }),
     ));
 });

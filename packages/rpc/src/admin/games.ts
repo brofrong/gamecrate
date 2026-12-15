@@ -50,19 +50,23 @@ export const AdminEgsGame = Schema.Struct({
 export type AdminEgsGame = typeof AdminEgsGame.Type;
 
 /**
- * `workers` — где раскатана именно эта версия. Полей установки и удаления нет: раскатка —
- * отдельный процесс на воркере.
+ * `workers` — где раскатана именно эта версия (по `WorkerStats`); `copies*` — копии текущей
+ * версии по таблице копий; `version: null` — готовой версии нет; `uploading` — идёт загрузка.
  */
 export const AdminOwnGame = Schema.Struct({
   appId: Schema.Int,
   name: Schema.String,
   slug: Schema.String,
-  version: Schema.String,
+  version: Schema.NullOr(Schema.String),
   published: Schema.Boolean,
   workers: Schema.Array(Schema.String),
   launches: Schema.Int,
   lastLaunchAt: Schema.NullOr(Schema.String),
   activeSessions: Schema.Int,
+  copiesReady: Schema.Int,
+  copiesTotal: Schema.Int,
+  copiesFailed: Schema.Int,
+  uploading: Schema.Boolean,
 });
 export type AdminOwnGame = typeof AdminOwnGame.Type;
 

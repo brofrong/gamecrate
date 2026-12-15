@@ -3,6 +3,19 @@ import { loadEgsSettings, saveEgsSettings } from "@cg/db";
 import { AdminRpcs, CurrentUser } from "@cg/rpc";
 import { DateTime, Effect } from "effect";
 import {
+  createOwnGame,
+  deleteOwnGame,
+  getOwnGame,
+  retryOwnGameCopy,
+  saveOwnGameCard,
+} from "../ownGames/OwnGamesAdmin";
+import {
+  cancelUpload,
+  completeUpload,
+  startUpload,
+  uploadStatus,
+} from "../ownGames/uploads";
+import {
   createClass,
   deleteClass,
   listClasses,
@@ -219,4 +232,21 @@ export const AdminRpcHandlers = AdminRpcs.toLayer({
       const now = yield* DateTime.nowAsDate;
       return yield* adminLaunchesList(query, now);
     }),
+  "admin.ownGames.get": ({ appId }) => getOwnGame(appId),
+  "admin.ownGames.create": (input) => createOwnGame(input),
+  "admin.ownGames.saveCard": (input) => saveOwnGameCard(input),
+  "admin.ownGames.retryCopy": ({ copyId }) => retryOwnGameCopy(copyId),
+  "admin.ownGames.delete": ({ appId }) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      return yield* deleteOwnGame(appId, now);
+    }),
+  "admin.ownGames.startUpload": (input) => startUpload(input),
+  "admin.ownGames.uploadStatus": ({ versionId }) => uploadStatus(versionId),
+  "admin.ownGames.completeUpload": ({ versionId }) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      return yield* completeUpload(versionId, now);
+    }),
+  "admin.ownGames.cancelUpload": ({ versionId }) => cancelUpload(versionId),
 });

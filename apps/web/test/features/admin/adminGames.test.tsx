@@ -256,6 +256,10 @@ const ownGame = (
   launches: 0,
   lastLaunchAt: null,
   activeSessions: 0,
+  copiesReady: 0,
+  copiesTotal: 0,
+  copiesFailed: 0,
+  uploading: false,
   ...patch,
 });
 
@@ -506,24 +510,77 @@ describe("GamesTab own games section", () => {
     expect(within(row).queryByRole("button", { name: "Удалить" })).toBeNull();
   });
 
-  it("shows workers joined by comma, or «Нет ни на одном воркере» when empty", async () => {
+  it("«N из M мест»: копии текущей версии, ошибки раскладки — красным", async () => {
     renderGames({
       games: [],
       service: null,
-      own: [withWorkers, withoutWorkers],
+      own: [
+        { ...withWorkers, copiesReady: 3, copiesTotal: 3 },
+        { ...withoutWorkers, copiesReady: 1, copiesTotal: 2, copiesFailed: 1 },
+      ],
     });
 
-    const withRow = (await screen.findByText("Ship of Harkinian")).closest(
-      "tr",
-    );
-    if (withRow === null) throw new Error("row not found");
-    expect(within(withRow).getByText("w1, w2")).toBeTruthy();
+    const okRow = (await screen.findByText("Ship of Harkinian")).closest("tr");
+    if (okRow === null) throw new Error("row not found");
+    const ok = within(okRow).getByText("3 из 3 мест");
+    expect(ok.className).not.toContain("text-destructive");
 
-    const withoutRow = screen.getByText("Other Port").closest("tr");
-    if (withoutRow === null) throw new Error("row not found");
-    expect(
-      within(withoutRow).getByText("Нет ни на одном воркере"),
-    ).toBeTruthy();
+    const failedRow = screen.getByText("Other Port").closest("tr");
+    if (failedRow === null) throw new Error("row not found");
+    expect(within(failedRow).getByText("1 из 2 мест").className).toContain(
+      "text-destructive",
+    );
+    expect(within(failedRow).getByText("ошибка: 1")).toBeTruthy();
+  });
+
+  it("строка своей сборки: обложка, запуски, активные сессии, ссылка на страницу игры", async () => {
+    renderGames({
+      games: [],
+      service: null,
+      own: [{ ...withWorkers, launches: 17, activeSessions: 2 }],
+    });
+
+    const link = await screen.findByRole("link", { name: "Ship of Harkinian" });
+    expect(link.getAttribute("href")).toBe("/admin/own-games/1900000001");
+    const row = link.closest("tr");
+    if (row === null) throw new Error("row not found");
+    expect(row.querySelector("img")?.getAttribute("src")).toBe(
+      "/own-games/1900000001/cover.jpg",
+    );
+    expect(within(row).getByText("17")).toBeTruthy();
+    expect(within(row).getByText("2")).toBeTruthy();
+    expect(within(row).queryByText("Загружается")).toBeNull();
+  });
+
+  it("идёт загрузка архива — пометка «Загружается»", async () => {
+    renderGames({
+      games: [],
+      service: null,
+      own: [{ ...withWorkers, version: null, uploading: true }],
+    });
+
+    const row = (await screen.findByText("Ship of Harkinian")).closest("tr");
+    if (row === null) throw new Error("row not found");
+    expect(within(row).getByText("Загружается")).toBeTruthy();
+  });
+
+  it("кнопка «Добавить игру» есть и при пустом списке", async () => {
+    renderGames({ games: [], service: null, own: [] });
+
+    expect(await screen.findByText("Своих сборок нет")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Добавить игру" })).toBeTruthy();
+  });
+
+  it("a game without a ready version shows a dash instead of the version", async () => {
+    renderGames({
+      games: [],
+      service: null,
+      own: [{ ...withWorkers, version: null }],
+    });
+
+    const row = (await screen.findByText("Ship of Harkinian")).closest("tr");
+    if (row === null) throw new Error("row not found");
+    expect(within(row).getByText("—")).toBeTruthy();
   });
 
   it("toggling the switch sends appId and the new published value", async () => {

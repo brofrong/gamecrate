@@ -19,7 +19,6 @@ import {
   syncLibrary,
   syncOnLogin,
 } from "../../src/library/LibraryService";
-import { OwnGameCatalog } from "../../src/library/OwnGameCatalog";
 import { LibraryRpcHandlers } from "../../src/library/rpc";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { type OwnedGames, SteamApi } from "../../src/steam/SteamApi";
@@ -96,9 +95,7 @@ const store = Layer.succeed(
 const env = (steam: Layer.Layer<SteamApi>, proton: Layer.Layer<ProtonDb>) =>
   Layer.mergeAll(LibraryRpcHandlers, RpcMiddlewares).pipe(
     Layer.provide(fakeAuth(steamUser)),
-    Layer.provideMerge(
-      Layer.mergeAll(steam, proton, store, OwnGameCatalog.fromManifests([])),
-    ),
+    Layer.provideMerge(Layer.mergeAll(steam, proton, store)),
     Layer.provideMerge(DbTest),
   );
 

@@ -116,6 +116,21 @@ describe("DbLogger", () => {
       }).pipe(Effect.provideService(References.MinimumLogLevel, "Info")),
     ));
 
+  it("masks the own games bucket key and presigned link signatures", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* Effect.logInfo(
+          "package fetch failed: key test-own-games-secret, https://s3.game.example.ru/cg-own-games/p.tar.gz?X-Amz-Signature=cafe0123abcd",
+        );
+        const row = yield* waitForRow(db, (r) =>
+          r.message.startsWith("package fetch failed"),
+        );
+        expect(row.message).not.toContain("test-own-games-secret");
+        expect(row.message).not.toContain("cafe0123abcd");
+      }).pipe(Effect.provideService(References.MinimumLogLevel, "Info")),
+    ));
+
   it("a failing insert drops lines and does not recurse", async () => {
     // Db, у которого вставка всегда падает (дефект, не зависание): писатель не должен
     // сам порождать логи, которые снова попадают в тот же буфер (самоподкачка дала бы

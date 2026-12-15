@@ -6,8 +6,10 @@ import { BetterAuth } from "./auth/auth";
 import { serverMaxRequestBodySize } from "./bodyLimit";
 import { AppConfig } from "./config";
 import { HttpApp } from "./http";
-import { OwnGameCatalog } from "./library/OwnGameCatalog";
 import { Mailer } from "./mail/Mailer";
+import { importLegacyOwnGames } from "./ownGames/legacyImport";
+import { PackageStore } from "./ownGames/PackageStore";
+import { PackageVerifier } from "./ownGames/PackageVerifier";
 import { ProtonDb } from "./steam/ProtonDb";
 import { SteamApi } from "./steam/SteamApi";
 import { SteamStoreApi } from "./steam/SteamStoreApi";
@@ -22,16 +24,18 @@ const BunServer = Layer.unwrap(
   ),
 );
 
-/** `OwnGameCatalog` при построении пишет в БД — строится в `Layer.launch`, уже после миграций. */
 const Services = Layer.mergeAll(
   SteamApi.layer,
   SteamStoreApi.layer,
   ProtonDb.layer,
   Mailer.layer,
-  OwnGameCatalog.layer,
+  PackageStore.layer,
 ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(Db.layer));
 
-const Server = HttpRouter.serve(HttpApp).pipe(
+const Server = Layer.merge(
+  HttpRouter.serve(HttpApp),
+  PackageVerifier.layer,
+).pipe(
   Layer.provide(BetterAuth.layer),
   Layer.provide(Services),
   Layer.provide(BunServer),
@@ -40,6 +44,14 @@ const Server = HttpRouter.serve(HttpApp).pipe(
 
 const main = Effect.gen(function* () {
   yield* runMigrations.pipe(Effect.provide(Db.layer));
+  // Импорт пишет в новые колонки `own_games`: только после миграций.
+  yield* AppConfig.use((config) =>
+    importLegacyOwnGames(config.ownGamesDir),
+  ).pipe(
+    Effect.provide(
+      Layer.mergeAll(Db.layer, PackageStore.layer, AppConfig.layer),
+    ),
+  );
   return yield* Layer.launch(Server);
 });
 

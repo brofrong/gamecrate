@@ -5,6 +5,7 @@ import { readdir, readFile, stat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type AgentReport,
+  type OwnGamePackage,
   WorkerHardware,
   WorkerStats,
   WorkerVersions,
@@ -13,6 +14,7 @@ import {
   Context,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Option,
@@ -21,8 +23,16 @@ import {
 } from "effect";
 import { AgentConfig } from "./config";
 import { scanLibrary } from "./GameRemoval";
-import { scanOwnGames } from "./OwnGames";
-import { SHARED_MARKER, SHARED_PROBE_TIMEOUT } from "./SharedLibrary";
+import {
+  mergeOwnGames,
+  scanOwnGames,
+  scanSharedOwnGames,
+} from "./ownGames/scan";
+import {
+  SHARED_MARKER,
+  SHARED_PROBE_TIMEOUT,
+  ShareCommand,
+} from "./SharedLibrary";
 import {
   classifyBlockDevice,
   NVIDIA_SMI_ARGS,
@@ -146,6 +156,7 @@ const validOrWarn = <A>(
 const make = Effect.gen(function* () {
   const config = yield* AgentConfig;
   const probe = yield* HostProbe;
+  const share = yield* ShareCommand;
 
   const smi = probe.nvidiaSmi.pipe(
     Effect.map((csv) => parseNvidiaSmi(csv ?? "")),
@@ -234,42 +245,74 @@ const make = Effect.gen(function* () {
       return result.value;
     });
 
-  /** Одна ФС — один элемент; недоступный каталог пропускается. */
-  const filesystems = Effect.gen(function* () {
-    const byDev = new Map<number, WorkerStats["filesystems"][number]>();
-    const dirs: Array<
-      readonly [WorkerStats["filesystems"][number]["purposes"][number], string]
-    > = [
-      ["scratch", config.scratchDir],
-      ["steamClient", config.steamClientDir],
-      ["library", config.libraryDir],
-    ];
-    // Старый оркестратор не знает `sharedLibrary` и отверг бы весь снимок.
-    if (Option.isSome(config.sharedLibraryDir))
-      dirs.push(["sharedLibrary", config.sharedLibraryDir.value]);
-    for (const [purpose, dir] of dirs) {
-      const info =
-        purpose === "sharedLibrary"
-          ? yield* sharedFsInfo(dir)
-          : yield* probe.fsInfo(dir);
-      if (info === undefined) continue;
-      const known = byDev.get(info.dev);
-      if (known !== undefined) {
-        byDev.set(info.dev, {
-          ...known,
-          purposes: [...known.purposes, purpose],
-        });
-        continue;
+  /**
+   * Вызовы `ShareCommand` бросают зависший вызов по таймауту, и скан на
+   * зависшем NFS завершается, а вызов остаётся висеть в ядре. Поэтому новый скан
+   * начинается, только когда проверка маркера этого снимка прошла (`mounted`):
+   * пока NFS висит, она ждёт свою первую зависшую проверку и новых сканов нет.
+   * Таймаут ждёт только снимок, начавший скан; следующие лишь опрашивают его.
+   */
+  let sharedOwnScan: Fiber.Fiber<ReadonlyArray<OwnGamePackage>> | undefined;
+  const sharedOwnGames = (dir: string, mounted: boolean) =>
+    Effect.gen(function* () {
+      let result: Option.Option<Exit.Exit<ReadonlyArray<OwnGamePackage>>>;
+      if (sharedOwnScan !== undefined)
+        result = Option.fromUndefinedOr(sharedOwnScan.pollUnsafe());
+      else if (!mounted) return [];
+      else {
+        sharedOwnScan = yield* scanSharedOwnGames(share, dir).pipe(
+          Effect.forkIn(monitorScope),
+        );
+        result = yield* Fiber.await(sharedOwnScan).pipe(
+          Effect.timeoutOption(SHARED_PROBE_TIMEOUT),
+        );
       }
-      byDev.set(info.dev, {
-        purposes: [purpose],
-        totalBytes: info.totalBytes,
-        usedBytes: info.usedBytes,
-        freeBytes: info.freeBytes,
-      });
-    }
-    return [...byDev.values()];
-  });
+      if (Option.isNone(result)) return [];
+      sharedOwnScan = undefined;
+      return Exit.isSuccess(result.value) ? result.value.value : [];
+    });
+
+  /**
+   * Одна ФС — один элемент; недоступный каталог пропускается. Общую библиотеку
+   * проверяет снимок (`shared`): её результат нужен и скану своих игр.
+   */
+  const filesystems = (shared: FsInfo | undefined) =>
+    Effect.gen(function* () {
+      const byDev = new Map<number, WorkerStats["filesystems"][number]>();
+      const dirs: Array<
+        readonly [
+          WorkerStats["filesystems"][number]["purposes"][number],
+          string,
+        ]
+      > = [
+        ["scratch", config.scratchDir],
+        ["steamClient", config.steamClientDir],
+        ["library", config.libraryDir],
+      ];
+      // Старый оркестратор не знает `sharedLibrary` и отверг бы весь снимок.
+      if (Option.isSome(config.sharedLibraryDir))
+        dirs.push(["sharedLibrary", config.sharedLibraryDir.value]);
+      for (const [purpose, dir] of dirs) {
+        const info =
+          purpose === "sharedLibrary" ? shared : yield* probe.fsInfo(dir);
+        if (info === undefined) continue;
+        const known = byDev.get(info.dev);
+        if (known !== undefined) {
+          byDev.set(info.dev, {
+            ...known,
+            purposes: [...known.purposes, purpose],
+          });
+          continue;
+        }
+        byDev.set(info.dev, {
+          purposes: [purpose],
+          totalBytes: info.totalBytes,
+          usedBytes: info.usedBytes,
+          freeBytes: info.freeBytes,
+        });
+      }
+      return [...byDev.values()];
+    });
 
   const readCpuTimes = probe
     .readText("/proc/stat")
@@ -284,6 +327,11 @@ const make = Effect.gen(function* () {
     previous = current;
     // Иначе `Option.isSome` ниже не сузит тип внутри замыкания `Effect.sync`.
     const gamesDir = config.gamesDir;
+    const sharedDir = config.sharedLibraryDir;
+    // Одна проверка маркера на снимок: вторая плодила бы зависшие вызовы.
+    const shared = Option.isSome(sharedDir)
+      ? yield* sharedFsInfo(sharedDir.value)
+      : undefined;
     const stats: WorkerStats = {
       cpuPercent: cpu,
       memory: parseMeminfo((yield* probe.readText("/proc/meminfo")) ?? ""),
@@ -294,7 +342,7 @@ const make = Effect.gen(function* () {
         memoryUsedBytes: gpu.memoryUsedBytes,
         memoryTotalBytes: gpu.memoryTotalBytes,
       })),
-      filesystems: yield* filesystems,
+      filesystems: yield* filesystems(shared),
       uptimeSeconds: Math.floor(
         firstNumber(yield* probe.readText("/proc/uptime")),
       ),
@@ -307,11 +355,20 @@ const make = Effect.gen(function* () {
             ),
           }
         : {}),
-      // Без GAMES_DIR поля нет вовсе, а не пустой список: агент своих игр не
-      // умеет. Планировщик сравнивает список со `StartSession.ownGame`.
-      ...(config.roles.includes("worker") && Option.isSome(gamesDir)
+      // Без GAMES_DIR и общей библиотеки поля нет вовсе, а не пустой список:
+      // агент своих игр не умеет. Планировщик сравнивает список со
+      // `StartSession.ownGame`.
+      ...(config.roles.includes("worker") &&
+      (Option.isSome(gamesDir) || Option.isSome(sharedDir))
         ? {
-            ownGames: yield* Effect.sync(() => scanOwnGames(gamesDir.value)),
+            ownGames: mergeOwnGames(
+              Option.isSome(gamesDir)
+                ? yield* Effect.sync(() => scanOwnGames(gamesDir.value))
+                : [],
+              Option.isSome(sharedDir)
+                ? yield* sharedOwnGames(sharedDir.value, shared !== undefined)
+                : [],
+            ),
           }
         : {}),
     };

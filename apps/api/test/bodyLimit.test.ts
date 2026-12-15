@@ -1,5 +1,5 @@
-// Страж тела (src/bodyLimit.ts): кроме `PUT /download/desktop/*` — не больше 1 МиБ по
-// `Content-Length` (413), без `Content-Length` — 411. Проверяется и на `toWebHandler`, и на
+// Страж тела (src/bodyLimit.ts): кроме `PUT /download/desktop/*` и загрузок «Из ящика» — не
+// больше 1 МиБ по `Content-Length` (413), без `Content-Length` — 411. Проверяется и на `toWebHandler`, и на
 // настоящем Bun-сервере с лимитом из main.ts: там заголовки ставит сам HTTP-парсер Bun.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { BunHttpServer } from "@effect/platform-bun";
@@ -9,6 +9,7 @@ import {
   BodyLimit,
   bodyVerdict,
   isDesktopUpload,
+  isOwnGameUpload,
   maxBodyBytes,
   serverMaxRequestBodySize,
 } from "../src/bodyLimit";
@@ -47,8 +48,21 @@ const authLike = HttpRouter.use((router) =>
   ),
 );
 
+const partPath = "/api/admin/own-games/uploads/:versionId/parts/:n";
+const partUrl =
+  "/api/admin/own-games/uploads/0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d/parts/1";
+
+/** Как маршрут частей: сам меряет тело (здесь — считает байты). */
+const partLike = HttpRouter.add("PUT", partPath, (request) =>
+  request.arrayBuffer.pipe(
+    Effect.map((body) => HttpServerResponse.text(`part:${body.byteLength}`)),
+    Effect.orDie,
+  ),
+);
+
 const app = Layer.mergeAll(
   authLike,
+  partLike,
   HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok")),
   DesktopRoutes.pipe(
     Layer.provide(countingReleases),
@@ -86,6 +100,23 @@ describe("bodyVerdict", () => {
     ["broken length", { "content-length": "12abc" }, true, 400],
   ] as const)("%s", (_name, headers, hasBody, expected) => {
     expect(bodyVerdict(headers, hasBody)).toBe(expected);
+  });
+});
+
+describe("own game uploads", () => {
+  it.each([
+    ["PUT", "/api/admin/own-games/1900000001/images", true],
+    ["POST", "/api/admin/own-games/1900000001/images", false],
+    ["PUT", "/api/admin/own-games/x/images", false],
+    ["PUT", "/api/admin/own-games/1/images/extra", false],
+    ["PUT", partUrl, true],
+    ["POST", partUrl, false],
+    ["PUT", "/api/admin/own-games/uploads/ABC/parts/1", false],
+    ["PUT", "/api/admin/own-games/uploads/abc/parts/x", false],
+    ["PUT", `${partUrl}/extra`, false],
+    ["PUT", "/api/auth/x/api/admin/own-games/1/images", false],
+  ] as const)("%s %s → %s", (method, url, expected) => {
+    expect(isOwnGameUpload(method, url)).toBe(expected);
   });
 });
 
@@ -136,6 +167,27 @@ describe("BodyLimit on toWebHandler", () => {
     );
     expect(response.status).toBe(413);
     expect(pulled).toBe(false);
+  });
+
+  it("2 MiB PUT on an upload part passes, the same on /rpc is 413", async () => {
+    const size = 2 * 1024 * 1024;
+    const part = await web.handler(
+      new Request(`http://localhost${partUrl}`, {
+        method: "PUT",
+        body: new Uint8Array(size),
+        headers: { "content-length": String(size) },
+      }),
+    );
+    expect(part.status).toBe(200);
+    expect(await part.text()).toBe(`part:${size}`);
+    const rpc = await web.handler(
+      new Request("http://localhost/rpc", {
+        method: "PUT",
+        body: new Uint8Array(size),
+        headers: { "content-length": String(size) },
+      }),
+    );
+    expect(rpc.status).toBe(413);
   });
 
   it("a body without Content-Length on a regular route is 411", async () => {
@@ -206,6 +258,14 @@ describe("BodyLimit on a real Bun server (main.ts limit)", () => {
       body: new Uint8Array(2 * 1024 * 1024),
     });
     expect(response.status).toBe(413);
+  });
+
+  it("2 MiB PUT on an upload part passes", async () => {
+    const response = await fetch(`${base}${partUrl}`, {
+      method: "PUT",
+      body: new Uint8Array(2 * 1024 * 1024),
+    });
+    expect(await response.text()).toBe(`part:${2 * 1024 * 1024}`);
   });
 
   it("chunked on a regular route is 411", async () => {

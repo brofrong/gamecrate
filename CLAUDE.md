@@ -35,6 +35,7 @@ drizzle-kit грузит их без резолва TS-пакетов монор
   - `sessions` → корень, `agents`
   - `installs` → корень, `agents`, `epic`, `steamLogin`, `sessions`
   - `cloud` → корень, `agents`, `sessions`
+  - `ownGames` → корень, `agents`
   - `scheduler` → `agents`, `cloud`, `epic`, `installs`, `sessions`, `steamLogin`
 
   Обратных рёбер нет; исключение — `import type` из `cloud/Selectel` в `config.ts`.
@@ -44,7 +45,7 @@ drizzle-kit грузит их без резолва TS-пакетов монор
   циклы (`auth` ↔ `share` ↔ `session`, `admin` ↔ `session`, `auth` ↔ `brand`) — это не образец,
   новых не добавляем. Входные файлы из одних реэкспортов есть у двух фич: `session/SessionRepo.ts`
   и `share/ShareRepo.ts`; у остальных фич api их нет.
-- **agent**: подсистемы в `apps/agent/src/{installer,supervisor,profile,steam,logs,egs}/`,
+- **agent**: подсистемы в `apps/agent/src/{installer,supervisor,profile,steam,logs,egs,ownGames}/`,
   сервисы верхнего уровня (`SessionSupervisor.ts`, `Installer.ts`, `OrchestratorLink.ts`, …) — в
   корне `src/`.
 

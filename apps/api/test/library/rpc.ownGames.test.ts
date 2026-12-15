@@ -1,37 +1,24 @@
-// Свои игры (сборки вне Steam, каталог `games/*/game.json`) работают без Steam: библиотека при
+// Свои игры (сборки вне Steam, карточка в `own_games`) работают без Steam: библиотека при
 // закрытом профиле, запуск, страница игры без Steam Store.
 import { describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   Db,
   games,
   ownGames,
   playSegments,
   sessions,
-  syncOwnGames,
   user,
   userGames,
   workerClasses,
   workers,
 } from "@cg/db";
-import { DbTest } from "@cg/db/test";
-import {
-  type CurrentUserShape,
-  LibraryRpcs,
-  type OwnGameManifest,
-  SessionRpcs,
-} from "@cg/rpc";
+import { DbTest, seedOwnGame } from "@cg/db/test";
+import { type CurrentUserShape, LibraryRpcs, SessionRpcs } from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, type Scope } from "effect";
 import { RpcTest } from "effect/rpc";
 import { BetterAuth } from "../../src/auth/auth";
 import { RpcMiddlewares } from "../../src/auth/currentUser";
-import {
-  loadOwnGameManifests,
-  OwnGameCatalog,
-} from "../../src/library/OwnGameCatalog";
 import { LibraryRpcHandlers } from "../../src/library/rpc";
 import { SessionEvents } from "../../src/session/SessionEvents";
 import { SessionRpcHandlers } from "../../src/session/rpc";
@@ -39,16 +26,22 @@ import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamApi } from "../../src/steam/SteamApi";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
 
-/** Каталог репозитория: настоящий `games/soh/game.json`. */
-const repoGamesDir = join(import.meta.dir, "../../../../games");
-const [soh] = loadOwnGameManifests(repoGamesDir).filter(
-  (manifest) => manifest.slug === "soh",
-);
-if (soh === undefined) throw new Error("games/soh/game.json not found");
-const SOH = soh.appId;
-
-/** Вторая своя игра: была в репозитории, её каталог `games/other/` удалили. */
-const other: OwnGameManifest = { ...soh, appId: SOH + 1, slug: "other" };
+const SOH = 1900000001;
+const soh = {
+  slug: "soh",
+  name: "Ship of Harkinian",
+  version: "9.3.1-1",
+  card: {
+    description: "Фанатский ПК-порт Ocarina of Time.",
+    controls: [{ action: "Прыжок", keyboard: "Пробел", gamepad: "A" }],
+    source: {
+      label: "Shipwright",
+      url: "https://github.com/HarbourMasters/Shipwright",
+    },
+    cover: "c0c0c0c0c0c0c0c0.jpg",
+    screenshots: ["0123456789abcdef.jpg", "fedcba9876543210.jpg"],
+  },
+};
 
 const noSteam: CurrentUserShape = {
   id: "u-own",
@@ -63,6 +56,12 @@ const withSteam: CurrentUserShape = {
   ...noSteam,
   id: "u-own-steam",
   steamId: "76561197960287930",
+};
+const admin: CurrentUserShape = {
+  ...noSteam,
+  id: "u-own-admin",
+  name: "Админ",
+  role: "admin",
 };
 
 const state = { current: noSteam };
@@ -100,14 +99,7 @@ const env = Layer.mergeAll(
 ).pipe(
   Layer.provide(fakeAuth),
   Layer.provide(SessionEvents.layer),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      steamLayer,
-      storeLayer,
-      protonLayer,
-      OwnGameCatalog.fromManifests([soh]),
-    ),
-  ),
+  Layer.provideMerge(Layer.mergeAll(steamLayer, storeLayer, protonLayer)),
   Layer.provideMerge(DbTest),
 );
 
@@ -124,26 +116,20 @@ const session = RpcTest.makeClient(SessionRpcs);
 
 const GiB = 1024 ** 3;
 
-/**
- * Пользователи и SoH в каталоге БД (как после `syncOwnGames` при старте
- * api), `published` — открыта ли она игрокам.
- */
+/** Пользователи и SoH с карточкой; `published` — открыта ли она игрокам. */
 const seed = (opts: { readonly published: boolean }) =>
   Effect.gen(function* () {
     const db = yield* Db;
     yield* db.insert(user).values(
-      [noSteam, withSteam].map((u) => ({
+      [noSteam, withSteam, admin].map((u) => ({
         id: u.id,
         name: u.name,
         email: `${u.id}@example.test`,
         steamId: u.steamId,
+        role: u.role,
       })),
     );
-    yield* syncOwnGames([soh]);
-    yield* db
-      .update(ownGames)
-      .set({ published: opts.published })
-      .where(eq(ownGames.appId, SOH));
+    yield* seedOwnGame({ appId: SOH, ...soh, published: opts.published });
   });
 
 /** Воркер на связи, с классом, железом под требования SoH и её активным пакетом. */
@@ -342,49 +328,6 @@ describe("own games", () => {
     expect(result.rows).toHaveLength(0);
   });
 
-  it("own game removed from the repo is hidden at api start", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "cg-own-games-"));
-    try {
-      await mkdir(join(dir, "soh"));
-      await writeFile(join(dir, "soh", "game.json"), JSON.stringify(soh));
-      const result = await run(
-        Effect.gen(function* () {
-          yield* seed({ published: true });
-          yield* seedWorker;
-          // Прошлый старт знал и `other`, админ её открыл.
-          const db = yield* Db;
-          yield* syncOwnGames([soh, other]);
-          yield* db
-            .update(ownGames)
-            .set({ published: true })
-            .where(eq(ownGames.appId, other.appId));
-          // Новый старт api: в репозитории только `games/soh/`.
-          yield* Layer.build(OwnGameCatalog.fromDir(dir));
-          const rpc = yield* library;
-          const list = yield* rpc["library.list"]();
-          const page = yield* Effect.flip(
-            rpc["library.game"]({ appId: other.appId }),
-          );
-          const start = yield* Effect.flip(
-            (yield* session)["session.start"]({ appId: other.appId }),
-          );
-          return { list, page, start };
-        }),
-      );
-      expect(result.list.entries.map((entry) => entry.appId)).toEqual([SOH]);
-      expect(result.page).toMatchObject({
-        _tag: "GameNotFound",
-        appId: other.appId,
-      });
-      expect(result.start).toMatchObject({
-        _tag: "GameNotOwned",
-        appId: other.appId,
-      });
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
-
   it("hidden own game leaves recent and trending, open one is in library", async () => {
     const result = await run(
       Effect.gen(function* () {
@@ -459,59 +402,215 @@ describe("own games", () => {
       achievements: { _tag: "None" },
       available: true,
       own: {
-        description: soh.site.description,
-        controls: soh.site.controls,
-        source: soh.site.source,
-        screenshots: soh.site.screenshots.map(
-          (file) => `/own-games/1900000001/${file}`,
-        ),
+        description: soh.card.description,
+        controls: soh.card.controls,
+        source: soh.card.source,
+        screenshots: [
+          "/own-games/1900000001/0123456789abcdef.jpg",
+          "/own-games/1900000001/fedcba9876543210.jpg",
+        ],
+        published: true,
       },
     });
-    expect(view.own?.screenshots).toContain("/own-games/1900000001/shot-1.jpg");
   });
 
-  it("catalog loader rejects slug mismatch and duplicate appId", async () => {
-    const root = await mkdtemp(join(tmpdir(), "cg-own-games-"));
-    const put = async (
-      dir: string,
-      gameDir: string,
-      manifest: OwnGameManifest,
-    ) => {
-      await mkdir(join(dir, gameDir), { recursive: true });
-      await writeFile(
-        join(dir, gameDir, "game.json"),
-        JSON.stringify(manifest),
-      );
-    };
-    try {
-      // Годный каталог: каталог без game.json пропускается.
-      const ok = join(root, "ok");
-      await put(ok, "soh", soh);
-      await mkdir(join(ok, "notes"), { recursive: true });
-      expect(loadOwnGameManifests(ok).map((m) => m.slug)).toEqual(["soh"]);
+  it("own game without a source link has source null", async () => {
+    const view = await run(
+      Effect.gen(function* () {
+        yield* seed({ published: false });
+        const db = yield* Db;
+        yield* seedOwnGame({
+          slug: "kub",
+          name: "Сборка куба",
+          published: true,
+          card: { description: "Своя сборка." },
+        });
+        const [row] = yield* db
+          .select({ appId: ownGames.appId })
+          .from(ownGames)
+          .where(eq(ownGames.slug, "kub"));
+        return yield* (yield* library)["library.game"]({ appId: row!.appId });
+      }),
+    );
+    expect(view.name).toBe("Сборка куба");
+    expect(view.own).toEqual({
+      description: "Своя сборка.",
+      controls: [],
+      source: null,
+      screenshots: [],
+      published: true,
+    });
+  });
 
-      const mismatch = join(root, "mismatch");
-      await put(mismatch, "zelda", soh);
-      expect(() => loadOwnGameManifests(mismatch)).toThrow(
-        join(mismatch, "zelda", "game.json"),
-      );
+  it("game being deleted is hidden from players even if still published", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed({ published: true });
+        const db = yield* Db;
+        yield* db
+          .update(ownGames)
+          .set({ deletingAt: new Date() })
+          .where(eq(ownGames.appId, SOH));
+        const rpc = yield* library;
+        const list = yield* rpc["library.list"]();
+        const page = yield* Effect.flip(rpc["library.game"]({ appId: SOH }));
+        return { list, page };
+      }),
+    );
+    expect(result.list.entries).toEqual([]);
+    expect(result.page).toMatchObject({ _tag: "GameNotFound", appId: SOH });
+  });
+});
 
-      const duplicate = join(root, "duplicate");
-      await put(duplicate, "soh", soh);
-      await put(duplicate, "soh2", { ...soh, slug: "soh2" });
-      expect(() => loadOwnGameManifests(duplicate)).toThrow(
-        join(duplicate, "soh2", "game.json"),
-      );
-      expect(() => loadOwnGameManifests(duplicate)).toThrow(String(SOH));
+describe("own games: admin and unpublished games", () => {
+  it("admin starts an unpublished own game, player gets NotOwned", async () => {
+    const player = await run(
+      Effect.gen(function* () {
+        yield* seed({ published: false });
+        yield* seedWorker;
+        return yield* Effect.flip(
+          (yield* session)["session.start"]({ appId: SOH }),
+        );
+      }),
+    );
+    expect(player).toMatchObject({ _tag: "GameNotOwned", appId: SOH });
 
-      const broken = join(root, "broken");
-      await mkdir(join(broken, "soh"), { recursive: true });
-      await writeFile(join(broken, "soh", "game.json"), '{"appId": 5}');
-      expect(() => loadOwnGameManifests(broken)).toThrow(
-        join(broken, "soh", "game.json"),
-      );
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+    const byAdmin = await run(
+      Effect.gen(function* () {
+        yield* seed({ published: false });
+        yield* seedWorker;
+        const view = yield* (yield* session)["session.start"]({ appId: SOH });
+        const db = yield* Db;
+        const rows = yield* db
+          .select({ userId: sessions.userId, appId: sessions.appId })
+          .from(sessions);
+        return { view, rows };
+      }),
+      admin,
+    );
+    expect(byAdmin.view).toMatchObject({ appId: SOH, state: "queued" });
+    expect(byAdmin.rows).toEqual([{ userId: admin.id, appId: SOH }]);
+  });
+
+  it("admin gets the page of an unpublished game with published false", async () => {
+    const view = await run(
+      Effect.gen(function* () {
+        yield* seed({ published: false });
+        yield* seedWorker;
+        return yield* (yield* library)["library.game"]({ appId: SOH });
+      }),
+      admin,
+    );
+    expect(view).toMatchObject({
+      appId: SOH,
+      name: soh.name,
+      available: true,
+      own: { published: false },
+    });
+  });
+
+  it("admin library lists an unpublished game as hidden, recent and trending stay player-only", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed({ published: false });
+        const db = yield* Db;
+        yield* db.insert(sessions).values({
+          id: crypto.randomUUID(),
+          userId: admin.id,
+          appId: SOH,
+          state: "ended",
+          endedAt: new Date(),
+        });
+        const rpc = yield* library;
+        return {
+          list: yield* rpc["library.list"](),
+          recent: yield* rpc["library.recent"](),
+          trending: yield* rpc["library.trending"](),
+        };
+      }),
+      admin,
+    );
+    expect(result.list.entries).toEqual([
+      expect.objectContaining({ appId: SOH, hidden: true }),
+    ]);
+    expect(result.recent).toEqual([]);
+    expect(result.trending).toEqual({ now: [], week: [] });
+  });
+
+  it("published game has no hidden mark in admin library", async () => {
+    const view = await run(
+      Effect.gen(function* () {
+        yield* seed({ published: true });
+        return yield* (yield* library)["library.list"]();
+      }),
+      admin,
+    );
+    expect(view.entries).toEqual([sohEntry]);
+  });
+
+  it("game being deleted is neither shown nor started, even for admin", async () => {
+    const forAdmin = await run(
+      Effect.gen(function* () {
+        yield* seed({ published: false });
+        yield* seedWorker;
+        const db = yield* Db;
+        yield* db
+          .update(ownGames)
+          .set({ deletingAt: new Date() })
+          .where(eq(ownGames.appId, SOH));
+        const rpc = yield* library;
+        const list = yield* rpc["library.list"]();
+        const page = yield* Effect.flip(rpc["library.game"]({ appId: SOH }));
+        const start = yield* Effect.flip(
+          (yield* session)["session.start"]({ appId: SOH }),
+        );
+        return { list, page, start };
+      }),
+      admin,
+    );
+    expect(forAdmin.list.entries).toEqual([]);
+    expect(forAdmin.page).toMatchObject({ _tag: "GameNotFound", appId: SOH });
+    expect(forAdmin.start).toMatchObject({ _tag: "GameNotOwned", appId: SOH });
+
+    const forPlayer = await run(
+      Effect.gen(function* () {
+        yield* seed({ published: true });
+        yield* seedWorker;
+        const db = yield* Db;
+        yield* db
+          .update(ownGames)
+          .set({ deletingAt: new Date() })
+          .where(eq(ownGames.appId, SOH));
+        return yield* Effect.flip(
+          (yield* session)["session.start"]({ appId: SOH }),
+        );
+      }),
+    );
+    expect(forPlayer).toMatchObject({ _tag: "GameNotOwned", appId: SOH });
+  });
+
+  it("game without a ready version is neither shown nor started for admin", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed({ published: false });
+        yield* seedWorker;
+        const db = yield* Db;
+        yield* db
+          .update(ownGames)
+          .set({ version: null })
+          .where(eq(ownGames.appId, SOH));
+        const rpc = yield* library;
+        const list = yield* rpc["library.list"]();
+        const page = yield* Effect.flip(rpc["library.game"]({ appId: SOH }));
+        const start = yield* Effect.flip(
+          (yield* session)["session.start"]({ appId: SOH }),
+        );
+        return { list, page, start };
+      }),
+      admin,
+    );
+    expect(result.list.entries).toEqual([]);
+    expect(result.page).toMatchObject({ _tag: "GameNotFound", appId: SOH });
+    expect(result.start).toMatchObject({ _tag: "GameNotOwned", appId: SOH });
   });
 });

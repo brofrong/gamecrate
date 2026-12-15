@@ -14,6 +14,8 @@ import { DesktopReleases } from "./download/DesktopReleases";
 import { DesktopRoutes, DesktopUpload } from "./download/routes";
 import { EpicRpcHandlers } from "./epic/rpc";
 import { LibraryRpcHandlers } from "./library/rpc";
+import { OwnGameImagesRoute } from "./ownGames/imagesRoute";
+import { OwnGameUploadRoute } from "./ownGames/uploadRoute";
 import { SessionEvents } from "./session/SessionEvents";
 import { SessionRpcHandlers } from "./session/rpc";
 import { StreamProxyRoute } from "./session/streamProxy";
@@ -116,5 +118,7 @@ export const HttpApp = Layer.mergeAll(
   StreamProxyRoute,
   DesktopDownloadRoute,
   ShareRoute,
+  OwnGameImagesRoute,
+  OwnGameUploadRoute,
   BrandedStaticRoute,
 );

@@ -14,7 +14,13 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { AgentConfig, type AgentConfigValues } from "../src/config";
-import { SHARED_MARKER, SHARED_PROBE_TIMEOUT } from "../src/SharedLibrary";
+import {
+  SHARED_MARKER,
+  SHARED_PROBE_TIMEOUT,
+  ShareCommand,
+  type ShareCommandShape,
+  ShareError,
+} from "../src/SharedLibrary";
 import {
   defaultHostProbe,
   HostProbe,
@@ -24,6 +30,7 @@ import {
   type WorkerMonitorShape,
 } from "../src/WorkerMonitor";
 import { testConfig } from "./fakes";
+import { syncShare } from "./installer/harness";
 
 const GiB = 2 ** 30;
 const MiB = 2 ** 20;
@@ -126,6 +133,8 @@ const makeHost = () => {
     ]),
     /** Пути, на которых `fsInfo`/`mtime` висят (жёсткое монтирование NFS без сервера). */
     hang: new Set<string>(),
+    /** Зависшие вызовы; вызов функции — NFS ответило, вызов вернул текущее значение. */
+    parked: [] as Array<() => void>,
     /** Пути вызовов `fsInfo`/`mtime` по порядку. */
     probed: [] as Array<string>,
   };
@@ -173,14 +182,22 @@ const makeHost = () => {
       Effect.suspend(() => {
         host.probed.push(dir);
         return host.hang.has(dir)
-          ? Effect.never
+          ? Effect.callback<FsInfo | undefined>((resume) => {
+              host.parked.push(() =>
+                resume(Effect.sync(() => host.fs.get(dir))),
+              );
+            })
           : Effect.succeed(host.fs.get(dir));
       }),
     mtime: (path) =>
       Effect.suspend(() => {
         host.probed.push(path);
         return host.hang.has(path)
-          ? Effect.never
+          ? Effect.callback<Date | undefined>((resume) => {
+              host.parked.push(() =>
+                resume(Effect.sync(() => host.mtimes.get(path))),
+              );
+            })
           : Effect.succeed(host.mtimes.get(path));
       }),
     nvidiaSmi: Effect.sync(() => {
@@ -203,6 +220,7 @@ const run = (
   }) => Effect.Effect<void, unknown>,
   setup: (host: Host) => void = () => {},
   config: Partial<AgentConfigValues> = {},
+  share: ShareCommandShape = syncShare,
 ) => {
   const { host, probe } = makeHost();
   setup(host);
@@ -229,6 +247,7 @@ const run = (
     Effect.scoped,
     Effect.provide(TestClock.layer()),
     Effect.provideService(HostProbe, probe),
+    Effect.provideService(ShareCommand, share),
     Effect.provideService(References.MinimumLogLevel, "None"),
     Effect.runPromise,
   );
@@ -531,6 +550,296 @@ describe("WorkerMonitor ownGames", () => {
         expect(stats !== undefined && "ownGames" in stats).toBe(false);
       }),
     ));
+});
+
+describe("WorkerMonitor ownGames из общей библиотеки", () => {
+  const writePackage = async (root: string, slug: string, version: string) => {
+    await mkdir(join(root, slug, version), { recursive: true });
+    await Bun.write(join(root, slug, version, "run"), "#!/bin/sh\n");
+    await chmod(join(root, slug, version, "run"), 0o755);
+  };
+
+  /** Временные `GAMES_DIR` и общая библиотека; `soh/9.3.1-1` — в локальном. */
+  const withDirs = async (
+    body: (games: string, shared: string) => Promise<void>,
+  ) => {
+    const dir = await mkdtemp(join(tmpdir(), "cg-monitor-own-"));
+    try {
+      const games = join(dir, "games");
+      const shared = join(dir, "shared");
+      await writePackage(games, "soh", "9.3.1-1");
+      await mkdir(shared);
+      await body(games, shared);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+
+  /** Маркер и ФС общей библиотеки на фейковом хосте: хранилище смонтировано. */
+  const mountShared = (shared: string) => (host: Host) => {
+    host.fs.set(shared, {
+      dev: 77,
+      totalBytes: 1000 * GiB,
+      usedBytes: 300 * GiB,
+      freeBytes: 700 * GiB,
+    });
+    host.mtimes.set(join(shared, SHARED_MARKER), new Date(0));
+  };
+
+  const firstOwnGames = async (config: Partial<AgentConfigValues>) => {
+    let ownGames: unknown = "no snapshot";
+    await run(
+      ({ monitor, tick }) =>
+        Effect.gen(function* () {
+          yield* tick(STATS_INTERVAL);
+          const [stats] = statsOf(yield* Queue.clear(monitor.reports));
+          ownGames = stats === undefined ? "no snapshot" : stats.ownGames;
+        }),
+      Option.match(config.sharedLibraryDir ?? Option.none(), {
+        onNone: () => () => {},
+        onSome: mountShared,
+      }),
+      config,
+    );
+    return ownGames;
+  };
+
+  it("пакеты общей библиотеки и GAMES_DIR — одним списком без повторов", () =>
+    withDirs(async (games, shared) => {
+      await writePackage(join(shared, "own-games"), "x", "1");
+      await writePackage(join(shared, "own-games"), "soh", "9.3.1-1");
+      expect(
+        await firstOwnGames({
+          gamesDir: Option.some(games),
+          sharedLibraryDir: Option.some(shared),
+        }),
+      ).toEqual([
+        { slug: "soh", version: "9.3.1-1" },
+        { slug: "x", version: "1" },
+      ]);
+    }));
+
+  // Раскладка собирает пакет в `.staging/<copyId>` и `.place-<copyId>`: недособранное
+  // не должно попасть в список, иначе планировщик пошлёт сессию на пустой каталог.
+  it("временные каталоги раскладки и пакеты без run не попадают в список", () =>
+    withDirs(async (games, shared) => {
+      const root = join(shared, "own-games");
+      await writePackage(join(root, ".staging"), "c1", "run");
+      await writePackage(root, ".place-c2", "1");
+      await writePackage(root, "x", ".place-c3");
+      await mkdir(join(root, "y", "2"), { recursive: true });
+      await writePackage(root, "x", "1");
+      expect(
+        await firstOwnGames({
+          gamesDir: Option.some(games),
+          sharedLibraryDir: Option.some(shared),
+        }),
+      ).toEqual([
+        { slug: "soh", version: "9.3.1-1" },
+        { slug: "x", version: "1" },
+      ]);
+    }));
+
+  it("без GAMES_DIR, но с общей библиотекой — поле есть, пакеты из неё", () =>
+    withDirs(async (_games, shared) => {
+      await writePackage(join(shared, "own-games"), "x", "1");
+      expect(
+        await firstOwnGames({ sharedLibraryDir: Option.some(shared) }),
+      ).toEqual([{ slug: "x", version: "1" }]);
+    }));
+
+  it("не воркер — поля ownGames нет и с общей библиотекой", () =>
+    withDirs(async (games, shared) => {
+      await writePackage(join(shared, "own-games"), "x", "1");
+      expect(
+        await firstOwnGames({
+          roles: ["gamestore"],
+          gamesDir: Option.some(games),
+          sharedLibraryDir: Option.some(shared),
+        }),
+      ).toBeUndefined();
+    }));
+
+  it("зависший список общей библиотеки: через 5 с только локальные, следующий снимок не ждёт", () =>
+    withDirs(async (games, shared) => {
+      const listed: Array<string> = [];
+      const hung: ShareCommandShape = {
+        ...syncShare,
+        list: (path) =>
+          Effect.suspend(() => {
+            listed.push(path);
+            return Effect.never;
+          }),
+      };
+      await run(
+        ({ monitor, tick }) =>
+          Effect.gen(function* () {
+            yield* tick(STATS_INTERVAL);
+            expect(yield* Queue.clear(monitor.reports)).toEqual([]);
+            yield* tick(SHARED_PROBE_TIMEOUT);
+            const [first] = statsOf(yield* Queue.clear(monitor.reports));
+            expect(first?.ownGames).toEqual([
+              { slug: "soh", version: "9.3.1-1" },
+            ]);
+            yield* tick(STATS_INTERVAL);
+            const [second] = statsOf(yield* Queue.clear(monitor.reports));
+            expect(second?.ownGames).toEqual([
+              { slug: "soh", version: "9.3.1-1" },
+            ]);
+            yield* tick(Duration.times(STATS_INTERVAL, 3));
+            // Висит первый скан; следующие снимки не начинают свой.
+            expect(listed).toEqual([join(shared, "own-games")]);
+          }),
+        mountShared(shared),
+        {
+          gamesDir: Option.some(games),
+          sharedLibraryDir: Option.some(shared),
+        },
+        hung,
+      );
+    }));
+
+  it("скан общей библиотеки, вернувшийся после таймаута, попадает в следующий снимок", () =>
+    withDirs(async (games, shared) => {
+      let release: (() => void) | undefined;
+      const slow: ShareCommandShape = {
+        ...syncShare,
+        list: (path) =>
+          path === join(shared, "own-games")
+            ? Effect.callback<ReadonlyArray<string>>((resume) => {
+                release = () => resume(Effect.succeed(["x"]));
+              })
+            : syncShare.list(path),
+      };
+      await writePackage(join(shared, "own-games"), "x", "1");
+      await run(
+        ({ monitor, tick }) =>
+          Effect.gen(function* () {
+            yield* tick(Duration.sum(STATS_INTERVAL, SHARED_PROBE_TIMEOUT));
+            const [first] = statsOf(yield* Queue.clear(monitor.reports));
+            expect(first?.ownGames).toEqual([
+              { slug: "soh", version: "9.3.1-1" },
+            ]);
+            release?.();
+            yield* tick(STATS_INTERVAL);
+            const [second] = statsOf(yield* Queue.clear(monitor.reports));
+            expect(second?.ownGames).toEqual([
+              { slug: "soh", version: "9.3.1-1" },
+              { slug: "x", version: "1" },
+            ]);
+          }),
+        mountShared(shared),
+        {
+          gamesDir: Option.some(games),
+          sharedLibraryDir: Option.some(shared),
+        },
+        slow,
+      );
+    }));
+
+  // Настоящий `list` бросает зависший readdir по SHARED_PROBE_TIMEOUT, а вызов
+  // остаётся висеть в ядре: новый скан на каждом снимке копил бы такие вызовы.
+  it("зависшее NFS: скан не повторяется, пока маркер не ответит; после восстановления пакеты снова есть", () =>
+    withDirs(async (games, shared) => {
+      const root = join(shared, "own-games");
+      const marker = join(shared, SHARED_MARKER);
+      await writePackage(root, "x", "1");
+      const nfs = { hung: false, host: undefined as Host | undefined };
+      let rootLists = 0;
+      const timedOut = (what: string) =>
+        Effect.never.pipe(
+          Effect.timeoutOrElse({
+            duration: SHARED_PROBE_TIMEOUT,
+            orElse: () =>
+              Effect.fail(new ShareError({ message: `${what} timed out` })),
+          }),
+        );
+      const realLike: ShareCommandShape = {
+        ...syncShare,
+        list: (path) =>
+          Effect.suspend(() => {
+            if (path === root) rootLists++;
+            if (!nfs.hung) return syncShare.list(path);
+            // Хранилище отвалилось сразу после удачной проверки маркера.
+            nfs.host?.hang.add(marker);
+            return timedOut(`readdir ${path}`);
+          }),
+        exists: (path) =>
+          Effect.suspend(() =>
+            nfs.hung ? timedOut(`stat ${path}`) : syncShare.exists(path),
+          ),
+      };
+      const both = [
+        { slug: "soh", version: "9.3.1-1" },
+        { slug: "x", version: "1" },
+      ];
+      await run(
+        ({ host, monitor, tick }) =>
+          Effect.gen(function* () {
+            const latestOwnGames = Effect.gen(function* () {
+              const all = statsOf(yield* Queue.clear(monitor.reports));
+              return all[all.length - 1]?.ownGames;
+            });
+            yield* tick(STATS_INTERVAL);
+            expect(yield* latestOwnGames).toEqual(both);
+
+            nfs.hung = true;
+            const before = rootLists;
+            for (let i = 0; i < 12; i++) yield* tick(STATS_INTERVAL);
+            expect(yield* latestOwnGames).toEqual([
+              { slug: "soh", version: "9.3.1-1" },
+            ]);
+            expect(rootLists - before).toBeLessThanOrEqual(1);
+
+            nfs.hung = false;
+            host.hang.delete(marker);
+            for (const wake of host.parked.splice(0)) wake();
+            for (let i = 0; i < 3; i++) yield* tick(STATS_INTERVAL);
+            expect(yield* latestOwnGames).toEqual(both);
+          }),
+        (host) => {
+          mountShared(shared)(host);
+          nfs.host = host;
+        },
+        {
+          gamesDir: Option.some(games),
+          sharedLibraryDir: Option.some(shared),
+        },
+        realLike,
+      );
+    }));
+
+  // Без маркера на месте хранилища — пустой локальный каталог или не то хранилище.
+  it("общая библиотека без маркера — только локальные пакеты, скан не запускается", () =>
+    withDirs(async (games, shared) => {
+      await writePackage(join(shared, "own-games"), "x", "1");
+      const listed: Array<string> = [];
+      const counting: ShareCommandShape = {
+        ...syncShare,
+        list: (path) =>
+          Effect.suspend(() => {
+            listed.push(path);
+            return syncShare.list(path);
+          }),
+      };
+      await run(
+        ({ monitor, tick }) =>
+          Effect.gen(function* () {
+            for (let i = 0; i < 3; i++) yield* tick(STATS_INTERVAL);
+            const all = statsOf(yield* Queue.clear(monitor.reports));
+            expect(all[all.length - 1]?.ownGames).toEqual([
+              { slug: "soh", version: "9.3.1-1" },
+            ]);
+            expect(listed).toEqual([]);
+          }),
+        () => {},
+        {
+          gamesDir: Option.some(games),
+          sharedLibraryDir: Option.some(shared),
+        },
+        counting,
+      );
+    }));
 });
 
 describe("WorkerMonitor sharedLibrary", () => {

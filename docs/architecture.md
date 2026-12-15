@@ -1,13 +1,14 @@
 # Архитектура GameCrate
 
 Правила кода — `CLAUDE.md`, серверы и релизы — `deploy/README.md`, образ сессии —
-`images/session/README.md`. Кто какие колонки `sessions` и `install_jobs` пишет —
-`docs/architecture/state-writers.md`.
+`images/session/README.md`. Кто какие колонки `sessions`, `install_jobs` и таблиц пакетов
+«Из ящика» пишет — `docs/architecture/state-writers.md`.
 
 ## Процессы
 
-На главном сервере (без GPU) работают api, оркестратор, Postgres и S3-хранилище профилей
-(RustFS); на каждом игровом сервере с GPU — только агент. Все серверные процессы — Bun +
+На главном сервере (без GPU) работают api, оркестратор, Postgres и S3-хранилище RustFS (бакеты
+профилей `cg-profiles`, десктоп-сборок `cg-desktop`, пакетов и картинок игр «Из ящика»
+`cg-own-games`); на каждом игровом сервере с GPU — только агент. Все серверные процессы — Bun +
 Effect, запускаются из исходников (`src/main.ts` пакета).
 
 - **`apps/web`** — SPA: витрина, вход, библиотека, запуск, плеер, админка. Говорит только с
@@ -16,15 +17,17 @@ Effect, запускаются из исходников (`src/main.ts` паке
   (`apps/api/src/brand/route.ts`).
 - **`apps/api`** — порт `PORT` (3000): обработчики `AppRpcs`, вход, прокси стрима, SPA с
   витриной по домену. Пишет в Postgres: создаёт сессии в `queued`, слушает их изменения через
-  `LISTEN session_changed`. Стрим проксирует в relay оркестратора.
+  `LISTEN session_changed`. Стрим проксирует в relay оркестратора. Принимает архивы и картинки
+  игр «Из ящика» из админки в бакет пакетов и отдаёт картинки (`/own-games/*`).
 - **`apps/orchestrator`** — порт `ORCHESTRATOR_PORT` (3001): WebSocket `/agent` для агентов
   (`AgentRpcs`), тоннели `/agent/tunnel/<id>`, обмен кода подключения на токен сервера
   `/agent/enroll`, файлы установки сервера. Порт `RELAY_PORT` (3002): relay стрима для api.
   Внутри — планировщик очереди, диспетчер установок, автомат сессий, автомасштаб Selectel,
-  Epic, вход Steam, приём логов.
+  Epic, вход Steam, приём логов, раскладка пакетов игр «Из ящика» по серверам.
 - **`apps/agent`** — исходящее соединение с оркестратором и Docker API хоста: контейнеры
   сессий `cg-session-<id>` из образа `images/session`, установки игр (роль `gamestore`),
-  профили в S3, тоннели до Selkies.
+  копии пакетов «Из ящика» (качает по ссылке из S3 и распаковывает), профили в S3, тоннели до
+  Selkies.
 - **`apps/desktop`** — оболочка Tauri 2 без своего фронтенда: окно открывает сайт
   (`apps/desktop/README.md`).
 
@@ -97,6 +100,25 @@ Effect, запускаются из исходников (`src/main.ts` паке
 4. `InstallRepo.finish`: игра записывается в библиотеку сервера (`gamestore_apps`), задача —
    `done`, ждавшие её сессии снова `queued`, и планировщик размещает их как в шаге 3 запуска.
 
+## Игры «Из ящика»
+
+Свои сборки вне Steam и Epic ведёт админка («Игры» → «Свои сборки»).
+
+1. Архив готовой сборки браузер шлёт частями по 64 МиБ (`PUT /api/admin/own-games/uploads/…`,
+   `apps/api/src/ownGames/uploadRoute.ts`), api пишет их в multipart-загрузку бакета
+   `cg-own-games` (`PackageStore.ts`, `uploads.ts`). Собранный архив `PackageVerifier.ts` читает
+   один раз (SHA-256, размер), версия становится `ready` и текущей. Брошенные загрузки старше суток
+   он же отменяет. Пакеты, собранные из исходников с ROM игрока (SoH), выкладывает
+   `deploy/add-game.sh` через `apps/api/src/ownGames/cli.ts` в контейнере api.
+2. Оркестратор (`apps/orchestrator/src/ownGames/OwnGamePlacer.ts`) раскладывает текущую версию
+   по местам — серверам `gamestore` и общей библиотеке облака: заводит копию `placing` и шлёт
+   агенту `PlaceOwnGame` со ссылкой на объект (`PackageLinks.ts`). Старые версии и копии
+   удалённой игры убирает командой `RemoveOwnGame`.
+3. Агент (`apps/agent/src/ownGames/`) качает архив, распаковывает его рядом и атомарно
+   переименовывает в `<slug>/<version>`; отвечает `OwnGamePlaced`/`OwnGamePlaceFailed`, при
+   нехватке места — `OwnGameNeedsSpace`. В сессии пакет смонтирован только для чтения в
+   `/opt/cg-game`.
+
 ## Контракты и база
 
 - `packages/rpc/src/` — контракты RPC на Effect Schema. `AppRpcs` (SPA ↔ api) собирается в
@@ -105,7 +127,7 @@ Effect, запускаются из исходников (`src/main.ts` паке
   тоннеля стрима — `packages/rpc/src/tunnel.ts`. Общий рантайм для клиентов и серверов —
   `packages/rpc/src/runtime/`.
 - `packages/db/src/schema/` — схема drizzle по областям (`auth.ts`, `sessions.ts`,
-  `gamestore.ts`, `library.ts`, `tariffs.ts`, `egs.ts`, `logs.ts`). Миграции —
+  `gamestore.ts`, `library.ts`, `tariffs.ts`, `egs.ts`, `logs.ts`, `ownGamePackages.ts` …). Миграции —
   `packages/db/migrations/` (генерирует drizzle-kit по `packages/db/drizzle.config.ts`),
   применяет `runMigrations` (`packages/db/src/migrate.ts`) при старте api и оркестратора.
 - Запросы, общие для api и оркестратора, лежат в `packages/db/src/` (`conditions.ts`,
@@ -129,7 +151,9 @@ Effect, запускаются из исходников (`src/main.ts` паке
   `download/` (релизы десктопа), `epic/`, `library/` (библиотека, «В тренде», свои игры, Epic,
   облачная доступность), `mail/`, `session/` (команды, представления, события, прокси стрима),
   `share/` (ссылка на сессию, гости), `steam/` (клиенты Steam API, Store, ProtonDB),
-  `steamLogin/`, `streamSettings/`, `time/`, `admin/` (обработчики всех вкладок админки).
+  `steamLogin/`, `streamSettings/`, `time/`, `admin/` (обработчики всех вкладок админки),
+  `ownGames/` (игры «Из ящика»: загрузка архивов и картинок в S3, проверка пакетов, CLI выкладки
+  версии, перенос SoH из `games/`).
 - Корень: `main.ts`, `http.ts` (маршруты и RPC), `config.ts`, `dbErrors.ts`, `bodyLimit.ts`.
 - Фичи api местами импортируют модули друг друга напрямую, включая циклы; правило для нового
   кода — в `CLAUDE.md`.
@@ -146,6 +170,7 @@ Effect, запускаются из исходников (`src/main.ts` паке
 - `epic/` — клиент Epic, токены, библиотека.
 - `steamLogin/` — вход Steam по QR и посеянные входы.
 - `logs/` — приём логов агентов, запись в БД, очистка.
+- `ownGames/` — раскладка пакетов «Из ящика» по местам, ссылки на объекты S3, удаление версий.
 - Корень: `main.ts`, `http.ts`, `config.ts`, `lifecycle.ts` (автомат сессии), `Sealed.ts`,
   `logFailure.ts`. Слои между папками — в `CLAUDE.md`.
 
@@ -159,6 +184,7 @@ Effect, запускаются из исходников (`src/main.ts` паке
 - `profile/` — профиль игрока: упаковка, шифрование, хранение в S3.
 - `steam/` — посев входа Steam, VDF, лог соединения.
 - `egs/` — игры Epic на сервере.
+- `ownGames/` — скачивание, распаковка и учёт копий пакетов «Из ящика».
 - `logs/` — отправка логов в оркестратор.
 
 ### `apps/desktop`

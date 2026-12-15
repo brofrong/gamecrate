@@ -209,6 +209,7 @@ const ownView = (): GameView =>
         "/own-games/1900000001/shot-1.jpg",
         "/own-games/1900000001/shot-2.jpg",
       ],
+      published: true,
     },
   });
 
@@ -471,6 +472,27 @@ describe("GamePage: own game", () => {
     ).toBeGreaterThan(0);
     expect(screen.getByText("Мои сессии")).toBeTruthy();
   });
+
+  it("неопубликованная своя игра (видит только админ) помечена «Скрыта от игроков»", async () => {
+    const base = ownView();
+    if (base.own === null) throw new Error("own");
+    renderGame(
+      AsyncResult.success({ ...base, own: { ...base.own, published: false } }),
+      1900000001,
+    );
+    await screen.findByRole("heading", {
+      name: "The Legend of Zelda: Ocarina of Time",
+    });
+    expect(screen.getByText("Скрыта от игроков")).toBeTruthy();
+  });
+
+  it("опубликованная своя игра без пометки «Скрыта от игроков»", async () => {
+    renderGame(AsyncResult.success(ownView()), 1900000001);
+    await screen.findByRole("heading", {
+      name: "The Legend of Zelda: Ocarina of Time",
+    });
+    expect(screen.queryByText("Скрыта от игроков")).toBeNull();
+  });
 });
 
 /** Игра EGS: без Steam-данных, с описанием и разработчиком от Epic. */
@@ -629,5 +651,19 @@ describe("appGameRoute", () => {
     expect(
       screen.getAllByRole("button", { name: "Играть: Portal 2" }),
     ).toHaveLength(2);
+  });
+
+  it("own game without source has no fan-port row", async () => {
+    const base = ownView();
+    if (base.own === null) throw new Error("own");
+    renderGame(
+      AsyncResult.success({ ...base, own: { ...base.own, source: null } }),
+      1900000001,
+    );
+    await screen.findByRole("heading", {
+      name: "The Legend of Zelda: Ocarina of Time",
+    });
+    expect(screen.getByText("Приключение Линка в Хайруле.")).toBeTruthy();
+    expect(screen.queryByText("Фанатский ПК-порт")).toBeNull();
   });
 });

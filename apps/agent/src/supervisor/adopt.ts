@@ -6,7 +6,7 @@ import { isValidId } from "../ids";
 import { LogSink } from "../logs/LogSink";
 import { startTails, STEAM_LOG_FILES } from "../logs/tails";
 import { sessionLayers } from "../Overlay";
-import { OWN_GAME_LABEL } from "../OwnGames";
+import { OWN_GAME_LABEL } from "../ownGames/scan";
 import { SHARED_KEYBOARD_LABEL } from "../StreamAccess";
 import type { Checks } from "./checks";
 import type { Cleanup } from "./cleanup";

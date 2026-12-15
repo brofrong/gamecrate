@@ -1,0 +1,926 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "0b6acda7-964b-436c-a35f-960603ed74a7",
+  "prevIds": [
+    "125fc5e6-b8f7-4f49-8546-b68e3162e782"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "own_game_copies"
+      ],
+      "writes": [
+        "s|tbl|public.own_game_copies",
+        "n|tbl|public.own_game_copies",
+        "e|tbl|public.own_game_copies",
+        "n|rel|public.own_game_copies",
+        "n|type|public.own_game_copies",
+        "n|rel|public.own_game_copies_pkey",
+        "n|rel|public.own_game_copies_version_place_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "own_game_versions"
+      ],
+      "writes": [
+        "s|tbl|public.own_game_versions",
+        "n|tbl|public.own_game_versions",
+        "e|tbl|public.own_game_versions",
+        "n|rel|public.own_game_versions",
+        "n|type|public.own_game_versions",
+        "n|rel|public.own_game_versions_pkey",
+        "n|rel|public.own_game_versions_app_seq_key",
+        "n|rel|public.own_game_versions_app_version_key"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "own_games",
+        "description"
+      ],
+      "writes": [
+        "s|col|public.own_games.description",
+        "n|col|public.own_games.description",
+        "e|col|public.own_games.description"
+      ],
+      "reads": [
+        "n|tbl|public.own_games",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "own_games",
+        "controls"
+      ],
+      "writes": [
+        "s|col|public.own_games.controls",
+        "n|col|public.own_games.controls",
+        "e|col|public.own_games.controls"
+      ],
+      "reads": [
+        "n|tbl|public.own_games",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "own_games",
+        "source"
+      ],
+      "writes": [
+        "s|col|public.own_games.source",
+        "n|col|public.own_games.source",
+        "e|col|public.own_games.source"
+      ],
+      "reads": [
+        "n|tbl|public.own_games",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "own_games",
+        "cover"
+      ],
+      "writes": [
+        "s|col|public.own_games.cover",
+        "n|col|public.own_games.cover",
+        "e|col|public.own_games.cover"
+      ],
+      "reads": [
+        "n|tbl|public.own_games",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "own_games",
+        "header"
+      ],
+      "writes": [
+        "s|col|public.own_games.header",
+        "n|col|public.own_games.header",
+        "e|col|public.own_games.header"
+      ],
+      "reads": [
+        "n|tbl|public.own_games",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "own_games",
+        "hero"
+      ],
+      "writes": [
+        "s|col|public.own_games.hero",
+        "n|col|public.own_games.hero",
+        "e|col|public.own_games.hero"
+      ],
+      "reads": [
+        "n|tbl|public.own_games",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "own_games",
+        "screenshots"
+      ],
+      "writes": [
+        "s|col|public.own_games.screenshots",
+        "n|col|public.own_games.screenshots",
+        "e|col|public.own_games.screenshots"
+      ],
+      "reads": [
+        "n|tbl|public.own_games",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "own_games",
+        "deleting_at"
+      ],
+      "writes": [
+        "s|col|public.own_games.deleting_at",
+        "n|col|public.own_games.deleting_at",
+        "e|col|public.own_games.deleting_at"
+      ],
+      "reads": [
+        "n|tbl|public.own_games",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "own_games",
+        "version"
+      ],
+      "writes": [
+        "s|colprop|public.own_games.version.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.own_games",
+        "n|sch|public",
+        "n|col|public.own_games.version"
+      ],
+      "sqlHash": "121b3d912cbc9d11"
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "own_game_copies"
+      ],
+      "writes": [
+        "s|fk|public.own_game_copies.own_game_copies_version_id_own_game_versions_id_fkey",
+        "n|fk|public.own_game_copies.own_game_copies_version_id_own_game_versions_id_fkey",
+        "e|fk|public.own_game_copies.own_game_copies_version_id_own_game_versions_id_fkey",
+        "n|con|public.own_game_copies.own_game_copies_version_id_own_game_versions_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.own_game_copies",
+        "n|sch|public",
+        "n|tbl|public.own_game_versions",
+        "n|sch|public",
+        "n|col|public.own_game_copies.version_id",
+        "n|col|public.own_game_versions.id",
+        "e|uniqueness|public.own_game_versions.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "own_game_versions"
+      ],
+      "writes": [
+        "s|fk|public.own_game_versions.own_game_versions_app_id_own_games_app_id_fkey",
+        "n|fk|public.own_game_versions.own_game_versions_app_id_own_games_app_id_fkey",
+        "e|fk|public.own_game_versions.own_game_versions_app_id_own_games_app_id_fkey",
+        "n|con|public.own_game_versions.own_game_versions_app_id_own_games_app_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.own_game_versions",
+        "n|sch|public",
+        "n|tbl|public.own_games",
+        "n|sch|public",
+        "n|col|public.own_game_versions.app_id",
+        "n|col|public.own_games.app_id",
+        "e|uniqueness|public.own_games.app_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "own_game_copies",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "own_game_versions",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_games",
+        "name": "description",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "''",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_games",
+        "name": "controls",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_games",
+        "name": "source",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_games",
+        "name": "cover",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_games",
+        "name": "header",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_games",
+        "name": "hero",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_games",
+        "name": "screenshots",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'[]'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_games",
+        "name": "deleting_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "version_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "place",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "state",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "writer_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "space_bytes",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "space_requested_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "space_granted_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "app_id",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "seq",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "version",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "object_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "format",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "file_name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "size_bytes",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "sha256",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "command",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "''",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "state",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "s3_upload_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "uploaded_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "own_game_copies_version_id_own_game_versions_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "version_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "own_game_versions",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "own_game_versions_app_id_own_games_app_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "app_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "own_games",
+        "columnsTo": [
+          "app_id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "own_game_copies_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "own_game_versions_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_copies",
+        "name": "own_game_copies_version_place_key",
+        "nameExplicit": true,
+        "columns": [
+          "version_id",
+          "place"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "own_game_versions_app_seq_key",
+        "nameExplicit": true,
+        "columns": [
+          "app_id",
+          "seq"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "own_game_versions",
+        "name": "own_game_versions_app_version_key",
+        "nameExplicit": true,
+        "columns": [
+          "app_id",
+          "version"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"own_games\",\"version\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

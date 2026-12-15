@@ -10,6 +10,9 @@ import {
   games,
   installJobs,
   librarySpace,
+  currentOwnPackages,
+  ownGameCopies,
+  SHARED_PLACE,
   saveCloudSettings,
   sessions,
   sharedCloudWorkerIds,
@@ -19,7 +22,7 @@ import {
   user,
   workers,
 } from "../src/index";
-import { DbTest } from "./testDb";
+import { DbTest, seedOwnGame } from "./testDb";
 
 const run = <A, E>(eff: Effect.Effect<A, E, Db>) =>
   Effect.runPromise(Effect.scoped(eff.pipe(Effect.provide(DbTest))));
@@ -518,6 +521,50 @@ describe("librarySpace", () => {
           totalBytes: total,
           usedBytes: used,
           freeBytes: total - used,
+        });
+      }),
+    ));
+
+  it("оценка без замера вычитает готовые и удаляемые копии пакетов общей библиотеки", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const GiB = 1024 ** 3;
+        yield* saveCloudSettings({
+          ...defaultCloudSettings,
+          sharedLibrary: { enabled: false, nfsExport: "", sizeGb: 100 },
+        });
+        const copy = (
+          slug: string,
+          place: string,
+          state: (typeof ownGameCopies.$inferInsert)["state"],
+          spaceBytes: number,
+        ) =>
+          Effect.gen(function* () {
+            const appId = yield* seedOwnGame({ slug, name: slug });
+            const pkg = (yield* currentOwnPackages()).find(
+              (p) => p.appId === appId,
+            );
+            if (pkg === undefined) return yield* Effect.die("нет версии");
+            yield* db.insert(ownGameCopies).values({
+              versionId: pkg.versionId,
+              place,
+              state,
+              spaceBytes,
+              spaceGrantedAt: now,
+            });
+          });
+        yield* copy("ready", SHARED_PLACE, "ready", 2 * GiB);
+        yield* copy("removing", SHARED_PLACE, "removing", GiB);
+        // Своё место сервера — не общая библиотека.
+        yield* copy("local", "w1", "ready", 7 * GiB);
+        // Копия в раскладке — место в полёте, его считает оркестратор отдельно.
+        yield* copy("placing", SHARED_PLACE, "placing", 4 * GiB);
+
+        expect(yield* librarySpace(now)).toEqual({
+          totalBytes: 100 * GiB,
+          usedBytes: 3 * GiB,
+          freeBytes: 97 * GiB,
         });
       }),
     ));

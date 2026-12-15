@@ -11,6 +11,7 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+import type { OwnGameControl, OwnGameSource } from "@cg/rpc";
 import { user } from "./auth";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
@@ -81,11 +82,12 @@ export const gameDetails = pgTable("game_details", {
 });
 
 /**
- * Своя сборка вне Steam; check дублирует `OWN_APP_ID_MIN` из `@cg/rpc`.
- * `slug`/`version` из манифеста обновляет `syncOwnGames` при запуске api; путь
- * на диске — `GAMES_DIR/<slug>/<version>/`, фактическое на воркере —
- * `WorkerStats.ownGames` (может отставать). `published` включает только админ:
- * новая игра выходит скрытой, `syncOwnGames` лишь выключает пропавшие.
+ * Своя сборка вне Steam; check дублирует `OWN_APP_ID_MIN` из `@cg/rpc`. `version` —
+ * текущая версия из `own_game_versions`, `null` — готовой ещё нет (игру не запускают).
+ * Путь на месте — `<slug>/<version>/`, фактическое на воркере — `WorkerStats.ownGames`
+ * (может отставать). `published` включает только админ: новая игра выходит скрытой.
+ * Картинки — имена файлов в S3. `deletingAt` — идёт удаление: копии убирает оркестратор,
+ * строка `games` остаётся ради истории сессий.
  */
 export const ownGames = pgTable(
   "own_games",
@@ -94,8 +96,22 @@ export const ownGames = pgTable(
       .primaryKey()
       .references(() => games.appId),
     slug: text("slug").notNull().unique(),
-    version: text("version").notNull(),
+    version: text("version"),
     published: boolean("published").notNull().default(false),
+    description: text("description").notNull().default(""),
+    controls: jsonb("controls")
+      .$type<Array<OwnGameControl>>()
+      .notNull()
+      .default([]),
+    source: jsonb("source").$type<OwnGameSource>(),
+    cover: text("cover"),
+    header: text("header"),
+    hero: text("hero"),
+    screenshots: jsonb("screenshots")
+      .$type<Array<string>>()
+      .notNull()
+      .default([]),
+    deletingAt: timestamptz("deleting_at"),
     updatedAt: timestamptz("updated_at")
       .notNull()
       .defaultNow()

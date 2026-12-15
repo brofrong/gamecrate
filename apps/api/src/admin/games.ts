@@ -15,7 +15,9 @@ import {
   isActiveInstallJob,
   librarySpace,
   loadCloudSettings,
+  ownGameCopies,
   ownGames,
+  ownGameVersions,
   sessions,
   sharedVersionBusy,
   sharedVersions,
@@ -37,12 +39,13 @@ import {
   asc,
   desc,
   eq,
+  isNull,
   not,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { Effect } from "effect";
-import { OwnGameCatalog } from "../library/OwnGameCatalog";
 import { holdsSlot, isActive } from "../session/SessionRepo";
 
 /** «Запуск» — сессия, дошедшая до размещения на воркере (`worker_id is not null`). */
@@ -141,6 +144,10 @@ const toAdminEgsGame = (row: GameRow): AdminEgsGame => ({
   thirdParty: row.thirdParty,
 });
 
+/** Копии версии, которую сейчас запускают (`own_games.version`). */
+const currentCopiesSql = (state: SQL) =>
+  sql<number>`(select count(*)::int from ${ownGameCopies} join ${ownGameVersions} on ${ownGameVersions.id} = ${ownGameCopies.versionId} where ${ownGameVersions.appId} = ${ownGames.appId} and ${ownGameVersions.version} = ${ownGames.version} ${state})`;
+
 const ownGameColumns = {
   appId: ownGames.appId,
   name: games.name,
@@ -150,17 +157,25 @@ const ownGameColumns = {
   launches: launchesSqlFor(ownGames.appId),
   lastLaunchAt: lastLaunchAtSqlFor(ownGames.appId),
   activeSessions: activeSessionsSqlFor(ownGames.appId),
+  copiesReady: currentCopiesSql(sql`and ${ownGameCopies.state} = 'ready'`),
+  copiesTotal: currentCopiesSql(sql``),
+  copiesFailed: currentCopiesSql(sql`and ${ownGameCopies.state} = 'failed'`),
+  uploading: sql<boolean>`exists (select 1 from ${ownGameVersions} where ${ownGameVersions.appId} = ${ownGames.appId} and ${ownGameVersions.state} = 'uploading')`,
 };
 
 type OwnGameRow = {
   readonly appId: number;
   readonly name: string;
   readonly slug: string;
-  readonly version: string;
+  readonly version: string | null;
   readonly published: boolean;
   readonly launches: number;
   readonly lastLaunchAt: Date | null;
   readonly activeSessions: number;
+  readonly copiesReady: number;
+  readonly copiesTotal: number;
+  readonly copiesFailed: number;
+  readonly uploading: boolean;
 };
 
 const toAdminOwnGame = (
@@ -176,6 +191,10 @@ const toAdminOwnGame = (
   launches: row.launches,
   lastLaunchAt: row.lastLaunchAt?.toISOString() ?? null,
   activeSessions: row.activeSessions,
+  copiesReady: row.copiesReady,
+  copiesTotal: row.copiesTotal,
+  copiesFailed: row.copiesFailed,
+  uploading: row.uploading,
 });
 
 /**
@@ -193,6 +212,7 @@ const listOwnGames = (): Effect.Effect<
       .select(ownGameColumns)
       .from(ownGames)
       .innerJoin(games, eq(ownGames.appId, games.appId))
+      .where(isNull(ownGames.deletingAt))
       .orderBy(asc(games.name));
     if (rows.length === 0) return [];
 
@@ -202,16 +222,17 @@ const listOwnGames = (): Effect.Effect<
       .where(arrayContains(workers.roles, ["worker"]))
       .orderBy(asc(workers.id));
 
-    return rows.map((row) =>
-      toAdminOwnGame(
+    return rows.map((row) => {
+      const version = row.version;
+      return toAdminOwnGame(
         row,
-        workerRows
-          .filter((w) =>
-            hasPackage(w.stats, { slug: row.slug, version: row.version }),
-          )
-          .map((w) => w.id),
-      ),
-    );
+        version === null
+          ? []
+          : workerRows
+              .filter((w) => hasPackage(w.stats, { slug: row.slug, version }))
+              .map((w) => w.id),
+      );
+    });
   }).pipe(Effect.orDie);
 
 /**
@@ -445,23 +466,17 @@ export const deleteShared = (
     );
   }).pipe(Effect.orDie);
 
-/**
- * Игры нет в `OwnGameCatalog` (её `game.json` убрали из репозитория) — тоже
- * `notFound`: открытая, она вела бы на «игра не найдена» до перезапуска api,
- * а при старте `syncOwnGames` её всё равно закроет.
- */
+/** Удаляемую игру не открыть: её копии и пакеты уже убирают. */
 export const setPublished = (
   appId: number,
   published: boolean,
-): Effect.Effect<"ok" | "notFound", never, Db | OwnGameCatalog> =>
+): Effect.Effect<"ok" | "notFound", never, Db> =>
   Effect.gen(function* () {
-    if ((yield* OwnGameCatalog).byAppId(appId) === undefined)
-      return "notFound" as const;
     const db = yield* Db;
     const rows = yield* db
       .update(ownGames)
       .set({ published })
-      .where(eq(ownGames.appId, appId))
+      .where(and(eq(ownGames.appId, appId), isNull(ownGames.deletingAt)))
       .returning({ appId: ownGames.appId });
     return rows.length > 0 ? ("ok" as const) : ("notFound" as const);
   }).pipe(Effect.orDie);

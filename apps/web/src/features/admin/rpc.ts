@@ -3,12 +3,31 @@ import type {
   CloudSettings,
   EgsSettings,
   HourPackInput,
+  OwnGameControl,
+  OwnGameImages,
+  OwnGameSource,
   Requirements,
   Role,
   TariffInput,
 } from "@cg/rpc";
 import { Atom } from "effect/reactivity";
 import { Api } from "@/shared/rpc";
+
+export type OwnGameCard = {
+  readonly appId: number;
+  readonly name: string;
+  readonly description: string;
+  readonly controls: ReadonlyArray<OwnGameControl>;
+  readonly source: OwnGameSource | null;
+  readonly images: OwnGameImages;
+};
+
+export type OwnUploadStart = {
+  readonly appId: number;
+  readonly fileName: string;
+  readonly sizeBytes: number;
+  readonly command: string;
+};
 
 /** Проверка доступа к `admin.*` (только роль admin). */
 export const adminPingAtom = Api.query("admin.ping", undefined);
@@ -176,6 +195,57 @@ export const adminSetOwnGamePublishedArgs = (
   appId: number,
   published: boolean,
 ) => ({ payload: { appId, published }, reactivityKeys: adminKeys }) as const;
+
+/** Завести игру «Из ящика» (скрытой, без версии); занятый `slug` — `"slugTaken"`. */
+export const adminCreateOwnGameAtom = Api.mutation("admin.ownGames.create");
+export const adminCreateOwnGameArgs = (name: string, slug: string) =>
+  ({ payload: { name, slug }, reactivityKeys: adminKeys }) as const;
+
+/** Карточка игры «Из ящика» целиком: название, описание, управление, источник, картинки. */
+export const adminSaveOwnGameCardAtom = Api.mutation("admin.ownGames.saveCard");
+export const adminSaveOwnGameCardArgs = (card: OwnGameCard) =>
+  ({ payload: card, reactivityKeys: adminKeys }) as const;
+
+/** Начать загрузку архива новой версии; части шлёт `ownGames/upload.ts` мимо RPC. */
+export const adminStartOwnUploadAtom = Api.mutation(
+  "admin.ownGames.startUpload",
+);
+export const adminStartOwnUploadArgs = (start: OwnUploadStart) =>
+  ({ payload: start, reactivityKeys: adminKeys }) as const;
+
+/** Закрыть загрузку: версия станет текущей после проверки хеша архива. */
+export const adminCompleteOwnUploadAtom = Api.mutation(
+  "admin.ownGames.completeUpload",
+);
+export const adminCompleteOwnUploadArgs = (versionId: string) =>
+  ({ payload: { versionId }, reactivityKeys: adminKeys }) as const;
+
+/** Отменить незаконченную загрузку: смена файла или команды в форме, «Отменить загрузку». */
+export const adminCancelOwnUploadAtom = Api.mutation(
+  "admin.ownGames.cancelUpload",
+);
+export const adminCancelOwnUploadArgs = (versionId: string) =>
+  ({ payload: { versionId }, reactivityKeys: adminKeys }) as const;
+
+/** Страница игры «Из ящика»: карточка, версии, копии; `"notFound"` — игры нет. */
+export const adminOwnGameAtom = Atom.family((appId: number) =>
+  Api.query("admin.ownGames.get", { appId }, { reactivityKeys: adminKeys }),
+);
+
+/** Какие части загрузки уже в S3 («Продолжить»); зовётся вручную, без ключей реактивности. */
+export const adminOwnUploadStatusAtom = Api.mutation(
+  "admin.ownGames.uploadStatus",
+);
+
+/** «Повторить» у копии с ошибкой: оркестратор разложит её заново. */
+export const adminRetryOwnCopyAtom = Api.mutation("admin.ownGames.retryCopy");
+export const adminRetryOwnCopyArgs = (copyId: string) =>
+  ({ payload: { copyId }, reactivityKeys: adminKeys }) as const;
+
+/** «Удалить игру»: снимает с публикации, копии и S3 убирает оркестратор. */
+export const adminDeleteOwnGameAtom = Api.mutation("admin.ownGames.delete");
+export const adminDeleteOwnGameArgs = (appId: number) =>
+  ({ payload: { appId }, reactivityKeys: adminKeys }) as const;
 
 /** Закрыть игру EGS игрокам («Не запускается в GameCrate») или снять пометку — `reason: null`. */
 export const adminSetEgsBlockedAtom = Api.mutation("admin.games.setEgsBlocked");

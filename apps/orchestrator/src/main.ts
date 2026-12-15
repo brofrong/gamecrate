@@ -18,6 +18,8 @@ import { InstallDispatcher } from "./installs/InstallDispatcher";
 import { SharedLibrary } from "./installs/SharedLibrary";
 import * as DbLogger from "./logs/DbLogger";
 import * as LogPruner from "./logs/LogPruner";
+import { OwnGamePlacer } from "./ownGames/OwnGamePlacer";
+import { PackageLinks } from "./ownGames/PackageLinks";
 import {
   QUEUE_REFRESH_INTERVAL,
   refreshQueue,
@@ -90,6 +92,7 @@ const Sessions = Layer.mergeAll(
   InstallDispatcher.layer,
   GameDeleter.layer,
   SharedLibrary.layer,
+  OwnGamePlacer.layer.pipe(Layer.provide(PackageLinks.layer)),
   SteamLoginRunner.layer.pipe(Layer.provide(SteamQr.live)),
   EpicRunner.layer.pipe(
     Layer.provide(EpicTokensLayer),

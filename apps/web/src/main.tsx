@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { loadBrandFonts } from "./fonts";
 import { rootRoute } from "./routes/__root";
 import { adminRoute } from "./routes/admin";
+import { adminOwnGameRoute } from "./routes/adminOwnGame";
 import {
   appCrateRoute,
   appIndexRoute,
@@ -40,6 +41,7 @@ const routeTree = rootRoute.addChildren([
   guestRoute,
   launchRoute,
   adminRoute,
+  adminOwnGameRoute,
   appRoute.addChildren([
     appIndexRoute,
     appTrendingRoute,

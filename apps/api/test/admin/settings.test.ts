@@ -14,7 +14,7 @@ import { RpcTest } from "effect/rpc";
 import { AdminRpcHandlers } from "../../src/admin/rpc";
 import { BetterAuth } from "../../src/auth/auth";
 import { RpcMiddlewares } from "../../src/auth/currentUser";
-import { OwnGameCatalog } from "../../src/library/OwnGameCatalog";
+import { PackageStore } from "../../src/ownGames/PackageStore";
 
 const admin: CurrentUserShape = {
   id: "u-admin",
@@ -35,7 +35,7 @@ const fakeAuth = Layer.succeed(BetterAuth, {
 
 const env = Layer.mergeAll(AdminRpcHandlers, RpcMiddlewares).pipe(
   Layer.provide(fakeAuth),
-  Layer.provide(OwnGameCatalog.fromManifests([])),
+  Layer.provide(PackageStore.none),
   Layer.provideMerge(DbTest),
 );
 

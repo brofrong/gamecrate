@@ -9,6 +9,7 @@ import {
   AgentRpcs,
   LOG_BATCH_MAX_LINES,
   LOGS_CAPABILITY,
+  OWN_GAMES_CAPABILITY,
   STREAM_ACCESS_CAPABILITY,
 } from "@cg/rpc";
 import { BunSocket } from "@effect/platform-bun";
@@ -30,6 +31,7 @@ import { RpcClient, RpcSerialization } from "effect/rpc";
 import { AgentConfig } from "./config";
 import { Installer } from "./Installer";
 import { LogSink } from "./logs/LogSink";
+import { OwnGamePlacer } from "./ownGames/OwnGamePlacer";
 import { ProfileCommitter } from "./profile/ProfileCommitter";
 import { SessionSupervisor } from "./SessionSupervisor";
 import { sharedStatus } from "./SharedLibrary";
@@ -55,7 +57,11 @@ export const isTerminal = (report: AgentReport) =>
   report._tag === "GameDeleted" ||
   report._tag === "GameDeleteFailed" ||
   report._tag === "SharedVersionDeleted" ||
-  report._tag === "SharedVersionDeleteFailed";
+  report._tag === "SharedVersionDeleteFailed" ||
+  report._tag === "OwnGamePlaced" ||
+  report._tag === "OwnGamePlaceFailed" ||
+  report._tag === "OwnGameRemoved" ||
+  report._tag === "OwnGameRemoveFailed";
 
 export const nextDelay = (delay: Duration.Duration) =>
   Duration.min(Duration.times(delay, 2), RECONNECT_MAX);
@@ -84,6 +90,7 @@ export const run = Effect.gen(function* () {
   const supervisor = yield* SessionSupervisor;
   const installer = yield* Installer;
   const shared = yield* SharedLibraryOps;
+  const placer = yield* OwnGamePlacer;
   const committer = yield* ProfileCommitter;
   const monitor = yield* WorkerMonitor;
   const tunnels = yield* TunnelClient;
@@ -113,6 +120,7 @@ export const run = Effect.gen(function* () {
     supervisor.reports,
     installer.reports,
     shared.reports,
+    placer.reports,
     monitor.reports,
   ])
     yield* Queue.take(source).pipe(
@@ -147,7 +155,11 @@ export const run = Effect.gen(function* () {
       installs: installer.running(),
       hardware,
       versions,
-      capabilities: [LOGS_CAPABILITY, STREAM_ACCESS_CAPABILITY],
+      capabilities: [
+        LOGS_CAPABILITY,
+        STREAM_ACCESS_CAPABILITY,
+        OWN_GAMES_CAPABILITY,
+      ],
       ...(sharedLibrary !== undefined && { sharedLibrary }),
     };
     yield* Effect.logInfo("Connecting to orchestrator", {
@@ -288,6 +300,12 @@ export const run = Effect.gen(function* () {
           return Effect.forkIn(shared.sweep(command), connectionScope).pipe(
             Effect.asVoid,
           );
+        case "PlaceOwnGame":
+          return placer.place(command);
+        case "GrantOwnGameSpace":
+          return placer.grant(command.copyId);
+        case "RemoveOwnGame":
+          return placer.remove(command);
         default:
           return supervisor.handle(command);
       }
@@ -308,9 +326,11 @@ export const run = Effect.gen(function* () {
                     ? command.flushId
                     : "versionId" in command
                       ? command.versionId
-                      : "appId" in command
-                        ? command.appId
-                        : undefined,
+                      : "copyId" in command
+                        ? command.copyId
+                        : "appId" in command
+                          ? command.appId
+                          : undefined,
           },
         ).pipe(Effect.andThen(route(command))),
       ),
@@ -347,7 +367,7 @@ export const run = Effect.gen(function* () {
     );
 
     yield* Effect.raceFirst(commands, Effect.forever(sendNext));
-  }).pipe(Effect.scoped);
+  }).pipe(Effect.ensuring(placer.interruptShared()), Effect.scoped);
 
   let delay = RECONNECT_MIN;
   while (true) {
@@ -381,6 +401,7 @@ export const layer: Layer.Layer<
   | SessionSupervisor
   | Installer
   | SharedLibraryOps
+  | OwnGamePlacer
   | ProfileCommitter
   | WorkerMonitor
   | TunnelClient

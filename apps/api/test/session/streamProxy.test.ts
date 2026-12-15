@@ -35,7 +35,7 @@ import { HttpRouter, HttpServer } from "effect/http";
 import { BetterAuth } from "../../src/auth/auth";
 import { AppConfig } from "../../src/config";
 import { HttpApp } from "../../src/http";
-import { OwnGameCatalog } from "../../src/library/OwnGameCatalog";
+import { PackageStore } from "../../src/ownGames/PackageStore";
 import { StreamUpstream } from "../../src/session/streamProxy";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
@@ -111,7 +111,7 @@ const appDeps = (
     Layer.mock(SteamApi)({}),
     Layer.mock(ProtonDb)({}),
     Layer.mock(SteamStoreApi)({}),
-    OwnGameCatalog.fromManifests([]),
+    PackageStore.none,
     Layer.succeed(AppConfig, {
       port: 0,
       publicUrl: `${publicOrigin}/app`,
@@ -1283,7 +1283,7 @@ describe("stream proxy default upstream", () => {
       Layer.mock(SteamApi)({}),
       Layer.mock(ProtonDb)({}),
       Layer.mock(SteamStoreApi)({}),
-      OwnGameCatalog.fromManifests([]),
+      PackageStore.none,
       Layer.succeed(AppConfig, {
         port: 0,
         publicUrl: `${publicOrigin}/app`,

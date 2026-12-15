@@ -13,7 +13,7 @@ import { BetterAuth } from "../../src/auth/auth";
 import { oauthForHost, renderIndexHtml } from "../../src/brand/indexHtml";
 import { AppConfig, type AppConfigValues, appConfig } from "../../src/config";
 import { HttpApp } from "../../src/http";
-import { OwnGameCatalog } from "../../src/library/OwnGameCatalog";
+import { PackageStore } from "../../src/ownGames/PackageStore";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamApi } from "../../src/steam/SteamApi";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
@@ -178,7 +178,7 @@ describe("index.html route", () => {
             Layer.mock(SteamApi)({}),
             Layer.mock(ProtonDb)({}),
             Layer.mock(SteamStoreApi)({}),
-            OwnGameCatalog.fromManifests([]),
+            PackageStore.none,
             Layer.succeed(AppConfig, config),
           ),
         ),
@@ -321,7 +321,7 @@ describe("index.html route without a built web app", () => {
             Layer.mock(SteamApi)({}),
             Layer.mock(ProtonDb)({}),
             Layer.mock(SteamStoreApi)({}),
-            OwnGameCatalog.fromManifests([]),
+            PackageStore.none,
             Layer.succeed(AppConfig, config),
           ),
         ),

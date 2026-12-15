@@ -22,7 +22,6 @@ import {
   workerBusy,
   workers,
 } from "@cg/db";
-import { OWN_APP_ID_MIN } from "@cg/rpc";
 import {
   and,
   asc,
@@ -67,15 +66,15 @@ export const CLOUD_INTERVAL = "5 seconds";
 export const RECONCILE_EVERY = 12;
 
 /**
- * Спрос на облако: сессии в очереди, кроме своих игр (они раскатываются на свои серверы) и
- * сессий с действующим резервом места, стоящие дольше двух проходов планировщика — он уже
- * пробовал и места не нашёл.
+ * Спрос на облако: сессии в очереди, кроме сессий с действующим резервом места, стоящие
+ * дольше двух проходов планировщика — он уже пробовал и места не нашёл.
  *
  * И только те, что облачный сервер класса `classId` сможет запустить, — иначе облако росло бы
- * ради сессии, которую новый сервер не возьмёт: класс среди `allowedClasses`, а при требованиях
- * игры и известном железе готового облачного сервера — `fitsRequirements`. Железа ещё нет или
- * требований нет — сессия в счёт (`cloudFitsGame`, `@cg/db`). `classId = null` — не фильтруем
- * (облако без класса сервер всё равно не создаст, `missingConfig`).
+ * ради сессии, которую новый сервер не возьмёт: класс среди `allowedClasses`, у своей игры —
+ * готовый пакет текущей версии, а при требованиях игры и известном железе готового облачного
+ * сервера — `fitsRequirements`. Железа ещё нет или требований нет — сессия в счёт
+ * (`cloudFitsGame`, `@cg/db`). `classId = null` — не фильтруем (облако без класса сервер всё равно
+ * не создаст, `missingConfig`).
  */
 export const waitingDemand = (
   now: Date,
@@ -95,7 +94,6 @@ export const waitingDemand = (
           placeableGame,
           not(userBlocked),
           not(activeReservation),
-          lt(sessions.appId, OWN_APP_ID_MIN),
           lt(sessions.stateSince, triedBefore),
         ),
       );

@@ -100,3 +100,17 @@ export const roles = ["player", "admin"] as const;
 
 /** Разрешения стрима (`StreamResolution`, `tariffs.max_resolution`). */
 export const streamResolutions = ["720p", "1080p", "1440p"] as const;
+
+/** Состояния версии пакета игры «Из ящика» (`own_game_versions.state`). */
+export const ownVersionStates = ["uploading", "ready", "failed"] as const;
+
+/** Состояния копии пакета на месте (`own_game_copies.state`). */
+export const ownCopyStates = [
+  "placing",
+  "ready",
+  "failed",
+  "removing",
+] as const;
+
+/** Форматы архива пакета (`own_game_versions.format`). */
+export const ownArchiveFormats = ["tar.gz", "tar.zst", "zip"] as const;

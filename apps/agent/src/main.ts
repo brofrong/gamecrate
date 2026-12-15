@@ -9,6 +9,7 @@ import { Installer } from "./Installer";
 import { LogSink, loggerLayer } from "./logs/LogSink";
 import { shipPreviousRun } from "./logs/previousRun";
 import * as OrchestratorLink from "./OrchestratorLink";
+import { OwnGamePlacer } from "./ownGames/OwnGamePlacer";
 import { prefixTemplatesLayer } from "./PrefixTemplate";
 import { ProfileCommitter } from "./profile/ProfileCommitter";
 import { ProfileStore } from "./profile/ProfileStore";
@@ -35,6 +36,7 @@ const Agent = OrchestratorLink.layer.pipe(
   // Без роли gamestore Installer только отказывает.
   Layer.provide(Installer.layer),
   Layer.provide(SharedLibraryOps.layer),
+  Layer.provide(OwnGamePlacer.layer),
   Layer.provide(prefixTemplatesLayer),
   // Один ProfileCommitter на супервизор, установщик и соединение с оркестратором.
   Layer.provideMerge(ProfileCommitter.layer),

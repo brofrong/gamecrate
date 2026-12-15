@@ -6,6 +6,7 @@ import {
   type WorkerStats,
   type WorkerVersions,
 } from "@cg/rpc";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   cloudServers,
@@ -27,7 +28,7 @@ import {
   gameAvailable,
   WORKER_RECENT_MS,
 } from "../src/placement";
-import { DbTest } from "./testDb";
+import { DbTest, seedOwnGame } from "./testDb";
 
 const run = <A, E>(eff: Effect.Effect<A, E, Db>) =>
   Effect.runPromise(Effect.scoped(eff.pipe(Effect.provide(DbTest))));
@@ -565,7 +566,7 @@ describe("gameAvailable with the cloud (решение владельца 2026-1
       }),
     ));
 
-  it("own games never wait for the cloud", () =>
+  it("своя игра без готового пакета текущей версии облако не ждёт", () =>
     run(
       Effect.gen(function* () {
         const db = yield* Db;
@@ -573,6 +574,59 @@ describe("gameAvailable with the cloud (решение владельца 2026-1
         yield* setupOwnGame(db, "1");
         yield* enableCloud(strong.id);
         expect(yield* gameAvailable("u1", OWN_APP_ID, now)).toBe(false);
+      }),
+    ));
+
+  it("своя игра с готовой текущей версией: облако годно", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const { strong } = yield* setupClasses(db);
+        yield* seedOwnGame({ appId: OWN_APP_ID, slug: "soh", name: "SoH" });
+        yield* enableCloud(strong.id);
+        expect(yield* cloudCanServe("u1", OWN_APP_ID, now)).toBe(true);
+      }),
+    ));
+
+  it("своя игра без текущей версии: облако не годно", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const { strong } = yield* setupClasses(db);
+        yield* seedOwnGame({ appId: OWN_APP_ID, slug: "soh", name: "SoH" });
+        yield* db
+          .update(ownGames)
+          .set({ version: null })
+          .where(eq(ownGames.appId, OWN_APP_ID));
+        yield* enableCloud(strong.id);
+        expect(yield* cloudCanServe("u1", OWN_APP_ID, now)).toBe(false);
+      }),
+    ));
+
+  it("удаляемая своя игра: облако не годно", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const { strong } = yield* setupClasses(db);
+        yield* seedOwnGame({ appId: OWN_APP_ID, slug: "soh", name: "SoH" });
+        yield* db
+          .update(ownGames)
+          .set({ deletingAt: now })
+          .where(eq(ownGames.appId, OWN_APP_ID));
+        yield* enableCloud(strong.id);
+        expect(yield* cloudCanServe("u1", OWN_APP_ID, now)).toBe(false);
+        expect(yield* gameAvailable("u1", OWN_APP_ID, now)).toBe(false);
+      }),
+    ));
+
+  it("своя игра без живых воркеров при облаке доступна", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const { strong } = yield* setupClasses(db);
+        yield* seedOwnGame({ appId: OWN_APP_ID, slug: "soh", name: "SoH" });
+        yield* enableCloud(strong.id);
+        expect(yield* gameAvailable("u1", OWN_APP_ID, now)).toBe(true);
       }),
     ));
 });
@@ -590,7 +644,7 @@ const statsWith = (
 });
 
 /** Своя игра `OWN_APP_ID` с нулевыми требованиями (не мешают проверке пакета). */
-const setupOwnGame = (db: Database, version: string) =>
+const setupOwnGame = (db: Database, version: string | null) =>
   Effect.gen(function* () {
     yield* db.insert(games).values({ appId: OWN_APP_ID, name: "SoH" });
     yield* db.insert(ownGames).values({
@@ -652,6 +706,27 @@ describe("eligibleWorkers for own games", () => {
           slots: 1,
           classId: weak.id,
           stats: statsWith([{ slug: "soh", version: "9.3.1-0" }]),
+        });
+        const eligible = yield* eligibleWorkers("u1", OWN_APP_ID, {
+          workerIds: ["w1"],
+        });
+        expect(eligible).toHaveLength(0);
+      }),
+    ));
+
+  it("own game without a current version is eligible nowhere", () =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const { weak } = yield* setupClasses(db);
+        yield* setupOwnGame(db, null);
+        yield* db.insert(workers).values({
+          id: "w1",
+          publicIp: "203.0.113.1",
+          versions: steamClientVersions,
+          slots: 1,
+          classId: weak.id,
+          stats: statsWith([{ slug: "soh", version: "1" }]),
         });
         const eligible = yield* eligibleWorkers("u1", OWN_APP_ID, {
           workerIds: ["w1"],

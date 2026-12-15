@@ -84,7 +84,7 @@ export const trending = (
         .orderBy(desc(countDistinct(sessions.userId)), asc(games.name))
         .limit(maxEntries),
       LibraryRepo.ownedAppIds(userId),
-      OwnGamesRepo.publishedOwnGames(),
+      OwnGamesRepo.libraryOwnGames({ includeHidden: false }),
     ]);
 
     const appIds = [

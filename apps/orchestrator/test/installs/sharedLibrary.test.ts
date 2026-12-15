@@ -3,15 +3,22 @@
 import { describe, expect, it } from "bun:test";
 import {
   cloudServers,
+  currentOwnPackages,
   Db,
   games,
   installJobs,
+  ownGameCopies,
+  requestCopySpace,
+  SHARED_PLACE,
   saveCloudSettings,
+  setCopyState,
+  setCopyWriter,
   sharedVersions,
+  upsertCopy,
   user,
   workers,
 } from "@cg/db";
-import { DbTest } from "@cg/db/test";
+import { DbTest, seedOwnGame } from "@cg/db/test";
 import {
   type AgentCommand,
   type AgentReport,
@@ -220,6 +227,28 @@ const jobRow = (id: string) =>
       .from(installJobs)
       .where(eq(installJobs.id, id));
     if (row === undefined) return yield* Effect.die(`no job ${id}`);
+    return row;
+  });
+
+/** Копия пакета «Из ящика» в общей библиотеке в `placing`; `writerId` — кто её раскладывает. */
+const sharedCopy = (writerId: string | null, slug: string) =>
+  Effect.gen(function* () {
+    const appId = yield* seedOwnGame({ slug, name: slug });
+    const pkg = (yield* currentOwnPackages()).find((p) => p.appId === appId);
+    if (pkg === undefined) return yield* Effect.die(`no package ${slug}`);
+    const copyId = yield* upsertCopy(pkg.versionId, SHARED_PLACE, "placing");
+    if (writerId !== null) yield* setCopyWriter(copyId, writerId);
+    return copyId;
+  });
+
+const copyRow = (id: string) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    const [row] = yield* db
+      .select()
+      .from(ownGameCopies)
+      .where(eq(ownGameCopies.id, id));
+    if (row === undefined) return yield* Effect.die(`no copy ${id}`);
     return row;
   });
 
@@ -670,6 +699,173 @@ describe("SharedLibrary", () => {
             },
           },
         ]);
+      }),
+    ));
+});
+
+describe("SharedLibrary: пакеты «Из ящика»", () => {
+  it("копия ждёт резерва, пока идёт установка, и получает разрешение один раз", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        yield* seed(100);
+        yield* connectShared(fake, W1);
+        yield* connectShared(fake, W2);
+        // Свободно 55 ГиБ: за вычетом установки в полёте (15 ГиБ) — 40 ГиБ.
+        yield* sharedStats(W1, 55 * GiB, at(t0, -1));
+        const jobId = yield* runningSharedJob(W1, GAME);
+        yield* needsSpace(W1, jobId, 15 * GiB);
+        yield* tick();
+        expect(commandsOf(fake, "PublishInstall")).toHaveLength(1);
+
+        const copyId = yield* sharedCopy(W2, "soh");
+        yield* requestCopySpace(copyId, 30 * GiB, at(t0, 1));
+        // 30 ГиБ влезли бы в 40, но с резервом 20 ГиБ — нет.
+        yield* tick(at(t0, 2));
+        expect(commandsOf(fake, "GrantOwnGameSpace")).toEqual([]);
+        expect((yield* copyRow(copyId)).spaceGrantedAt).toBeNull();
+        expect(yield* SharedLibraryRepo.inFlightBytes()).toBe(15 * GiB);
+
+        yield* InstallRepo.fail(jobId, "сбой", at(t0, 3));
+        yield* tick(at(t0, 4));
+        // Разрешение — только писателю копии, не всем серверам общего режима.
+        expect(commandsOf(fake, "GrantOwnGameSpace")).toEqual([
+          { workerId: W2, command: { _tag: "GrantOwnGameSpace", copyId } },
+        ]);
+        expect((yield* copyRow(copyId)).spaceGrantedAt?.toISOString()).toBe(
+          at(t0, 4).toISOString(),
+        );
+        expect(yield* SharedLibraryRepo.inFlightBytes()).toBe(30 * GiB);
+
+        yield* tick(at(t0, 6));
+        expect(commandsOf(fake, "GrantOwnGameSpace")).toHaveLength(1);
+      }),
+    ));
+
+  it("установки и копии ждут места в одной очереди по времени запроса", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        yield* seed(100);
+        yield* connectShared(fake, W1);
+        yield* connectShared(fake, W2);
+        // Свободно 55 ГиБ: каждая заявка влезает с резервом, обе вместе — нет.
+        yield* sharedStats(W1, 55 * GiB, at(t0, -1));
+        const jobId = yield* runningSharedJob(W1, GAME);
+        yield* db
+          .update(installJobs)
+          .set({ createdAt: at(t0, 5) })
+          .where(eq(installJobs.id, jobId));
+        yield* needsSpace(W1, jobId, 10 * GiB);
+        const copyId = yield* sharedCopy(W2, "soh");
+        yield* requestCopySpace(copyId, 30 * GiB, t0);
+
+        expect(yield* SharedLibraryRepo.pendingSpace()).toEqual([
+          { copyId, workerId: W2, sizeBytes: 30 * GiB },
+          { jobId, workerId: W1, sizeBytes: 10 * GiB },
+        ]);
+        yield* tick(at(t0, 10));
+        expect(commandsOf(fake, "GrantOwnGameSpace")).toEqual([
+          { workerId: W2, command: { _tag: "GrantOwnGameSpace", copyId } },
+        ]);
+        expect(commandsOf(fake, "PublishInstall")).toEqual([]);
+        expect((yield* jobRow(jobId)).sharedGrantedAt).toBeNull();
+      }),
+    ));
+
+  it("копия без писателя разрешения не получает", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        yield* seed(100);
+        yield* connectShared(fake, W1);
+        const copyId = yield* sharedCopy(null, "soh");
+        yield* requestCopySpace(copyId, 5 * GiB, t0);
+
+        yield* tick();
+        expect(commandsOf(fake, "GrantOwnGameSpace")).toEqual([]);
+        expect((yield* copyRow(copyId)).spaceGrantedAt).toBeNull();
+      }),
+    ));
+
+  it("готовые копии занимают место, но не вытесняются", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        yield* seed(100);
+        yield* connectShared(fake, W1);
+        const copyId = yield* sharedCopy(W1, "soh");
+        yield* requestCopySpace(copyId, 50 * GiB, at(t0, -300));
+        yield* setCopyState(copyId, "ready");
+        yield* insertVersion({
+          id: "v-old",
+          appId: OTHER,
+          sizeBytes: 30 * GiB,
+          publishedAt: at(t0, -100),
+        });
+        expect(yield* SharedLibraryRepo.librarySpace(t0)).toEqual({
+          totalBytes: 100 * GiB,
+          usedBytes: 80 * GiB,
+          freeBytes: 20 * GiB,
+        });
+
+        // Под 10 ГиБ с резервом не хватает 10: уходит версия Steam, пакет остаётся.
+        const jobId = yield* runningSharedJob(W1, GAME);
+        yield* needsSpace(W1, jobId, 10 * GiB);
+        yield* tick();
+        expect(
+          commandsOf(fake, "DeleteSharedVersion").map(
+            (c) => c.command.versionId,
+          ),
+        ).toEqual(["v-old"]);
+        expect(commandsOf(fake, "RemoveOwnGame")).toEqual([]);
+        expect(yield* copyRow(copyId)).toMatchObject({
+          state: "ready",
+          spaceBytes: 50 * GiB,
+        });
+      }),
+    ));
+
+  it("копия, которой не хватит места, ждёт, а о полной библиотеке пишется один раз", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        yield* seed(100);
+        yield* connectShared(fake, W1);
+        const copyId = yield* sharedCopy(W1, "soh");
+        yield* requestCopySpace(copyId, 90 * GiB, t0);
+
+        const warnings = captureWarnings();
+        yield* warnings.provide(tick());
+        yield* warnings.provide(tick(at(t0, 2)));
+
+        expect(
+          warnings.lines.filter(
+            (l) => l.message === "Shared library full: all versions busy",
+          ),
+        ).toEqual([
+          {
+            message: "Shared library full: all versions busy",
+            fields: { copyId, needBytes: 90 * GiB },
+          },
+        ]);
+        expect(commandsOf(fake, "GrantOwnGameSpace")).toEqual([]);
+      }),
+    ));
+
+  it("сверка не начинается, пока копия с разрешением раскладывается", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const library = yield* SharedLibrary;
+        yield* seed(100);
+        yield* connectShared(fake, W1);
+        const copyId = yield* sharedCopy(W1, "soh");
+        yield* requestCopySpace(copyId, 5 * GiB, t0);
+        yield* tick();
+        expect(commandsOf(fake, "GrantOwnGameSpace")).toHaveLength(1);
+
+        yield* library.handle(connectedEvent(fake, W1), t0);
+        expect(commandsOf(fake, "SweepSharedLibrary")).toEqual([]);
+
+        yield* setCopyState(copyId, "ready");
+        yield* reconnect(fake, W1);
+        expect(commandsOf(fake, "SweepSharedLibrary")).toHaveLength(1);
       }),
     ));
 });

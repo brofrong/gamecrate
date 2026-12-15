@@ -1,72 +1,27 @@
-// Каталог своих игр (ПК-портов вне Steam): синхронизация из манифестов репозитория.
-import type { OwnGameManifest } from "@cg/rpc";
-import { and, eq, notInArray } from "drizzle-orm";
+// Каталог своих игр (сборок вне Steam): выдача appId и строка игры.
+import { OWN_APP_ID_MIN } from "@cg/rpc";
+import { eq, max } from "drizzle-orm";
 import { Effect } from "effect";
 import { Db } from "./Db";
-import { gameRequirements, games, ownGames } from "./schema";
+import { games, ownGames } from "./schema";
 
 export type OwnGameRow = {
   readonly appId: number;
   readonly slug: string;
-  readonly version: string;
+  readonly version: string | null;
   readonly published: boolean;
+  readonly deletingAt: Date | null;
 };
 
 /**
- * `published` не трогается — его включает админ. `game_requirements` только
- * вставляются, чтобы не затереть правки админа. Игры без манифеста скрываются,
- * а не удаляются: строка нужна истории сессий; пустой список скрывает все.
+ * Следующий свободный appId своей игры. Считается по `games`, а не `own_games`: строка
+ * `games` удалённой игры остаётся ради истории сессий, и её appId не выдаётся снова.
  */
-export const syncOwnGames = (
-  manifests: ReadonlyArray<OwnGameManifest>,
-): Effect.Effect<void, never, Db> =>
+export const nextOwnAppId = (): Effect.Effect<number, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;
-    yield* db.transaction((tx) =>
-      Effect.gen(function* () {
-        for (const manifest of manifests) {
-          yield* tx
-            .insert(games)
-            .values({ appId: manifest.appId, name: manifest.name })
-            .onConflictDoUpdate({
-              target: games.appId,
-              set: { name: manifest.name },
-            });
-          yield* tx
-            .insert(ownGames)
-            .values({
-              appId: manifest.appId,
-              slug: manifest.slug,
-              version: manifest.version,
-            })
-            .onConflictDoUpdate({
-              target: ownGames.appId,
-              set: { slug: manifest.slug, version: manifest.version },
-            });
-          yield* tx
-            .insert(gameRequirements)
-            .values({
-              appId: manifest.appId,
-              minVramBytes: manifest.requirements.minVramBytes,
-              minRamBytes: manifest.requirements.minRamBytes,
-              minCpuThreads: manifest.requirements.minCpuThreads,
-            })
-            .onConflictDoNothing();
-        }
-        const appIds = manifests.map((manifest) => manifest.appId);
-        yield* tx
-          .update(ownGames)
-          .set({ published: false })
-          .where(
-            appIds.length === 0
-              ? eq(ownGames.published, true)
-              : and(
-                  eq(ownGames.published, true),
-                  notInArray(ownGames.appId, appIds),
-                ),
-          );
-      }),
-    );
+    const [row] = yield* db.select({ top: max(games.appId) }).from(games);
+    return Math.max(row?.top ?? 0, OWN_APP_ID_MIN - 1) + 1;
   }).pipe(Effect.orDie);
 
 export const ownGameOf = (
@@ -80,6 +35,7 @@ export const ownGameOf = (
         slug: ownGames.slug,
         version: ownGames.version,
         published: ownGames.published,
+        deletingAt: ownGames.deletingAt,
       })
       .from(ownGames)
       .where(eq(ownGames.appId, appId));

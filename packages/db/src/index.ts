@@ -6,6 +6,7 @@ export * from "./egs";
 export { MigrationError, migrationsFolder, runMigrations } from "./migrate";
 export * from "./logs";
 export * from "./minutes";
+export * from "./ownGamePlaces";
 export * from "./ownGames";
 export * from "./placement";
 export * from "./schema";

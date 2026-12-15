@@ -236,6 +236,29 @@ export const desktopConfig = Config.all({
   ),
 });
 
+/**
+ * Бакет пакетов и картинок игр «Из ящика» в RustFS главного. Отдельно от `appConfig`: без ключей
+ * API стартует, а загрузка из админки недоступна.
+ */
+export const ownGamesStoreConfig = Config.all({
+  endpoint: Config.String("OWN_GAMES_S3_ENDPOINT").pipe(
+    Config.withDefault("http://cg-rustfs:9000"),
+    Config.map((value) => value.replace(/\/+$/, "")),
+  ),
+  bucket: Config.String("OWN_GAMES_S3_BUCKET").pipe(
+    Config.withDefault("cg-own-games"),
+  ),
+  credentials: pairOrNone(
+    Config.Redacted("OWN_GAMES_S3_ACCESS_KEY"),
+    Config.Redacted("OWN_GAMES_S3_SECRET_KEY"),
+    "OWN_GAMES_S3_ACCESS_KEY/OWN_GAMES_S3_SECRET_KEY",
+  ).pipe(
+    Config.map(
+      Option.map(([accessKey, secretKey]) => ({ accessKey, secretKey })),
+    ),
+  ),
+});
+
 export type AppConfigValues = Config.Success<typeof appConfig>;
 
 export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()(

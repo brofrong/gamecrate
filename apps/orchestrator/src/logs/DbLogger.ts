@@ -50,6 +50,13 @@ const configSecrets = (
       ),
     );
   }
+  if (Option.isSome(config.ownGamesS3)) {
+    const ownGames = config.ownGamesS3.value;
+    secrets.push(
+      Redacted.value(ownGames.accessKey),
+      Redacted.value(ownGames.secretKey),
+    );
+  }
   return secrets;
 };
 

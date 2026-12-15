@@ -483,7 +483,13 @@ const make = (options: SessionRunnerOptions) =>
               case "SharedVersionDeleted":
               case "SharedVersionDeleteFailed":
               case "SharedLibrarySwept":
-                // Удаление игры к сессиям не относится (обработка — не здесь).
+              case "OwnGameNeedsSpace":
+              case "OwnGamePlaced":
+              case "OwnGamePlaceFailed":
+              case "OwnGameRemoved":
+              case "OwnGameRemoveFailed":
+                // Удаление и раскладка игр к сессиям не относятся: их ведут GameDeleter,
+                // SharedLibrary и OwnGamePlacer.
                 return Effect.void;
               case "StreamAccessApplied":
                 return withDb(

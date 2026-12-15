@@ -2,7 +2,15 @@
 // оценка ожидания по освобождениям слотов. `queue_cloud_since` — пока облако поднимает
 // сервер для очереди Steam-игр.
 import { describe, expect, it } from "bun:test";
-import { cloudServers, Db, games, saveCloudSettings, sessions } from "@cg/db";
+import {
+  cloudServers,
+  Db,
+  games,
+  ownGames,
+  saveCloudSettings,
+  sessions,
+  user,
+} from "@cg/db";
 import { defaultCloudSettings, OWN_APP_ID_MIN } from "@cg/rpc";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -255,6 +263,56 @@ describe("refreshQueue", () => {
     ));
 });
 
+describe("refreshQueue — unpublished own games", () => {
+  it("admin's session on an unpublished game is in the snapshot, player's is not", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u-player", "u-admin");
+        const db = yield* Db;
+        yield* db
+          .update(user)
+          .set({ role: "admin" })
+          .where(eq(user.id, "u-admin"));
+        yield* db
+          .insert(games)
+          .values({ appId: OWN_APP_ID_MIN, name: "Своя игра" });
+        yield* db.insert(ownGames).values({
+          appId: OWN_APP_ID_MIN,
+          slug: "own",
+          version: "1",
+          published: false,
+        });
+        yield* connectWorker(fake, "w1", 1, {
+          ownGames: [{ slug: "own", version: "1" }],
+        });
+        yield* insertSession({
+          id: "s-player",
+          userId: "u-player",
+          appId: OWN_APP_ID_MIN,
+          createdAt: at(t0, -60),
+        });
+        yield* insertSession({
+          id: "s-admin",
+          userId: "u-admin",
+          appId: OWN_APP_ID_MIN,
+          createdAt: at(t0, -30),
+        });
+
+        yield* refreshQueue(t0);
+
+        like(yield* queueColumns("s-admin"), {
+          queuePosition: 1,
+          queueTotal: 1,
+        });
+        like(yield* queueColumns("s-player"), {
+          queuePosition: null,
+          queueTotal: null,
+        });
+      }),
+    ));
+});
+
 // Метка UI «Запускаем для вас сервер».
 describe("refreshQueue — queue_cloud_since", () => {
   it("marks waiting sessions while a cloud server is booting", () =>
@@ -302,22 +360,21 @@ describe("refreshQueue — queue_cloud_since", () => {
       }),
     ));
 
-  it("snapshot leaves own games without the cloud mark", () =>
+  it("снимок ставит метку облака у своей игры, как у Steam-игры", () =>
     run(() =>
       Effect.gen(function* () {
         const t0 = new Date();
         yield* seedUsers("u1");
         yield* saveCloudSettings({ ...defaultCloudSettings, enabled: true });
         const db = yield* Db;
+        const since = at(t0, -60);
         yield* db.insert(cloudServers).values({
           name: "cloud-1",
           state: "booting",
           imageId: "img-1",
           flavorId: "3101",
-          createdAt: at(t0, -60),
+          createdAt: since,
         });
-        // Свою игру облако не обслуживает: метки нет, даже когда облачный сервер
-        // уже где-то поднимается.
         yield* db
           .insert(games)
           .values({ appId: OWN_APP_ID_MIN, name: "Своя игра" })
@@ -331,7 +388,7 @@ describe("refreshQueue — queue_cloud_since", () => {
 
         yield* refreshQueue(t0);
 
-        like(yield* queueColumns("s1"), { queueCloudSince: null });
+        like(yield* queueColumns("s1"), { queueCloudSince: since });
       }),
     ));
 

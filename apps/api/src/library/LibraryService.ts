@@ -1,5 +1,5 @@
 // Синхронизация библиотеки Steam, обновление тиров ProtonDB и представление для `library.*`.
-import type { Db } from "@cg/db";
+import type { Db, Role } from "@cg/db";
 import {
   type EpicLibraryState,
   isOwnAppId,
@@ -120,11 +120,12 @@ export const needsInitialSync = (
 
 /**
  * Свои игры есть в библиотеке любого пользователя, даже без Steam и с закрытым
- * профилем. Время в игре — по отрезкам наших сессий.
+ * профилем. Время в игре — по отрезкам наших сессий. Админ видит и неопубликованные
+ * (`hidden`), чтобы проверить сборку до игроков.
  */
-const ownEntries = (userId: string) =>
+const ownEntries = (userId: string, admin: boolean) =>
   Effect.gen(function* () {
-    const rows = yield* OwnGamesRepo.publishedOwnGames();
+    const rows = yield* OwnGamesRepo.libraryOwnGames({ includeHidden: admin });
     const appIds = rows.map((row) => row.appId);
     const playtime = yield* OwnGamesRepo.ownPlaytimeMinutes(userId, appIds);
     const cloud = yield* CloudRepo.cloudStatuses(appIds);
@@ -137,6 +138,7 @@ const ownEntries = (userId: string) =>
       coverUrl: coverUrl(row.appId),
       cloud: CloudRepo.cloudStatusOf(cloud, row.appId),
       lastPlayedAt: lastPlayed.get(row.appId) ?? null,
+      ...(row.published ? {} : { hidden: true }),
     }));
   });
 
@@ -170,10 +172,11 @@ const egsLibraryEntries = (userId: string) =>
  */
 export const libraryView = (
   userId: string,
+  role: Role,
 ): Effect.Effect<LibraryView, never, Db> =>
   Effect.gen(function* () {
     const state = yield* LibraryRepo.libraryState(userId);
-    const own = yield* ownEntries(userId);
+    const own = yield* ownEntries(userId, role === "admin");
     const egsState = yield* EgsRepo.libraryState(userId);
     const egs = egsState.enabled ? yield* egsLibraryEntries(userId) : [];
     const epic: EpicLibraryState | undefined =

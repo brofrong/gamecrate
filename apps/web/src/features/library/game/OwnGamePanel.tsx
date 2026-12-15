@@ -89,23 +89,25 @@ export function OwnGamePanel({ own }: { own: OwnGameInfo }) {
       <Panel>
         <PanelHeader icon={<BookOpen className="size-4" />} title="Об игре" />
         <Paragraphs text={own.description} />
-        <KeyValueList
-          rows={[
-            {
-              label: "Фанатский ПК-порт",
-              value: (
-                <a
-                  href={own.source.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-brand-accent hover:underline"
-                >
-                  {own.source.label} ↗
-                </a>
-              ),
-            },
-          ]}
-        />
+        {own.source !== null && (
+          <KeyValueList
+            rows={[
+              {
+                label: "Фанатский ПК-порт",
+                value: (
+                  <a
+                    href={own.source.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-brand-accent hover:underline"
+                  >
+                    {own.source.label} ↗
+                  </a>
+                ),
+              },
+            ]}
+          />
+        )}
       </Panel>
       {own.controls.length > 0 && (
         <Panel>

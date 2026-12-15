@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { join } from "node:path";
 import {
   Db,
   games,
@@ -26,10 +25,7 @@ import { RpcTest } from "effect/rpc";
 import { AdminRpcHandlers } from "../../src/admin/rpc";
 import { BetterAuth } from "../../src/auth/auth";
 import { RpcMiddlewares } from "../../src/auth/currentUser";
-import {
-  loadOwnGameManifests,
-  OwnGameCatalog,
-} from "../../src/library/OwnGameCatalog";
+import { PackageStore } from "../../src/ownGames/PackageStore";
 
 const admin: CurrentUserShape = {
   id: "u-admin",
@@ -48,27 +44,9 @@ const fakeAuth = Layer.succeed(BetterAuth, {
   currentUser: () => Effect.sync(() => Option.fromNullishOr(auth.current)),
 });
 
-/** Настоящий `games/soh/game.json` — образец для манифестов каталога. */
-const [sohManifest] = loadOwnGameManifests(
-  join(import.meta.dir, "../../../../games"),
-);
-if (sohManifest === undefined) throw new Error("games/*/game.json not found");
-
-/**
- * Каталог api: свои сборки alpha и zeta (`OWN_APP_ID_MIN`, `+1`). Строки
- * `own_games` с другим appId каталог не знает (`game.json` убрали).
- */
-const catalog = OwnGameCatalog.fromManifests(
-  (["alpha", "zeta"] as const).map((slug, i) => ({
-    ...sohManifest,
-    appId: OWN_APP_ID_MIN + i,
-    slug,
-  })),
-);
-
 const env = Layer.mergeAll(AdminRpcHandlers, RpcMiddlewares).pipe(
   Layer.provide(fakeAuth),
-  Layer.provide(catalog),
+  Layer.provide(PackageStore.none),
   Layer.provideMerge(DbTest),
 );
 
@@ -909,9 +887,7 @@ describe("admin.games (свои сборки)", () => {
     expect(zeta?.activeSessions).toBe(0);
   });
 
-  it("setPublished: a game the api catalog no longer knows is notFound and stays closed", async () => {
-    // Строка в БД есть, а `game.json` из репозитория убрали: открытая, она
-    // вела бы с плитки на «игра не найдена».
+  it("setPublished: a game being deleted is notFound and stays closed", async () => {
     const GONE = OWN_APP_ID_MIN + 2;
     const result = await run(
       Effect.gen(function* () {
@@ -922,6 +898,7 @@ describe("admin.games (свои сборки)", () => {
           appId: GONE,
           slug: "gone",
           version: "1.0.0",
+          deletingAt: new Date(),
         });
 
         const rpc = yield* client;
@@ -929,14 +906,23 @@ describe("admin.games (свои сборки)", () => {
           appId: GONE,
           published: true,
         });
+        const list = yield* rpc["admin.games.list"]();
         const [row] = yield* db
           .select({ published: ownGames.published })
           .from(ownGames)
           .where(eq(ownGames.appId, GONE));
-        return { answer, published: row?.published };
+        return {
+          answer,
+          published: row?.published,
+          listed: list.own.some((g) => g.appId === GONE),
+        };
       }),
     );
-    expect(result).toEqual({ answer: "notFound", published: false });
+    expect(result).toEqual({
+      answer: "notFound",
+      published: false,
+      listed: false,
+    });
   });
 
   it("setPublished toggles and returns notFound for unknown appId", async () => {

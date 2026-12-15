@@ -190,6 +190,43 @@ export const rpcStubs = {
       payload: { appId, published },
       reactivityKeys: adminKeys,
     }),
+    adminCreateOwnGameAtom: mutation(),
+    adminCreateOwnGameArgs: (name: string, slug: string) => ({
+      payload: { name, slug },
+      reactivityKeys: adminKeys,
+    }),
+    adminSaveOwnGameCardAtom: mutation(),
+    adminSaveOwnGameCardArgs: (card: unknown) => ({
+      payload: card,
+      reactivityKeys: adminKeys,
+    }),
+    adminStartOwnUploadAtom: mutation(),
+    adminStartOwnUploadArgs: (start: unknown) => ({
+      payload: start,
+      reactivityKeys: adminKeys,
+    }),
+    adminCompleteOwnUploadAtom: mutation(),
+    adminCompleteOwnUploadArgs: (versionId: string) => ({
+      payload: { versionId },
+      reactivityKeys: adminKeys,
+    }),
+    adminCancelOwnUploadAtom: mutation(),
+    adminCancelOwnUploadArgs: (versionId: string) => ({
+      payload: { versionId },
+      reactivityKeys: adminKeys,
+    }),
+    adminOwnGameAtom: queryFamily(),
+    adminOwnUploadStatusAtom: mutation(),
+    adminRetryOwnCopyAtom: mutation(),
+    adminRetryOwnCopyArgs: (copyId: string) => ({
+      payload: { copyId },
+      reactivityKeys: adminKeys,
+    }),
+    adminDeleteOwnGameAtom: mutation(),
+    adminDeleteOwnGameArgs: (appId: number) => ({
+      payload: { appId },
+      reactivityKeys: adminKeys,
+    }),
     adminSetEgsBlockedAtom: mutation(),
     adminSetEgsBlockedArgs: (appId: number, reason: string | null) => ({
       payload: { appId, reason },

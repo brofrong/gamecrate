@@ -5,6 +5,7 @@ export { InstallsTab } from "./InstallsTab";
 export { LaunchesTab } from "./LaunchesTab";
 export { parseLogsSearch, type LogsSearch } from "./logsSearch";
 export { LogsTab } from "./LogsTab";
+export { OwnGamePage } from "./ownGames/OwnGamePage";
 export { SessionSettingsCard } from "./SessionSettingsCard";
 export { SessionsTab } from "./SessionsTab";
 export { StopSessionDialog } from "./StopSessionDialog";

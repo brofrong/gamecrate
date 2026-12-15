@@ -86,3 +86,5 @@ export const migrateUpTo = (
       Effect.mapError((cause) => new MigrationError({ cause })),
     );
   });
+
+export { seedOwnGame } from "./ownGameFixture";
