@@ -25,9 +25,21 @@ export const AdminCloudServer = Schema.Struct({
 export type AdminCloudServer = typeof AdminCloudServer.Type;
 
 /**
+ * Место в общей библиотеке. `measured: false` — живых серверов общего режима нет, и это оценка:
+ * объём из настроек минус опубликованное (чужие файлы на диске не видны).
+ */
+export const AdminSharedSpace = Schema.Struct({
+  usedBytes: Schema.Number,
+  freeBytes: Schema.Number,
+  totalBytes: Schema.Number,
+  measured: Schema.Boolean,
+});
+export type AdminSharedSpace = typeof AdminSharedSpace.Type;
+
+/**
  * `status: null` — автомасштабирование ещё ни разу не проверило Selectel. `spend` — оценка
  * по своему прайсу (`billedHours`) за сегодня и месяц по Москве, не счёт: биллинг Selectel
- * ролью member недоступен.
+ * ролью member недоступен. `sharedSpace: null` — общая библиотека выключена в настройках.
  */
 export const AdminCloudView = Schema.Struct({
   settings: CloudSettings,
@@ -35,6 +47,7 @@ export const AdminCloudView = Schema.Struct({
   servers: Schema.Array(AdminCloudServer),
   spend: Schema.Struct({ todayRub: Schema.Int, monthRub: Schema.Int }),
   archivedCount: Schema.Int,
+  sharedSpace: Schema.NullOr(AdminSharedSpace),
 });
 export type AdminCloudView = typeof AdminCloudView.Type;
 

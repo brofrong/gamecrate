@@ -467,6 +467,7 @@ describe("librarySpace", () => {
           totalBytes: 1000,
           freeBytes: 700,
           usedBytes: 300,
+          measured: true,
         });
       }),
     ));
@@ -521,6 +522,7 @@ describe("librarySpace", () => {
           totalBytes: total,
           usedBytes: used,
           freeBytes: total - used,
+          measured: false,
         });
       }),
     ));
@@ -565,6 +567,7 @@ describe("librarySpace", () => {
           totalBytes: 100 * GiB,
           usedBytes: 3 * GiB,
           freeBytes: 97 * GiB,
+          measured: false,
         });
       }),
     ));

@@ -21,6 +21,7 @@ export {
   AdminCloudArchiveServer,
   AdminCloudServer,
   AdminCloudView,
+  AdminSharedSpace,
 } from "./cloud";
 export { AdminWorkerClass } from "./classes";
 export { AdminFeedback, AdminFeedbackImage } from "./feedback";

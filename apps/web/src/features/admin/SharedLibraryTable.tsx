@@ -5,6 +5,7 @@ import { DeleteVersionCell } from "@/features/admin/DeleteGameCell";
 import { Badge } from "@/shared/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import {
+  formatAmountLike,
   formatBytes,
   formatShortDate,
   formatUsage,
@@ -93,7 +94,7 @@ export function SharedLibraryCard({
       <CardHeader className="flex items-center justify-between">
         <CardTitle>Общая библиотека</CardTitle>
         <span className="text-sm text-muted-foreground">
-          {`занято ${formatUsage(shared.usedBytes, shared.totalBytes)}`}
+          {`занято ${formatUsage(shared.usedBytes, shared.totalBytes)} · свободно ${formatAmountLike(shared.totalBytes - shared.usedBytes, shared.totalBytes)}`}
         </span>
       </CardHeader>
       <CardContent>

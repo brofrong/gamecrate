@@ -874,7 +874,9 @@ describe("GamesTab shared library group", () => {
     });
 
     expect(await screen.findByText("Общая библиотека")).toBeTruthy();
-    expect(screen.getByText("занято 5,0 из 1000 ГБ")).toBeTruthy();
+    expect(
+      screen.getByText("занято 5,0 из 1000 ГБ · свободно 995"),
+    ).toBeTruthy();
     for (const name of [
       "Игра",
       "Версия",

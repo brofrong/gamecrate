@@ -139,6 +139,7 @@ const view = (patch: Partial<AdminCloudView> = {}): AdminCloudView => ({
   ],
   spend: { todayRub: 150, monthRub: 3200 },
   archivedCount: 0,
+  sharedSpace: null,
   ...patch,
 });
 
@@ -226,6 +227,49 @@ describe("CloudPanel", () => {
       expect(call.payload.flavorId).toBe("3101");
       expect(call.payload.volumeType).toBe("universal2.ru-6a");
     });
+  });
+
+  it("shows shared library space by the server measurement", async () => {
+    const GiB = 1024 ** 3;
+    renderPanel(
+      view({
+        sharedSpace: {
+          totalBytes: 2048 * GiB,
+          usedBytes: 220 * GiB,
+          freeBytes: 1828 * GiB,
+          measured: true,
+        },
+      }),
+    );
+
+    expect(
+      await screen.findByText("занято 0,2 из 2,0 ТБ · свободно 1,8"),
+    ).toBeTruthy();
+    expect(screen.getByText("По замеру сервера общего режима")).toBeTruthy();
+  });
+
+  it("marks shared library space as an estimate without a measurement", async () => {
+    renderPanel(
+      view({
+        sharedSpace: {
+          totalBytes: 1024 ** 4,
+          usedBytes: 0,
+          freeBytes: 1024 ** 4,
+          measured: false,
+        },
+      }),
+    );
+
+    expect(
+      await screen.findByText(/^Оценка: серверов общего режима нет/),
+    ).toBeTruthy();
+  });
+
+  it("hides shared library space while the mode is off", async () => {
+    renderPanel();
+
+    await screen.findByLabelText("Общая библиотека игр");
+    expect(screen.queryByText("Место")).toBeNull();
   });
 
   it("shared library checkbox disabled without export", async () => {

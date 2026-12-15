@@ -804,6 +804,7 @@ describe("SharedLibrary: пакеты «Из ящика»", () => {
           totalBytes: 100 * GiB,
           usedBytes: 80 * GiB,
           freeBytes: 20 * GiB,
+          measured: false,
         });
 
         // Под 10 ГиБ с резервом не хватает 10: уходит версия Steam, пакет остаётся.

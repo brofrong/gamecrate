@@ -77,6 +77,30 @@ describe("admin.cloud", () => {
     expect(result.servers).toEqual([]);
     expect(result.spend).toEqual({ todayRub: 0, monthRub: 0 });
     expect(result.archivedCount).toBe(0);
+    expect(result.sharedSpace).toBeNull();
+  });
+
+  it("get reports shared library space when the mode is on", async () => {
+    const result = await runDb(
+      Effect.gen(function* () {
+        yield* saveCloudSettings({
+          ...defaultCloudSettings,
+          sharedLibrary: {
+            enabled: true,
+            nfsExport: "10.77.0.250:/srv/library",
+            sizeGb: 2048,
+          },
+        });
+        return yield* adminCloudGet(new Date("2026-12-15T10:00:00.000Z"));
+      }),
+    );
+    const total = 2048 * 1024 ** 3;
+    expect(result.sharedSpace).toEqual({
+      totalBytes: total,
+      usedBytes: 0,
+      freeBytes: total,
+      measured: false,
+    });
   });
 
   it("update saves and get returns it", async () => {

@@ -4,6 +4,7 @@
 import {
   cloudServers,
   Db,
+  librarySpace,
   LIVE_CLOUD_STATES,
   loadCloudSettings,
   loadCloudStatus,
@@ -171,12 +172,17 @@ export const adminCloudGet = (
       .from(cloudServers)
       .where(eq(cloudServers.state, "deleted"));
 
+    const sharedSpace = cloudSettings.sharedLibrary.enabled
+      ? yield* librarySpace(now)
+      : null;
+
     return {
       settings: cloudSettings,
       status,
       servers,
       spend,
       archivedCount: archived?.n ?? 0,
+      sharedSpace,
     };
   }).pipe(Effect.orDie);
 

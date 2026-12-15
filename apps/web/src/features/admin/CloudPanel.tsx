@@ -1,5 +1,6 @@
 import type {
   AdminRegion,
+  AdminSharedSpace,
   AdminWorkerClass,
   CloudProviderStatus,
 } from "@cg/rpc";
@@ -15,7 +16,12 @@ import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { Switch } from "@/shared/ui/switch";
-import { formatMoscowTime } from "@/features/admin/adminFormat";
+import {
+  formatAmountLike,
+  formatMoscowTime,
+  formatUsage,
+} from "@/features/admin/adminFormat";
+import { UsageBar } from "@/features/admin/UsageBar";
 import { usePolledValue } from "@/shared/lib/usePolling";
 import { cn } from "@/shared/lib/utils";
 import {
@@ -226,14 +232,33 @@ function FieldError({ id, error }: { id: string; error: string | undefined }) {
   ) : null;
 }
 
+function SharedSpace({ space }: { space: AdminSharedSpace }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <UsageBar
+        label="Место"
+        value={`занято ${formatUsage(space.usedBytes, space.totalBytes)} · свободно ${formatAmountLike(space.freeBytes, space.totalBytes)}`}
+        share={space.totalBytes > 0 ? space.usedBytes / space.totalBytes : 0}
+      />
+      <p className="text-xs text-muted-foreground">
+        {space.measured
+          ? "По замеру сервера общего режима"
+          : "Оценка: серверов общего режима нет — объём из настроек минус игры библиотеки"}
+      </p>
+    </div>
+  );
+}
+
 function SharedLibraryFields({
   values,
   errors,
   setValues,
+  space,
 }: {
   values: Values;
   errors: Errors;
   setValues: React.Dispatch<React.SetStateAction<Values>>;
+  space: AdminSharedSpace | null;
 }) {
   const noExport = values.nfsExport.trim() === "";
   const onExportChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -262,6 +287,7 @@ function SharedLibraryFields({
           Действует на новые серверы
         </p>
       </div>
+      {space !== null && <SharedSpace space={space} />}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
         <div className="col-span-2 flex flex-col gap-1.5">
           <label htmlFor="cloud-nfsExport" className="text-sm font-medium">
@@ -314,10 +340,12 @@ function CloudSettingsForm({
   initial,
   classes,
   regions,
+  sharedSpace,
 }: {
   initial: CloudSettings;
   classes: ReadonlyArray<AdminWorkerClass>;
   regions: ReadonlyArray<AdminRegion>;
+  sharedSpace: AdminSharedSpace | null;
 }) {
   const [values, setValues] = React.useState<Values>(() => toValues(initial));
   const [errors, setErrors] = React.useState<Errors>({});
@@ -454,6 +482,7 @@ function CloudSettingsForm({
         values={values}
         errors={errors}
         setValues={setValues}
+        space={sharedSpace}
       />
       {serverError && (
         <p role="alert" className="text-sm text-destructive">
@@ -557,6 +586,7 @@ function CloudPanelBody({
   status,
   servers,
   spend,
+  sharedSpace,
   classes,
   regions,
 }: {
@@ -564,6 +594,7 @@ function CloudPanelBody({
   status: CloudProviderStatus | null;
   servers: Parameters<typeof CloudServersList>[0]["servers"];
   spend: { readonly todayRub: number; readonly monthRub: number };
+  sharedSpace: AdminSharedSpace | null;
   classes: ReadonlyArray<AdminWorkerClass>;
   regions: ReadonlyArray<AdminRegion>;
 }) {
@@ -575,6 +606,7 @@ function CloudPanelBody({
         initial={settings}
         classes={classes}
         regions={regions}
+        sharedSpace={sharedSpace}
       />
       <StatusLine status={status} />
       <CloudServersList servers={servers} now={now} />
@@ -614,6 +646,7 @@ export function CloudPanel({
               status={value.status}
               servers={value.servers}
               spend={value.spend}
+              sharedSpace={value.sharedSpace}
               classes={classes}
               regions={regions}
             />

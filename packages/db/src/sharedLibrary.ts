@@ -102,6 +102,7 @@ export type LibrarySpace = {
   readonly freeBytes: number;
   readonly totalBytes: number;
   readonly usedBytes: number;
+  readonly measured: boolean;
 };
 
 /**
@@ -134,6 +135,7 @@ export const librarySpace = (
             totalBytes: fs.totalBytes,
             freeBytes: fs.freeBytes,
             usedBytes: fs.totalBytes - fs.freeBytes,
+            measured: true,
           };
         }
       }
@@ -172,5 +174,10 @@ export const librarySpace = (
       );
     const usedBytes =
       (versions?.bytes ?? 0) + (runtimes?.bytes ?? 0) + (copies?.bytes ?? 0);
-    return { totalBytes, usedBytes, freeBytes: totalBytes - usedBytes };
+    return {
+      totalBytes,
+      usedBytes,
+      freeBytes: totalBytes - usedBytes,
+      measured: false,
+    };
   }).pipe(Effect.orDie);

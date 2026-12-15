@@ -8,6 +8,7 @@ import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { AdminSessionsTable } from "@/features/admin/AdminSessionsTable";
 import { logsLink } from "@/features/admin/logsSearch";
+import { UsageBar } from "@/features/admin/UsageBar";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent } from "@/shared/ui/card";
@@ -134,35 +135,6 @@ function Versions({
 }
 
 /** `extra` — вторая часть полосы тем же цветом с прозрачностью (кэш RAM). */
-function Bar({
-  label,
-  value,
-  share,
-  extra = 0,
-}: {
-  label: string;
-  value: string;
-  /** Доля 0…1; `null` — значения нет, полоса пустая. */
-  share: number | null;
-  extra?: number;
-}) {
-  const pct = (x: number) => `${Math.min(100, Math.max(0, x * 100))}%`;
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span>{label}</span>
-        <span className="text-xs text-muted-foreground">{value}</span>
-      </div>
-      <div className="flex h-1.5 overflow-hidden rounded-full bg-muted">
-        <div className="bg-primary" style={{ width: pct(share ?? 0) }} />
-        {extra > 0 && (
-          <div className="bg-primary/30" style={{ width: pct(extra) }} />
-        )}
-      </div>
-    </div>
-  );
-}
-
 /**
  * Выбор класса воркера: пусто — «Без класса»; без класса воркер не берёт
  * сессии (как `draining`), поэтому рядом с пустым выбором — предупреждение.
@@ -253,30 +225,30 @@ function Load({ stats }: { stats: WorkerStats }) {
   const { memory } = stats;
   return (
     <div className="flex flex-col gap-3">
-      <Bar
+      <UsageBar
         label="CPU"
         value={`${Math.round(stats.cpuPercent)} %`}
         share={stats.cpuPercent / 100}
       />
-      <Bar
+      <UsageBar
         label="RAM"
         value={`${formatBytes(memory.usedBytes)} занято + ${formatBytes(memory.cacheBytes)} кэш из ${formatBytes(memory.totalBytes)}`}
         share={ratio(memory.usedBytes, memory.totalBytes)}
         extra={ratio(memory.cacheBytes, memory.totalBytes)}
       />
       {stats.gpus.length === 0 ? (
-        <Bar label="GPU" value={NO_DATA} share={null} />
+        <UsageBar label="GPU" value={NO_DATA} share={null} />
       ) : (
         stats.gpus.map((gpu, i) => (
           // Порядок GPU в снимке стабилен (как отдал `nvidia-smi`), id у них нет — ключ по индексу.
           <div key={i} className="flex flex-col gap-3">
-            <Bar
+            <UsageBar
               label="GPU"
               value={gpuValue(gpu)}
               share={gpu.utilPercent === null ? null : gpu.utilPercent / 100}
             />
             {gpu.memoryUsedBytes !== null && gpu.memoryTotalBytes !== null && (
-              <Bar
+              <UsageBar
                 label="Видеопамять"
                 value={formatUsage(gpu.memoryUsedBytes, gpu.memoryTotalBytes)}
                 share={ratio(gpu.memoryUsedBytes, gpu.memoryTotalBytes)}
@@ -286,7 +258,7 @@ function Load({ stats }: { stats: WorkerStats }) {
         ))
       )}
       {stats.filesystems.map((fs) => (
-        <Bar
+        <UsageBar
           key={fs.purposes.join("+")}
           label={purposeLabel(fs.purposes)}
           value={`${formatUsage(fs.usedBytes, fs.totalBytes)} · свободно ${formatAmountLike(fs.freeBytes, fs.totalBytes)}`}

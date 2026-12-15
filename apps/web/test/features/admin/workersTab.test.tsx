@@ -93,6 +93,7 @@ const cloudView = (archivedCount: number): AdminCloudView => ({
   servers: [],
   spend: { todayRub: 0, monthRub: 0 },
   archivedCount,
+  sharedSpace: null,
 });
 
 function renderWorkers(
