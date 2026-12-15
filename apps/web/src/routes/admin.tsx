@@ -10,6 +10,7 @@ import * as React from "react";
 import { signInWithProvider, AppHeader, authGuard } from "@/features/auth";
 import {
   EgsSettingsCard,
+  FeedbackTab,
   GamesTab,
   InstallsTab,
   LaunchesTab,
@@ -93,6 +94,7 @@ const ADMIN_TABS = [
   ["logs", "Логи"],
   ["users", "Пользователи"],
   ["tariffs", "Тарифы"],
+  ["feedback", "Отзывы"],
   ["settings", "Настройки"],
 ] as const;
 type AdminTab = (typeof ADMIN_TABS)[number][0];
@@ -156,6 +158,7 @@ function AdminHome() {
       {tab === "logs" && <LogsTab />}
       {tab === "users" && <UsersTab />}
       {tab === "tariffs" && <TariffsTab />}
+      {tab === "feedback" && <FeedbackTab />}
       {tab === "settings" && (
         <div className="flex flex-col gap-6">
           <SessionSettingsCard />

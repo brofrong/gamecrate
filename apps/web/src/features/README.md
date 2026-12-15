@@ -16,12 +16,13 @@
 | `guest`    | страница гостя `/w/$code`: `GuestStream`, свой сокет `GuestApi`                                                                               | —                                                                                                                                                                                      |
 | `library`  | `/app`: «Мои игры», «В тренде», «Из ящика», фильтры, страница игры (`game/`), панели `SteamPanel`, `EpicPanel`, `ConnectSteam`                | `libraryAtom`, `refreshLibraryAtom`/`Args`, `recentAtom`, `trendingAtom`, `gameAtom`                                                                                                   |
 | `admin`    | `/admin` и все вкладки, страница игры «Из ящика» `/admin/own-games/$appId`, `adminFormat`, `requirementsSuggest`                              | `adminPingAtom`, `sessionSettingsAtom`, `updateSessionSettingsAtom`/`Args`, `adminLogsListAtom`, остальные `admin*Atom`/`admin*Args`                                                   |
+| `feedback` | плашка опроса после игры (`FeedbackBanner`, `SurveyDialog`), жучок `BugReportButton`/`BugReportDialog`, `ImageAttach` со сжатием в JPEG       | `feedbackPendingAtom`, `dismissFeedbackAtom`/`Args`, `submitSurveyAtom`/`Args`, `reportBugAtom`                                                                                        |
 | `landing`  | лендинг `/`: секции, стена обложек, «Как это работает»                                                                                        | —                                                                                                                                                                                      |
 
-Слои снизу вверх: `auth`, `download`, `plans`, `share`; `account`; `session`; `guest`, `library`;
-сверху `admin` и `landing`. Фича импортирует (через `index.ts`) только слои ниже своего:
+Слои снизу вверх: `auth`, `download`, `plans`, `share`, `feedback`; `account`; `session`; `guest`,
+`library`; сверху `admin` и `landing`. Фича импортирует (через `index.ts`) только слои ниже своего:
 `account` → `auth`; `session` → `share`, `account`; `library` → `account`, `session`, `plans`,
-`auth`; `guest` → `session`; `admin` → `session`; `landing` → `download`.
+`auth`; `guest` → `session`; `admin` → `session`, `feedback`; `landing` → `download`.
 
 ## `shared/`
 

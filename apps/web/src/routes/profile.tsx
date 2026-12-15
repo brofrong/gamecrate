@@ -14,6 +14,7 @@ import {
 } from "@/features/auth";
 import { pageProviders } from "@/brands";
 import { DownloadLink } from "@/features/download";
+import { BugReportButton } from "@/features/feedback";
 import {
   AccountSummary,
   EmailSection,
@@ -138,7 +139,7 @@ function ProfilePage() {
 
   return (
     <div className="min-h-dvh">
-      <AppHeader user={user} />
+      <AppHeader user={user}>{user && <BugReportButton />}</AppHeader>
       <main className="mx-auto max-w-screen-sm px-4 py-6 sm:px-6">
         <h1 className="mb-6 text-2xl font-semibold">Профиль</h1>
         {unreachable ? (

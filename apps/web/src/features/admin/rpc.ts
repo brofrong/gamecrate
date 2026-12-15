@@ -2,6 +2,7 @@ import type {
   AdminLaunchesQuery,
   CloudSettings,
   EgsSettings,
+  FeedbackKind,
   HourPackInput,
   OwnGameControl,
   OwnGameImages,
@@ -61,6 +62,11 @@ export const adminSessionsAtom = Atom.family((failedOnly: boolean) =>
 /** Время от «Играть» до окна игры по фазам за период (вкладка «Запуски»); ключ — фильтр целиком. */
 export const adminLaunchesAtom = Atom.family((query: AdminLaunchesQuery) =>
   Api.query("admin.launches.list", query, { reactivityKeys: adminKeys }),
+);
+
+/** Отзывы игроков, новые сверху; `all` — опросы и баг-репорты вместе. */
+export const adminFeedbackAtom = Atom.family((kind: FeedbackKind | "all") =>
+  Api.query("admin.feedback.list", kind === "all" ? {} : { kind }),
 );
 
 /** «Остановить» чужую сессию из админки (тот же `stop_requested_at`, что у игрока). */

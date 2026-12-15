@@ -1,7 +1,14 @@
 // Высота — экран минус отступы сетки (`h-[calc(100dvh-3rem)]`): логотип всегда у верха,
 // аватар у низа, при прокрутке не уезжает.
 import { Link } from "@tanstack/react-router";
-import { BarChart3, Clock, LayoutGrid, Package, Search } from "lucide-react";
+import {
+  BarChart3,
+  Bug,
+  Clock,
+  LayoutGrid,
+  Package,
+  Search,
+} from "lucide-react";
 import type { ComponentType } from "react";
 import type { CurrentUserShape } from "@cg/rpc";
 import { UserAvatar } from "@/shared/shell/UserAvatar";
@@ -42,7 +49,13 @@ function RailIcon({
 const linkClassName =
   "relative flex size-11 items-center justify-center rounded-2xl text-[#8a90a8] transition-colors hover:bg-white/5 hover:text-[#eef1ff]";
 
-export function Rail({ user }: { user: CurrentUserShape }) {
+export function Rail({
+  user,
+  onReportBug,
+}: {
+  user: CurrentUserShape;
+  onReportBug?: (() => void) | undefined;
+}) {
   const brand = useBrand();
   return (
     <nav
@@ -85,6 +98,21 @@ export function Rail({ user }: { user: CurrentUserShape }) {
         </TooltipTrigger>
         <TooltipContent side="right">Поиск</TooltipContent>
       </Tooltip>
+      {onReportBug && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="Сообщить о проблеме"
+              onClick={onReportBug}
+              className={linkClassName}
+            >
+              <RailIcon icon={Bug} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right">Сообщить о проблеме</TooltipContent>
+        </Tooltip>
+      )}
       <Link to="/profile" aria-label="Профиль" className="mt-1">
         <UserAvatar user={user} className="size-10" />
       </Link>

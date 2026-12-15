@@ -7,6 +7,7 @@ import {
   useMatchRoute,
 } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
+import { useState } from "react";
 import { AppShell } from "@/shared/shell/AppShell";
 import {
   CratePage,
@@ -20,6 +21,7 @@ import { PlansRouteView, TimePage } from "@/features/plans";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { useStalled } from "@/shared/lib/useStalled";
 import { authGuard } from "@/features/auth";
+import { BugReportDialog } from "@/features/feedback";
 import { meAtom } from "@/features/auth/rpc";
 import { rootRoute } from "./__root";
 
@@ -28,6 +30,7 @@ function AppLayout() {
   const [stalled, restartWait] = useStalled(AsyncResult.isInitial(me));
   // Страница игры — без правой колонки: ей нечего туда класть, а пустое место мешало.
   const wide = useMatchRoute()({ to: "/app/game/$appId" }) !== false;
+  const [bugOpen, setBugOpen] = useState(false);
 
   const guard = authGuard(me, { login: window.location.pathname });
   if (guard) return guard;
@@ -39,8 +42,9 @@ function AppLayout() {
   if (!AsyncResult.isSuccess(me)) return null;
 
   return (
-    <AppShell user={me.value} wide={wide}>
+    <AppShell user={me.value} wide={wide} onReportBug={() => setBugOpen(true)}>
       <Outlet />
+      <BugReportDialog open={bugOpen} onOpenChange={setBugOpen} />
     </AppShell>
   );
 }
