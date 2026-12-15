@@ -421,6 +421,34 @@ describe("Installer", () => {
       }),
     ));
 
+  it("a growing downloading dir keeps the install from stalling while the manifest stands", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        // Как CS2 на Selectel: BytesDownloaded в манифесте весь час 0, растёт только каталог.
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "1000",
+          BytesDownloaded: "0",
+        });
+        const downloading = join(upperOf(h.fake), "downloading", "736260");
+        yield* h.tick("2 seconds");
+        for (const size of [100, 200, 300]) {
+          write(downloading, { "part.bin": "x".repeat(size) });
+          yield* h.tick("8 minutes");
+        }
+        expect(h.installer.running()).toEqual(["j1"]);
+        expect((yield* h.drain).map((r) => r._tag)).not.toContain(
+          "InstallFailed",
+        );
+        // Каталог перестал расти — через 10 минут без изменений остановилась.
+        yield* h.tick("3 minutes");
+        expect(yield* h.drain).toEqual([failed(installReasons.stalled)]);
+      }),
+    ));
+
   it("dependency downloads in other manifests keep the install from stalling", () =>
     run((h) =>
       Effect.gen(function* () {

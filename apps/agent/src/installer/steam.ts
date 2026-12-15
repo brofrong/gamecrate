@@ -185,7 +185,7 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
 
   /**
    * Ходом считается и распаковка (`BytesStaged`: после загрузки Steam распаковывает
-   * и проверяет), и изменения манифестов зависимостей.
+   * и проверяет), изменения манифестов зависимостей и размер `downloadingDir`.
    *
    * Процент — максимум из манифеста (обновляется редко и скачками) и `downloadingDir`,
    * не меньше уже отданного: пока файлы переезжают, полоска не должна прыгать назад.
@@ -197,6 +197,7 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
       let lastBytes: string | undefined;
       let lastState: string | undefined;
       let lastActivity: string | undefined;
+      let lastDownloading: number | undefined;
       let lastReported: number | undefined;
       let downloadStarted = false;
       const components = new Set<number>();
@@ -243,6 +244,12 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
           }
           if (bytesTotal > 0) {
             const downloading = yield* measureDownloading(downloadingDir(job));
+            // Steam может не трогать манифест всю загрузку (CS2: BytesDownloaded = 0
+            // на 60 ГБ), поэтому ход — это и рост каталога загрузки.
+            if (downloading !== lastDownloading) {
+              lastDownloading = downloading;
+              changedAt = now;
+            }
             bytesDownloaded = Math.max(bytesDownloaded, downloading);
             bytesDownloaded = Math.max(bytesDownloaded, lastReported ?? 0);
             bytesDownloaded = Math.min(bytesDownloaded, bytesTotal);
