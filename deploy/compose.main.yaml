@@ -55,6 +55,12 @@ services:
       DESKTOP_S3_SECRET_KEY: ${DESKTOP_S3_SECRET_KEY:-${RUSTFS_SECRET_KEY}}
       # Совпадает с секретом GitHub DESKTOP_UPLOAD_TOKEN; пусто — выкладка выключена (PUT → 404).
       DESKTOP_UPLOAD_TOKEN: ${DESKTOP_UPLOAD_TOKEN:-}
+      # Пакеты и картинки игр «Из ящика»: api принимает загрузку и отдаёт /own-games/*, ключу
+      # нужны чтение и запись бакета cg-own-games. Без ключей картинки своих игр не открываются.
+      OWN_GAMES_S3_ENDPOINT: ${OWN_GAMES_S3_ENDPOINT:-http://cg-rustfs:9000}
+      OWN_GAMES_S3_BUCKET: ${OWN_GAMES_S3_BUCKET:-cg-own-games}
+      OWN_GAMES_S3_ACCESS_KEY: ${OWN_GAMES_S3_ACCESS_KEY:-${RUSTFS_ACCESS_KEY}}
+      OWN_GAMES_S3_SECRET_KEY: ${OWN_GAMES_S3_SECRET_KEY:-${RUSTFS_SECRET_KEY}}
     mem_limit: 512m
     logging: *logging
     networks:
@@ -113,6 +119,13 @@ services:
       SELECTEL_PASSWORD: ${SELECTEL_PASSWORD:-}
       SELECTEL_TOKEN: ${SELECTEL_TOKEN:-}
       SELECTEL_REGION: ${SELECTEL_REGION:-ru-6}
+      # Ссылки агентам на пакеты cg-own-games и удаление объектов; без ключей раскладка своих игр
+      # выключена. Публичный адрес пуст — берётся S3_PUBLIC_ENDPOINT.
+      OWN_GAMES_S3_ENDPOINT: ${OWN_GAMES_S3_ENDPOINT:-http://cg-rustfs:9000}
+      OWN_GAMES_S3_PUBLIC_ENDPOINT: ${OWN_GAMES_S3_PUBLIC_ENDPOINT:-}
+      OWN_GAMES_S3_BUCKET: ${OWN_GAMES_S3_BUCKET:-cg-own-games}
+      OWN_GAMES_S3_ACCESS_KEY: ${OWN_GAMES_S3_ACCESS_KEY:-${RUSTFS_ACCESS_KEY}}
+      OWN_GAMES_S3_SECRET_KEY: ${OWN_GAMES_S3_SECRET_KEY:-${RUSTFS_SECRET_KEY}}
     mem_limit: 256m
     logging: *logging
     networks:

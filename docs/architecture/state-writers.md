@@ -1,4 +1,4 @@
-# Кто пишет состояние сессий, установок и общей библиотеки
+# Кто пишет состояние сессий, установок, общей библиотеки и пакетов «Из ящика»
 
 Таблицы `sessions` и `install_jobs` пишут два процесса: `apps/api` и `apps/orchestrator`.
 Колонку `sessions.state` меняет только оркестратор: через автомат `lifecycle.decide` и
@@ -75,3 +75,32 @@ insert сессии (`created_at`) и на каждую смену `state` (`clo
 `addCloudServer` при вставке вручную, с дефолтным значением `false`) и дальше не меняет. Сама
 настройка (`sharedLibrary` в `settings` под ключом `cloud`) — api `admin/cloud.ts`
 `updateCloudSettings`.
+
+## Пакеты «Из ящика» (`own_game_versions`, `own_game_copies`)
+
+Версии заводит и ведёт до `ready` api: загрузка из админки, CLI выкладки и проверка пакета.
+Копии по местам (сервер `gamestore` или общая библиотека облака) ведёт оркестратор; api только
+возвращает неудачную копию в `placing` по «Повторить». Агент строк не пишет: он раскладывает и
+удаляет пакеты по командам `PlaceOwnGame`/`RemoveOwnGame` и отвечает отчётами
+`OwnGamePlaced`/`OwnGamePlaceFailed`/`OwnGameRemoved`/`OwnGameRemoveFailed`/`OwnGameNeedsSpace`.
+Текущая версия игры — `own_games.version`: её двигает только готовая версия с большим `seq`
+(`promoteIfNewer` в `apps/api/src/ownGames/uploads.ts`).
+
+| Файл | Функция | Что пишет |
+| --- | --- | --- |
+| api `ownGames/uploads.ts` | `insertVersion` (из `startUpload` и `cli.ts` `addVersion`) | insert версии: `seq`, `version` (нет — `String(seq)`), из админки — `uploading` с `s3UploadId`, из CLI — сразу `ready` с `sha256` и `uploadedAt`; готовая — `own_games.version` |
+| api `ownGames/uploads.ts` | `completeUpload` | `uploadedAt`, `s3UploadId = null`: multipart закрыт, ждёт проверки |
+| api `ownGames/uploads.ts` | `cancelUpload` | `uploading` → `failed` («Загрузка отменена») |
+| api `ownGames/uploads.ts` | `markReady` (из `PackageVerifier`) | собранная `uploading` → `ready`, `sha256`, `error = null`; `own_games.version` |
+| api `ownGames/PackageVerifier.ts` | `failVersion` | `uploading` → `failed` + `error`: размер не сошёлся или загрузка брошена (старше суток) |
+| api `ownGames/OwnGamesAdmin.ts` | `retryOwnGameCopy` | копия `failed` → `placing`, `error`, `writerId` и запрос места обнуляются |
+| api `ownGames/OwnGamesAdmin.ts` | `deleteOwnGame` | `own_games.published = false`, `deletingAt`; версии и копии убирает оркестратор |
+| orch `ownGames/OwnGameRepo.ts` | `insertCopy` | insert копии в `placing`, или сразу `ready`, если агент уже сообщает пакет у себя |
+| orch `ownGames/OwnGameRepo.ts` | `assignWriter` | `writerId` — кому ушла команда; запрос и разрешение места прежнего писателя обнуляются |
+| orch `ownGames/OwnGameRepo.ts` | `moveCopy` | `placing` → `ready` (`OwnGamePlaced`) или `failed` + `error` (`OwnGamePlaceFailed`); `placing`/`ready` → `removing` с новым `writerId`; `removing` → `ready` + `error` (`OwnGameRemoveFailed`) |
+| db `ownGamePlaces.ts` | `deleteCopy` (из orch `OwnGamePlacer`) | delete копии: `OwnGameRemoved`, сервер удалён из админки, у ненужной версии — `failed` или `placing` без отправленной команды |
+| db `ownGamePlaces.ts` | `requestCopySpace` (отчёт `OwnGameNeedsSpace`) | `spaceBytes`, `spaceRequestedAt` у копии общей библиотеки |
+| db `ownGamePlaces.ts` | `grantCopySpace` (из orch `SharedLibrary.grantSpace`) | `spaceGrantedAt`: место в хранилище разрешено |
+| orch `ownGames/OwnGameRepo.ts` | `deleteVersion` (после удаления объекта S3) | delete версии без копий: устаревшей или удаляемой игры |
+| orch `ownGames/OwnGameRepo.ts` | `deleteOwnGameRow` | delete `own_games` с `deletingAt` без версий; строка `games` остаётся |
+| db `cloud.ts` | `retireWorker` (из orch `cloud/cloudRows.ts`) | delete копий удаляемого облачного сервера |

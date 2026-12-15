@@ -11,6 +11,15 @@ import {
 } from "../src/logs";
 
 describe("maskSecrets", () => {
+  it("masks the signature and key id of a presigned S3 link", () => {
+    const masked = maskSecrets(
+      "fetch https://s3.example/b/p.tar.gz?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIA123%2F20261214&X-Amz-Signature=deadbeef01 failed",
+    );
+    expect(masked).not.toContain("deadbeef01");
+    expect(masked).not.toContain("AKIA123");
+    expect(masked).toContain("X-Amz-Signature=*** failed");
+  });
+
   it("hides jwt, steam refresh token, bearer, worker token and password pairs", () => {
     expect(
       maskSecrets("refresh eyAidHlwIjoiSldUIn0.eyJzdWIiOiI3NjU2MSJ9.sig"),

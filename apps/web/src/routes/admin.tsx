@@ -123,11 +123,10 @@ function Tabs({ tab }: { tab: AdminTab }) {
   );
 }
 
-function AdminHome() {
+/** Шапка и поля страниц админки; `admin.ping` — вторая проверка роли, уже на стороне api. */
+function AdminFrame({ children }: { children: React.ReactNode }) {
   const me = useAtomValue(meAtom);
   const ping = useAtomValue(adminPingAtom);
-  const { tab } = adminRoute.useSearch();
-  const [stopId, setStopId] = React.useState<string | null>(null);
 
   if (resultErrorTag(ping) === "Forbidden") return <NoAccess />;
 
@@ -135,29 +134,41 @@ function AdminHome() {
     <div className="min-h-dvh">
       <AppHeader user={AsyncResult.isSuccess(me) ? me.value : undefined} />
       <main className="mx-auto max-w-screen-2xl px-4 py-6 sm:px-6">
-        <h1 className="mb-4 text-2xl font-semibold">Админка</h1>
-        <Tabs tab={tab} />
-        {tab === "workers" && <WorkersTab onStop={setStopId} />}
-        {tab === "sessions" && <SessionsTab onStop={setStopId} />}
-        {tab === "launches" && <LaunchesTab />}
-        {tab === "games" && <GamesTab />}
-        {tab === "installs" && <InstallsTab />}
-        {tab === "logs" && <LogsTab />}
-        {tab === "users" && <UsersTab />}
-        {tab === "tariffs" && <TariffsTab />}
-        {tab === "settings" && (
-          <div className="flex flex-col gap-6">
-            <SessionSettingsCard />
-            <EgsSettingsCard />
-          </div>
-        )}
-        <StopSessionDialog sessionId={stopId} onClose={() => setStopId(null)} />
+        {children}
       </main>
     </div>
   );
 }
 
-function AdminPage() {
+function AdminHome() {
+  const { tab } = adminRoute.useSearch();
+  const [stopId, setStopId] = React.useState<string | null>(null);
+
+  return (
+    <>
+      <h1 className="mb-4 text-2xl font-semibold">Админка</h1>
+      <Tabs tab={tab} />
+      {tab === "workers" && <WorkersTab onStop={setStopId} />}
+      {tab === "sessions" && <SessionsTab onStop={setStopId} />}
+      {tab === "launches" && <LaunchesTab />}
+      {tab === "games" && <GamesTab />}
+      {tab === "installs" && <InstallsTab />}
+      {tab === "logs" && <LogsTab />}
+      {tab === "users" && <UsersTab />}
+      {tab === "tariffs" && <TariffsTab />}
+      {tab === "settings" && (
+        <div className="flex flex-col gap-6">
+          <SessionSettingsCard />
+          <EgsSettingsCard />
+        </div>
+      )}
+      <StopSessionDialog sessionId={stopId} onClose={() => setStopId(null)} />
+    </>
+  );
+}
+
+/** Вход, роль admin и оболочка — общие для всех страниц `/admin…`. */
+export function AdminLayout({ children }: { children: React.ReactNode }) {
   const me = useAtomValue(meAtom);
 
   const guard = authGuard(
@@ -185,7 +196,15 @@ function AdminPage() {
     );
   }
   if (me.value.role !== "admin") return <NoAccess />;
-  return <AdminHome />;
+  return <AdminFrame>{children}</AdminFrame>;
+}
+
+function AdminPage() {
+  return (
+    <AdminLayout>
+      <AdminHome />
+    </AdminLayout>
+  );
 }
 
 export const adminRoute = createRoute({

@@ -89,6 +89,9 @@ const secretKeyRe = new RegExp(`(?:${SECRET_KEYS})$`, "i");
 const jwtOrSteamRefreshRe =
   /\bey[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g;
 const bearerRe = /(\bBearer\s+)\S+/gi;
+/** Подпись и ключ в presigned-ссылке S3: по ним объект скачивает кто угодно, пока ссылка жива. */
+const presignedQueryRe =
+  /(\bX-Amz-(?:Signature|Credential|Security-Token)=)[^&\s"]+/gi;
 const workerTokenRe = /\bcgw_[A-Za-z0-9_-]{20,}/g;
 const jsonKeyValueRe = new RegExp(
   `("(?:${SECRET_KEYS})"\\s*:\\s*)"[^"]*"`,
@@ -114,6 +117,7 @@ export const maskSecrets = (
   let result = text
     .replace(jwtOrSteamRefreshRe, "***")
     .replace(bearerRe, "$1***")
+    .replace(presignedQueryRe, "$1***")
     .replace(workerTokenRe, "***")
     .replace(jsonKeyValueRe, '$1"***"')
     .replace(plainKeyValueRe, "$1***");

@@ -11,6 +11,7 @@ import { ProfileCommitter } from "../../src/profile/ProfileCommitter";
 import { ProfileStore } from "../../src/profile/ProfileStore";
 import { failReasons, gameCommands } from "../../src/SessionSupervisor";
 import { testSteamLogin } from "../fakes";
+import { syncShare } from "../installer/harness";
 import {
   makeFake,
   type Fake,
@@ -39,7 +40,10 @@ const ownStart: Extract<AgentCommand, { _tag: "StartSession" }> = {
 const runOwn = async (
   body: (h: Harness, gamesDir: string) => Effect.Effect<void, unknown>,
   setup: (fake: Fake) => void = () => {},
-  options: { readonly withPackage?: boolean } = {},
+  options: {
+    readonly withPackage?: boolean;
+    readonly sharedLibraryDir?: string;
+  } = {},
 ) => {
   const gamesDir = mkdtempSync(join(tmpdir(), "cg-games-"));
   try {
@@ -56,7 +60,13 @@ const runOwn = async (
         fake.state.lastStage = "computer";
         setup(fake);
       },
-      { config: { gamesDir: Option.some(gamesDir) } },
+      {
+        config: {
+          gamesDir: Option.some(gamesDir),
+          sharedLibraryDir: Option.fromUndefinedOr(options.sharedLibraryDir),
+        },
+        share: syncShare,
+      },
     );
   } finally {
     rmSync(gamesDir, { recursive: true, force: true });
@@ -139,6 +149,84 @@ describe("own game", () => {
         expect(h.fake.state.dockerCalls).toBe(before);
       }),
     );
+  });
+
+  it("own game only in the shared library is mounted from there read-only", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cg-own-shared-"));
+    const games = join(dir, "games");
+    const shared = join(dir, "shared");
+    mkdirSync(games);
+    mkdirSync(join(shared, "own-games", "x", "1"), { recursive: true });
+    writeFileSync(join(shared, "own-games", "x", "1", "run"), "#!/bin/sh\n", {
+      mode: 0o755,
+    });
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle({
+            ...ownStart,
+            ownGame: { slug: "x", version: "1" },
+          });
+          yield* h.tick("0 seconds");
+          expect(sessionSpecs(h.fake)).toHaveLength(1);
+          expect(sessionSpecs(h.fake)[0]?.binds.at(-1)).toBe(
+            `${shared}/own-games/x/1:/opt/cg-game:ro`,
+          );
+        }),
+      (fake) => {
+        fake.state.ownGame = true;
+        fake.state.lastStage = "computer";
+      },
+      {
+        config: {
+          gamesDir: Option.some(games),
+          sharedLibraryDir: Option.some(shared),
+        },
+        share: syncShare,
+      },
+    ).finally(() => rmSync(dir, { recursive: true, force: true }));
+  });
+
+  it("own game in both places is mounted from GAMES_DIR", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cg-own-shared-"));
+    const shared = join(dir, "shared");
+    mkdirSync(join(shared, "own-games", "soh", "9.3.1-1"), { recursive: true });
+    return runOwn(
+      (h, gamesDir) =>
+        Effect.gen(function* () {
+          yield* h.supervisor.handle(ownStart);
+          yield* h.tick("0 seconds");
+          expect(sessionSpecs(h.fake)[0]?.binds.at(-1)).toBe(
+            `${gamesDir}/soh/9.3.1-1:/opt/cg-game:ro`,
+          );
+        }),
+      () => {},
+      { sharedLibraryDir: shared },
+    ).finally(() => rmSync(dir, { recursive: true, force: true }));
+  });
+
+  it("own game missing locally and in the shared library fails with ownGameMissing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cg-own-shared-"));
+    const shared = join(dir, "shared");
+    mkdirSync(join(shared, "own-games", "x", "1"), { recursive: true });
+    return runOwn(
+      (h) =>
+        Effect.gen(function* () {
+          const before = h.fake.state.dockerCalls;
+          yield* h.supervisor.handle(ownStart);
+          yield* h.tick("0 seconds");
+          expect(yield* h.drainAll).toEqual([
+            {
+              _tag: "Failed",
+              sessionId: "s1",
+              reason: failReasons.ownGameMissing,
+            },
+          ]);
+          expect(h.fake.state.dockerCalls).toBe(before);
+        }),
+      () => {},
+      { withPackage: false, sharedLibraryDir: shared },
+    ).finally(() => rmSync(dir, { recursive: true, force: true }));
   });
 
   it("own game on an image without own-game support (stage exit 2) fails with ownGameMissing", () =>
@@ -417,6 +505,33 @@ describe("own game", () => {
         fake.state.existing = [ownContainer("soh/9.3.1-1")];
       },
     ));
+
+  // Подхват не ищет пакет заново: бинд уже в контейнере, а GAMES_DIR может и не быть.
+  it("adopted session of a shared-library own game without GAMES_DIR is adopted", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cg-own-shared-"));
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          expect(yield* h.supervisor.snapshot).toEqual([
+            {
+              sessionId: "a",
+              slot: 1,
+              streamUrl: "http://cg-session-a:8080",
+              gameRunning: true,
+            },
+          ]);
+        }),
+      (fake) => {
+        fake.state.ownGame = true;
+        fake.state.game = true;
+        fake.state.existing = [ownContainer("x/1")];
+      },
+      {
+        config: { sharedLibraryDir: Option.some(dir) },
+        share: syncShare,
+      },
+    ).finally(() => rmSync(dir, { recursive: true, force: true }));
+  });
 
   it("adopted container with a broken own-game label is handled like one without profile labels", () =>
     runOwn(

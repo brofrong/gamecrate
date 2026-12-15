@@ -1,6 +1,11 @@
 // Общая библиотека игр облачных серверов: место под копии (разрешение или вытеснение версий),
 // удаление версий агентом хранилища и сверка файлов хранилища с базой.
-import { Db, evictionCandidates } from "@cg/db";
+import {
+  Db,
+  evictionCandidates,
+  grantCopySpace,
+  grantedCopyCount,
+} from "@cg/db";
 import {
   Context,
   DateTime,
@@ -22,6 +27,10 @@ import { planSpace } from "./sharedSpace";
  */
 export const SPACE_SETTLE_MS = 15_000;
 
+/** Ключ запроса места: id задачи и копии из разных таблиц не должны совпасть. */
+const requestKey = (request: SharedLibraryRepo.SpaceRequest) =>
+  "jobId" in request ? `job:${request.jobId}` : `copy:${request.copyId}`;
+
 export interface SharedLibraryShape {
   /** Обработать событие хаба в момент `now`. Сбои логируются. */
   readonly handle: (event: AgentHubEvent, now: Date) => Effect.Effect<void>;
@@ -41,7 +50,7 @@ const make = Effect.gen(function* () {
   const delivered = new Map<string, string>();
   /** До этого момента (мс) место после удаления версии ещё не видно в замере. */
   let settleUntil = 0;
-  /** Задачи, о переполнении которых уже предупредили. */
+  /** Запросы (`requestKey`), о переполнении которых уже предупредили. */
   const reportedFull = new Set<string>();
   /**
    * Агент, который сверяет хранилище. Пока сверка идёт, копирование не разрешаем: свежая
@@ -73,7 +82,8 @@ const make = Effect.gen(function* () {
 
   /**
    * Переподключение: разрешения его задач — снова (агент повтор игнорирует), и сверка, если
-   * ни одна задача хранилища не идёт: иначе её подготовка (`staging/<jobId>`) — в мусор.
+   * ни одна задача хранилища и ни одна разрешённая копия пакета не идут: иначе подготовка
+   * задачи (`staging/<jobId>`) — в мусор, а место копии, ещё не видное в списках, — под удар.
    */
   const connected = (workerId: string) =>
     Effect.gen(function* () {
@@ -84,6 +94,7 @@ const make = Effect.gen(function* () {
         yield* publish(workerId, job.jobId);
       if (sweeping !== undefined) return;
       if ((yield* withDb(SharedLibraryRepo.runningSharedJobs())) > 0) return;
+      if ((yield* withDb(grantedCopyCount())) > 0) return;
       const known = yield* withDb(SharedLibraryRepo.knownPaths());
       const sent = yield* hub.send(workerId, {
         _tag: "SweepSharedLibrary",
@@ -178,15 +189,44 @@ const make = Effect.gen(function* () {
   };
 
   /**
-   * Задачи по порядку получают место из одного снимка: разрешённые копии сразу учитываются в
-   * `inFlight`, вытесненные версии — в числе удаляемых. Вытеснение удалось не целиком
-   * (версию заняли под блокировкой) — в этом проходе больше не разрешаем: план считался
-   * с ней, следующий проход посчитает заново.
+   * Разрешение записать и отправить: задаче — PublishInstall, копии пакета — GrantOwnGameSpace
+   * только её писателю. `false` — разрешение уже не нужно (итог, отмена, смена писателя).
+   */
+  const grantRequest = (request: SharedLibraryRepo.SpaceRequest, now: Date) =>
+    Effect.gen(function* () {
+      const { workerId, sizeBytes } = request;
+      if ("jobId" in request) {
+        const { jobId } = request;
+        if (!(yield* withDb(SharedLibraryRepo.grant(jobId, now)))) return false;
+        yield* Effect.logInfo("Shared library space granted", {
+          workerId,
+          jobId,
+          sizeBytes,
+        });
+        yield* publish(workerId, jobId);
+        return true;
+      }
+      const { copyId } = request;
+      if (!(yield* withDb(grantCopySpace(copyId, now, workerId)))) return false;
+      yield* Effect.logInfo("Shared library space granted", {
+        workerId,
+        copyId,
+        sizeBytes,
+      });
+      yield* hub.send(workerId, { _tag: "GrantOwnGameSpace", copyId });
+      return true;
+    });
+
+  /**
+   * Задачи и копии пакетов по порядку получают место из одного снимка: разрешённые копии
+   * сразу учитываются в `inFlight`, вытесненные версии — в числе удаляемых. Вытеснение
+   * удалось не целиком (версию заняли под блокировкой) — в этом проходе больше не разрешаем:
+   * план считался с ней, следующий проход посчитает заново.
    */
   const grantSpace = (now: Date) =>
     Effect.gen(function* () {
       const pending = yield* withDb(SharedLibraryRepo.pendingSpace());
-      const waiting = new Set(pending.map((p) => p.jobId));
+      const waiting = new Set(pending.map(requestKey));
       for (const jobId of reportedFull)
         if (!waiting.has(jobId)) reportedFull.delete(jobId);
       if (pending.length === 0) return;
@@ -200,7 +240,13 @@ const make = Effect.gen(function* () {
       let candidates = yield* withDb(evictionCandidates());
       const failing = yield* withDb(SharedLibraryRepo.failingVersionIds());
       candidates = candidates.filter((c) => !failing.has(c.id));
-      for (const { jobId, workerId, sizeBytes } of pending) {
+      for (const request of pending) {
+        const { sizeBytes } = request;
+        const key = requestKey(request);
+        const subject =
+          "jobId" in request
+            ? { jobId: request.jobId }
+            : { copyId: request.copyId };
         const plan = planSpace({
           freeBytes: space.freeBytes,
           inFlightBytes: inFlight,
@@ -210,15 +256,9 @@ const make = Effect.gen(function* () {
         });
         switch (plan._tag) {
           case "Grant": {
-            if (!(yield* withDb(SharedLibraryRepo.grant(jobId, now)))) break;
+            if (!(yield* grantRequest(request, now))) break;
             inFlight += sizeBytes;
-            reportedFull.delete(jobId);
-            yield* Effect.logInfo("Shared library space granted", {
-              workerId,
-              jobId,
-              sizeBytes,
-            });
-            yield* publish(workerId, jobId);
+            reportedFull.delete(key);
             break;
           }
           case "Evict": {
@@ -238,7 +278,7 @@ const make = Effect.gen(function* () {
                 sizeBytes: version.sizeBytes,
                 lastLaunchAt: version.lastLaunchAt,
                 deficitBytes: plan.deficitBytes,
-                jobId,
+                ...subject,
               });
             }
             if (marked.size < plan.versions.length) return;
@@ -247,10 +287,10 @@ const make = Effect.gen(function* () {
             break;
           }
           case "Wait": {
-            if (plan.reason !== "full" || reportedFull.has(jobId)) break;
-            reportedFull.add(jobId);
+            if (plan.reason !== "full" || reportedFull.has(key)) break;
+            reportedFull.add(key);
             yield* Effect.logWarning("Shared library full: all versions busy", {
-              jobId,
+              ...subject,
               needBytes: sizeBytes,
             });
             break;

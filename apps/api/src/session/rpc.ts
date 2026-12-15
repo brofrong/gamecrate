@@ -100,7 +100,11 @@ export const SessionRpcHandlers = SessionRpcs.toLayer(
       "session.start": ({ appId }) =>
         Effect.gen(function* () {
           const current = yield* CurrentUser;
-          const result = yield* SessionRepo.startSession(current.id, appId);
+          const result = yield* SessionRepo.startSession(
+            current.id,
+            current.role,
+            appId,
+          );
           if (result === "Blocked") return yield* new AccessDenied();
           if (result === "NotOwned") return yield* new GameNotOwned({ appId });
           if (result === "NoServer") return yield* new NoServer();

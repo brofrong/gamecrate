@@ -45,7 +45,7 @@ export const LibraryRpcHandlers = LibraryRpcs.toLayer(
             );
           const now = yield* DateTime.nowAsDate;
           yield* EgsRepo.requestSyncIfStale(current.id, now);
-          return yield* libraryView(current.id);
+          return yield* libraryView(current.id, current.role);
         }),
       // Steam недоступен — `SteamUnavailable`, сохранённая библиотека не меняется.
       "library.refresh": () =>
@@ -53,7 +53,7 @@ export const LibraryRpcHandlers = LibraryRpcs.toLayer(
           const current = yield* CurrentUser;
           if (current.steamId !== null)
             yield* sync(current.id, current.steamId);
-          return yield* libraryView(current.id);
+          return yield* libraryView(current.id, current.role);
         }),
       "library.recent": () =>
         Effect.gen(function* () {
@@ -69,7 +69,13 @@ export const LibraryRpcHandlers = LibraryRpcs.toLayer(
         Effect.gen(function* () {
           const current = yield* CurrentUser;
           const now = yield* DateTime.nowAsDate;
-          return yield* gameView(current.id, current.steamId, appId, now);
+          return yield* gameView(
+            current.id,
+            current.role,
+            current.steamId,
+            appId,
+            now,
+          );
         }),
     });
   }),

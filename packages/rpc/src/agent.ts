@@ -4,7 +4,13 @@ import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { gameEnds } from "./literals";
 import { AgentLogBatch } from "./logs";
-import { OwnGamePackage } from "./ownGames";
+import {
+  OwnArchiveFormat,
+  OwnGameCommand,
+  OwnGamePackage,
+  OwnGameSlug,
+  OwnGameVersion,
+} from "./ownGames";
 import { InstallStage, SessionStage } from "./session";
 import { StreamAccessEntry } from "./streamAccess";
 
@@ -154,6 +160,9 @@ export const WorkerStats = Schema.Struct({
 });
 export type WorkerStats = typeof WorkerStats.Type;
 
+/** Агент принимает `PlaceOwnGame`/`GrantOwnGameSpace`/`RemoveOwnGame`; другим они не уходят. */
+export const OWN_GAMES_CAPABILITY = "own-games-place";
+
 /**
  * Подключение агента. Слот `i` — UDP-порт `udpPortBase + i`. `installs` — id задач
  * установки с живыми контейнерами (как `running` для сессий).
@@ -163,7 +172,8 @@ export type WorkerStats = typeof WorkerStats.Type;
  * пускает любой действующий токен, а `workerId` приходит уже в сообщении.
  *
  * `capabilities`: `"logs"` — шлёт `agent.logs`, `"stream-access"` — принимает
- * `SetStreamAccess`; `FlushLogs`/`SetStreamAccess` уходят только агенту со способностью.
+ * `SetStreamAccess`, `OWN_GAMES_CAPABILITY` — раскладывает пакеты «Из ящика»; команды
+ * со способностью уходят только такому агенту.
  *
  * `sharedLibrary` — сервер общего режима: `ready` — хранилище смонтировано и маркер на месте,
  * `unavailable` — нет. Нет поля — сервер без общей библиотеки (или старый агент); команды
@@ -265,6 +275,12 @@ export const SharedRuntime = Schema.Struct({
 });
 export type SharedRuntime = typeof SharedRuntime.Type;
 
+/** Куда кладётся пакет «Из ящика»: `GAMES_DIR` сервера или `own-games/` общей библиотеки. */
+export const OwnGameTarget = Schema.Literals(["local", "shared"]);
+export type OwnGameTarget = typeof OwnGameTarget.Type;
+
+const Sha256Hex = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+
 /**
  * Команда оркестратора агенту. `steamLogin: null` — посеять нечего.
  * `InstallGame.steamLoginTimeoutSeconds` — ожидание ответа Steam на попытку входа
@@ -292,6 +308,9 @@ export type SharedRuntime = typeof SharedRuntime.Type;
  * опубликовать в хранилище, `runtimes` — рантаймы, которые там уже есть (нижние слои
  * установки). `PublishInstall` — место под копию выделено, можно копировать.
  * `SweepSharedLibrary` — убрать из хранилища всё, чего нет в `keep*` (в `trash/`).
+ * `PlaceOwnGame` — скачать пакет «Из ящика» по подписанной ссылке, сверить размер и
+ * SHA-256, разложить в `<slug>/<version>`; `GrantOwnGameSpace` — место в общей библиотеке
+ * под копию выделено. Итоги — отчёты `OwnGame*` по `copyId`.
  */
 export const AgentCommand = Schema.Union([
   Schema.TaggedStruct("StartSession", {
@@ -347,6 +366,24 @@ export const AgentCommand = Schema.Union([
     keepVersions: Schema.Array(Schema.String),
     keepRuntimes: Schema.Array(Schema.String),
     keepStaging: Schema.Array(Schema.String),
+  }),
+  Schema.TaggedStruct("PlaceOwnGame", {
+    copyId: Schema.String,
+    slug: OwnGameSlug,
+    version: OwnGameVersion,
+    url: Schema.RedactedFromValue(Schema.String),
+    sizeBytes: NonNegativeNumber,
+    sha256: Sha256Hex,
+    format: OwnArchiveFormat,
+    command: OwnGameCommand,
+    target: OwnGameTarget,
+  }),
+  Schema.TaggedStruct("GrantOwnGameSpace", { copyId: Schema.String }),
+  Schema.TaggedStruct("RemoveOwnGame", {
+    copyId: Schema.String,
+    slug: OwnGameSlug,
+    version: OwnGameVersion,
+    target: OwnGameTarget,
   }),
 ]);
 export type AgentCommand = typeof AgentCommand.Type;
@@ -511,6 +548,23 @@ export const AgentReport = Schema.Union([
   Schema.TaggedStruct("StreamAccessFailed", {
     sessionId: Schema.String,
     version: NonNegativeInt,
+    reason: Schema.String,
+  }),
+  /** Пакет скачан, нужно `sizeBytes` в общей библиотеке; агент ждёт `GrantOwnGameSpace`. */
+  Schema.TaggedStruct("OwnGameNeedsSpace", {
+    copyId: Schema.String,
+    sizeBytes: NonNegativeNumber,
+  }),
+  Schema.TaggedStruct("OwnGamePlaced", { copyId: Schema.String }),
+  /** `reason` показывается админу у копии как есть. */
+  Schema.TaggedStruct("OwnGamePlaceFailed", {
+    copyId: Schema.String,
+    reason: Schema.String,
+  }),
+  /** Итог `RemoveOwnGame`: пакета нет (или не было). */
+  Schema.TaggedStruct("OwnGameRemoved", { copyId: Schema.String }),
+  Schema.TaggedStruct("OwnGameRemoveFailed", {
+    copyId: Schema.String,
     reason: Schema.String,
   }),
 ]);

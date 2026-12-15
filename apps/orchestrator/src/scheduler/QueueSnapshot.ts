@@ -154,11 +154,10 @@ const sameInstant = (a: Date | null, b: Date | null): boolean =>
  * - освобождения — сессии, выпустившие слот на сервере из `targets` за
  *   последний час (`slot_released_at`);
  * - `queueCloudSince` («Запускаем для вас сервер») — одно и то же
- *   значение для всех ждущих Steam-игру (`!isOwnAppId`): самый ранний
+ *   значение для всех ждущих Steam- или своих игр: самый ранний
  *   `createdAt` ещё не готового облачного сервера, если облако включено, —
  *   не зависит от `targets`, потому что игрока в любом случае посадят на
- *   первый освободившийся сервер, облачный или обычный; своя игра — всегда
- *   `null` (облако поднимают только под Steam-игры);
+ *   первый освободившийся сервер, облачный или обычный;
  * - колонки пишутся только у сессий, чьи значения изменились; у остальных
  *   сессий (ушли из очереди или больше не ждут) непустые колонки обнуляются.
  */
@@ -250,9 +249,8 @@ export const refreshQueue = (
     const places = rankQueue(entries, releasesPerHour);
     for (const session of waiting) {
       const place = places.get(session.id)!;
-      // Под свою игру облако не поднимают; ждущему Steam-игры — общий момент начала
-      // поднятия сервера, если он есть.
-      const cloudSinceFor = isOwnAppId(session.appId) ? null : cloudSince;
+      // Общий момент начала поднятия облачного сервера для ждущих сессий.
+      const cloudSinceFor = cloudSince;
       if (
         session.queuePosition === place.position &&
         session.queueTotal === place.total &&

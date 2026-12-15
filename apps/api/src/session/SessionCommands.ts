@@ -5,6 +5,7 @@ import {
   isActive,
   loadBalance,
   ownGameOf,
+  type Role,
   sessions,
   user,
   userGames,
@@ -26,10 +27,21 @@ const isBlocked = (userId: string) =>
     return row?.blockedAt !== null && row?.blockedAt !== undefined;
   });
 
-/** Своя игра есть в библиотеке у всех, пока `own_games.published`. */
-const ownsGame = (userId: string, appId: number) =>
+/**
+ * Своя игра есть в библиотеке у всех, пока `own_games.published`, есть готовая версия и
+ * игру не удаляют; неопубликованную запускает админ (роль на момент запуска).
+ */
+const ownsGame = (userId: string, role: Role, appId: number) =>
   Effect.gen(function* () {
-    if (isOwnAppId(appId)) return (yield* ownGameOf(appId))?.published === true;
+    if (isOwnAppId(appId)) {
+      const own = yield* ownGameOf(appId);
+      return (
+        own !== undefined &&
+        own.version !== null &&
+        own.deletingAt === null &&
+        (own.published || role === "admin")
+      );
+    }
     const db = yield* Db;
     const [row] = yield* db
       .select({ appId: games.appId })
@@ -65,6 +77,7 @@ export const isEpicUnavailableResult = (
  */
 export const startSession = (
   userId: string,
+  role: Role,
   appId: number,
 ): Effect.Effect<
   | SessionView
@@ -84,7 +97,7 @@ export const startSession = (
       const reason = yield* EgsRepo.unavailableReason(appId, userId);
       if (reason !== null) return { _tag: "EpicUnavailable", reason } as const;
     }
-    if (!(yield* ownsGame(userId, appId))) return "NotOwned" as const;
+    if (!(yield* ownsGame(userId, role, appId))) return "NotOwned" as const;
     const db = yield* Db;
     // Активная сессия может закончиться между вставкой и чтением — тогда ещё попытка.
     for (let attempt = 0; attempt < 3; attempt++) {

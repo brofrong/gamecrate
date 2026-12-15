@@ -9,8 +9,8 @@ import {
   gamestoreApps,
   loadCloudSettings,
   loadEgsSettings,
-  ownGameOf,
   playSegments,
+  type Role,
   sessions,
   sharedVersions,
   userGames,
@@ -33,7 +33,6 @@ import { SteamStoreApi } from "../steam/SteamStoreApi";
 import * as CloudRepo from "./CloudRepo";
 import * as GameDetailsRepo from "./GameDetailsRepo";
 import { coverUrl } from "./LibraryService";
-import { OwnGameCatalog } from "./OwnGameCatalog";
 import * as OwnGamesRepo from "./OwnGamesRepo";
 import { sessionDurationMinutes } from "./RecentRepo";
 
@@ -184,16 +183,21 @@ const userSessions = (
     }));
   }).pipe(Effect.orDie);
 
-/** Скрытая или неизвестная каталогу api своя игра — `GameNotFound`. */
+/**
+ * Удаляемая или без готовой версии своя игра — `GameNotFound` для всех; неопубликованная —
+ * для всех, кроме админа: он проверяет сборку до игроков.
+ */
 const ownGameView = (
   userId: string,
+  admin: boolean,
   appId: number,
   now: Date,
-): Effect.Effect<GameView, GameNotFound, Db | OwnGameCatalog> =>
+): Effect.Effect<GameView, GameNotFound, Db> =>
   Effect.gen(function* () {
-    const row = yield* ownGameOf(appId);
-    const manifest = (yield* OwnGameCatalog).byAppId(appId);
-    if (row?.published !== true || manifest === undefined)
+    const card = yield* OwnGamesRepo.ownGameCard(appId, {
+      includeHidden: admin,
+    });
+    if (card === undefined || card.version === null || card.deletingAt !== null)
       return yield* new GameNotFound({ appId });
     const [playtime, sessionList, available] = yield* Effect.all(
       [
@@ -205,7 +209,7 @@ const ownGameView = (
     );
     return {
       appId,
-      name: manifest.name,
+      name: card.name,
       coverUrl: coverUrl(appId),
       cloud: { _tag: "Ready" },
       protonTier: "pending",
@@ -218,12 +222,13 @@ const ownGameView = (
       achievements: { _tag: "None" },
       available,
       own: {
-        description: manifest.site.description,
-        controls: manifest.site.controls,
-        source: manifest.site.source,
-        screenshots: manifest.site.screenshots.map((file) =>
+        description: card.description,
+        controls: card.controls,
+        source: card.source,
+        screenshots: card.screenshots.map((file) =>
           ownGameAssetUrl(appId, file),
         ),
+        published: card.published,
       },
     };
   });
@@ -292,16 +297,14 @@ const largerSize = (
 
 export const gameView = (
   userId: string,
+  role: Role,
   steamId: string | null,
   appId: number,
   now: Date,
-): Effect.Effect<
-  GameView,
-  GameNotFound,
-  Db | SteamStoreApi | SteamApi | OwnGameCatalog
-> =>
+): Effect.Effect<GameView, GameNotFound, Db | SteamStoreApi | SteamApi> =>
   Effect.gen(function* () {
-    if (isOwnAppId(appId)) return yield* ownGameView(userId, appId, now);
+    if (isOwnAppId(appId))
+      return yield* ownGameView(userId, role === "admin", appId, now);
     if (isEgsAppId(appId)) return yield* egsGameView(userId, appId, now);
     const db = yield* Db;
     const [gameRow] = yield* db

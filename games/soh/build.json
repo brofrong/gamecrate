@@ -1,0 +1,14 @@
+{
+  "slug": "soh",
+  "binary": "soh.elf",
+  "upstream": {
+    "repo": "https://github.com/HarbourMasters/Shipwright",
+    "ref": "9.3.1"
+  },
+  "inputs": [
+    {
+      "name": "rom",
+      "label": "ROM Ocarina of Time (N64 NTSC-U 1.2 или другой из списка SoH)"
+    }
+  ]
+}

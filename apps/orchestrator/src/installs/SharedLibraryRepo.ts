@@ -2,8 +2,10 @@
 // хранилище и их место, удаление версий и сверка строк с файлами хранилища.
 import {
   Db,
+  grantedCopyBytes,
   installJobs,
   isActiveInstallJob,
+  pendingCopySpace,
   sharedRuntimes,
   sharedVersionBusy,
   sharedVersions,
@@ -215,13 +217,25 @@ export const requestSpace = (
     return updated.length > 0;
   }).pipe(Effect.orDie);
 
-/** Запросы места без разрешения, старые первыми. */
+/** Запрос места: задача установки или копия пакета «Из ящика» (`copyId`). */
+export type SpaceRequest =
+  | {
+      readonly jobId: string;
+      readonly workerId: string;
+      readonly sizeBytes: number;
+    }
+  | {
+      readonly copyId: string;
+      readonly workerId: string;
+      readonly sizeBytes: number;
+    };
+
+/**
+ * Запросы места без разрешения, старые первыми, установки и копии в одной очереди. У
+ * установки времени запроса нет — её место в очереди задаёт создание задачи.
+ */
 export const pendingSpace = (): Effect.Effect<
-  ReadonlyArray<{
-    readonly jobId: string;
-    readonly workerId: string;
-    readonly sizeBytes: number;
-  }>,
+  ReadonlyArray<SpaceRequest>,
   never,
   Db
 > =>
@@ -232,6 +246,7 @@ export const pendingSpace = (): Effect.Effect<
         jobId: installJobs.id,
         workerId: installJobs.workerId,
         sizeBytes: installJobs.sharedSpaceBytes,
+        createdAt: installJobs.createdAt,
       })
       .from(installJobs)
       .where(
@@ -242,11 +257,21 @@ export const pendingSpace = (): Effect.Effect<
         ),
       )
       .orderBy(asc(installJobs.createdAt), asc(installJobs.id));
-    return rows.flatMap(({ jobId, workerId, sizeBytes }) =>
+    const jobs = rows.flatMap(({ jobId, workerId, sizeBytes, createdAt }) =>
       workerId === null || sizeBytes === null
         ? []
-        : [{ jobId, workerId, sizeBytes }],
+        : [{ at: createdAt, request: { jobId, workerId, sizeBytes } }],
     );
+    const copies = (yield* pendingCopySpace()).map(
+      ({ copyId, workerId, sizeBytes, requestedAt }) => ({
+        at: requestedAt,
+        request: { copyId, workerId, sizeBytes },
+      }),
+    );
+    // Сортировка устойчивая: равные по времени остаются в порядке своих запросов.
+    return [...jobs, ...copies]
+      .sort((a, b) => a.at.getTime() - b.at.getTime())
+      .map((entry) => entry.request);
   }).pipe(Effect.orDie);
 
 /** Идущие задачи с разрешённым копированием (все или одного агента). */
@@ -278,8 +303,8 @@ export const grantedRunning = (
   }).pipe(Effect.orDie);
 
 /**
- * Место, обещанное идущим копиям: их ещё нет в замере свободного места. Итог задачи снимает
- * её из суммы, а строка версии уже учтена в замере или в оценке `librarySpace`.
+ * Место, обещанное идущим копиям установок и пакетов: их ещё нет в замере свободного места.
+ * Итог снимает копию из суммы, а готовая уже учтена в замере или в оценке `librarySpace`.
  */
 export const inFlightBytes = (): Effect.Effect<number, never, Db> =>
   Effect.gen(function* () {
@@ -293,7 +318,7 @@ export const inFlightBytes = (): Effect.Effect<number, never, Db> =>
       })
       .from(installJobs)
       .where(and(isRunningShared, isNotNull(installJobs.sharedGrantedAt)));
-    return row?.bytes ?? 0;
+    return (row?.bytes ?? 0) + (yield* grantedCopyBytes());
   }).pipe(Effect.orDie);
 
 /** Разрешить копирование задаче, ждущей места. `true` — разрешение записано сейчас. */

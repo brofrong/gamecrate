@@ -44,7 +44,7 @@ import { Abort, type Session, type StartSession } from "./session";
 import {
   containerName,
   isDirectory,
-  ownGameSource,
+  resolveOwnGameDir,
   sessionPassword,
   sessionSpec,
   streamUrlFor,
@@ -492,17 +492,18 @@ export const makeLaunch = ({
         }
         return;
       }
-      if (
-        command.ownGame !== undefined &&
-        !Option.match(ownGameSource(config, command.ownGame), {
-          onNone: () => false,
-          onSome: isDirectory,
-        })
-      ) {
+      const ownGameDir =
+        command.ownGame === undefined
+          ? undefined
+          : Option.getOrUndefined(
+              yield* resolveOwnGameDir(config, command.ownGame),
+            );
+      if (command.ownGame !== undefined && ownGameDir === undefined) {
         yield* Effect.logError("Own game package is missing", {
           sessionId: command.sessionId,
           ownGame: formatOwnGame(command.ownGame),
           gamesDir: Option.getOrUndefined(config.gamesDir),
+          sharedLibraryDir: Option.getOrUndefined(config.sharedLibraryDir),
         });
         yield* emit({
           _tag: "Failed",
@@ -580,7 +581,10 @@ export const makeLaunch = ({
           : undefined;
       yield* Effect.forkIn(
         lifecycle(session, {
-          spec: sessionSpec(config, command, password, masterToken),
+          spec: sessionSpec(config, command, password, {
+            masterToken,
+            ownGameDir,
+          }),
           profile: command.profile,
           steamLogin: command.steamLogin,
           steamLoginResetAt: command.steamLoginResetAt,

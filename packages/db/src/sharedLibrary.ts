@@ -19,7 +19,14 @@ import { Effect } from "effect";
 import { loadCloudSettings, sharedCloudWorkerIds } from "./cloud";
 import { holdsSlot, isActive } from "./conditions";
 import { Db } from "./Db";
-import { sessions, sharedRuntimes, sharedVersions, workers } from "./schema";
+import {
+  ownGameCopies,
+  SHARED_PLACE,
+  sessions,
+  sharedRuntimes,
+  sharedVersions,
+  workers,
+} from "./schema";
 
 const newerVersion = alias(sharedVersions, "newer_version");
 
@@ -99,7 +106,7 @@ export type LibrarySpace = {
 
 /**
  * Место в хранилище по свежему замеру сервера общего режима. Без замера — оценка:
- * размер из настроек минус всё опубликованное (удаляемые версии ещё занимают место).
+ * размер из настроек минус всё опубликованное (удаляемые версии и копии ещё занимают место).
  */
 export const librarySpace = (
   now: Date,
@@ -149,6 +156,21 @@ export const librarySpace = (
           ),
       })
       .from(sharedRuntimes);
-    const usedBytes = (versions?.bytes ?? 0) + (runtimes?.bytes ?? 0);
+    const [copies] = yield* db
+      .select({
+        bytes:
+          sql<number>`coalesce(sum(${ownGameCopies.spaceBytes}), 0)`.mapWith(
+            Number,
+          ),
+      })
+      .from(ownGameCopies)
+      .where(
+        and(
+          eq(ownGameCopies.place, SHARED_PLACE),
+          inArray(ownGameCopies.state, ["ready", "removing"]),
+        ),
+      );
+    const usedBytes =
+      (versions?.bytes ?? 0) + (runtimes?.bytes ?? 0) + (copies?.bytes ?? 0);
     return { totalBytes, usedBytes, freeBytes: totalBytes - usedBytes };
   }).pipe(Effect.orDie);

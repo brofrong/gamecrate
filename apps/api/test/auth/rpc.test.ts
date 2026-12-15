@@ -36,7 +36,7 @@ import { RpcMiddlewares } from "../../src/auth/currentUser";
 import { AuthRpcHandlers, PublicAuthRpcHandlers } from "../../src/auth/rpc";
 import { AppConfig, type AppConfigValues, appConfig } from "../../src/config";
 import { HttpApp } from "../../src/http";
-import { OwnGameCatalog } from "../../src/library/OwnGameCatalog";
+import { PackageStore } from "../../src/ownGames/PackageStore";
 import { Mailer } from "../../src/mail/Mailer";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
@@ -73,7 +73,7 @@ const fakeAuth = (user: CurrentUserShape | null) =>
 const rpcLayer = (user: CurrentUserShape | null) =>
   Layer.mergeAll(AdminRpcHandlers, AuthRpcHandlers, RpcMiddlewares).pipe(
     Layer.provide(fakeAuth(user)),
-    Layer.provide(OwnGameCatalog.fromManifests([])),
+    Layer.provide(PackageStore.none),
     // Заглушка без методов: эти тесты не обращаются к БД.
     Layer.provide(Layer.succeed(Db, {} as Db["Service"])),
   );
@@ -229,7 +229,7 @@ const appDeps = (webDistDir: string) =>
     Layer.mock(SteamApi)({}),
     Layer.mock(ProtonDb)({}),
     Layer.mock(SteamStoreApi)({}),
-    OwnGameCatalog.fromManifests([]),
+    PackageStore.none,
     Layer.succeed(Mailer, { send: () => Effect.void }),
   ).pipe(
     Layer.provideMerge(

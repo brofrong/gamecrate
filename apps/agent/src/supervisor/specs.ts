@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { allowedDisplaySize, type OwnGamePackage } from "@cg/rpc";
-import { Option } from "effect";
+import { Effect, Option } from "effect";
 import type { AgentConfigValues } from "../config";
 import type { ContainerSpec } from "../DockerClient";
 import { EGS_LEGENDARY_TMPFS } from "../egs/EgsGames";
@@ -11,8 +11,10 @@ import {
   OWN_GAME_MOUNT,
   OWN_GAME_RUN,
   ownGameDir,
-} from "../OwnGames";
+  sharedOwnGameDir,
+} from "../ownGames/scan";
 import { mountsFor, sessionLayers } from "../Overlay";
+import { ShareCommand } from "../SharedLibrary";
 import { EGS_GAME_RUN } from "./commands";
 import {
   BASE_VERSION_LABEL,
@@ -80,10 +82,6 @@ export const desktopSpec = (
   tmpfs: { "/dev/input": "mode=1777,size=64k,nosuid,nodev,noexec", ...tmpfs },
 });
 
-/** Нет `GAMES_DIR` — `None`. Есть ли каталог, проверяет `start`. */
-export const ownGameSource = (config: AgentConfigValues, pkg: OwnGamePackage) =>
-  Option.map(config.gamesDir, (gamesDir) => ownGameDir(gamesDir, pkg));
-
 export const isDirectory = (path: string) => {
   try {
     return statSync(path).isDirectory();
@@ -91,6 +89,28 @@ export const isDirectory = (path: string) => {
     return false;
   }
 };
+
+/**
+ * Сначала локальный диск, потом общая библиотека. Её проверяет `ShareCommand`
+ * с таймаутом: NFS `hard` без сервера повесил бы синхронный `statSync`.
+ */
+export const resolveOwnGameDir = (
+  config: AgentConfigValues,
+  pkg: OwnGamePackage,
+): Effect.Effect<Option.Option<string>> =>
+  Effect.gen(function* () {
+    if (Option.isSome(config.gamesDir)) {
+      const local = ownGameDir(config.gamesDir.value, pkg);
+      if (isDirectory(local)) return Option.some(local);
+    }
+    if (Option.isNone(config.sharedLibraryDir)) return Option.none();
+    const shared = sharedOwnGameDir(config.sharedLibraryDir.value, pkg);
+    const share = yield* ShareCommand;
+    const found = yield* share
+      .exists(shared)
+      .pipe(Effect.orElseSucceed(() => false));
+    return found ? Option.some(shared) : Option.none();
+  });
 
 /**
  * Размер экрана читается entrypoint'ом только при старте: у идущей сессии он не
@@ -103,7 +123,14 @@ export const sessionSpec = (
   config: AgentConfigValues,
   command: StartSession,
   password: string,
-  masterToken?: string,
+  {
+    masterToken,
+    ownGameDir: ownDir,
+  }: {
+    readonly masterToken?: string | undefined;
+    /** Из `resolveOwnGameDir`; нужен, если в команде есть `ownGame`. */
+    readonly ownGameDir?: string | undefined;
+  } = {},
 ): ContainerSpec => {
   const { width, height } = allowedDisplaySize(command.display);
   const bitrateCapMbps = command.maxBitrateMbps ?? 40;
@@ -144,13 +171,8 @@ export const sessionSpec = (
     },
     udpPorts: [command.udpPort],
     mounts: mountsFor(sessionLayers(config, command.sessionId)),
-    ...(own !== undefined
-      ? {
-          binds: Option.match(ownGameSource(config, own), {
-            onNone: () => [],
-            onSome: (dir) => [`${dir}:${OWN_GAME_MOUNT}:ro`],
-          }),
-        }
+    ...(own !== undefined && ownDir !== undefined
+      ? { binds: [`${ownDir}:${OWN_GAME_MOUNT}:ro`] }
       : {}),
     ...(egs !== undefined ? { tmpfs: EGS_LEGENDARY_TMPFS } : {}),
   });

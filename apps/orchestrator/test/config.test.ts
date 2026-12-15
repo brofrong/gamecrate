@@ -140,3 +140,66 @@ describe("orchestratorConfig — Selectel", () => {
     expect(withEmptyTag.cloudInstallTag).toBe("game.example.ru");
   });
 });
+
+describe("orchestratorConfig — own games bucket", () => {
+  it("no keys → placement off", async () => {
+    const config = await Effect.runPromise(parse(base));
+    expect(Option.isNone(config.ownGamesS3)).toBe(true);
+    const empty = await Effect.runPromise(
+      parse({
+        ...base,
+        OWN_GAMES_S3_ACCESS_KEY: "",
+        OWN_GAMES_S3_SECRET_KEY: "",
+      }),
+    );
+    expect(Option.isNone(empty.ownGamesS3)).toBe(true);
+  });
+
+  it("keys set → defaults to the profile S3 public endpoint and cg-own-games", async () => {
+    const config = await Effect.runPromise(
+      parse({
+        ...base,
+        OWN_GAMES_S3_ACCESS_KEY: "own-access",
+        OWN_GAMES_S3_SECRET_KEY: "own-secret",
+      }),
+    );
+    if (!Option.isSome(config.ownGamesS3)) throw new Error("expected Some");
+    const { accessKey, secretKey, ...rest } = config.ownGamesS3.value;
+    expect(rest).toEqual({
+      publicEndpoint: "https://s3.example.ru",
+      endpoint: "http://cg-rustfs:9000",
+      bucket: "cg-own-games",
+    });
+    expect(Redacted.value(accessKey)).toBe("own-access");
+    expect(Redacted.value(secretKey)).toBe("own-secret");
+  });
+
+  it("explicit endpoints and bucket win, trailing slashes dropped", async () => {
+    const config = await Effect.runPromise(
+      parse({
+        ...base,
+        OWN_GAMES_S3_PUBLIC_ENDPOINT: "https://packages.example.ru/",
+        OWN_GAMES_S3_ENDPOINT: "http://rustfs:9000/",
+        OWN_GAMES_S3_BUCKET: "pkgs",
+        OWN_GAMES_S3_ACCESS_KEY: "own-access",
+        OWN_GAMES_S3_SECRET_KEY: "own-secret",
+      }),
+    );
+    if (!Option.isSome(config.ownGamesS3)) throw new Error("expected Some");
+    expect(config.ownGamesS3.value).toMatchObject({
+      publicEndpoint: "https://packages.example.ru",
+      endpoint: "http://rustfs:9000",
+      bucket: "pkgs",
+    });
+  });
+
+  it("one key without the other → config error", async () => {
+    const result = await Effect.runPromise(
+      Effect.result(parse({ ...base, OWN_GAMES_S3_ACCESS_KEY: "own-access" })),
+    );
+    expect(result._tag).toBe("Failure");
+    if (result._tag !== "Failure") return;
+    expect(result.failure.message).toContain("OWN_GAMES_S3_SECRET_KEY");
+    expect(result.failure.message).not.toContain("own-access");
+  });
+});

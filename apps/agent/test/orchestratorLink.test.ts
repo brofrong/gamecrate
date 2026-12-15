@@ -13,6 +13,7 @@ import {
   LOG_BATCH_MAX_LINES,
   LOGS_CAPABILITY,
   type LogLine,
+  OWN_GAMES_CAPABILITY,
   type ProfileCommit,
   STREAM_ACCESS_CAPABILITY,
   type WorkerHardware,
@@ -45,6 +46,10 @@ import { AgentConfig, type AgentConfigValues } from "../src/config";
 import { Installer, type InstallerShape } from "../src/Installer";
 import { LogSink, type LogSinkShape } from "../src/logs/LogSink";
 import * as OrchestratorLink from "../src/OrchestratorLink";
+import {
+  OwnGamePlacer,
+  type OwnGamePlacerShape,
+} from "../src/ownGames/OwnGamePlacer";
 import { ProfileCommitter } from "../src/profile/ProfileCommitter";
 import {
   SessionSupervisor,
@@ -286,6 +291,23 @@ const fakeOps = (patch: Partial<SharedLibraryOpsShape> = {}) =>
     return ops;
   });
 
+/** Фейковая раскладка пакетов «Из ящика»: пишет команды в `commands`. */
+const fakePlacer = (commands: Array<AgentCommand> = []) =>
+  Effect.gen(function* () {
+    const reports = yield* Queue.unbounded<AgentReport>();
+    const placer: OwnGamePlacerShape = {
+      place: (command) => Effect.sync(() => void commands.push(command)),
+      grant: (copyId) =>
+        Effect.sync(
+          () => void commands.push({ _tag: "GrantOwnGameSpace", copyId }),
+        ),
+      remove: (command) => Effect.sync(() => void commands.push(command)),
+      interruptShared: () => Effect.void,
+      reports,
+    };
+    return placer;
+  });
+
 /**
  * Минимальный `OrchestratorLink` для тестов логов: сессии и установки не
  * участвуют, нужны только соединение (с `server`, если `configPatch` не
@@ -296,9 +318,11 @@ const buildWithSink = (
   sink: LogSinkShape,
   configPatch: Partial<AgentConfigValues> = {},
   shared?: SharedLibraryOpsShape,
+  ownGames?: OwnGamePlacerShape,
 ) =>
   Effect.gen(function* () {
     const ops = shared ?? (yield* fakeOps());
+    const placer = ownGames ?? (yield* fakePlacer());
     const sessionReports = yield* Queue.unbounded<AgentReport>();
     const installReports = yield* Queue.unbounded<AgentReport>();
     const monitorReports = yield* Queue.unbounded<AgentReport>();
@@ -322,6 +346,7 @@ const buildWithSink = (
         Layer.provide(Layer.succeed(TunnelClient, { open: () => Effect.void })),
         Layer.provide(Layer.succeed(Installer, installer)),
         Layer.provide(Layer.succeed(SharedLibraryOps, ops)),
+        Layer.provide(Layer.succeed(OwnGamePlacer, placer)),
         Layer.provide(
           Layer.succeed(WorkerMonitor, fakeMonitor(monitorReports)),
         ),
@@ -345,6 +370,13 @@ describe("OrchestratorLink", () => {
     // Без итога удаления версия навсегда осталась бы в «удаляется».
     expect(report("SharedVersionDeleted")).toBe(true);
     expect(report("SharedVersionDeleteFailed")).toBe(true);
+    // Итог раскладки и удаления пакета «Из ящика»; запрос места — нет:
+    // повторная команда после переподключения спросит заново.
+    expect(report("OwnGamePlaced")).toBe(true);
+    expect(report("OwnGamePlaceFailed")).toBe(true);
+    expect(report("OwnGameRemoved")).toBe(true);
+    expect(report("OwnGameRemoveFailed")).toBe(true);
+    expect(report("OwnGameNeedsSpace")).toBe(false);
     // Ответ сверки старого соединения устарел: после connect придёт новая.
     expect(report("SharedLibrarySwept")).toBe(false);
     expect(report("WorkerStats")).toBe(false);
@@ -424,12 +456,15 @@ describe("OrchestratorLink", () => {
           reports: installReports,
         };
         const monitorReports = yield* Queue.unbounded<AgentReport>();
+        const placed: Array<AgentCommand> = [];
+        const placer = yield* fakePlacer(placed);
         yield* Layer.build(
           OrchestratorLink.layer.pipe(
             Layer.provide(Layer.succeed(SessionSupervisor, supervisor)),
             Layer.provide(Layer.succeed(TunnelClient, tunnels)),
             Layer.provide(Layer.succeed(Installer, installer)),
             Layer.provide(Layer.succeed(SharedLibraryOps, yield* fakeOps())),
+            Layer.provide(Layer.succeed(OwnGamePlacer, placer)),
             Layer.provide(
               Layer.succeed(WorkerMonitor, fakeMonitor(monitorReports)),
             ),
@@ -463,7 +498,11 @@ describe("OrchestratorLink", () => {
           // Снимок железа и версий воркера — для админки.
           hardware,
           versions,
-          capabilities: [LOGS_CAPABILITY, STREAM_ACCESS_CAPABILITY],
+          capabilities: [
+            LOGS_CAPABILITY,
+            STREAM_ACCESS_CAPABILITY,
+            OWN_GAMES_CAPABILITY,
+          ],
         });
         // Без SHARED_LIBRARY_DIR поля нет вовсе: старый оркестратор его не знает.
         expect("sharedLibrary" in server.connects[0]!).toBe(false);
@@ -561,6 +600,48 @@ describe("OrchestratorLink", () => {
         ]);
         server.reports.splice(3);
 
+        // Пакеты «Из ящика» — раскладчику; его отчёты уходят оркестратору.
+        const placeOwn: AgentCommand = {
+          _tag: "PlaceOwnGame",
+          copyId: "c1",
+          slug: "soh",
+          version: "1",
+          url: Redacted.make("http://s3.local/pkg?X-Amz-Signature=x"),
+          sizeBytes: 10,
+          sha256: "0".repeat(64),
+          format: "tar.gz",
+          command: "",
+          target: "shared",
+        };
+        const removeOwn: AgentCommand = {
+          _tag: "RemoveOwnGame",
+          copyId: "c1",
+          slug: "soh",
+          version: "1",
+          target: "shared",
+        };
+        yield* Queue.offerAll(server.streams[0]!, [
+          placeOwn,
+          { _tag: "GrantOwnGameSpace", copyId: "c1" },
+          removeOwn,
+        ]);
+        yield* waitUntil(() => placed.length === 3);
+        expect(placed).toEqual([
+          placeOwn,
+          { _tag: "GrantOwnGameSpace", copyId: "c1" },
+          removeOwn,
+        ]);
+        yield* Queue.offerAll(placer.reports, [
+          { _tag: "OwnGameNeedsSpace", copyId: "c1", sizeBytes: 5 },
+          { _tag: "OwnGamePlaced", copyId: "c1" },
+        ]);
+        yield* waitUntil(() => server.reports.length === 5);
+        expect(server.reports.slice(3).map((r) => r._tag)).toEqual([
+          "OwnGameNeedsSpace",
+          "OwnGamePlaced",
+        ]);
+        server.reports.splice(3);
+
         // Снимок загрузки — третий источник отчётов.
         yield* Queue.offer(monitorReports, { _tag: "WorkerStats", stats });
         yield* waitUntil(() => server.reports.length === 4);
@@ -654,6 +735,7 @@ describe("OrchestratorLink", () => {
           ),
           Layer.provide(Layer.succeed(Installer, installer)),
           Layer.provide(Layer.succeed(SharedLibraryOps, yield* fakeOps())),
+          Layer.provide(Layer.succeed(OwnGamePlacer, yield* fakePlacer())),
           Layer.provide(
             Layer.succeed(WorkerMonitor, fakeMonitor(monitorReports)),
           ),
@@ -906,7 +988,7 @@ describe("OrchestratorLink", () => {
   );
 
   it(
-    "routes shared library commands and interrupts a running sweep when the link drops",
+    "маршрутизирует команды общей библиотеки, прерывает сверку и раскладку при разрыве связи",
     () =>
       Effect.gen(function* () {
         const deletes: Array<string> = [];
@@ -927,8 +1009,16 @@ describe("OrchestratorLink", () => {
               ),
             ),
         });
+        let placementsInterrupted = 0;
+        const placer: OwnGamePlacerShape = {
+          ...(yield* fakePlacer()),
+          interruptShared: () =>
+            Effect.sync(() => {
+              placementsInterrupted++;
+            }),
+        };
         const before = server.streams.length;
-        yield* buildWithSink(LogSink.make(), {}, ops);
+        yield* buildWithSink(LogSink.make(), {}, ops, placer);
         yield* waitUntil(() => server.streams.length > before);
         const sweep: AgentCommand = {
           _tag: "SweepSharedLibrary",
@@ -961,8 +1051,9 @@ describe("OrchestratorLink", () => {
         });
 
         expect(sweepInterrupted).toBe(false);
+        expect(placementsInterrupted).toBe(0);
         yield* Queue.end(server.streams.at(-1)!);
-        yield* waitUntil(() => sweepInterrupted);
+        yield* waitUntil(() => sweepInterrupted && placementsInterrupted > 0);
       }).pipe(
         Effect.scoped,
         Effect.provideService(References.MinimumLogLevel, "None"),

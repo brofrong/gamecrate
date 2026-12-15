@@ -4,6 +4,7 @@ import {
   AgentCommand,
   AgentConnect,
   AgentReport,
+  OWN_GAMES_CAPABILITY,
   ProfileCommit,
   WorkerStats,
   WorkerVersions,
@@ -522,5 +523,92 @@ describe("agent protocol", () => {
         sharedLibrary: "ready",
       }).sharedLibrary,
     ).toBe("ready");
+  });
+
+  it("PlaceOwnGame в общую библиотеку декодируется", () => {
+    const place = {
+      _tag: "PlaceOwnGame",
+      copyId: "c1",
+      slug: "soh",
+      version: "2",
+      url: "https://s3.example/cg-own-games/packages/1900000001/v.tar.zst?X-Amz-Signature=x",
+      sizeBytes: 123456,
+      sha256: "a".repeat(64),
+      format: "tar.zst",
+      command: "bin/game --fullscreen",
+      target: "shared",
+    } as const;
+    const decoded = Schema.decodeUnknownSync(AgentCommand)(place);
+    if (decoded._tag !== "PlaceOwnGame") throw new Error(decoded._tag);
+    expect(decoded.target).toBe("shared");
+    expect(decoded.format).toBe("tar.zst");
+    // Подписанная ссылка даёт доступ к пакету: в логах она скрыта.
+    expect(Redacted.isRedacted(decoded.url)).toBe(true);
+    expect(Redacted.value(decoded.url)).toBe(place.url);
+    expect(Schema.encodeSync(AgentCommand)(decoded)).toEqual(place);
+  });
+
+  it("PlaceOwnGame отвергает абсолютную команду и неизвестное место", () => {
+    const place = {
+      _tag: "PlaceOwnGame",
+      copyId: "c1",
+      slug: "soh",
+      version: "2",
+      url: "https://s3.example/x",
+      sizeBytes: 1,
+      sha256: "a".repeat(64),
+      format: "zip",
+      command: "",
+      target: "local",
+    } as const;
+    expect(() => Schema.decodeUnknownSync(AgentCommand)(place)).not.toThrow();
+    expect(() =>
+      Schema.decodeUnknownSync(AgentCommand)({ ...place, command: "/bin/sh" }),
+    ).toThrow();
+    expect(() =>
+      Schema.decodeUnknownSync(AgentCommand)({ ...place, target: "nfs" }),
+    ).toThrow();
+    expect(() =>
+      Schema.decodeUnknownSync(AgentCommand)({ ...place, sha256: "abc" }),
+    ).toThrow();
+  });
+
+  it("GrantOwnGameSpace и RemoveOwnGame декодируются", () => {
+    const grant = { _tag: "GrantOwnGameSpace", copyId: "c1" } as const;
+    expect(Schema.decodeUnknownSync(AgentCommand)(grant)).toEqual(grant);
+    const remove = {
+      _tag: "RemoveOwnGame",
+      copyId: "c1",
+      slug: "soh",
+      version: "1",
+      target: "local",
+    } as const;
+    expect(Schema.decodeUnknownSync(AgentCommand)(remove)).toEqual(remove);
+  });
+
+  it("отчёты раскладки пакетов декодируются", () => {
+    for (const report of [
+      { _tag: "OwnGameNeedsSpace", copyId: "c1", sizeBytes: 5_000_000_000 },
+      { _tag: "OwnGamePlaced", copyId: "c1" },
+      { _tag: "OwnGamePlaceFailed", copyId: "c1", reason: "Мало места" },
+      { _tag: "OwnGameRemoved", copyId: "c1" },
+      { _tag: "OwnGameRemoveFailed", copyId: "c1", reason: "EBUSY" },
+    ] as const)
+      expect(Schema.decodeUnknownSync(AgentReport)(report)).toEqual(report);
+  });
+
+  it("OWN_GAMES_CAPABILITY проходит в AgentConnect.capabilities", () => {
+    const decoded = Schema.decodeUnknownSync(AgentConnect)({
+      token: "cgw_test",
+      workerId: "w1",
+      publicIp: "203.0.113.7",
+      slots: 1,
+      udpPortBase: 59000,
+      running: [],
+      roles: ["worker"],
+      installs: [],
+      capabilities: ["logs", OWN_GAMES_CAPABILITY],
+    });
+    expect(decoded.capabilities).toContain("own-games-place");
   });
 });

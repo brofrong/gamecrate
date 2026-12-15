@@ -34,7 +34,6 @@ import {
   refreshUserTiers,
   syncLibrary,
 } from "../../src/library/LibraryService";
-import { OwnGameCatalog } from "../../src/library/OwnGameCatalog";
 import { LibraryRpcHandlers } from "../../src/library/rpc";
 import { SessionEvents } from "../../src/session/SessionEvents";
 import { SessionRpcHandlers } from "../../src/session/rpc";
@@ -164,7 +163,6 @@ const libraryEnv = (
         extra.steam ?? dyingSteam,
         extra.proton ?? dyingProton,
         extra.store ?? dyingStore,
-        OwnGameCatalog.fromManifests([]),
       ),
     ),
     Layer.provideMerge(DbTest),

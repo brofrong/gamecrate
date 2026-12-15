@@ -1,13 +1,15 @@
 // Строка — пара (сервер, игра): библиотека своя у каждого сервера. Служебные пакеты
 // (Proton, Steam Linux Runtime…) без кнопки удаления: их не удаляют никогда, это не
 // `gamestore_apps`.
-import type {
-  AdminGame,
-  AdminGames,
-  AdminOwnGame,
-  AdminSharedVersion,
+import {
+  type AdminGame,
+  type AdminGames,
+  type AdminOwnGame,
+  type AdminSharedVersion,
+  ownGameAssetUrl,
 } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
+import { Link } from "@tanstack/react-router";
 import { Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import * as React from "react";
@@ -15,6 +17,7 @@ import { toast } from "sonner";
 import { DeleteCell } from "@/features/admin/DeleteGameCell";
 import { EgsGamesTable } from "@/features/admin/EgsGamesTable";
 import { GameRequirementsPanel } from "@/features/admin/GameRequirementsPanel";
+import { AddOwnGameDialog } from "@/features/admin/ownGames/AddOwnGameDialog";
 import { Polled } from "@/features/admin/Polled";
 import { SharedLibraryCard } from "@/features/admin/SharedLibraryTable";
 import {
@@ -32,6 +35,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { Switch } from "@/shared/ui/switch";
 import { formatBytes, formatShortDate } from "@/features/admin/adminFormat";
+import { pluralize } from "@/shared/lib/plural";
 import { usePolledValue } from "@/shared/lib/usePolling";
 import { cn } from "@/shared/lib/utils";
 import {
@@ -55,6 +59,10 @@ function headerSummary(value: AdminGames): string {
   return `${formatBytes(sizeBytes)} · ${count} шт.`;
 }
 
+/** «3 из 3 мест»: после «из» родительный падеж — «из 1 места», «из 5 мест». */
+const placesLabel = (ready: number, total: number) =>
+  `${ready} из ${total} ${pluralize(total, "места", "мест", "мест")}`;
+
 /** У своих сборок нет удаления и установки через админку. */
 function OwnGamesTable({
   games,
@@ -70,7 +78,7 @@ function OwnGamesTable({
 }) {
   const th = "px-2 py-1.5 text-left font-medium";
   const td = "px-2 py-2";
-  const columns = 5;
+  const columns = 7;
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -78,7 +86,9 @@ function OwnGamesTable({
           <tr>
             <th className={th}>Игра</th>
             <th className={th}>Версия</th>
-            <th className={th}>Воркеры</th>
+            <th className={th}>Где лежит</th>
+            <th className={th}>Запусков</th>
+            <th className={th}>Играют</th>
             <th className={th}>Открыта игрокам</th>
             <th className={th} aria-label="Действия" />
           </tr>
@@ -91,24 +101,62 @@ function OwnGamesTable({
                 <tr className="border-t">
                   <td className={td}>
                     <div className="flex items-center gap-2">
-                      <span>{game.name}</span>
+                      <img
+                        src={ownGameAssetUrl(game.appId, "cover.jpg")}
+                        alt=""
+                        className="h-12 w-8 shrink-0 rounded bg-muted object-cover"
+                        onError={(event) => {
+                          event.currentTarget.style.visibility = "hidden";
+                        }}
+                      />
+                      <Link
+                        to="/admin/own-games/$appId"
+                        params={{ appId: String(game.appId) }}
+                        className="font-medium hover:underline"
+                      >
+                        {game.name}
+                      </Link>
                       <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                         своя сборка
                       </span>
+                      {game.uploading && (
+                        <span className="rounded bg-primary/15 px-1.5 py-0.5 text-xs text-primary">
+                          Загружается
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td className={cn(td, "whitespace-nowrap")}>
-                    {game.version}
+                    {game.version ?? "—"}
                   </td>
+                  <td className={cn(td, "whitespace-nowrap")}>
+                    {game.copiesTotal === 0 ? (
+                      <span className="text-muted-foreground">нет мест</span>
+                    ) : (
+                      <div className="flex flex-col">
+                        <span
+                          className={cn(
+                            game.copiesFailed > 0 && "text-destructive",
+                          )}
+                        >
+                          {placesLabel(game.copiesReady, game.copiesTotal)}
+                        </span>
+                        {game.copiesFailed > 0 && (
+                          <span className="text-xs text-destructive">
+                            {`ошибка: ${game.copiesFailed}`}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </td>
+                  <td className={td}>{game.launches}</td>
                   <td
                     className={cn(
                       td,
-                      game.workers.length === 0 && "text-muted-foreground",
+                      game.activeSessions === 0 && "text-muted-foreground",
                     )}
                   >
-                    {game.workers.length === 0
-                      ? "Нет ни на одном воркере"
-                      : game.workers.join(", ")}
+                    {game.activeSessions}
                   </td>
                   <td className={td}>
                     <div className="flex items-center gap-2">
@@ -352,8 +400,9 @@ export function GamesTab() {
   return (
     <>
       <Card>
-        <CardHeader>
+        <CardHeader className="flex items-center justify-between">
           <CardTitle>Свои сборки</CardTitle>
+          <AddOwnGameDialog />
         </CardHeader>
         <CardContent>
           <Polled

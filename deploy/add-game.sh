@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
-# Сборка пакета своей игры games/<slug> в <GAMES_DIR>/<slug>/<version>/ на воркере.
-#   ./deploy/add-game.sh <slug> [--host <ssh-хост>] [--input <name>=<путь>]... [--rebuild]
-# Файлов Nintendo (ROM, .o2r) не должно быть ни в git, ни в слоях образа, ни в пакете: ROM на
-# хосте живёт только во временном каталоге и в /input сборщика (bind) и удаляется на любом выходе.
-# Сборка на хосте стартует (setsid nohup) до передачи входных файлов: каталог входа создаёт и
-# удаляет её ловушка — даже если мак пропал посреди передачи.
-# Умолчания (хост brofrong, ~/cloud-gaming/.env — из него только CG_DATA_DIR и SESSION_IMAGE) —
-# от старого стенда. На хосте меняет только свои каталоги и образ сборщика; sudo не нужен.
+# Сборка пакета своей игры games/<slug> на сервере сборки и выкладка новой версией в «Из ящика».
+#   ./deploy/add-game.sh <slug> [--input <name>=<путь>]... [--host <ssh-хост сборки>]
+#     [--main <ssh-хост главного, как его видит хост сборки>] [--forward-agent] [--session-image <образ>]
+# Игра уже должна быть в админке: скрипт добавляет ей версию через cli.ts в cg-api, и версия сразу
+# становится текущей. Файлов Nintendo (ROM, .o2r) не должно быть ни в git, ни в слоях образа, ни в
+# пакете: ROM на хосте живёт только во временном каталоге и в /input сборщика (bind) и удаляется на
+# любом выходе. Сборка на хосте стартует (setsid nohup) до передачи входных файлов: каталог входа
+# создаёт и удаляет её ловушка — даже если мак пропал посреди передачи.
+# На хосте сборки меняет только свои каталоги и образ сборщика; sudo не нужен.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE_HOST="brofrong"
-REMOTE_DIR="cloud-gaming"
+MAIN_HOST="srv5"
 SRC_DIR="cg-games-src"
 
 usage() {
-  echo "usage: $0 <slug> [--host <ssh-хост>] [--input <name>=<путь>]... [--rebuild]" >&2
+  echo "usage: $0 <slug> [--input <name>=<путь>]... [--host <ssh-хост>] [--main <ssh-хост>] [--forward-agent] [--session-image <образ>]" >&2
   exit 2
 }
 
 slug=""
-rebuild=""
+session_image=""
+forward=()
 # Параллельные массивы: на маке bash 3.2, без declare -A.
 input_names=()
 input_paths=()
@@ -29,6 +31,20 @@ while [ "$#" -gt 0 ]; do
     --host)
       [ "$#" -ge 2 ] || usage
       REMOTE_HOST="$2"
+      shift 2
+      ;;
+    --main)
+      [ "$#" -ge 2 ] || usage
+      MAIN_HOST="$2"
+      shift 2
+      ;;
+    --forward-agent)
+      forward=(-A)
+      shift
+      ;;
+    --session-image)
+      [ "$#" -ge 2 ] || usage
+      session_image="$2"
       shift 2
       ;;
     --input)
@@ -41,10 +57,6 @@ while [ "$#" -gt 0 ]; do
       input_paths+=("${2#*=}")
       shift 2
       ;;
-    --rebuild)
-      rebuild=1
-      shift
-      ;;
     -*) usage ;;
     *)
       [ -z "${slug}" ] || usage
@@ -55,38 +67,47 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "${slug}" ] || usage
 
-# Как OwnGameSlug/OwnGameVersion в @cg/rpc: значения идут в пути и bind.
+# Как OwnGameSlug в @cg/rpc: значения идут в пути, bind и команды на хостах.
 if ! [[ "${slug}" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]]; then
   echo "ОШИБКА: slug — строчные буквы, цифры и «-», до 32 символов: '${slug}'" >&2
   exit 1
 fi
+# Хост главного вставляется в команду на хосте сборки без кавычек.
+if ! [[ "${MAIN_HOST}" =~ ^[A-Za-z0-9._@-]+$ ]]; then
+  echo "ОШИБКА: --main — ssh-хост (буквы, цифры, «.», «_», «-», «@»): '${MAIN_HOST}'" >&2
+  exit 1
+fi
+if [ -n "${session_image}" ] && ! [[ "${session_image}" =~ ^[A-Za-z0-9._/:@-]+$ ]]; then
+  echo "ОШИБКА: --session-image — имя образа: '${session_image}'" >&2
+  exit 1
+fi
 GAME_DIR="${REPO_ROOT}/games/${slug}"
-for f in game.json builder.Dockerfile build.sh; do
+for f in build.json builder.Dockerfile build.sh; do
   if [ ! -f "${GAME_DIR}/${f}" ]; then
     echo "ОШИБКА: нет games/${slug}/${f}" >&2
     exit 1
   fi
 done
 
-echo "==> games/${slug}/game.json"
+echo "==> games/${slug}/build.json"
 manifest="$(bun -e '
 const m = await Bun.file(process.argv[1]).json();
-console.log(m.version ?? "");
+console.log(m.slug ?? "");
 console.log(m.binary ?? "");
 for (const i of m.inputs ?? []) console.log(i.name);
-' "${GAME_DIR}/game.json")"
-version="$(printf '%s\n' "${manifest}" | sed -n 1p)"
+' "${GAME_DIR}/build.json")"
+manifest_slug="$(printf '%s\n' "${manifest}" | sed -n 1p)"
 binary="$(printf '%s\n' "${manifest}" | sed -n 2p)"
 need_inputs="$(printf '%s\n' "${manifest}" | sed -n '3,$p')"
-if ! [[ "${version}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
-  echo "ОШИБКА: version в game.json — буквы, цифры, «.», «_», «-»: '${version}'" >&2
+if [ "${manifest_slug}" != "${slug}" ]; then
+  echo "ОШИБКА: slug в games/${slug}/build.json — '${manifest_slug}', а не '${slug}'" >&2
   exit 1
 fi
 if [ -z "${binary}" ] || [[ "${binary}" == */* ]]; then
-  echo "ОШИБКА: binary в game.json — имя файла без «/»: '${binary}'" >&2
+  echo "ОШИБКА: binary в build.json — имя файла без «/»: '${binary}'" >&2
   exit 1
 fi
-echo "    версия ${version}, бинарник ${binary}"
+echo "    бинарник ${binary}"
 
 has_input() {
   local n
@@ -98,21 +119,21 @@ has_input() {
 missing=""
 for n in ${need_inputs}; do
   if ! [[ "${n}" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]]; then
-    echo "ОШИБКА: inputs[].name в game.json — как slug: '${n}'" >&2
+    echo "ОШИБКА: inputs[].name в build.json — как slug: '${n}'" >&2
     exit 1
   fi
   has_input "${n}" || missing="${missing} ${n}"
 done
 if [ -n "${missing}" ]; then
   echo "ОШИБКА: не хватает входных файлов:${missing}" >&2
-  echo "Передайте каждый: --input <name>=<путь> (список — inputs в games/${slug}/game.json)." >&2
+  echo "Передайте каждый: --input <name>=<путь> (список — inputs в games/${slug}/build.json)." >&2
   exit 1
 fi
 seen=" "
 for i in ${input_names[@]+"${!input_names[@]}"}; do
   n="${input_names[$i]}"
-  if ! printf '%s\n' ${need_inputs} | grep -qx -- "${n}"; then
-    echo "ОШИБКА: --input ${n}: такого входа нет в inputs games/${slug}/game.json" >&2
+  if ! grep -qx -- "${n}" <<<"${need_inputs}"; then
+    echo "ОШИБКА: --input ${n}: такого входа нет в inputs games/${slug}/build.json" >&2
     exit 1
   fi
   case "${seen}" in
@@ -128,24 +149,36 @@ for i in ${input_names[@]+"${!input_names[@]}"}; do
   fi
 done
 
-echo "==> ${REMOTE_HOST}: CG_DATA_DIR и SESSION_IMAGE из ~/${REMOTE_DIR}/.env"
-# Из .env — только два несекретных значения, остальное не читается и не выводится.
-remote_env="$(ssh "${REMOTE_HOST}" bash -s -- "${REMOTE_DIR}" <<'REMOTE'
-set -euo pipefail
-envval() { local v=""; [ -f ~/"$1"/.env ] && v="$(sed -n "s/^$2=//p" ~/"$1"/.env | tail -n 1)"; printf '%s\n' "${v:-$3}"; }
-envval "$1" CG_DATA_DIR /raid/cloud-gaming
-envval "$1" SESSION_IMAGE cg-session:550.163.01
+# Пакет едет на главный прямо с хоста сборки, мимо медленного канала мака: доступ проверяется до
+# многоминутной сборки, а не после.
+echo "==> ${REMOTE_HOST} -> ${MAIN_HOST}: ssh и cg-api"
+if ! ssh ${forward[@]+"${forward[@]}"} "${REMOTE_HOST}" \
+  "ssh -o BatchMode=yes -o ConnectTimeout=15 ${MAIN_HOST} true"; then
+  echo "ОШИБКА: с ${REMOTE_HOST} нет ssh на ${MAIN_HOST} без пароля." >&2
+  echo "Добавьте ключ ${REMOTE_HOST} на ${MAIN_HOST} или передайте свой агент: --forward-agent (ssh -A);" >&2
+  echo "хост главного по имени из ~/.ssh/config ${REMOTE_HOST} или --main <user@host>." >&2
+  exit 1
+fi
+api_running="$(ssh ${forward[@]+"${forward[@]}"} "${REMOTE_HOST}" \
+  "ssh -o BatchMode=yes ${MAIN_HOST} \"docker inspect -f '{{.State.Running}}' cg-api\"" || true)"
+if [ "${api_running}" != true ]; then
+  echo "ОШИБКА: на ${MAIN_HOST} не запущен cg-api (docker inspect: '${api_running}')" >&2
+  exit 1
+fi
+
+if [ -z "${session_image}" ]; then
+  echo "==> ${REMOTE_HOST}: SESSION_IMAGE из окружения cg-agent"
+  # С хоста уходит только строка SESSION_IMAGE: остальное окружение агента — секреты.
+  session_image="$(ssh "${REMOTE_HOST}" bash -s <<'REMOTE' || true
+docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' cg-agent | sed -n 's/^SESSION_IMAGE=//p'
 REMOTE
 )"
-games_dir="$(printf '%s\n' "${remote_env}" | sed -n 1p)/games"
-session_image="$(printf '%s\n' "${remote_env}" | sed -n 2p)"
-echo "    GAMES_DIR=${games_dir}, SESSION_IMAGE=${session_image}"
-
-if [ -z "${rebuild}" ] &&
-  ssh "${REMOTE_HOST}" "test -d '${games_dir}/${slug}/${version}'"; then
-  echo "==> пакет ${games_dir}/${slug}/${version} уже есть на ${REMOTE_HOST} — пересобрать: --rebuild"
-  exit 0
+  if ! [[ "${session_image}" =~ ^[A-Za-z0-9._/:@-]+$ ]]; then
+    echo "ОШИБКА: на ${REMOTE_HOST} нет cg-agent с SESSION_IMAGE — задайте --session-image <образ>" >&2
+    exit 1
+  fi
 fi
+echo "    SESSION_IMAGE=${session_image}"
 
 # По размеру и SHA-256 ищутся копии входа в пакете: ROM без расширения расширением не поймать.
 input_specs=()
@@ -243,41 +276,38 @@ send_file() {
 }
 
 # В своей сессии (setsid nohup): обрыв ssh сборку не убивает, мак переподключается к логу.
-#   build.sh <slug> <version> <binary> <games_dir> <session_image> <input_dir> <run_dir> <размер:sha256>...
+#   build.sh <slug> <binary> <session_image> <input_dir> <run_dir> <размер:sha256>...
+# Итог — <run_dir>/package.tar.gz и package.sha256; пакет без ROM, его можно хранить и выкладывать.
 ssh "${REMOTE_HOST}" "cat > '${run_dir}/build.sh'" <<'REMOTE'
 set -euo pipefail
 slug="$1"
-version="$2"
-binary="$3"
-games_dir="$4"
-session_image="$5"
-input_dir="$6"
-run_dir="$7"
-shift 7
+binary="$2"
+session_image="$3"
+input_dir="$4"
+run_dir="$5"
+shift 5
 # Размер и SHA-256 входных файлов: копии входа в пакете быть не должно.
 input_specs=("$@")
 src="${run_dir}/src"
 lock="${run_dir%/*}/${slug}.lock"
-builder="cg-game-builder-${slug}:${version}"
+builder="cg-game-builder-${slug}"
 container="cg-game-build-${slug}"
-pkg_root="${games_dir}/${slug}"
-out="${pkg_root}/.build-${version}"
+out="${run_dir}/out"
 # Сколько ждать входные файлы с мака, с (ADD_GAME_READY_TIMEOUT на маке — для проверки обрыва).
 READY_TIMEOUT="${READY_TIMEOUT:-3600}"
 locked=""
-done_pkg=""
 
-# Второй рубеж к ловушке на маке: входные файлы и недособранный пакет удаляются и здесь, даже если
-# связь с маком пропала. Сигналы превращаем в exit, чтобы сработал EXIT. Контейнер и .build —
-# только свои (после замка): чужую идущую сборку не трогаем. Код выхода — в build.rc для мака.
+# Второй рубеж к ловушке на маке: входные файлы и дерево пакета удаляются и здесь, даже если связь
+# с маком пропала. Сигналы превращаем в exit, чтобы сработал EXIT. Контейнер — только свой (после
+# замка): чужую идущую сборку не трогаем. Код выхода — в build.rc для мака.
 cleanup() {
   local rc=$?
-  rm -rf "${input_dir}"
+  rm -rf "${input_dir}" "${out}"
   if [ -n "${locked}" ]; then
     docker rm -f "${container}" >/dev/null 2>&1 || true
-    if [ -z "${done_pkg}" ]; then
-      rm -rf "${out}"
-    fi
+  fi
+  if [ "${rc}" != 0 ]; then
+    rm -f "${run_dir}/package.tar.gz" "${run_dir}/package.sha256"
   fi
   echo "${rc}" >"${run_dir}/build.rc"
 }
@@ -286,33 +316,21 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# in_use <version> — на этой версии пакета идёт сессия: контейнер с меткой cg.own-game создан или
-# запущен (остановленные не мешают).
-in_use() {
-  [ -n "$(docker ps -aq --filter "label=cg.own-game=${slug}/$1" --filter status=created \
-    --filter status=running --filter status=restarting --filter status=paused)" ]
-}
-
-mkdir -p "${pkg_root}"
-if [ "$(stat -c %u "${games_dir}")" != 1000 ]; then
-  echo "ОШИБКА: владелец ${games_dir} — не uid 1000 ($(stat -c %U "${games_dir}")); исправить вручную." >&2
+# Сборщик пишет в out от uid 1000; другой владелец не смог бы ни упаковать, ни удалить его файлы.
+if [ "$(stat -c %u "${run_dir}")" != 1000 ]; then
+  echo "ОШИБКА: владелец ${run_dir} — не uid 1000 ($(stat -c %U "${run_dir}")); собирайте пользователем с uid 1000." >&2
   exit 1
 fi
-# Одна сборка игры за раз: вторая затёрла бы .build-<version> и контейнер первой. Замок — рядом с
-# каталогами запусков, не в GAMES_DIR (там только пакеты).
+# Одна сборка игры за раз: вторая затёрла бы контейнер и образ сборщика первой.
 exec 9>"${lock}"
 if ! flock -n 9; then
   echo "ОШИБКА: ${slug} уже собирается (занят ${lock})" >&2
   exit 1
 fi
 locked=1
-# Каталоги прошлых запусков этой игры (лог неудачных остаётся для разбора) — старше суток.
+# Каталоги прошлых запусков этой игры (лог и пакет неудачной выкладки остаются для разбора) — старше суток.
 find "${run_dir%/*}" -mindepth 1 -maxdepth 1 -type d -name "${slug}.*" ! -path "${run_dir}" \
   -mtime +1 -exec rm -rf {} +
-if [ -d "${pkg_root}/${version}" ] && in_use "${version}"; then
-  echo "ОШИБКА: на пакете ${slug}/${version} идёт сессия — дождитесь её окончания." >&2
-  exit 1
-fi
 
 # Мак передаёт входные файлы, когда видит waiting, и сообщает об окончании файлом ready.
 touch "${run_dir}/waiting"
@@ -330,7 +348,7 @@ echo "==> docker build ${builder}"
 docker build --build-arg SESSION_IMAGE="${session_image}" -f "${src}/builder.Dockerfile" \
   -t "${builder}" "${src}"
 
-echo "==> сборка ${slug} ${version} -> ${out}"
+echo "==> сборка ${slug} -> ${out}"
 rm -rf "${out}"
 mkdir -p "${out}"
 # --init: сигнал (связь с маком пропала, Ctrl-C) доходит до build.sh, и его ловушка убирает копию
@@ -400,41 +418,20 @@ if [ -n "${roms}" ]; then
   exit 1
 fi
 
-echo "==> ${pkg_root}/${version}"
-# --rebuild: сборка шла минуты — за это время на старой версии могла начаться сессия.
-if [ -d "${pkg_root}/${version}" ] && in_use "${version}"; then
-  echo "ОШИБКА: на пакете ${slug}/${version} началась сессия — старая версия оставлена, новая удалена." >&2
-  exit 1
-fi
-rm -rf "${pkg_root:?}/${version}"
-mv "${out}" "${pkg_root}/${version}"
-touch "${pkg_root}/${version}"
-done_pkg=1
-du -sh "${pkg_root}/${version}"
-ls -la "${pkg_root}/${version}"
-
-# Остаются новая и самая свежая из прочих (по mtime); версии под живой сессией не трогаем.
-prev=""
-for v in $(ls -1t "${pkg_root}"); do
-  [ "${v}" != "${version}" ] || continue
-  if [ -z "${prev}" ]; then
-    prev="${v}"
-    continue
-  fi
-  if in_use "${v}"; then
-    echo "    ${v}: идёт сессия — не удаляем"
-    continue
-  fi
-  echo "==> удаляем старую версию ${pkg_root}/${v}"
-  rm -rf "${pkg_root:?}/${v}"
-done
+echo "==> ${run_dir}/package.tar.gz"
+du -sh "${out}"
+ls -la "${out}"
+# Архив файлом, а не трубой в ssh: его SHA-256 сверяет cli.ts, и выкладку можно повторить без пересборки.
+tar -C "${out}" -czf "${run_dir}/package.tar.gz" .
+sha256sum "${run_dir}/package.tar.gz" | cut -d ' ' -f 1 >"${run_dir}/package.sha256"
+du -h "${run_dir}/package.tar.gz"
 REMOTE
 
 # Сборка стартует до передачи: каталог входных файлов создаёт и удаляет она.
 ready_timeout="${ADD_GAME_READY_TIMEOUT:-3600}"
 [[ "${ready_timeout}" =~ ^[0-9]+$ ]] || { echo "ОШИБКА: ADD_GAME_READY_TIMEOUT — число секунд" >&2; exit 1; }
 launch="$(ssh "${REMOTE_HOST}" "cd ~ || exit 1; d=\$(mktemp -d) || exit 1; READY_TIMEOUT=${ready_timeout} setsid nohup bash '${run_dir}/build.sh' \
-  '${slug}' '${version}' '${binary}' '${games_dir}' '${session_image}' \"\$d\" '${run_dir}' \
+  '${slug}' '${binary}' '${session_image}' \"\$d\" '${run_dir}' \
   ${input_specs[*]+${input_specs[*]}} >'${run_dir}/build.log' 2>&1 </dev/null & echo \"\$! \$d\"")"
 build_pid="${launch%% *}"
 input_dir="${launch#* }"
@@ -491,7 +488,28 @@ if [ "${rc}" != 0 ]; then
   echo "ОШИБКА: сборка на ${REMOTE_HOST} завершилась с кодом ${rc:-?} (лог: ${run_dir}/build.log)" >&2
   exit 1
 fi
-# Неудачный каталог остаётся с логом для разбора; его уберёт следующая сборка через сутки.
+
+sum="$(ssh "${REMOTE_HOST}" "cat '${run_dir}/package.sha256'" || true)"
+if ! [[ "${sum}" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "ОШИБКА: на ${REMOTE_HOST} нет SHA-256 пакета (${run_dir}/package.sha256)" >&2
+  exit 1
+fi
+# Загрузку ведёт мак, а не фоновая сборка: проброшенный агент (--forward-agent) живёт, пока жив этот
+# ssh. Без повторов: оборванная загрузка могла уже стать версией — повтор создал бы вторую.
+upload="ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 ${MAIN_HOST} \
+docker exec -i cg-api bun apps/api/src/ownGames/cli.ts add-version --slug ${slug} --format tar.gz \
+--sha256 ${sum} < '${run_dir}/package.tar.gz'"
+echo "==> ${REMOTE_HOST} -> ${MAIN_HOST}: новая версия ${slug} (SHA-256 ${sum})"
+if ! added="$(ssh ${forward[@]+"${forward[@]}"} "${REMOTE_HOST}" "${upload}")"; then
+  echo "ОШИБКА: выкладка на ${MAIN_HOST} не удалась. Пакет остаётся на ${REMOTE_HOST} сутки:" >&2
+  echo "  ${run_dir}/package.tar.gz" >&2
+  echo "Сначала проверьте версии игры в админке, потом повторите выкладку без пересборки:" >&2
+  echo "  ssh ${forward[*]+${forward[*]} }${REMOTE_HOST} \"${upload}\"" >&2
+  exit 1
+fi
+# cli.ts печатает «appId версия sha256 размер».
+version="$(printf '%s\n' "${added}" | tail -n 1 | cut -d ' ' -f 2)"
+echo "    ${added}"
 ssh "${REMOTE_HOST}" "rm -rf '${run_dir}'" || true
 
-echo "==> Пакет готов. Дальше: деплой (каталог игр), затем в админке «Открыта игрокам»."
+echo "==> Версия ${version} загружена и стала текущей; серверы разложат её сами (админка, «Из ящика»)."

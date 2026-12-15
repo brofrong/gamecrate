@@ -18,6 +18,7 @@ import { MediaStrip } from "@/features/library/game/MediaStrip";
 import { OwnGamePanel, Paragraphs } from "@/features/library/game/OwnGamePanel";
 import { SessionsPanel } from "@/features/library/game/SessionsPanel";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
+import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { cardAction, usePlaySession } from "@/features/session";
@@ -96,12 +97,18 @@ export function GamePage({ appId }: { appId: number }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link
-        to="/app"
-        className="w-fit text-sm text-[#8a90a8] hover:text-[#eef1ff]"
-      >
-        ← Мои игры
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          to="/app"
+          className="w-fit text-sm text-[#8a90a8] hover:text-[#eef1ff]"
+        >
+          ← Мои игры
+        </Link>
+        {/* Неопубликованную игру api отдаёт только админу. */}
+        {game.own?.published === false && (
+          <Badge variant="secondary">Скрыта от игроков</Badge>
+        )}
+      </div>
       <GameHero
         game={game}
         action={action}

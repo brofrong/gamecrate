@@ -34,8 +34,9 @@
 - `ci/build-session-images.sh` — сборка образов сессии в CI (по версиям из
   `images/session/drivers.txt`); `build-session-image.sh` — прежняя сборка образа сессии прямо на
   brofrong (для опытов, см. «Смена образа сессии»).
-- `add-game.sh <slug> [--host <ssh-хост>] …` — сборка пакета своей игры на сервере (раздел «Свои
-  игры: сборка пакета» ниже; пока рассчитан на стенд: читает `~/cloud-gaming/.env`).
+- `add-game.sh <slug> --input <name>=<путь> …` — сборка пакета своей игры на сервере сборки
+  (brofrong) и выкладка новой версией через `cg-api` главного (раздел «Свои игры: сборка пакета»
+  ниже).
 - `measure-session-start.sh` — замер запуска установленной игры; `compose.dev.yaml` — локальный
   Postgres для разработки и тестов.
 
@@ -136,6 +137,16 @@ GameCrate. `X-Forwarded-Host` прокси перезаписывает, а не
   RustFS 1.0.3 правило принимает и отдаёт обратно (`get-bucket-lifecycle-configuration`); что он
   действительно чистит части через сутки, не проверялось — при сомнении посмотреть
   `aws s3api list-multipart-uploads --bucket cg-desktop` и снять лишнее `abort-multipart-upload`.
+- Игры «Из ящика» (`/own-games/*`, загрузка архивов и картинок из админки, раскладка пакетов на
+  игровые серверы): `OWN_GAMES_S3_ENDPOINT` (по умолчанию `http://cg-rustfs:9000`),
+  `OWN_GAMES_S3_BUCKET` (по умолчанию `cg-own-games`), `OWN_GAMES_S3_ACCESS_KEY`/
+  `OWN_GAMES_S3_SECRET_KEY` — ключ на чтение и запись `cg-own-games`; пустые в `.env` = корневые
+  `RUSTFS_*` (compose подставляет сам). `OWN_GAMES_S3_PUBLIC_ENDPOINT` — адрес RustFS для агентов,
+  пусто — `S3_PUBLIC_ENDPOINT`. Без ключей `cg-api` не отдаёт картинки своих игр, а оркестратор
+  пишет одно предупреждение и не раскладывает пакеты — поэтому ключи и бакет нужны до деплоя api с
+  «Из ящика» или вместе с ним. Бакет создаётся один раз (см. ниже). Правило lifecycle, как у
+  `cg-desktop`, не нужно: брошенные multipart-загрузки старше суток отменяет сам api
+  (`apps/api/src/ownGames/PackageVerifier.ts`).
 - `RELAY_SECRET` — `openssl rand -hex 32` (не короче 32 символов): общий секрет `cg-api` и relay
   оркестратора, compose передаёт его обоим.
 - `PROFILE_KEY`, `SEED_KEY` — по `openssl rand -base64 32` (base64 ровно 32 байт).
@@ -152,7 +163,8 @@ grep -q '^PROFILE_KEY=' .env || printf 'PROFILE_KEY=%s\n' "$(openssl rand -base6
 
 Каждый сервис получает только свои переменные (`POSTGRES_PASSWORD` — только `cg-postgres`,
 `PROFILE_KEY`, `SEED_KEY`, `REGISTRY_*`, `SELECTEL_*`, `CLOUD_INSTALL_TAG` — только оркестратор,
-`RELAY_SECRET` — api и оркестратор, `DESKTOP_S3_*` и `DESKTOP_UPLOAD_TOKEN` — только `cg-api`).
+`RELAY_SECRET` и `OWN_GAMES_S3_*` — api и оркестратор, `DESKTOP_S3_*` и `DESKTOP_UPLOAD_TOKEN` —
+только `cg-api`).
 
 ### Запуск и обновление главного
 
@@ -162,6 +174,8 @@ docker compose -f compose.main.yaml --env-file .env pull
 docker compose -f compose.main.yaml --env-file .env run --rm cg-rustfs-bucket   # бакет, идемпотентно
 # бакет десктоп-сборок (один раз; тот же сервис, имя бакета — переменная BUCKET):
 docker compose -f compose.main.yaml --env-file .env run --rm -e BUCKET=cg-desktop cg-rustfs-bucket
+# бакет пакетов и картинок «Из ящика» (один раз, до первого api с ними):
+docker compose -f compose.main.yaml --env-file .env run --rm -e BUCKET=cg-own-games cg-rustfs-bucket
 docker compose -f compose.main.yaml --env-file .env up -d
 curl -s https://<домен>/healthz                             # ok
 ```
@@ -367,6 +381,32 @@ ssh к этому моменту уже недоступен) и делает о
      `curl -sI https://gamecrate.srv5.wbrofrong.ru/download/desktop/latest.json`. До первого релиза
      ответ 404. Вход через `/api/auth` тоже должен работать: браузеры шлют `Content-Length`. 411 на
      обычные запросы значит, что nginx переделывает тело в chunked.
+- Игры «Из ящика» (один раз, до или вместе с первым тегом, где они есть). Картинки `/own-games/*`
+  `cg-api` берёт из бакета, поэтому без бакета и ключей после деплоя пропадут картинки SoH.
+  1. В каталоге проекта создать бакет:
+     `docker compose run --rm -e BUCKET=cg-own-games cg-rustfs-bucket`.
+  2. `.env`: `OWN_GAMES_S3_*` не задавать — compose подставит корневые `RUSTFS_*`. Отдельный
+     пользователь RustFS только на `cg-own-games/*` — по желанию, тогда оба ключа в `.env`.
+  3. Пересобрать `compose.yaml` (`config --no-interpolate`, см. выше): в нём новые переменные
+     `cg-api` и `cg-orchestrator`.
+  4. В сайт nginx добавить `location` для загрузки из админки: части архива по 64 МиБ, картинки
+     до 8 МиБ, а у nginx по умолчанию `client_max_body_size 1m`:
+
+     ```nginx
+     location /api/admin/own-games/ {
+         client_max_body_size 80m;   # часть 64 МиБ и картинка 8 МиБ, остальное — запас
+         proxy_pass http://127.0.0.1:13000;
+         # те же proxy_set_header и таймауты, что у location /
+     }
+     ```
+
+     `nginx -t && nginx -s reload`. Без этого `PUT` частей получает 413 от nginx.
+  5. `CG_VERSION=<тег>` в `.env`, `docker compose pull && docker compose up -d`: `cg-api` и
+     `cg-orchestrator` обновляются вместе (миграции применяет api). Агенты игровых серверов —
+     после них, как обычно.
+  6. Проверить: `curl -sI https://gamecrate.srv5.wbrofrong.ru/own-games/<appId>/<файл>` по
+     картинке игры из админки — 200, и в логах `cg-orchestrator` нет `Own games placement
+     disabled`.
 
 ## Игровой сервер
 
@@ -1055,49 +1095,71 @@ ssh brofrong 'docker logs cg-agent 2>&1 | grep "Seeded Steam login was not accep
 
 ## Свои игры: сборка пакета (`add-game.sh`)
 
-Свои игры (фанатские ПК-порты вне Steam, первая — Ship of Harkinian) описаны в `games/<slug>/`
-(`games/README.md`). Пакет собирается на воркере, с мака:
+Игры «Из ящика» заводит и обновляет админка (архив готовой сборки → бакет `cg-own-games`).
+`add-game.sh` нужен играм, которые собираются из исходников с входным файлом игрока (первая — Ship
+of Harkinian, рецепт в `games/<slug>/`, `games/README.md`): он собирает пакет на сервере сборки и
+выкладывает его новой версией уже заведённой игры. С мака:
 
 ```sh
 ./deploy/add-game.sh soh --input rom=<путь к ROM Ocarina of Time>
 ```
 
-Скрипт читает `games/<slug>/game.json` (`version`, `binary`, `inputs` — каждый вход обязателен) и
-из серверного `.env` только `CG_DATA_DIR` и `SESSION_IMAGE`. Пакет этой версии уже есть — выход
-(«уже есть»; `--rebuild` пересобирает, если на версии не идёт сессия). Дальше:
+Хост сборки — `--host` (по умолчанию `brofrong`), главный — `--main` (по умолчанию `srv5`; имя или
+`user@host`, как его видит хост сборки). Скрипт читает `games/<slug>/build.json` (`slug`, `binary`,
+`inputs` — каждый вход обязателен). До сборки:
 
-- свой каталог запуска `~/cg-games-src/<slug>.XXXXXX` (`mktemp`): `src/` (`rsync games/<slug>/`),
-  `build.sh`, `build.log`, `build.rc`. Удачный запуск его удаляет, неудачный оставляет с логом —
-  такие каталоги старше суток убирает следующая сборка игры. Две сборки одной игры не идут разом:
-  вторая упирается в замок `~/cg-games-src/<slug>.lock` и выходит, не трогая первую;
+- с хоста сборки `ssh -o BatchMode=yes <main> true`: пакет едет на главный прямо оттуда, мимо
+  мака. Ключа хоста сборки на главном нет — `--forward-agent` (`ssh -A` с мака; агент нужен и для
+  выкладки в конце, поэтому мак должен дождаться её);
+- на главном запущен `cg-api` (`docker inspect`);
+- `SESSION_IMAGE` — из окружения контейнера `cg-agent` на хосте сборки (с хоста уходит только эта
+  строка), без агента — `--session-image <образ>`.
+
+Дальше:
+
+- свой каталог запуска `~/cg-games-src/<slug>.XXXXXX` (`mktemp`, владелец — uid 1000, как у
+  сборщика): `src/` (`rsync games/<slug>/`), `build.sh`, `build.log`, `build.rc`, итог —
+  `package.tar.gz` и `package.sha256`. Удачная выкладка его удаляет, неудачный запуск оставляет с
+  логом (и пакетом, если сборка прошла) — такие каталоги старше суток убирает следующая сборка
+  игры. Две сборки одной игры не идут разом: вторая упирается в замок `~/cg-games-src/<slug>.lock`
+  и выходит, не трогая первую;
 - сборка на хосте стартует отдельным процессом (`setsid nohup`) **до** передачи входных файлов:
   она создаёт временный каталог для них (`mktemp -d`, на brofrong `/tmp` — tmpfs), и её ловушка
   удаляет его на любом выходе. Если мак пропал посреди передачи (обрыв, сон, kill), сборка ждёт
-  файлы не дольше часа и выходит, удалив каталог. Занят замок или на версии идёт сессия — сборка
-  выходит сразу, и ROM не передаётся;
+  файлы не дольше часа и выходит, удалив каталог. Занят замок — сборка выходит сразу, и ROM не
+  передаётся;
 - входные файлы — 8 частей параллельно, каждая с докачкой после обрыва, на хосте склейка и сверка
   SHA-256. Канал с мака до brofrong бывает 5–20 КиБ/с на соединение и рвётся каждые 10–20 минут:
   одним потоком ROM 32 МиБ шёл около двух часов, scp падал по таймауту. Мак показывает лог сборки
   и после обрыва переподключается. Связь пропала совсем — сборка доходит до конца там же
-  (`ssh brofrong tail -f ~/cg-games-src/<slug>.XXXXXX/build.log`). Ctrl-C на маке останавливает её;
-- образ `cg-game-builder-<slug>:<version>` из `builder.Dockerfile` (`FROM ${SESSION_IMAGE}`);
-- `docker run --rm --init --user 1000:1000` сборщика: `/game` (ro), `/input` (ro),
-  `/out = <GAMES_DIR>/<slug>/.build-<version>`. После него входные файлы удаляются сразу. Если
-  удалить их не вышло ни на хосте, ни с мака, скрипт печатает команду для ручного удаления;
+  (`ssh brofrong tail -f ~/cg-games-src/<slug>.XXXXXX/build.log`), а выкладку потом повторяют
+  руками (ниже). Ctrl-C на маке останавливает сборку;
+- образ `cg-game-builder-<slug>` из `builder.Dockerfile` (`FROM ${SESSION_IMAGE}`);
+- `docker run --rm --init --user 1000:1000` сборщика: `/game` (ro), `/input` (ro), `/out` —
+  `out/` каталога запуска. После него входные файлы удаляются сразу. Если удалить их не вышло ни
+  на хосте, ни с мака, скрипт печатает команду для ручного удаления;
 - `ldd` бинарника в `SESSION_IMAGE`: чего нет — из сборщика в `lib/`, не больше 5 проходов;
 - проверки: есть `run` и бинарник, нет ROM (`*.z64`, `*.n64`, `*.v64`) и копий входных файлов
-  под любым именем (тот же размер и SHA-256);
-- `.build-<version>` → `<version>`. При `--rebuild` занятость версии проверяется ещё раз прямо
-  перед заменой: если за время сборки на ней началась сессия, старая версия остаётся, новая
-  удаляется. Из прочих версий остаётся одна, самая свежая по mtime. Версии под живой сессией
-  (метка `cg.own-game`) не удаляются.
+  под любым именем (тот же размер и SHA-256). Не прошли — дерево пакета удаляется;
+- `tar -C out -czf package.tar.gz .` и его SHA-256, `out/` удаляется;
+- выкладка с хоста сборки (её ведёт мак, без повторов):
+  `ssh <main> docker exec -i cg-api bun apps/api/src/ownGames/cli.ts add-version --slug <slug>
+  --format tar.gz --sha256 <hex> < package.tar.gz`. `cli.ts` пишет архив частями по 64 МиБ в
+  multipart-загрузку бакета, сверяет SHA-256 (обрыв ssh для него — обычный конец stdin, без сверки
+  обрезок стал бы версией), заводит готовую версию со следующим номером и делает её текущей.
+  Печатает `appId версия sha256 размер`. Игры с таким slug нет в админке — отказ до загрузки.
 
-Каталоги с точкой в `<GAMES_DIR>/<slug>/` (`.build-<version>`) — недособранные пакеты, не версии.
-Сборка не трогает сессии и compose-сервисы, деплой для неё не нужен. Агент видит новый пакет после
-деплоя с `GAMES_DIR`. Игроки видят игру, когда в админке включено «Открыта игрокам».
+Выкладка не удалась — скрипт печатает команду повтора без пересборки (пакет лежит на хосте
+сборки сутки). Перед повтором проверить версии игры в админке: оборванная выкладка могла уже дойти,
+повтор заведёт вторую версию с тем же архивом. Ключи S3 не покидают главный: `cli.ts` берёт их из
+окружения `cg-api`.
 
-Файлов Nintendo (ROM, `.o2r`, `roms/`) нет в git, в образах и в rsync деплоя: `.gitignore`,
-`.dockerignore`, исключения `rsync` в обоих скриптах.
+Сборка не трогает сессии и compose-сервисы, деплой для неё не нужен. Новую версию игровые серверы
+раскладывают сами (админка, «Из ящика», таблица копий). Игроки видят игру, когда в админке
+включено «Открыта игрокам».
+
+Файлов Nintendo (ROM, `.o2r`, `roms/`) нет в git, в образах и в rsync: `.gitignore`,
+`.dockerignore`, исключения `rsync` в `add-game.sh`.
 
 ## Смена образа сессии: перетег и откат
 

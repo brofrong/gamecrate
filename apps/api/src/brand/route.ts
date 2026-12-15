@@ -18,7 +18,8 @@ const isReservedPath = (pathname: string): boolean =>
   pathname === "/rpc" ||
   pathname === "/api" ||
   pathname.startsWith("/api/") ||
-  pathname.startsWith("/stream/");
+  pathname.startsWith("/stream/") ||
+  pathname.startsWith("/own-games/");
 
 const safeDecode = (pathname: string): string => {
   try {

@@ -22,6 +22,7 @@ import { Effect } from "effect";
 import { loadCloudSettings, loadCloudStatus } from "./cloud";
 import { cloudCanCreate } from "./cloudGate";
 import { Db } from "./Db";
+import { currentOwnPackages } from "./ownGamePlaces";
 import {
   cloudServers,
   gameRequirements,
@@ -136,8 +137,8 @@ export const eligibleWorkers = (
         .select({ slug: ownGames.slug, version: ownGames.version })
         .from(ownGames)
         .where(eq(ownGames.appId, appId));
-      if (!row) return [];
-      ownGamePackage = row;
+      if (!row || row.version === null) return [];
+      ownGamePackage = { slug: row.slug, version: row.version };
     }
 
     const candidates = yield* db
@@ -193,6 +194,9 @@ export const WORKER_RECENT_MS = 10 * 60 * 1000;
  * ни одного или у игры нет требований — `true`, судить не по чему. Общая для
  * кнопки «Играть» и спроса облака в оркестраторе, чтобы игрок не встал в
  * очередь, под которую облако не вырастет.
+ *
+ * Своя игра годна облаку, только пока у неё есть готовый пакет текущей версии и
+ * она не удаляется: новый сервер получает копию из S3, а не из `GAMES_DIR` своего сервера.
  */
 export const cloudFitsGame = (
   userId: string,
@@ -202,6 +206,11 @@ export const cloudFitsGame = (
   Effect.gen(function* () {
     const allowed = yield* allowedClasses(userId);
     if (!allowed.some((c) => c.id === classId)) return false;
+    if (
+      isOwnAppId(appId) &&
+      !(yield* currentOwnPackages()).some((p) => p.appId === appId)
+    )
+      return false;
     const db = yield* Db;
     const [req] = yield* db
       .select({
@@ -227,8 +236,7 @@ export const cloudFitsGame = (
 /**
  * Нет сервера — игрок всё равно встаёт в очередь и ждёт облако. Учётных данных
  * api не видит: их отсутствие оркестратор пишет в статус как `notConfigured`.
- * Готовые облачные серверы не в счёт — их находит `gameAvailable`. Под свои игры
- * облако не поднимают.
+ * Готовые облачные серверы не в счёт — их находит `gameAvailable`.
  */
 export const cloudCanServe = (
   userId: string,
@@ -236,7 +244,6 @@ export const cloudCanServe = (
   now: Date,
 ): Effect.Effect<boolean, never, Db> =>
   Effect.gen(function* () {
-    if (isOwnAppId(appId)) return false;
     const settings = yield* loadCloudSettings;
     if (settings.classId === null) return false;
     const db = yield* Db;

@@ -51,6 +51,7 @@ export type CloudStatus = typeof CloudStatus.Type;
  * `coverUrl` — вертикальная обложка Steam (`library_600x900_2x.jpg`), запасная —
  * `header.jpg`. `lastPlayedAt` — ISO 8601 последней не-failed сессии, null — не играл.
  * `notRunnable` — текст вместо кнопки запуска (часть игр EGS несовместима с Proton).
+ * `hidden` — своя игра снята с публикации; такую запись получает только админ.
  */
 export const LibraryEntry = Schema.Struct({
   appId: Schema.Int,
@@ -61,6 +62,7 @@ export const LibraryEntry = Schema.Struct({
   cloud: CloudStatus,
   lastPlayedAt: Schema.NullOr(Schema.String),
   notRunnable: Schema.optional(Schema.String),
+  hidden: Schema.optional(Schema.Boolean),
 });
 export type LibraryEntry = typeof LibraryEntry.Type;
 

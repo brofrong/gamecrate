@@ -2,9 +2,11 @@
 // `PUT /download/desktop/*` (поток в бакет, свой лимит и свой 413). Остальные маршруты
 // читают тело целиком в память (Better Auth — `getBody`, прокси стрима — `readStreamBody`),
 // а у `cg-api` `mem_limit: 512m`: один анонимный POST на 500 МБ в `/api/auth/*` положил бы API.
-// Поэтому для всего, кроме выкладки: больше 1 МиБ → 413 без чтения тела; chunked → 411
-// (длину заранее не проверить, а честным клиентам она известна всегда); кривой
-// `Content-Length` → 400. Сообщения RPC идут по WebSocket и этим стражем не меряются.
+// Поэтому для всего, кроме выкладки и загрузок «Из ящика»: больше 1 МиБ → 413 без чтения тела;
+// chunked → 411 (длину заранее не проверить, а честным клиентам она известна всегда); кривой
+// `Content-Length` → 400. Загрузки «Из ящика» (части архива до 64 МиБ, картинки до 8 МиБ) сами
+// проверяют админа до чтения тела и меряют его своим лимитом. Сообщения RPC идут по WebSocket
+// и этим стражем не меряются.
 // У `/stream/<id>/*` свой предел `MAX_STREAM_BODY_BYTES` (1 МиБ); у `GET /rpc`, `/healthz`
 // и статики тела нет.
 import { Effect } from "effect";
@@ -28,15 +30,23 @@ const desktopUploadPath =
 export const isDesktopUpload = (method: string, url: string): boolean =>
   method === "PUT" && desktopUploadPath.test(url);
 
+const ownGameUploadPath =
+  /^\/api\/admin\/own-games\/(uploads\/[0-9a-f-]+\/parts\/\d+|\d+\/images)(?:\?.*)?$/;
+
+/** Часть архива или картинка «Из ящика»: лимит тела держит сам маршрут. */
+export const isOwnGameUpload = (method: string, url: string): boolean =>
+  method === "PUT" && ownGameUploadPath.test(url);
+
 /** `undefined` — пропустить. `hasBody`: Bun даёт `body === null`, если тела нет. */
 export const bodyVerdict = (
   headers: Readonly<Record<string, string | undefined>>,
   hasBody: boolean,
+  limit: number = maxBodyBytes,
 ): 400 | 411 | 413 | undefined => {
   const length = headers["content-length"];
   if (length !== undefined) {
     if (!/^\d+$/.test(length)) return 400;
-    return Number(length) > maxBodyBytes ? 413 : undefined;
+    return Number(length) > limit ? 413 : undefined;
   }
   if (headers["transfer-encoding"] !== undefined || hasBody) return 411;
   return undefined;
@@ -58,7 +68,11 @@ const hasBody = (request: HttpServerRequest.HttpServerRequest): boolean =>
 export const BodyLimit = HttpRouter.middleware(
   (httpEffect) =>
     Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
-      if (isDesktopUpload(request.method, request.url)) return httpEffect;
+      if (
+        isDesktopUpload(request.method, request.url) ||
+        isOwnGameUpload(request.method, request.url)
+      )
+        return httpEffect;
       const verdict = bodyVerdict(request.headers, hasBody(request));
       return verdict === undefined
         ? httpEffect

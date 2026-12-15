@@ -26,7 +26,7 @@ import { RpcTest } from "effect/rpc";
 import { AdminRpcHandlers } from "../../src/admin/rpc";
 import { BetterAuth } from "../../src/auth/auth";
 import { RpcMiddlewares } from "../../src/auth/currentUser";
-import { OwnGameCatalog } from "../../src/library/OwnGameCatalog";
+import { PackageStore } from "../../src/ownGames/PackageStore";
 import { LibraryRpcHandlers } from "../../src/library/rpc";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamApi } from "../../src/steam/SteamApi";
@@ -101,7 +101,7 @@ const seedEpicAccount = (
 describe("admin.egs / admin.games.setEgsBlocked / admin.users.resetEpic", () => {
   const env = Layer.mergeAll(AdminRpcHandlers, RpcMiddlewares).pipe(
     Layer.provide(fakeAuth),
-    Layer.provide(OwnGameCatalog.fromManifests([])),
+    Layer.provide(PackageStore.none),
     Layer.provideMerge(DbTest),
   );
   const run = <A, E>(
@@ -364,12 +364,7 @@ describe("admin.games.setEgsBlocked makes the game unavailable in the player's l
   ).pipe(
     Layer.provide(fakeAuth),
     Layer.provideMerge(
-      Layer.mergeAll(
-        dyingSteam,
-        dyingProton,
-        dyingStore,
-        OwnGameCatalog.fromManifests([]),
-      ),
+      Layer.mergeAll(dyingSteam, dyingProton, dyingStore, PackageStore.none),
     ),
     Layer.provideMerge(DbTest),
   );

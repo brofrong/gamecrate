@@ -54,6 +54,7 @@ import * as InstallRepo from "../installs/InstallRepo";
 import * as SharedLibraryRepo from "../installs/SharedLibraryRepo";
 import * as SessionRepo from "../sessions/SessionRepo";
 import {
+  ownerAdmin,
   ownerFree,
   placeableGame,
   queueOrder,
@@ -176,6 +177,7 @@ const lockQueueHead = (where: SQL, limit = 1) =>
         reservedSlot: sessions.reservedSlot,
         streamToken: sessions.streamToken,
         userBlocked,
+        ownerAdmin,
       })
       .from(sessions)
       .where(and(waitingInQueue, where))
@@ -381,7 +383,7 @@ const startEgsUpdate = (
 
 /**
  * Одна транзакция на один проход: до `PLACE_SCAN` первых по `queueOrder`
- * `queued`-сессий Steam-игр и открытых игрокам своих игр (`placeableGame`;
+ * `queued`-сессий Steam-игр и своих игр, которые можно запустить (`placeableGame`;
  * `FOR UPDATE SKIP LOCKED`) просматриваются по очереди — очередь без затора: сессия,
  * которой сейчас некуда, не держит следующие. Занятые слоты — держащие слот
  * сессии (`holdsSlot`) и действующие резервы мест других сессий (`activeReservation`).
@@ -396,9 +398,10 @@ const startEgsUpdate = (
  *    собранный клиент Steam, для своей игры — раскатанный пакет, `hasPackage`).
  *    Пусто — следующая сессия (резерв места, если был, снимается: его сервер ей
  *    больше не годится).
- * 3. Своя игра: строка `own_games` под `FOR SHARE`, пропавшая или
- *    непубликованная — следующая сессия; иначе её размещают на первом из
- *    `eligible` со свободным слотом. Своя игра никогда не уходит в установку.
+ * 3. Своя игра: строка `own_games` под `FOR SHARE`, пропавшая, без версии,
+ *    удаляемая или непубликованная у не-админа (`ownerAdmin`) — следующая сессия;
+ *    иначе её размещают на первом из `eligible` со свободным слотом. Своя игра
+ *    никогда не уходит в установку.
  * 4. Steam-игра — библиотека сервера: `installed` — серверы, где игра стоит и
  *    не удаляется (`InstallRepo.installedOn`, строки под `FOR SHARE` — api
  *    помечает удаление под `FOR UPDATE` и проверяет сессии этого сервера: либо
@@ -676,11 +679,18 @@ const placeOne = (now: Date, connected: ReadonlyArray<string>) =>
                 slug: ownGames.slug,
                 version: ownGames.version,
                 published: ownGames.published,
+                deletingAt: ownGames.deletingAt,
               })
               .from(ownGames)
               .where(eq(ownGames.appId, session.appId))
               .for("share");
-            if (row === undefined || !row.published) continue;
+            if (
+              row === undefined ||
+              row.version === null ||
+              row.deletingAt !== null ||
+              (!row.published && !session.ownerAdmin)
+            )
+              continue;
             const ownGame = { slug: row.slug, version: row.version };
             for (const workerId of eligible) {
               const free = freeSlotOf(workerId, session.id);

@@ -46,7 +46,10 @@ import {
   Selectel,
   SelectelError,
 } from "../src/cloud/Selectel";
-import { OrchestratorConfig } from "../src/config";
+import {
+  OrchestratorConfig,
+  type OrchestratorConfigValues,
+} from "../src/config";
 import { EpicTokens } from "../src/epic/EpicTokens";
 import {
   SessionRunner,
@@ -67,7 +70,7 @@ export const testDockerComposeBin = fileURLToPath(
 );
 
 /** Конфиг оркестратора для тестов HTTP: все секреты — заметные строки-метки. */
-export const TestOrchestratorConfig = Layer.succeed(OrchestratorConfig, {
+export const testOrchestratorConfigValues: OrchestratorConfigValues = {
   port: 0,
   databaseUrl: Redacted.make("postgres://unused"),
   publicUrl: "https://game.example.ru",
@@ -89,7 +92,19 @@ export const TestOrchestratorConfig = Layer.succeed(OrchestratorConfig, {
   selectel: Option.none(),
   selectelRegion: "ru-6",
   dockerComposeBin: testDockerComposeBin,
-});
+  ownGamesS3: Option.some({
+    publicEndpoint: "https://s3.game.example.ru",
+    endpoint: "http://cg-rustfs:9000",
+    bucket: "cg-own-games",
+    accessKey: Redacted.make("test-own-games-access"),
+    secretKey: Redacted.make("test-own-games-secret"),
+  }),
+};
+
+export const TestOrchestratorConfig = Layer.succeed(
+  OrchestratorConfig,
+  testOrchestratorConfigValues,
+);
 
 /**
  * Сервер, как его заводит админка (строка `workers` без IP и слотов, по

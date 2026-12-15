@@ -1,4 +1,5 @@
 import { Db } from "@cg/db";
+import type { CurrentUserShape } from "@cg/rpc";
 import {
   AdminMiddleware,
   AuthMiddleware,
@@ -9,11 +10,24 @@ import {
   Unauthorized,
 } from "@cg/rpc";
 import { Effect, Layer, Option } from "effect";
+import type { HttpServerRequest } from "effect/http";
 import { parseGuestCookie } from "../share/guestCookie";
 import * as ShareRepo from "../share/ShareRepo";
 import { BetterAuth } from "./auth";
 
 export { CurrentUser, type CurrentUserShape } from "@cg/rpc";
+
+/** `undefined` — нет сессии или пользователь не админ: маршрут отвечает 403. */
+export const requireAdmin = (
+  request: HttpServerRequest.HttpServerRequest,
+): Effect.Effect<CurrentUserShape | undefined, never, BetterAuth> =>
+  BetterAuth.use((auth) => auth.currentUser(request.headers)).pipe(
+    Effect.map((user) =>
+      Option.isSome(user) && user.value.role === "admin"
+        ? user.value
+        : undefined,
+    ),
+  );
 
 /**
  * По WebSocket заголовки — это заголовки запроса апгрейда (с cookie), RpcServer

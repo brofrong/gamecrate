@@ -390,6 +390,26 @@ describe("CratePage", () => {
     ]);
   });
 
+  it("скрытую игру (её получает только админ) помечает «Скрыта от игроков»", async () => {
+    renderApp("/app/crate", {
+      library: library([
+        { ...own(1900000002, "Star Fox 64"), hidden: true },
+        own(1900000001, "Majora's Mask"),
+      ]),
+    });
+    const hidden = await screen.findByRole("link", {
+      name: "Игра: Star Fox 64",
+    });
+    // Пометка одна и стоит рядом с плиткой скрытой игры, а не открытой.
+    const badges = screen.getAllByText("Скрыта от игроков");
+    expect(badges).toHaveLength(1);
+    const tile = badges[0]?.parentElement;
+    expect(tile?.contains(hidden)).toBe(true);
+    expect(
+      tile?.contains(screen.getByRole("link", { name: "Игра: Majora's Mask" })),
+    ).toBe(false);
+  });
+
   it("без открытых игр — «Пока пусто»", async () => {
     renderApp("/app/crate", { library: library([portal]) });
     expect(await screen.findByText("Пока пусто")).toBeTruthy();

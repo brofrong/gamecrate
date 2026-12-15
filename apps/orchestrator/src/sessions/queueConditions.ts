@@ -15,14 +15,23 @@ export const SCHEDULER_INTERVAL = "2 seconds";
  */
 const ownGameRow: SQL = sql`exists (select 1 from ${ownGames} where ${ownGames.appId} = ${sessions.appId})`;
 
-/** Строка каталога своей игры сессии есть и открыта игрокам (`published`). */
-const ownGamePublished: SQL = sql`exists (select 1 from ${ownGames} where ${ownGames.appId} = ${sessions.appId} and ${ownGames.published})`;
+/**
+ * Пользователь сессии — админ. Роль читается на момент размещения: снятая роль оставляет
+ * его сессию на неопубликованную игру ждать в очереди.
+ */
+export const ownerAdmin: SQL<boolean> = sql<boolean>`exists (select 1 from ${user} where ${user.id} = ${sessions.userId} and ${user.role} = 'admin')`;
 
 /**
- * Игру сессии можно запустить: Steam-игра или открытая игрокам своя игра
+ * Своя игра сессии с готовой версией и не удаляется; открыта игрокам (`published`)
+ * или сессия админа, который проверяет сборку до публикации.
+ */
+const ownGameLaunchable: SQL = sql`exists (select 1 from ${ownGames} where ${ownGames.appId} = ${sessions.appId} and ${ownGames.version} is not null and ${ownGames.deletingAt} is null and (${ownGames.published} or ${ownerAdmin}))`;
+
+/**
+ * Игру сессии можно запустить: Steam-игра или своя игра по `ownGameLaunchable`
  * (`placeOne` просматривает только такие сессии).
  */
-export const placeableGame: SQL = sql`(${ownGamePublished} or not ${ownGameRow})`;
+export const placeableGame: SQL = sql`(${ownGameLaunchable} or not ${ownGameRow})`;
 
 /**
  * У пользователя сессии нет активной (`queued`/`running`) задачи установки,

@@ -74,6 +74,8 @@ export const asGameUser = (
 
 export class ShareError extends Data.TaggedError("ShareError")<{
   readonly message: string;
+  /** Код ошибки ФС (`ENOTDIR`, `ESTALE`…), если он есть. */
+  readonly code?: string;
 }> {}
 
 export interface ShareCommandShape {
@@ -90,10 +92,13 @@ export interface ShareCommandShape {
   readonly treeBytes: (path: string) => Effect.Effect<number, ShareError>;
 }
 
-const shareError = (error: unknown) =>
-  new ShareError({
+const shareError = (error: unknown) => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return new ShareError({
     message: error instanceof Error ? error.message : String(error),
+    ...(typeof code === "string" && { code }),
   });
+};
 
 /**
  * Агент в compose — уже uid 1000 без прав на `setgroups`: там `setpriv

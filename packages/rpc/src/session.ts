@@ -160,6 +160,9 @@ export class NoMinutes extends Schema.TaggedError<NoMinutes>()(
   {},
 ) {}
 
+/** Админ удалил игру «Из ящика», пока сессия ждала в очереди. */
+export const ownGameDeletedReason = "Игра удалена";
+
 /** `reason` — один из текстов `egs.ts`, игрок видит его как есть. */
 export class EpicUnavailable extends Schema.TaggedError<EpicUnavailable>()(
   "EpicUnavailable",

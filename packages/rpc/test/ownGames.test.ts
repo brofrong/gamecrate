@@ -1,13 +1,17 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { Schema } from "effect";
 import { AgentCommand } from "../src/agent";
 import {
   isOwnAppId,
+  ownArchiveFormatOf,
+  OwnGameCommand,
+  OwnGameImages,
+  OwnGameInfo,
   OwnGameManifest,
   OwnGamePackage,
+  OwnGameSlug,
   ownGameAssetUrl,
+  slugFromName,
 } from "../src/ownGames";
 
 const baseManifest = {
@@ -79,27 +83,107 @@ describe("ownGames", () => {
     ));
 });
 
-// Манифесты в games/<slug>/game.json читают сборка (deploy/add-game.sh) и сайт — каждый
-// должен декодироваться по OwnGameManifest, а картинки site/ — лежать рядом.
-describe("games/soh/game.json", () => {
-  const dir = join(import.meta.dir, "../../../games/soh");
-  const manifest = Schema.decodeUnknownSync(OwnGameManifest)(
-    JSON.parse(readFileSync(join(dir, "game.json"), "utf8")),
-  );
-
-  it("decodes as OwnGameManifest", () => {
-    expect(manifest.appId).toBe(1900000001);
-    expect(manifest.slug).toBe("soh");
-    expect(manifest.inputs.map((i) => i.name)).toEqual(["rom"]);
+describe("slugFromName", () => {
+  it("transliterates Russian and joins words with a dash", () => {
+    expect(slugFromName("Сборка куба 2")).toBe("sborka-kuba-2");
+    expect(slugFromName("Ёжик!!")).toBe("yozhik");
+    expect(slugFromName("Щука, шхуна и цех")).toBe("shchuka-shkhuna-i-tsekh");
+    expect(slugFromName("Объявление: съезд")).toBe("obyavlenie-sezd");
   });
 
-  it("has every site image", () => {
-    for (const file of [
-      "header.jpg",
-      "hero.jpg",
-      "cover.jpg",
-      ...manifest.site.screenshots,
+  it("falls back to game when nothing is left", () => {
+    expect(slugFromName("!!!")).toBe("game");
+    expect(slugFromName("")).toBe("game");
+  });
+
+  it("result always passes OwnGameSlug, even when cut to 32", () => {
+    const slug = slugFromName(`${"a".repeat(31)} b`);
+    expect(slug).toBe("a".repeat(31));
+    for (const name of [
+      "Ship of Harkinian",
+      "  --Hello--World--  ",
+      "x".repeat(80),
     ])
-      expect(existsSync(join(dir, "site", file))).toBe(true);
+      expect(Schema.is(OwnGameSlug)(slugFromName(name))).toBe(true);
+  });
+});
+
+describe("OwnGameImages", () => {
+  it("accepts only hashed jpg names", () => {
+    const ok = Schema.is(OwnGameImages);
+    const empty = { cover: null, header: null, hero: null, screenshots: [] };
+    expect(ok(empty)).toBe(true);
+    expect(ok({ ...empty, cover: "0123456789abcdef.jpg" })).toBe(true);
+    for (const file of ["cover.jpg", "../x.jpg", "0123456789ABCDEF.jpg"])
+      expect(ok({ ...empty, cover: file })).toBe(false);
+    expect(ok({ ...empty, screenshots: ["shot-1.jpg"] })).toBe(false);
+  });
+});
+
+describe("ownArchiveFormatOf", () => {
+  it("recognises formats case-insensitively", () => {
+    expect(ownArchiveFormatOf("Game.TAR.GZ")).toBe("tar.gz");
+    expect(ownArchiveFormatOf("game-1.2.tar.zst")).toBe("tar.zst");
+    expect(ownArchiveFormatOf("x.zip")).toBe("zip");
+  });
+
+  it("rejects unsupported names", () => {
+    for (const name of ["x.tgz", "x.tar", "zip", "x.gz", "x.zip.part", ""])
+      expect(ownArchiveFormatOf(name)).toBeUndefined();
+  });
+});
+
+describe("OwnGameCommand", () => {
+  const ok = Schema.is(OwnGameCommand);
+
+  it("accepts empty and relative commands with arguments", () => {
+    for (const command of [
+      "",
+      "Game.x86_64",
+      "bin/game --fullscreen",
+      "./bin/game --dir=../saves",
+    ])
+      expect(ok(command)).toBe(true);
+  });
+
+  it("rejects absolute, parent and multi-line paths", () => {
+    for (const command of [
+      "/bin/sh",
+      "../x",
+      "bin/../../x --y",
+      "  /bin/sh -c id",
+      "game\nrm -rf /",
+      "x".repeat(513),
+    ])
+      expect(ok(command)).toBe(false);
+  });
+});
+
+describe("OwnGameInfo", () => {
+  it("decodes a card without source", () => {
+    const info = {
+      description: "",
+      controls: [],
+      source: null,
+      screenshots: [],
+      published: false,
+    } as const;
+    expect(Schema.decodeUnknownSync(OwnGameInfo)(info)).toEqual(info);
+  });
+});
+
+// `OwnGameManifest` остаётся только для импорта старых `games/<slug>/game.json`.
+describe("OwnGameManifest of SoH", () => {
+  it("decodes inputs and site", () => {
+    const manifest = Schema.decodeUnknownSync(OwnGameManifest)({
+      ...baseManifest,
+      inputs: [{ name: "rom", label: "ROM Ocarina of Time" }],
+      site: {
+        ...baseManifest.site,
+        screenshots: ["shot-1.jpg", "shot-2.jpg"],
+      },
+    });
+    expect(manifest.inputs.map((i) => i.name)).toEqual(["rom"]);
+    expect(manifest.site.screenshots).toEqual(["shot-1.jpg", "shot-2.jpg"]);
   });
 });

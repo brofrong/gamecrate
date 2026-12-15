@@ -16,6 +16,7 @@ import {
   gamestoreApps,
   installJobs,
   LIVE_CLOUD_STATES,
+  ownGameCopies,
   sessions,
   settings,
   workerCredentials,
@@ -80,6 +81,9 @@ export const retireWorker = (
         yield* db
           .delete(gamestoreApps)
           .where(eq(gamestoreApps.workerId, workerId));
+        yield* db
+          .delete(ownGameCopies)
+          .where(eq(ownGameCopies.place, workerId));
         yield* db
           .update(workers)
           .set({ draining: true })

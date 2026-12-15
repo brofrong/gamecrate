@@ -1,4 +1,4 @@
-import { OWN_GAME_MOUNT, OWN_GAME_RUN } from "../OwnGames";
+import { OWN_GAME_MOUNT, OWN_GAME_RUN } from "../ownGames/scan";
 import {
   CLOUD_LOG,
   CLOUD_MARKER,

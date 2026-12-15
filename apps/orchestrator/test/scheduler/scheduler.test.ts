@@ -1067,6 +1067,142 @@ describe("scheduler: own games (спека 2026-11-03 «Свои игры»)", (
     ));
 });
 
+/** Роль `admin` пользователю `userId` (роль читается на момент размещения). */
+const makeAdmin = (userId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db.update(user).set({ role: "admin" }).where(eq(user.id, userId));
+  });
+
+describe("scheduler: unpublished own games and admins", () => {
+  it("admin's session on an unpublished game is placed, player's waits", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u-player", "u-admin");
+        yield* makeAdmin("u-admin");
+        yield* seedOwnGame({ published: false });
+        yield* connectWorker(fake, "w1", 2, {
+          ownGames: [{ slug: "soh", version: "9.3.1-1" }],
+        });
+        // Игрок раньше в очереди: пропусти его условие очереди — он занял бы слот 0.
+        yield* insertSession({
+          id: "s-player",
+          userId: "u-player",
+          appId: OWN_APP_ID,
+          createdAt: at(t0, -10),
+        });
+        yield* insertSession({
+          id: "s-admin",
+          userId: "u-admin",
+          appId: OWN_APP_ID,
+          createdAt: at(t0, -5),
+        });
+
+        yield* Scheduler.tick(t0);
+
+        like(yield* sessionRow("s-admin"), {
+          state: "starting",
+          workerId: "w1",
+          slot: 0,
+        });
+        like(yield* sessionRow("s-player"), {
+          state: "queued",
+          workerId: null,
+          slot: null,
+        });
+        expect(fake.sent).toHaveLength(1);
+        like(fake.sent[0]!.command, {
+          _tag: "StartSession",
+          sessionId: "s-admin",
+          ownGame: { slug: "soh", version: "9.3.1-1" },
+        });
+      }),
+    ));
+
+  it("game unpublished while a player is queued does not start for them", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* seedOwnGame({ published: true });
+        yield* connectWorker(fake, "w1", 1, {
+          ownGames: [{ slug: "soh", version: "9.3.1-1" }],
+        });
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          appId: OWN_APP_ID,
+          createdAt: at(t0, -5),
+        });
+        const db = yield* Db;
+        yield* db
+          .update(ownGames)
+          .set({ published: false })
+          .where(eq(ownGames.appId, OWN_APP_ID));
+
+        yield* Scheduler.tick(t0);
+
+        like(yield* sessionRow("s1"), { state: "queued", workerId: null });
+        expect(fake.sent).toEqual([]);
+      }),
+    ));
+
+  it("admin who lost the role while queued waits", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u1");
+        yield* seedOwnGame({ published: false });
+        yield* connectWorker(fake, "w1", 1, {
+          ownGames: [{ slug: "soh", version: "9.3.1-1" }],
+        });
+        // Сессию поставили, пока роль была; к размещению роль уже снята.
+        yield* insertSession({
+          id: "s1",
+          userId: "u1",
+          appId: OWN_APP_ID,
+          createdAt: at(t0, -5),
+        });
+
+        yield* Scheduler.tick(t0);
+
+        like(yield* sessionRow("s1"), { state: "queued", workerId: null });
+        expect(fake.sent).toEqual([]);
+      }),
+    ));
+
+  it("game being deleted does not start even for an admin", () =>
+    run((fake) =>
+      Effect.gen(function* () {
+        const t0 = new Date();
+        yield* seedUsers("u-admin");
+        yield* makeAdmin("u-admin");
+        yield* seedOwnGame({ published: true });
+        yield* connectWorker(fake, "w1", 1, {
+          ownGames: [{ slug: "soh", version: "9.3.1-1" }],
+        });
+        const db = yield* Db;
+        yield* db
+          .update(ownGames)
+          .set({ deletingAt: at(t0, -60) })
+          .where(eq(ownGames.appId, OWN_APP_ID));
+        yield* insertSession({
+          id: "s1",
+          userId: "u-admin",
+          appId: OWN_APP_ID,
+          createdAt: at(t0, -5),
+        });
+
+        yield* Scheduler.tick(t0);
+
+        like(yield* sessionRow("s1"), { state: "queued", workerId: null });
+        expect(fake.sent).toEqual([]);
+        expect(yield* db.select().from(installJobs)).toEqual([]);
+      }),
+    ));
+});
+
 /** Выдаёт тариф `tariffId` пользователю `userId` бессрочно, с `startsAt` в прошлом. */
 const grantTariff = (userId: string, tariffId: string) =>
   Effect.gen(function* () {

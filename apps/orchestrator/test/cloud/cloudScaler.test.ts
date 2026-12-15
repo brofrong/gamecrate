@@ -36,6 +36,7 @@ import {
   OWN_APP_ID_MIN,
   type WorkerHardware,
 } from "@cg/rpc";
+import { seedOwnGame } from "@cg/db/test";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Logger, References } from "effect";
 import * as CloudScaler from "../../src/cloud/CloudScaler";
@@ -1072,12 +1073,33 @@ describe("CloudScaler.tick", () => {
       }),
     ));
 
-  it("own game sessions do not create servers", () =>
+  it("очередь своей игры при min=0 создаёт сервер", () =>
+    runCloud((_hub, sel) =>
+      Effect.gen(function* () {
+        yield* setup();
+        yield* seedUsers("u1");
+        yield* seedOwnGame({
+          appId: OWN_APP_ID_MIN,
+          slug: "soh",
+          name: "Ship of Harkinian",
+          published: true,
+        });
+        yield* waiting("s1", "u1", OWN_APP_ID_MIN);
+
+        yield* CloudScaler.tick(T0, T0);
+
+        expect((yield* onlyRow()).state).toBe("creating");
+        expect(sel.callsOf("createServer")).toHaveLength(1);
+      }),
+    ));
+
+  it("своя игра без готового пакета текущей версии — не спрос", () =>
     runCloud((_hub, sel) =>
       Effect.gen(function* () {
         const db = yield* Db;
-        yield* setup();
+        const settings = yield* setup();
         yield* seedUsers("u1");
+        // Версия указана, но строки пакета нет: облачному серверу нечего разложить.
         yield* db
           .insert(games)
           .values({ appId: OWN_APP_ID_MIN, name: "Ship of Harkinian" });
@@ -1089,10 +1111,36 @@ describe("CloudScaler.tick", () => {
         });
         yield* waiting("s1", "u1", OWN_APP_ID_MIN);
 
+        expect(yield* CloudScaler.waitingDemand(T0, settings.classId)).toBe(0);
         yield* CloudScaler.tick(T0, T0);
 
         expect(yield* rows()).toHaveLength(0);
         expect(sel.callsOf("createServer")).toHaveLength(0);
+      }),
+    ));
+
+  it("неопубликованная своя игра: спрос — сессия админа, не игрока", () =>
+    runCloud(() =>
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const settings = yield* setup();
+        yield* seedUsers("u-player", "u-admin");
+        yield* db
+          .update(user)
+          .set({ role: "admin" })
+          .where(eq(user.id, "u-admin"));
+        yield* seedOwnGame({
+          appId: OWN_APP_ID_MIN,
+          slug: "soh",
+          name: "Ship of Harkinian",
+          published: false,
+        });
+        // Игру сняли с публикации, пока игрок ждал в очереди.
+        yield* waiting("s-player", "u-player", OWN_APP_ID_MIN);
+        expect(yield* CloudScaler.waitingDemand(T0, settings.classId)).toBe(0);
+
+        yield* waiting("s-admin", "u-admin", OWN_APP_ID_MIN);
+        expect(yield* CloudScaler.waitingDemand(T0, settings.classId)).toBe(1);
       }),
     ));
 

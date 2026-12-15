@@ -1,10 +1,11 @@
-// Свои игры — фанатские ПК-порты вне Steam — из `library.list` (api отдаёт только открытые
-// игрокам). В «Мои игры» их нет.
+// Свои игры — сборки вне Steam — из `library.list`: игроку api отдаёт только открытые, админу
+// ещё и скрытые (`hidden`). В «Мои игры» их нет.
 import { isOwnAppId } from "@cg/rpc";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { GameTile } from "@/features/library/GameTile";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
+import { Badge } from "@/shared/ui/badge";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { libraryAtom } from "@/features/library/rpc";
 
@@ -52,9 +53,22 @@ export function CratePage() {
         <p className="text-sm text-[#8a90a8]">Пока пусто</p>
       ) : (
         <div className={GRID_CLASS_NAME}>
-          {games.map((game) => (
-            <GameTile key={game.appId} game={game} />
-          ))}
+          {games.map((game) =>
+            game.hidden === true ? (
+              <div key={game.appId} className="relative">
+                <GameTile game={game} />
+                {/* Поверх обложки, но клик проходит в плитку-ссылку. */}
+                <Badge
+                  variant="secondary"
+                  className="pointer-events-none absolute top-1.5 left-1.5"
+                >
+                  Скрыта от игроков
+                </Badge>
+              </div>
+            ) : (
+              <GameTile key={game.appId} game={game} />
+            ),
+          )}
         </div>
       )}
     </>

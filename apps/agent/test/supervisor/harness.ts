@@ -47,6 +47,7 @@ import {
 import { DiskSpaceError, FreeSpace } from "../../src/DiskSpace";
 import { PrefixTemplates } from "../../src/PrefixTemplate";
 import { CONNECTION_LOG } from "../../src/steam/connectionLog";
+import { ShareCommand, type ShareCommandShape } from "../../src/SharedLibrary";
 import { TunnelUpstream } from "../../src/TunnelClient";
 import { defaultHostProbe, HostProbe } from "../../src/WorkerMonitor";
 import { tarOfFile, testConfig, unusedDocker } from "../fakes";
@@ -626,6 +627,8 @@ export const run = (
      * из теста); тесты защищённого стрима подставляют фейковый `Bun.serve`.
      */
     readonly tunnelUpstream?: (sessionId: string) => string;
+    /** Нет — настоящие асинхронные вызовы `ShareCommand`. */
+    readonly share?: ShareCommandShape;
   } = {},
 ) => {
   const fake = makeFake();
@@ -709,6 +712,10 @@ export const run = (
         options.logSink === undefined
           ? effect
           : Effect.provideService(effect, LogSink, options.logSink),
+      (effect) =>
+        options.share === undefined
+          ? effect
+          : Effect.provideService(effect, ShareCommand, options.share),
       (effect) =>
         options.tunnelUpstream === undefined
           ? effect

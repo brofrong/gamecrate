@@ -5,6 +5,11 @@ FROM oven/bun:1.4
 
 WORKDIR /app
 
+# Агент распаковывает пакеты «Из ящика» (.tar.zst и .zip); tar с gzip в образе уже есть.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends zstd unzip \
+    && rm -rf /var/lib/apt/lists/*
+
 # Манифесты отдельным слоем — кэш `bun install` не сбрасывается от правок исходников.
 COPY package.json bun.lock bunfig.toml ./
 COPY apps/agent/package.json apps/agent/package.json

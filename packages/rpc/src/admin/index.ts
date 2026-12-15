@@ -8,6 +8,7 @@ import { gamesRpcs as games } from "./games";
 import { installsRpcs as installs } from "./installs";
 import { launchesRpcs as launches } from "./launches";
 import { logsRpcs as logs } from "./logs";
+import { ownGamesRpcs as ownGames } from "./ownGames";
 import { regionsRpcs as regions } from "./regions";
 import { sessionsRpcs as sessions } from "./sessions";
 import { settingsRpcs as settings } from "./settings";
@@ -43,6 +44,11 @@ export {
   AdminLaunchSummary,
 } from "./launches";
 export { AdminLogLine, AdminLogsPage, AdminLogsQuery } from "./logs";
+export {
+  AdminOwnGameCopy,
+  AdminOwnGameDetail,
+  AdminOwnGameVersion,
+} from "./ownGames";
 export { AdminRegion } from "./regions";
 export { AdminSession } from "./sessions";
 export { AdminUser, AdminUserEpic, AdminUserPlan } from "./users";
@@ -110,6 +116,15 @@ export const AdminRpcs = RpcGroup.make(
   cloud.archive,
   games.deleteShared,
   launches.list,
+  ownGames.get,
+  ownGames.create,
+  ownGames.saveCard,
+  ownGames.retryCopy,
+  ownGames.delete,
+  ownGames.startUpload,
+  ownGames.uploadStatus,
+  ownGames.completeUpload,
+  ownGames.cancelUpload,
 )
   .middleware(AdminMiddleware)
   .middleware(AuthMiddleware);
