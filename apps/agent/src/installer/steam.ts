@@ -193,8 +193,9 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
    * Ходом считается и распаковка (`BytesStaged`: после загрузки Steam распаковывает
    * и проверяет), изменения манифестов зависимостей и размер `downloadingDir`.
    *
-   * Процент — максимум из манифеста (обновляется редко и скачками) и `downloadingDir`,
-   * не меньше уже отданного: пока файлы переезжают, полоска не должна прыгать назад.
+   * Процент — максимум из манифеста (обновляется редко и скачками) и доли
+   * `downloadingDir` от `BytesToStage`, не меньше уже отданного: пока файлы переезжают,
+   * полоска не должна прыгать назад.
    * Потолок `BytesToDownload` — последним: Steam может пересчитать его меньше
    * прежнего, и отчёт должен упасть вместе с ним, а не вылезти за 100 %.
    */
@@ -256,7 +257,14 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
               lastDownloading = downloading;
               changedAt = now;
             }
-            bytesDownloaded = Math.max(bytesDownloaded, downloading);
+            // На диске файлы распакованы, а BytesToDownload — сжатый размер (Deadlock:
+            // 39 и 15 ГБ): без пересчёта полоска дошла бы до 100 % на полпути.
+            const bytesToStage = count(fields?.BytesToStage) ?? 0;
+            const unpackedShare =
+              bytesToStage > 0
+                ? Math.floor((downloading / bytesToStage) * bytesTotal)
+                : downloading;
+            bytesDownloaded = Math.max(bytesDownloaded, unpackedShare);
             bytesDownloaded = Math.max(bytesDownloaded, lastReported ?? 0);
             bytesDownloaded = Math.min(bytesDownloaded, bytesTotal);
             lastReported = bytesDownloaded;
