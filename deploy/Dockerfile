@@ -1,7 +1,7 @@
 # Один образ на api, оркестратор и агента (разный `command`). Копия репозитория нужна и
 # оркестратору: он отдаёт из неё deploy/worker/install.sh и другие файлы установки воркера.
 # Собирается из корня репозитория: docker build -f deploy/Dockerfile .
-FROM oven/bun:1.4
+FROM oven/bun:1.5.0
 
 WORKDIR /app
 

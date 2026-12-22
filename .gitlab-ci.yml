@@ -14,7 +14,7 @@ variables:
 
 check:
   stage: check
-  image: oven/bun:1.4
+  image: oven/bun:1.5.0
   services:
     - postgres:18
   variables:
@@ -31,7 +31,7 @@ check:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3
     - bun install --frozen-lockfile
     - bun run check
-    # Линта нет: в релизе Bun 1.4.5 команды `bun lint` нет, она пока только в canary.
+    - bun run lint
     # Пакеты делят одну базу и параллельно ждут друг друга на блокировках, а на медленном
     # раннере тест с базой не укладывается в стандартные 5 с.
     - bun run test --concurrency=1 -- --timeout=30000
@@ -42,7 +42,7 @@ check:
 # (скрипт `bun run fmt` берёт `bun` из `PATH`, а не тот, которым запущен) и закоммитить результат.
 format:
   stage: check
-  image: oven/bun:1.4.5
+  image: oven/bun:1.5.0
   rules: !reference [check, rules]
   script:
     - bun run fmt:check

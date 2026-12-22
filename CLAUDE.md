@@ -110,13 +110,14 @@ drizzle-kit грузит их без резолва TS-пакетов монор
 
 ```sh
 bun run check                                   # типы всех пакетов
-bun run lint                                    # нужен Bun 1.4.6+ (`bun lint`)
+bun run lint                                    # проверяется в CI
 bun run fmt:check                               # проверяется в CI; чинит `bun run fmt`
 cd <пакет> && bun run test -- --timeout=30000   # тесты затронутых пакетов
 bun test deploy/test                            # если менялись скрипты деплоя
 ```
 
-CI (`.gitlab-ci.yml`) гоняет `check`, тесты и формат; эталон формата — Bun 1.4.5 из джобы `format`,
-`bun run fmt` повторяют до чистого `fmt:check`. Линта в CI нет: в Bun 1.4.5 нет `bun lint`.
+CI (`.gitlab-ci.yml`) гоняет `check`, линт, тесты и формат; эталон формата — Bun 1.5.0 из джобы
+`format`, `bun run fmt` повторяют до чистого `fmt:check`. Версия Bun одна: `packageManager`, образы
+CI, `deploy/Dockerfile` и `desktop.yml` меняют вместе.
 
 Коммиты — на русском, `тип(область): что сделано`: `fix(api): …`, `chore(ci): …`, `docs: …`.
