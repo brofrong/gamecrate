@@ -30,6 +30,10 @@ import {
 } from "../../../src/features/session/useStreamStats";
 
 const sample = (patch: Partial<SelkiesSample> = {}): SelkiesSample => ({
+  at: 1,
+  encodedFps: 60,
+  gpuPercent: 40,
+  cpuPercent: 30,
   fps: 60,
   mbps: 18.42,
   rttMs: 12,
@@ -179,6 +183,37 @@ describe("stats overlay", () => {
   });
 });
 
+describe("stats overlay verdict", () => {
+  const cause = {
+    kind: "network",
+    text: "Лагает сеть: потери 7 %",
+    severity: 3.5,
+  } as const;
+
+  it("names the cause in both modes, says so when there is none", () => {
+    for (const mode of ["short", "detailed"] as const) {
+      const shown = render(
+        <StatsOverlay mode={mode} snapshot={snapshot()} causes={[cause]} />,
+      );
+      expect(
+        screen
+          .getByText("Лагает сеть: потери 7 %")
+          .classList.contains("text-brand-warn"),
+      ).toBe(true);
+      shown.rerender(
+        <StatsOverlay mode={mode} snapshot={snapshot()} causes={[]} />,
+      );
+      expect(screen.getByText("Лагов нет")).toBeTruthy();
+      // Замеров ещё нет — не обещаем, что всё хорошо.
+      shown.rerender(
+        <StatsOverlay mode={mode} snapshot={null} causes={null} />,
+      );
+      expect(screen.queryByText("Лагов нет")).toBeNull();
+      shown.unmount();
+    }
+  });
+});
+
 describe("sparkline geometry", () => {
   it("maps the window to the width and marks points above the threshold", () => {
     const now = 100_000;
@@ -242,8 +277,6 @@ describe("useStreamStats", () => {
     const bridge = fakeBridge();
     const { result } = renderHook(() => useStreamStats(bridge, 1, "off"));
     act(() => jest.advanceTimersByTime(3_000));
-    expect(bridge.setStatsOpen).toHaveBeenCalledWith(false);
-    expect(bridge.setStatsOpen).not.toHaveBeenCalledWith(true);
     expect(bridge.frameWindow).not.toHaveBeenCalled();
     expect(result.current).toBeNull();
   });
@@ -256,7 +289,6 @@ describe("useStreamStats", () => {
       ({ generation }) => useStreamStats(bridge, generation, "short"),
       { initialProps: { generation: 1 } },
     );
-    expect(bridge.setStatsOpen).toHaveBeenCalledWith(true);
     expect(video.requestVideoFrameCallback).toHaveBeenCalledTimes(1);
 
     // 60 кадров по 16 мс на часах iframe; первый — только отсчёт.
@@ -384,8 +416,10 @@ describe("Player stats overlay", () => {
     expect(loadingBridge.setStatsOpen).not.toHaveBeenCalledWith(true);
   });
 
-  it("Player hides the overlay when debug is off", () => {
-    renderPlayer(view(), { debug: "off" });
+  it("Player hides the overlay when debug is off but keeps measuring", () => {
+    const bridge = fakeBridge();
+    renderPlayer(view(), { debug: "off" }, bridge);
     expect(screen.queryByText(/FPS/)).toBeNull();
+    expect(bridge.setStatsOpen).toHaveBeenLastCalledWith(true);
   });
 });

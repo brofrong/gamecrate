@@ -47,6 +47,9 @@ export const sessionWatchAtom = Atom.family((sessionId: string) =>
 /** `inputAgeMs` — мс с последнего ввода. */
 export const heartbeatAtom = Api.mutation("session.heartbeat");
 
+/** Замеры стрима; ответ — последние кадры игры. */
+export const reportStreamAtom = Api.mutation("session.reportStream");
+
 export const stopSessionAtom = Api.mutation("session.stop");
 
 /** Мутация, а не запрос: список нужен только открытому меню, кэш и общий атом ни к чему. */

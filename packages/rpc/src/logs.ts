@@ -151,6 +151,12 @@ const toSafeValue = (
   if (typeof value === "bigint") return value.toString();
   if (value instanceof Date) return value.toISOString();
   if (typeof value === "string") return maskSecrets(value, extra);
+  if (
+    (typeof value === "number" && !Number.isFinite(value)) ||
+    typeof value === "symbol" ||
+    typeof value === "function"
+  )
+    return String(value);
   if (depth >= MAX_FIELDS_DEPTH) {
     // Глубже по ключам не разбираем, но секреты могли быть — маскируем JSON целиком.
     return typeof value === "object"
@@ -158,13 +164,14 @@ const toSafeValue = (
       : value;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => toSafeValue(item, extra, depth + 1));
+    return value.map((item) => toSafeValue(item ?? null, extra, depth + 1));
   }
   if (typeof value === "object") {
     const result: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(
       value as Record<string, unknown>,
     )) {
+      if (item === undefined) continue;
       // По имени ключа: значение может не подходить ни под одну маску по форме.
       result[key] =
         typeof item === "string" && secretKeyRe.test(key)
@@ -176,7 +183,10 @@ const toSafeValue = (
   return value;
 };
 
-/** JSON-безопасная замаскированная копия полей; слишком длинная — `{ truncated }`. */
+/**
+ * JSON-безопасная замаскированная копия полей; слишком длинная — `{ truncated }`. Кодек RPC, в
+ * отличие от `JSON.stringify`, на `undefined` и `NaN` отказывает всей пачке, поэтому их тут нет.
+ */
 export const safeFields = (
   value: unknown,
   extra?: ReadonlyArray<string>,

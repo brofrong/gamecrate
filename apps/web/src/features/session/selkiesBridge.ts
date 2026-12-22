@@ -47,6 +47,13 @@ export function changedSettingsMessages(
 
 /** За последнюю секунду; поле не того типа в источнике — `null`. */
 export type SelkiesSample = {
+  /** Когда Selkies снял выборку, мс его часов: у застывшей не меняется. */
+  readonly at: number | null;
+  /** Отправил сервер; в потоковом режиме Selkies повторяет кадр, если игра не нарисовала новый. */
+  readonly encodedFps: number | null;
+  /** Загрузка сервера целиком. */
+  readonly gpuPercent: number | null;
+  readonly cpuPercent: number | null;
   readonly fps: number | null;
   readonly mbps: number | null;
   readonly rttMs: number | null;
@@ -81,6 +88,10 @@ export function readSelkiesStats(win: Window | null): SelkiesSample | null {
     const latestRecord = latest as Record<string, unknown>;
     const client = globals.stream_client as Record<string, unknown> | undefined;
     return {
+      at: numberOrNull(latestRecord["t"]),
+      encodedFps: numberOrNull(latestRecord["encoded_fps"]),
+      gpuPercent: numberOrNull(latestRecord["gpu_percent"]),
+      cpuPercent: numberOrNull(latestRecord["cpu_percent"]),
       fps: numberOrNull(latestRecord["fps"]),
       mbps: numberOrNull(latestRecord["mbps"]),
       rttMs: numberOrNull(latestRecord["rtt_ms"]),

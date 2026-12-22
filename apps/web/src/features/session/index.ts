@@ -10,4 +10,5 @@ export { QueueWatcher } from "./QueueWatcher";
 export { SessionMissing } from "./SessionStatus";
 export { reportStartError, usePlaySession } from "./usePlaySession";
 export { useSessionWindows } from "./useSessionWindows";
+export { useStreamReport } from "./useStreamReport";
 export { useStreamSettings } from "./useStreamSettings";

@@ -1345,6 +1345,36 @@ describe("Installer download progress", () => {
       }),
     ));
 
+  it("measures unpacked files against the unpacked size", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        // Deadlock: 15 ГБ загрузки распаковываются в 39 ГБ. На диске уже больше, чем
+        // весит вся загрузка, а готова только половина.
+        h.fake.state.manifest = acf({
+          appid: "736260",
+          StateFlags: "1026",
+          BytesToDownload: "100",
+          BytesDownloaded: "1",
+          BytesToStage: "250",
+          BytesStaged: "1",
+        });
+        write(join(upperOf(h.fake), "downloading", "736260"), {
+          "part.bin": "x".repeat(125),
+        });
+        yield* h.tick("2 seconds");
+        expect(yield* h.drain).toEqual([
+          {
+            _tag: "InstallProgress",
+            jobId: "j1",
+            bytesDownloaded: 50,
+            bytesTotal: 100,
+          },
+        ]);
+      }),
+    ));
+
   it("never decreases and never exceeds the total", () =>
     run((h) =>
       Effect.gen(function* () {

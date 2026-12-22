@@ -86,6 +86,10 @@ export const isUnauthorized = (exit: Exit.Exit<unknown, unknown>): boolean =>
 export const isUnknownRpc = (cause: Cause.Cause<unknown>): boolean =>
   Cause.pretty(cause).includes("Unknown request tag");
 
+/** Пачка не прошла кодек и в сеть не ушла: повтор той же пачки не поможет. */
+export const isEncodeFailure = (cause: Cause.Cause<unknown>): boolean =>
+  Cause.pretty(cause).includes("SchemaError");
+
 export const run = Effect.gen(function* () {
   const config = yield* AgentConfig;
   const supervisor = yield* SessionSupervisor;
@@ -224,6 +228,15 @@ export const run = Effect.gen(function* () {
                   if (isUnknownRpc(cause)) {
                     logsDisabled = true;
                     return { outcome: "disabled" as SendOutcome, wasLast };
+                  }
+                  if (
+                    isEncodeFailure(cause) &&
+                    lines.some((line) => line.fields !== undefined)
+                  ) {
+                    // Текст кодируется всегда, а одна плохая строка с полями
+                    // иначе навсегда закрыла бы очередь остальным.
+                    sink.putBack(lines.map(({ fields: _, ...line }) => line));
+                    return { outcome: "ok" as SendOutcome, wasLast: false };
                   }
                   sink.putBack(lines);
                   return { outcome: "retry" as SendOutcome, wasLast };

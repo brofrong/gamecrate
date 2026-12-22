@@ -1,5 +1,5 @@
 // Время кадра — `requestVideoFrameCallback` на `<video>` Selkies в iframe (тот же origin).
-// Отладка «Выкл» — ни таймеров, ни колбэков кадров, сбор у Selkies выключен.
+// Отладка «Выкл» — ни таймеров, ни колбэков кадров. Сбор у Selkies включает `useStreamHealth`.
 import type { DebugMode } from "@cg/rpc";
 import { useEffect, useState } from "react";
 import { readSelkiesStats, type SelkiesBridge } from "./selkiesBridge";
@@ -29,10 +29,6 @@ export function useStreamStats(
   const active = mode !== "off";
   const [stats] = useState(createStatsWindow);
   const [snapshot, setSnapshot] = useState<StatsSnapshot | null>(null);
-
-  useEffect(() => {
-    bridge.setStatsOpen(active);
-  }, [bridge, active]);
 
   useEffect(() => {
     if (!active) return;

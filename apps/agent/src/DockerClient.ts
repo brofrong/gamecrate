@@ -33,6 +33,7 @@ export interface ContainerSpec {
   readonly image: string;
   readonly env: Readonly<Record<string, string>>;
   readonly labels: Readonly<Record<string, string>>;
+  /** Имя сети; `container:<имя>` — сеть этого контейнера. */
   readonly network: string;
   /** Публикуются наружу 1:1. */
   readonly udpPorts: ReadonlyArray<number>;
@@ -44,6 +45,8 @@ export interface ContainerSpec {
   readonly gpus: boolean;
   readonly shmSizeBytes: number;
   readonly securityOpt: ReadonlyArray<string>;
+  /** Права сверх набора Docker по умолчанию. */
+  readonly capAdd?: ReadonlyArray<string>;
   /** Точка монтирования → опции (`mode=1777,size=64k`). */
   readonly tmpfs: Readonly<Record<string, string>>;
   /** Нет — entrypoint образа. */
@@ -254,9 +257,13 @@ export const createBody = (spec: ContainerSpec) => {
       NetworkMode: spec.network,
       RestartPolicy: { Name: "no" },
       SecurityOpt: spec.securityOpt,
+      ...(spec.capAdd === undefined ? {} : { CapAdd: spec.capAdd }),
       Tmpfs: spec.tmpfs,
     },
-    NetworkingConfig: { EndpointsConfig: { [spec.network]: {} } },
+    // У чужой сети своих настроек нет: Docker отвергает для неё EndpointsConfig.
+    ...(spec.network.startsWith("container:")
+      ? {}
+      : { NetworkingConfig: { EndpointsConfig: { [spec.network]: {} } } }),
     ...(spec.entrypoint === undefined ? {} : { Entrypoint: spec.entrypoint }),
     ...(spec.cmd === undefined ? {} : { Cmd: spec.cmd }),
     ...(spec.user === undefined ? {} : { User: spec.user }),

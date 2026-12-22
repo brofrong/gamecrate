@@ -1,4 +1,8 @@
-import { containerGoneReason, defaultSessionSettings } from "@cg/rpc";
+import {
+  containerGoneReason,
+  defaultSessionSettings,
+  STREAM_POINT_SECONDS,
+} from "@cg/rpc";
 import { Duration } from "effect";
 
 /** Файл, куда обёртка образа `cg-game-exit` пишет, чем кончился процесс игры. */
@@ -49,6 +53,10 @@ export const STAGE_SLOW_POLL = Duration.seconds(10);
 export const STAGE_CHECK_TIMEOUT = Duration.seconds(10);
 /** Сколько ждать `cg-session-windows`: игрок в это время смотрит на открытое меню. */
 export const WINDOWS_TIMEOUT = Duration.seconds(5);
+/** Замер короче периода: остаток — на запуск `docker exec`. */
+export const GAME_FPS_PERIOD = Duration.seconds(STREAM_POINT_SECONDS);
+export const GAME_FPS_SECONDS = STREAM_POINT_SECONDS - 1;
+export const GAME_FPS_TIMEOUT = Duration.seconds(GAME_FPS_SECONDS + 6);
 export const LOGIN_LOG_POLL = Duration.seconds(2);
 /**
  * Журнал подключения так и не пошёл — клиент не дошёл до подключения, это не отказ

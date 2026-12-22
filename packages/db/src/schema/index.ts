@@ -7,4 +7,5 @@ export * from "./logs";
 export * from "./ownGamePackages";
 export * from "./sessions";
 export * from "./sharedLibrary";
+export * from "./streamHealth";
 export * from "./tariffs";

@@ -11,5 +11,6 @@ export * from "./ownGames";
 export * from "./placement";
 export * from "./schema";
 export * from "./sharedLibrary";
+export * from "./streamHealth";
 export * from "./tariffs";
 export * from "./workerTokens";

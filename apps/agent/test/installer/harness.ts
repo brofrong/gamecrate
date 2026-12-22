@@ -52,6 +52,7 @@ import {
 } from "../../src/profile/ProfileStore";
 import { DiskSpaceError, FreeSpace } from "../../src/DiskSpace";
 import { CONNECTION_LOG } from "../../src/steam/connectionLog";
+import { CONTENT_LOG } from "../../src/installer/slowServer";
 import {
   PrefixTemplates,
   type TemplateOutcome,
@@ -219,6 +220,14 @@ export const makeFake = () => {
      * не нужно заботиться о детекции входа; тесты самой детекции отключают.
      */
     autoLogin: true,
+    /** Журнал загрузок клиента Steam (`content_log.txt`). */
+    contentLog: "",
+    /** `/proc/net/tcp` контейнера установки. */
+    netTcp: "",
+    /** Адреса серверов Steam: ответы `getent ahostsv4` в контейнере. */
+    dns: {} as Record<string, ReadonlyArray<string>>,
+    /** Код помощника, который закрывает сервер Steam. */
+    blockHelperExit: 0,
     /** `logLines(follow: false)` отдаёт это (дочитывание хвоста контейнера). */
     containerLogLines: [] as DockerLogLine[],
   };
@@ -259,6 +268,8 @@ export const makeFake = () => {
             throw new Error("unexpected helper bug");
           if (state.deleteHelperExit !== 0) return state.deleteHelperExit;
         }
+        if (specs.get(name)?.labels["cg.helper"] === "block-server")
+          return state.blockHelperExit;
         if (entrypoint[0] === "rm")
           for (const path of entrypoint.slice(2)) rootRm(path);
         return 0;
@@ -373,13 +384,16 @@ export const makeFake = () => {
           );
         if (cmd[0] === "tail") {
           const match = /^\+(\d+)$/.exec(cmd[2] ?? "");
-          if (match === null || cmd[3] !== CONNECTION_LOG)
+          const log =
+            cmd[3] === CONNECTION_LOG
+              ? state.connectionLog
+              : cmd[3] === CONTENT_LOG
+                ? state.contentLog
+                : undefined;
+          if (match === null || log === undefined)
             return Effect.succeed({ exitCode: 2, stdout: "" });
           const skip = Number(match[1]) - 1;
-          return Effect.succeed({
-            exitCode: 0,
-            stdout: state.connectionLog.slice(skip),
-          });
+          return Effect.succeed({ exitCode: 0, stdout: log.slice(skip) });
         }
         if (cmd[0] === "sh" && cmd[3] === "copy") {
           const [, , , , dir, appId, installDir, target] = cmd;
@@ -404,6 +418,17 @@ export const makeFake = () => {
             return Effect.succeed({ exitCode: 2, stdout: "" });
           return Effect.succeed({ exitCode: 0, stdout: state.allManifests });
         }
+        if (cmd[0] === "getent") {
+          const ips = state.dns[cmd[2] ?? ""] ?? [];
+          return Effect.succeed({
+            exitCode: ips.length === 0 ? 2 : 0,
+            stdout: ips
+              .flatMap((ip) => [`${ip}  STREAM ${cmd[2]}`, `${ip}  DGRAM`, ""])
+              .join("\n"),
+          });
+        }
+        if (cmd.join(" ") === "cat /proc/net/tcp")
+          return Effect.succeed({ exitCode: 0, stdout: state.netTcp });
         if (cmd[0] === "cat") {
           if (
             cmd[1] === `${STEAMAPPS}/appmanifest_4183110.acf` &&

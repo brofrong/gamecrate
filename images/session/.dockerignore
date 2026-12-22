@@ -11,6 +11,7 @@
 !cg-session-exec
 !cg-session-stage
 !cg-session-windows
+!cg-game-fps
 !cg-game-exit
 !cg-redist-ready
 !cg-proton-entry

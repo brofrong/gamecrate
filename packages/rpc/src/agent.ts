@@ -18,6 +18,7 @@ import {
   SessionWindowId,
 } from "./session";
 import { StreamAccessEntry } from "./streamAccess";
+import { GameFrames } from "./streamHealth";
 
 const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
@@ -488,6 +489,11 @@ export const AgentReport = Schema.Union([
     cpuCoresP95: Schema.NullOr(Schema.Number),
     gpuUtilP95: Schema.NullOr(Schema.Number),
     vramSource: VramSource,
+  }),
+  /** Раз в `STREAM_POINT_SECONDS`, пока идёт игра; не показала ни кадра — не шлётся. */
+  Schema.TaggedStruct("GameFrames", {
+    sessionId: Schema.String,
+    ...GameFrames.fields,
   }),
   Schema.TaggedStruct("InstallStage", {
     jobId: Schema.String,

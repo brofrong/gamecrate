@@ -11,6 +11,10 @@ import {
   createSelkiesBridge,
   type SelkiesBridge,
 } from "@/features/session/selkiesBridge";
+import {
+  type ReportStream,
+  useStreamHealth,
+} from "@/features/session/useStreamHealth";
 import { useStreamStats } from "@/features/session/useStreamStats";
 import type { StreamSettingsControl } from "@/features/session/useStreamSettings";
 import { revealDue, showsLoading } from "@/features/session/loadingSteps";
@@ -215,6 +219,7 @@ export function Player({
   higherTariffExists = false,
   share,
   windows,
+  reportStream,
 }: {
   view: SessionView;
   /** И «Отменить» на экране загрузки. */
@@ -238,6 +243,8 @@ export function Player({
   share?: ShareController;
   /** Раздел меню «Окна»; нет — без него. */
   windows?: WindowsController;
+  /** Отправка замеров стрима; нет — причина лага считается только по данным браузера. */
+  reportStream?: ReportStream;
 }) {
   const { settings } = streamSettings;
   const settingsRef = useRef(settings);
@@ -281,6 +288,12 @@ export function Player({
   // Статистика — только над показанным стримом: под экраном загрузки и без стрима сбор выключен.
   const debug = stream && !loading ? settings.debug : "off";
   const stats = useStreamStats(bridge, frameGeneration, debug);
+  const causes = useStreamHealth(
+    bridge,
+    frameGeneration,
+    stream && !loading,
+    reportStream,
+  );
 
   if (!stream && !loading) {
     return (
@@ -325,7 +338,7 @@ export function Player({
       {/* Внутри `<main>`: полный экран запрашивается на нём — снаружи плашку не видно. */}
       {!loading && view.limit !== null && <LimitWarning limit={view.limit} />}
       {!loading && debug !== "off" && (
-        <StatsOverlay mode={debug} snapshot={stats} />
+        <StatsOverlay mode={debug} snapshot={stats} causes={causes} />
       )}
       {!loading && share !== undefined && (
         <InputTakenBar share={share} frameRef={frameRef} />

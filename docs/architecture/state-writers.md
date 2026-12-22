@@ -35,6 +35,17 @@
 insert сессии (`created_at`) и на каждую смену `state` (`clock_timestamp()`). Читает её только
 статистика «Запуски» в админке (api `admin/launches.ts`).
 
+## Замеры стрима (`session_stream_points`, `session_game_frames`)
+
+| Файл | Функция | Что пишет |
+| --- | --- | --- |
+| api `session/StreamHealth.ts` | `record` (RPC `session.reportStream`) | insert `session_stream_points`: средние за 5 с из браузера игрока, время — сервера |
+| orch `sessions/GameFramesRepo.ts` | `insertFrames` (отчёт `GameFrames`) | insert `session_game_frames`: кадры, которые игра показала (`cg-game-fps` в контейнере) |
+| orch `logs/LogPruner.ts` | `pruneStreamHealth` | delete строк обеих таблиц старше 30 дней |
+
+Причину лага никто не хранит: её считает web (`shared/lib/lag.ts`) — одна функция и для плашки
+в плеере, и для графика «Лаги» в админке.
+
 ## Задачи установки (`install_jobs`)
 
 | Файл | Функция | Что пишет |

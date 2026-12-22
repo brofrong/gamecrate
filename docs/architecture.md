@@ -102,7 +102,9 @@ Effect, запускаются из исходников (`src/main.ts` паке
    `apps/agent/src/installer/pipeline.ts` → Steam (`apps/agent/src/installer/steam.ts`: контейнер
    с `CG_MODE=install`, `steam -silent` ставит игру в upper-слой общей библиотеки) или Epic
    (`apps/agent/src/installer/egs.ts`, Legendary). Ход установки уходит отчётами
-   `InstallStage`/`InstallProgress`, итог — `InstallFinished` или `InstallFailed`.
+   `InstallStage`/`InstallProgress`, итог — `InstallFinished` или `InstallFailed`. Если Steam
+   застрял на одном медленном сервере загрузки, `apps/agent/src/installer/slowServer.ts` закрывает
+   этот сервер правилом nftables внутри сети контейнера установки, и Steam переходит на другие.
 4. `InstallRepo.finish`: игра записывается в библиотеку сервера (`gamestore_apps`), задача —
    `done`, ждавшие её сессии снова `queued`, и планировщик размещает их как в шаге 3 запуска.
 

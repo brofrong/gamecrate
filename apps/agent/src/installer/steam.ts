@@ -62,6 +62,7 @@ import {
   planPromotion,
 } from "./disk";
 import { abortWith, type Pipeline, type WithServices } from "./pipeline";
+import { makeSlowServers } from "./slowServer";
 import { copyToolUpdates, keepToolUpdates } from "./toolUpdates";
 import {
   type SharedInstall,
@@ -151,6 +152,8 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
     runLifecycle,
   } = deps.pipeline;
 
+  const slowServers = makeSlowServers({ config, docker });
+
   /** Поля манифеста цели; файла нет или он не читается — `undefined`. */
   const readManifest = (job: Job) =>
     docker.exec(job.name, ["cat", manifestPath(job.appId)]).pipe(
@@ -193,8 +196,9 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
    * Ходом считается и распаковка (`BytesStaged`: после загрузки Steam распаковывает
    * и проверяет), изменения манифестов зависимостей и размер `downloadingDir`.
    *
-   * Процент — максимум из манифеста (обновляется редко и скачками) и `downloadingDir`,
-   * не меньше уже отданного: пока файлы переезжают, полоска не должна прыгать назад.
+   * Процент — максимум из манифеста (обновляется редко и скачками) и доли
+   * `downloadingDir` от `BytesToStage`, не меньше уже отданного: пока файлы переезжают,
+   * полоска не должна прыгать назад.
    * Потолок `BytesToDownload` — последним: Steam может пересчитать его меньше
    * прежнего, и отчёт должен упасть вместе с ним, а не вылезти за 100 %.
    */
@@ -256,7 +260,14 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
               lastDownloading = downloading;
               changedAt = now;
             }
-            bytesDownloaded = Math.max(bytesDownloaded, downloading);
+            // На диске файлы распакованы, а BytesToDownload — сжатый размер (Deadlock:
+            // 39 и 15 ГБ): без пересчёта полоска дошла бы до 100 % на полпути.
+            const bytesToStage = count(fields?.BytesToStage) ?? 0;
+            const unpackedShare =
+              bytesToStage > 0
+                ? Math.floor((downloading / bytesToStage) * bytesTotal)
+                : downloading;
+            bytesDownloaded = Math.max(bytesDownloaded, unpackedShare);
             bytesDownloaded = Math.max(bytesDownloaded, lastReported ?? 0);
             bytesDownloaded = Math.min(bytesDownloaded, bytesTotal);
             lastReported = bytesDownloaded;
@@ -497,12 +508,18 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         Effect.provideService(DockerClient, docker),
         Effect.provideService(Scope.Scope, job.scope),
       );
+      yield* slowServers.avoidKnown(job.jobId, job.name);
       yield* emit({ _tag: "InstallStage", jobId: job.jobId, stage: "login" });
       yield* waitForSteamLogon(job, logOffset);
       // После входа Steam ещё десятки секунд готовится (данные библиотеки, общие
       // компоненты Windows): `downloading` — когда у цели появится размер загрузки.
       yield* emit({ _tag: "InstallStage", jobId: job.jobId, stage: "library" });
-      return yield* watch(job);
+      return yield* Effect.raceFirst(
+        watch(job),
+        slowServers
+          .guard(job.jobId, job.name)
+          .pipe(Effect.andThen(Effect.never)),
+      );
     });
 
   /**

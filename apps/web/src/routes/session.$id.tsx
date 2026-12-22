@@ -15,6 +15,7 @@ import {
   useDesktopGameStatus,
   useInputActivity,
   useSessionWindows,
+  useStreamReport,
   reportStartError,
   useStreamSettings,
 } from "@/features/session";
@@ -138,6 +139,7 @@ function SessionPage() {
   const streamSettings = useStreamSettings();
   const share = useShare(id);
   const windows = useSessionWindows(id);
+  const reportStream = useStreamReport(id);
   const plan = useAtomValue(accountPlanAtom);
   const { monetization } = useBrand();
   const qualityLimits = AsyncResult.isSuccess(plan)
@@ -237,6 +239,7 @@ function SessionPage() {
         higherTariffExists={higherTariffExists}
         share={share}
         windows={windows}
+        reportStream={reportStream}
         {...(qualityLimits !== undefined ? { qualityLimits } : {})}
       />
       {stalled && (

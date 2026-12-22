@@ -86,12 +86,14 @@ COPY --chmod=0755 vendor/proot vendor/proot-bwrap /usr/local/bin/
 # BWRAP=proot-bwrap, steamdeps — exit 0 (ставить зависимости некому). xterm — зависимость
 # steam-launcher, удаляется с --force-depends: apt в готовом образе никто не запускает.
 # libibus … libxres1 — для steamwebhelper на библиотеках образа (steamrt/_v2-entry-point).
+# nftables — помощнику агента, который закрывает установке медленный сервер Steam.
 RUN apt-get update -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
          steam-launcher steam-libs-amd64 steam-libs-i386:i386 \
          python3-gi gir1.2-glib-2.0 \
          libfakechroot:amd64 libfakechroot:i386 libtalloc2 \
          libibus-1.0-5 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxres1 \
+         nftables \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && dpkg --purge --force-depends xterm \
@@ -155,6 +157,9 @@ COPY --chmod=0755 cg-session-stage /usr/local/bin/
 
 # Список окон и переключение между ними для меню сайта — тоже `docker exec`.
 COPY --chmod=0755 cg-session-windows /usr/local/bin/
+
+# FPS игры для диагностики лагов — агент зовёт `docker exec` раз в 5 с, пока идёт игра.
+COPY --chmod=0755 cg-game-fps /usr/local/bin/
 
 # Код выхода игры → /tmp/cg-game-exit; Steam зовёт обёртку через LaunchOptions из localconfig.vdf.
 COPY --chmod=0755 cg-game-exit cg-redist-ready cg-proton-entry /usr/local/bin/

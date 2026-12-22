@@ -308,6 +308,10 @@ describe("readSelkiesStats", () => {
           jitter_buffer_ms: 4,
           packet_loss_percent: 0.2,
           frames_dropped: 12,
+          t: 1766400000000,
+          encoded_fps: 60,
+          gpu_percent: 41,
+          cpu_percent: 33,
           account: "x",
         },
       },
@@ -315,6 +319,10 @@ describe("readSelkiesStats", () => {
     } as unknown as Window;
 
     expect(readSelkiesStats(win)).toEqual({
+      at: 1766400000000,
+      encodedFps: 60,
+      gpuPercent: 41,
+      cpuPercent: 33,
       fps: 59.8,
       mbps: 18.42,
       rttMs: 12.3,

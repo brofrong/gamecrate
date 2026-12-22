@@ -164,6 +164,8 @@ export const makeFake = () => {
     /** Коды `cg-session-windows` и его список; `undefined` — скрипта нет (старый образ). */
     windows: undefined as
       { focus: number; list: number; stdout: string } | undefined,
+    /** Ответ `cg-game-fps`; `undefined` — скрипта нет (старый образ). */
+    gameFps: undefined as { exitCode: number; stdout: string } | undefined,
     /** Число вызовов `cg-session-stage` (в `calls` не пишутся: опрос частый). */
     stageChecks: 0,
     /** Закрыт — `docker start` контейнера сессии ждёт его открытия. */
@@ -421,7 +423,12 @@ export const makeFake = () => {
         state.dockerCalls++;
         state.execCalls.push(cmd);
         if (cmd[0] === "/usr/local/bin/cg-session-stage") state.stageChecks++;
-        else if (cmd[0] === "pkill" || cmd[0]?.startsWith("/usr/local/bin/cg-"))
+        else if (
+          cmd[0] === "pkill" ||
+          // Опрос кадров (`cg-session-exec cg-game-fps`) частый, как и этапов: в `calls` не пишется.
+          (cmd[0]?.startsWith("/usr/local/bin/cg-") &&
+            cmd[1] !== "/usr/local/bin/cg-game-fps")
+        )
           state.calls.push(`exec ${name} ${cmd.join(" ")}`);
         if (state.gone)
           return Effect.fail(
@@ -541,6 +548,10 @@ export const makeFake = () => {
                 : { exitCode: answer.exitCode, stdout: "" },
             );
           }
+          case "/usr/local/bin/cg-session-exec":
+            return Effect.succeed(
+              state.gameFps ?? { exitCode: 127, stdout: "" },
+            );
           case "/usr/local/bin/cg-session-windows": {
             const { windows } = state;
             if (windows === undefined)

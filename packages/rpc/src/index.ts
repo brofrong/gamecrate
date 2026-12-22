@@ -29,6 +29,7 @@ export * from "./settings";
 export * from "./share";
 export * from "./steamLogin";
 export * from "./streamAccess";
+export * from "./streamHealth";
 export * from "./runtime/streamBody";
 export * from "./streamSettings";
 export * from "./tariffs";

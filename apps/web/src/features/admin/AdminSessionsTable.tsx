@@ -53,6 +53,7 @@ export function AdminSessionsTable({
   sessions,
   now,
   showWorker,
+  onHealth,
   onStop,
 }: {
   sessions: ReadonlyArray<AdminSession>;
@@ -60,6 +61,8 @@ export function AdminSessionsTable({
   now: number;
   /** Столбец «Воркер» — на вкладке «Сессии»; в карточке воркера он лишний. */
   showWorker: boolean;
+  /** Нет — столбца с кнопкой «Лаги» нет. */
+  onHealth?: (session: AdminSession) => void;
   /** Нет — столбца с кнопкой «Остановить» нет (история). */
   onStop?: (sessionId: string) => void;
 }) {
@@ -77,6 +80,7 @@ export function AdminSessionsTable({
             <th className={th}>Очередь</th>
             <th className={th}>Идёт</th>
             <th className={th}>Ввод</th>
+            {onHealth && <th className={th} aria-label="Лаги" />}
             <th className={th} aria-label="Логи" />
             {onStop && <th className={th} aria-label="Действия" />}
           </tr>
@@ -105,6 +109,17 @@ export function AdminSessionsTable({
                   ? "—"
                   : formatAgo(now - Date.parse(session.lastInputAt))}
               </td>
+              {onHealth && (
+                <td className={td}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onHealth(session)}
+                  >
+                    Лаги
+                  </Button>
+                </td>
+              )}
               <td className={cn(td, "whitespace-nowrap")}>
                 <Button variant="ghost" size="sm" asChild>
                   <Link

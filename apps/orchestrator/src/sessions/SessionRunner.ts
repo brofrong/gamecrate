@@ -16,6 +16,7 @@ import {
   type Snapshot,
 } from "../lifecycle";
 import { logFailure } from "../logFailure";
+import * as GameFramesRepo from "./GameFramesRepo";
 import * as MetricsRepo from "./MetricsRepo";
 import * as SessionRepo from "./SessionRepo";
 import * as StreamAccess from "./StreamAccess";
@@ -445,6 +446,10 @@ const make = (options: SessionRunnerOptions) =>
                 // Замеры пишутся и после конца сессии (последний отчёт агент
                 // шлёт при закрытии игры/остановке), только от её воркера.
                 return withDb(MetricsRepo.upsertMetrics(workerId, report, now));
+              case "GameFrames":
+                return withDb(
+                  GameFramesRepo.insertFrames(workerId, report, now),
+                );
               case "InstallProgress":
               case "InstallFinished":
               case "InstallFailed":
