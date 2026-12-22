@@ -62,6 +62,7 @@ import {
   planPromotion,
 } from "./disk";
 import { abortWith, type Pipeline, type WithServices } from "./pipeline";
+import { makeSlowServers } from "./slowServer";
 import { copyToolUpdates, keepToolUpdates } from "./toolUpdates";
 import {
   type SharedInstall,
@@ -150,6 +151,8 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
     ensureTemplate,
     runLifecycle,
   } = deps.pipeline;
+
+  const slowServers = makeSlowServers({ config, docker });
 
   /** Поля манифеста цели; файла нет или он не читается — `undefined`. */
   const readManifest = (job: Job) =>
@@ -505,12 +508,18 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         Effect.provideService(DockerClient, docker),
         Effect.provideService(Scope.Scope, job.scope),
       );
+      yield* slowServers.avoidKnown(job.jobId, job.name);
       yield* emit({ _tag: "InstallStage", jobId: job.jobId, stage: "login" });
       yield* waitForSteamLogon(job, logOffset);
       // После входа Steam ещё десятки секунд готовится (данные библиотеки, общие
       // компоненты Windows): `downloading` — когда у цели появится размер загрузки.
       yield* emit({ _tag: "InstallStage", jobId: job.jobId, stage: "library" });
-      return yield* watch(job);
+      return yield* Effect.raceFirst(
+        watch(job),
+        slowServers
+          .guard(job.jobId, job.name)
+          .pipe(Effect.andThen(Effect.never)),
+      );
     });
 
   /**

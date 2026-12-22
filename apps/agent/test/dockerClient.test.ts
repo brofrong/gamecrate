@@ -6,6 +6,7 @@ import { Effect, Stream } from "effect";
 import {
   compareDockerTs,
   type ContainerSpec,
+  createBody,
   DockerClient,
   type DockerClientShape,
 } from "../src/DockerClient";
@@ -143,6 +144,18 @@ describe("DockerClient", () => {
       },
       NetworkingConfig: { EndpointsConfig: { "cg-sessions": {} } },
     });
+  });
+
+  it("joins another container's network with extra capabilities", () => {
+    const body = createBody({
+      ...spec,
+      udpPorts: [],
+      network: "container:cg-install-j1",
+      capAdd: ["NET_ADMIN"],
+    });
+    expect(body.HostConfig.NetworkMode).toBe("container:cg-install-j1");
+    expect(body.HostConfig).toMatchObject({ CapAdd: ["NET_ADMIN"] });
+    expect(body).not.toHaveProperty("NetworkingConfig");
   });
 
   it("failed start removes the created container and fails with the docker message", async () => {
