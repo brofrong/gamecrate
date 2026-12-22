@@ -15,6 +15,7 @@ import { ProfileCommitter } from "./profile/ProfileCommitter";
 import { ProfileStore } from "./profile/ProfileStore";
 import { SessionSupervisor } from "./SessionSupervisor";
 import { SharedLibraryOps } from "./SharedLibraryOps";
+import { steamToolsLayer } from "./SteamTools";
 import { TunnelClient } from "./TunnelClient";
 import { WorkerMonitor } from "./WorkerMonitor";
 
@@ -28,6 +29,7 @@ const previousRunLayer = Layer.effectDiscard(
 );
 
 const Agent = OrchestratorLink.layer.pipe(
+  Layer.merge(steamToolsLayer),
   // Тоннелю нужен тот же супервизор.
   Layer.provide(TunnelClient.layer),
   // По очереди, не параллельно: супервизор при старте убирает всех помощников

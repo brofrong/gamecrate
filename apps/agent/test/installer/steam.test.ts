@@ -37,6 +37,7 @@ import {
   failed,
   removedWithScratch,
   sharedInstall,
+  synced,
   bytesOf,
 } from "./harness";
 
@@ -93,7 +94,11 @@ describe("Installer", () => {
           {
             name: "cg-install-j1",
             image: "cg-session:550.163.01",
-            env: { CG_MODE: "install", PASSWD: expect.any(String) },
+            env: {
+              CG_MODE: "install",
+              PASSWD: "",
+              SELKIES_BASIC_AUTH_PASSWORD: expect.any(String),
+            },
             labels: { "cg.install": "j1", "cg.app": "736260", "cg.user": "u1" },
             network: "cg-sessions",
             // Стрим не нужен: порт наружу не публикуется.
@@ -217,7 +222,9 @@ describe("Installer", () => {
           "store.put u1",
           "commit profiles/u1/new.cgp",
           "stop cg-install-j1 15",
-          ...removedWithScratch,
+          ...removedWithScratch.slice(0, 3),
+          ...synced,
+          ...removedWithScratch.slice(3),
         ]);
         expect(h.fake.state.commits).toEqual([
           {
@@ -864,6 +871,164 @@ describe("Installer", () => {
       }),
     ));
 
+  const RUNTIME = "SteamLinuxRuntime_4";
+  const runtimeAt = (buildid: string) =>
+    installed(4183110, RUNTIME, { buildid });
+  const slotOf = (h: Harness) =>
+    join(h.fake.state.scratch, ".tools/a/Steam/steamapps");
+  /** Активный слот с рантаймом Proton сборки 50. */
+  const withSlot = (fake: Harness["fake"]) => {
+    const tools = join(fake.state.scratch, ".tools");
+    write(tools, {
+      active: "a",
+      "a/mask/common/keep": "",
+      "a/Steam/steamapps/appmanifest_4183110.acf": runtimeAt("50"),
+      [`a/Steam/steamapps/common/${RUNTIME}/run`]: "slot",
+    });
+  };
+
+  it("tools of the slot are under the install and are not promoted", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          const apps = h.fake.state.volumes.find(
+            (volume) => volume.name === "cg-i-j1-apps",
+          );
+          expect(apps?.overlay.lower.slice(0, 2)).toEqual([
+            slotOf(h),
+            join(h.fake.state.scratch, ".tools/a/mask"),
+          ]);
+          expect(apps?.labels).toMatchObject({ "cg.tools": "a" });
+          steamInstalls(h.fake);
+          // Steam обновил рантайм: в upper — только изменённые файлы.
+          write(upperOf(h.fake), {
+            "appmanifest_4183110.acf": runtimeAt("60"),
+            [`common/${RUNTIME}/changed`]: "part",
+          });
+          yield* h.tick("2 seconds");
+          expect((yield* h.drain).map((report) => report._tag)).toEqual([
+            "InstallFinished",
+          ]);
+          const library = tree(h.fake.state.lower);
+          expect(library).toContain("common/Baba Is You/");
+          expect(library).toContain("common/SteamLinuxRuntime_sniper/");
+          expect(library.filter((path) => path.includes(RUNTIME))).toEqual([]);
+        }),
+      { setup: withSlot },
+    ));
+
+  it("shared install downloads its own tools", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(sharedInstall());
+          yield* h.tick("0 seconds");
+          const apps = h.fake.state.volumes.find(
+            (volume) => volume.name === "cg-i-j1-apps",
+          );
+          expect(apps?.overlay.lower).not.toContain(slotOf(h));
+        }),
+      { shared: true, setup: withSlot },
+    ));
+
+  for (const [title, buildid, copyExit, kept] of [
+    ["is kept for the tools slot", "60", 0, true],
+    ["of the same build is left alone", "50", 0, false],
+    ["that failed to copy does not fail the install", "60", 1, false],
+  ] as const)
+    it(`Proton runtime update ${title}`, () =>
+      run(
+        (h) =>
+          Effect.gen(function* () {
+            yield* h.installer.install(install);
+            yield* h.tick("0 seconds");
+            steamInstalls(h.fake);
+            h.fake.state.runtime = runtimeAt(buildid);
+            h.fake.state.runtimeCopyExit = copyExit;
+            yield* h.tick("2 seconds");
+            expect((yield* h.drain).map((report) => report._tag)).toEqual([
+              "InstallFinished",
+            ]);
+            const copy = h.fake.state.calls.findIndex((call) =>
+              call.startsWith("copyRuntime"),
+            );
+            expect(copy >= 0).toBe(buildid === "60");
+            // Копия снимается, пока overlay смонтирован: в upper рантайм не целиком.
+            if (copy >= 0)
+              expect(copy).toBeLessThan(
+                h.fake.state.calls.indexOf("stop cg-install-j1 15"),
+              );
+            const runtime = join(h.fake.state.installScratch, ".kept-tools");
+            expect(existsSync(runtime)).toBe(kept);
+            if (kept)
+              expect(tree(runtime)).toEqual([
+                `appmanifest_4183110.acf=${runtimeAt("60")}`,
+                "common/",
+                `common/${RUNTIME}/`,
+                `common/${RUNTIME}/run=whole`,
+              ]);
+            expect(tree(h.fake.state.lower)).toContain(
+              `common/${RUNTIME}/run=library`,
+            );
+          }),
+        {
+          setup: (fake) =>
+            write(fake.state.lower, {
+              "appmanifest_4183110.acf": runtimeAt("50"),
+              [`common/${RUNTIME}/run`]: "library",
+            }),
+        },
+      ));
+
+  it("a stale prefix template does not hold the install", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          yield* h.tick("2 seconds");
+          expect(h.fake.state.calls).not.toContain("templates.ensure 736260");
+          expect((yield* h.drain).map((report) => report._tag)).toEqual([
+            "InstallFinished",
+          ]);
+        }),
+      {
+        setup: (fake) =>
+          write(fake.state.lower, {
+            "compatdata/736260/cg-template": "old-build\n",
+          }),
+        templates: () => Effect.never,
+      },
+    ));
+
+  it("nothing to promote: the slow flush to disk is skipped", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(install);
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          yield* h.tick("2 seconds");
+          expect((yield* h.drain).map((report) => report._tag)).toEqual([
+            "InstallFinished",
+          ]);
+          expect(h.fake.state.calls).not.toContain("start cg-i-j1-sync");
+        }),
+      {
+        setup: (fake) =>
+          write(fake.state.lower, {
+            "appmanifest_736260.acf": installed(736260, "Baba Is You"),
+            "appmanifest_1628350.acf": installed(
+              1628350,
+              "SteamLinuxRuntime_sniper",
+            ),
+          }),
+      },
+    ));
+
   it("finished install asks for the prefix template before InstallFinished", () => {
     const logs: Array<{ level: string; text: string }> = [];
     let libraryAtEnsure: Array<string> = [];
@@ -877,6 +1042,7 @@ describe("Installer", () => {
           expect(callsFrom(h.fake, "removeVolume cg-i-j1-client")).toEqual([
             "removeVolume cg-i-j1-client",
             "removeVolume cg-i-j1-apps",
+            ...synced,
             "templates.ensure 736260",
             "remove cg-i-j1-cleanup",
             "create cg-i-j1-cleanup",

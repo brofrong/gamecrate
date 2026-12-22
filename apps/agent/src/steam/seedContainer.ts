@@ -6,7 +6,7 @@ import { DockerClient, DockerError, isGone } from "../DockerClient";
 import { extractSingleFile, filesTar, ProfileCorrupt } from "../profile/codec";
 import { HOME_DIR } from "../profile/HomeProfile";
 import { applyLoginSeed, clearLogin, LOGIN_FILES } from "./loginSeed";
-import { formatVdf, getPath, parseVdf, setPath } from "./vdf";
+import { formatVdf, getPath, parseVdf, setPath, type VdfNode } from "./vdf";
 
 /** В `message` только коды и пути Docker и причины повреждения архива: ни токена, ни имени аккаунта. */
 export class SeedError extends Data.TaggedError("SeedError")<{
@@ -327,14 +327,37 @@ const SHADER_CACHE_PATH = [
   "ShaderCacheManager",
 ] as const;
 
+/** Запись этой же сборки не трогаем: в ней могут быть настоящие хеши. */
+const withKnownProton = (
+  tree: ReadonlyArray<VdfNode>,
+  proton: { readonly appId: number; readonly buildId: string } | undefined,
+): ReadonlyArray<VdfNode> => {
+  if (proton === undefined) return tree;
+  const path = [
+    ...SHADER_CACHE_PATH,
+    "CompatToolBucketHashes",
+    String(proton.appId),
+  ];
+  const known = getPath(tree, path);
+  return typeof known === "string" && known.startsWith(`${proton.buildId};`)
+    ? tree
+    : setPath(tree, path, `${proton.buildId};`);
+};
+
 /**
  * Убирает блокирующее окно «Processing Vulkan shaders … Skip» при старте игры.
  * Без ключа `DisableShaderCache` предкэш включён; `EnableShaderBackgroundProcessing`
  * без ключа и так выключен, но пишется явно. Слияние через `setPath` сохраняет
  * остальные ключи блока и соседние блоки; неразборный файл не трогаем.
+ *
+ * `proton` — инструмент, на котором пойдёт игра. Сборку Proton без записи в
+ * `CompatToolBucketHashes` Steam опрашивает сам: несколько запусков Proton подряд
+ * параллельно со стартом игры, у каждого игрока после каждого обновления. Для
+ * предкэша, который всё равно выключен; пустая запись опрос отменяет.
  */
 export const disableShaderPreCaching = (options: {
   readonly container: string;
+  readonly proton?: { readonly appId: number; readonly buildId: string };
 }): Effect.Effect<void, SeedError, DockerClient> =>
   Effect.gen(function* () {
     const docker = yield* DockerClient;
@@ -346,13 +369,12 @@ export const disableShaderPreCaching = (options: {
       });
       return;
     }
-    const next = formatVdf(
-      setPath(
-        setPath(tree, [...SHADER_CACHE_PATH, "DisableShaderCache"], "1"),
-        [...SHADER_CACHE_PATH, "EnableShaderBackgroundProcessing"],
-        "0",
-      ),
+    const disabled = setPath(
+      setPath(tree, [...SHADER_CACHE_PATH, "DisableShaderCache"], "1"),
+      [...SHADER_CACHE_PATH, "EnableShaderBackgroundProcessing"],
+      "0",
     );
+    const next = formatVdf(withKnownProton(disabled, options.proton));
     if (text !== undefined && next === text) return;
 
     const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);

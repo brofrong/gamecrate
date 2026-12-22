@@ -181,6 +181,10 @@ export const makeFake = () => {
     put: [] as Array<{ container: string; path: string; tar: Uint8Array }>,
     /** Что отдаёт `cat` манифеста целевой игры (нет — файла нет). */
     manifest: undefined as string | undefined,
+    /** Манифест рантайма Proton (4183110) в контейнере; нет — рантайма нет. */
+    runtime: undefined as string | undefined,
+    /** Код копирования обновлённого рантайма в контейнере. */
+    runtimeCopyExit: 0,
     /** Что отдаёт grep строк байтов/состояния всех `appmanifest_*.acf`. */
     allManifests: "",
     /** Контейнер установщика исчез: exec отвечает 409. */
@@ -377,6 +381,19 @@ export const makeFake = () => {
             stdout: state.connectionLog.slice(skip),
           });
         }
+        if (cmd[0] === "sh" && cmd[3] === "copy") {
+          const [, , , , dir, appId, installDir, target] = cmd;
+          state.calls.push(`copyRuntime ${name} ${dir} ${appId}`);
+          if (state.runtimeCopyExit === 0)
+            write(join(state.installScratch, "j1/apps/upper"), {
+              [`${target}/appmanifest_${appId}.acf`]: state.runtime ?? "",
+              [`${target}/common/${installDir}/run`]: "whole",
+            });
+          return Effect.succeed({
+            exitCode: state.runtimeCopyExit,
+            stdout: "",
+          });
+        }
         if (cmd[0] === "sh") {
           const expected = [
             "sh",
@@ -388,6 +405,11 @@ export const makeFake = () => {
           return Effect.succeed({ exitCode: 0, stdout: state.allManifests });
         }
         if (cmd[0] === "cat") {
+          if (
+            cmd[1] === `${STEAMAPPS}/appmanifest_4183110.acf` &&
+            state.runtime !== undefined
+          )
+            return Effect.succeed({ exitCode: 0, stdout: state.runtime });
           if (cmd.join(" ") !== `cat ${STEAMAPPS}/appmanifest_736260.acf`)
             return Effect.succeed({ exitCode: 2, stdout: "" });
           return Effect.succeed(
@@ -679,6 +701,11 @@ export const failed = (reason: string, jobId = "j1"): AgentReport => ({
   jobId,
   reason,
 });
+
+/** Слой библиотеки volatile: на диск его сбрасывает помощник до переноса. */
+export const synced = ["remove", "create", "start", "wait", "remove"].map(
+  (call) => `${call} cg-i-j1-sync`,
+);
 
 /** Контейнер `j1` и его тома удалены, затем scratch — помощником от root. */
 export const removedWithScratch = [

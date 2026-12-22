@@ -177,7 +177,7 @@ export const makeCleanup = ({
         sessions.delete(session.sessionId);
       }
       if (done && protonUsed)
-        yield* Effect.forkIn(templates.ensure(session.appId), scope);
+        yield* Effect.forkIn(templates.ensure(session.appId, true), scope);
     }).pipe(
       // Скоуп сессии (с хвостами журналов) закрывается и здесь, не только в
       // lifecycle: adoptSaved вызывает settle напрямую.

@@ -1,6 +1,6 @@
 // Вывод `cg-session-stage`: первая строка — этап, необязательная `dialog <заголовок>` —
-// модальное окно Steam. Окно сглаживается по 2 опросам подряд, чтобы дребезг
-// ответа скрипта не дёргал отчёт оркестратору.
+// модальное окно Steam. Окно сглаживается по 3 опросам подряд (2 с): окна, которые Steam
+// показывает на мгновение, не дёргают отчёт оркестратору.
 
 /** `dialog: null` — окна нет. */
 export const parseStageOutput = (
@@ -16,12 +16,14 @@ export const parseStageOutput = (
   return { stage, dialog };
 };
 
-/** `current` уже сообщён отчётом; `candidate` ещё не набрал 2 опроса подряд. */
+/** `current` уже сообщён отчётом; `candidate` ещё не набрал `DIALOG_POLLS` подряд. */
 export interface DialogState {
   readonly current: string | null;
   readonly candidate: string | null;
   readonly streak: number;
 }
+
+const DIALOG_POLLS = 3;
 
 export const initialDialogState: DialogState = {
   current: null,
@@ -37,7 +39,7 @@ export const nextDialog = (
     return { current: state.current, candidate: observed, streak: 0 };
   if (state.streak > 0 && observed === state.candidate) {
     const streak = state.streak + 1;
-    return streak >= 2
+    return streak >= DIALOG_POLLS
       ? { current: observed, candidate: observed, streak: 0 }
       : { current: state.current, candidate: observed, streak };
   }

@@ -44,7 +44,6 @@ const makeOverlays = (root: string): Overlays => ({
     lower: [join(root, "lower")],
     upper: join(root, "upper"),
     work: join(root, "work"),
-    volatile: true,
     metacopy: true,
   },
   apps: {
@@ -52,7 +51,6 @@ const makeOverlays = (root: string): Overlays => ({
     lower: [join(root, "apps-lower")],
     upper: join(root, "apps-upper"),
     work: join(root, "apps-work"),
-    volatile: true,
     metacopy: true,
   },
 });

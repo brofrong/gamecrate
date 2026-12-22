@@ -284,7 +284,6 @@ describe("own game", () => {
           "create cg-session-s1",
           "inspect cg-session-s1",
           ...held("s1"),
-          "volumeExists cg-home-u1",
           "start cg-session-s1",
           "remove cg-s-s1-hold",
         ]);

@@ -122,7 +122,67 @@ export const importLegacy = (options: {
     ).pipe(Effect.flatMap(unpack));
   });
 
-/** Контейнер создан, но не запущен. Профиля нет — импорт из старого тома, если он есть. */
+export interface FetchedProfile {
+  readonly from: RestoredFrom;
+  /** Нет — класть в дом нечего (`empty`). */
+  readonly tar: Uint8Array | undefined;
+}
+
+/**
+ * Контейнер не нужен: идёт одновременно с его созданием. Профиля нет — импорт из старого
+ * тома, если он есть.
+ */
+export const fetchProfile = (options: {
+  readonly container: string;
+  readonly userId: string;
+  readonly profile: ProfileRef | null;
+}): Effect.Effect<
+  FetchedProfile,
+  ProfileError,
+  AgentConfig | DockerClient | ProfileStore
+> =>
+  Effect.gen(function* () {
+    const docker = yield* DockerClient;
+    const store = yield* ProfileStore;
+    if (options.profile !== null)
+      return {
+        from: "profile",
+        tar: yield* store
+          .get(options.profile.objectKey)
+          .pipe(Effect.mapError(failed("get"))),
+      };
+    const legacy = yield* docker
+      .volumeExists(legacyVolume(options.userId))
+      .pipe(Effect.mapError(failed("import")));
+    if (!legacy) return { from: "empty", tar: undefined };
+    return {
+      from: "legacy",
+      tar: yield* importLegacy({
+        userId: options.userId,
+        helperName: `${options.container}-import`,
+      }).pipe(
+        Effect.mapError((error) =>
+          error._tag === "ProfileError" ? error : failed("import")(error),
+        ),
+      ),
+    };
+  });
+
+/** Во время `docker start` нельзя: только до него (под `holdVolumes`) или после. */
+export const putProfile = (
+  container: string,
+  { tar }: FetchedProfile,
+): Effect.Effect<void, ProfileError, DockerClient> =>
+  tar === undefined
+    ? Effect.void
+    : Effect.gen(function* () {
+        const docker = yield* DockerClient;
+        yield* docker
+          .putArchive(container, HOME_DIR, tar)
+          .pipe(Effect.mapError(failed("restore")));
+      });
+
+/** Контейнер создан, но не запущен. */
 export const restoreProfile = (options: {
   readonly container: string;
   readonly userId: string;
@@ -133,34 +193,9 @@ export const restoreProfile = (options: {
   AgentConfig | DockerClient | ProfileStore
 > =>
   Effect.gen(function* () {
-    const docker = yield* DockerClient;
-    const store = yield* ProfileStore;
-    let tar: Uint8Array;
-    let from: RestoredFrom;
-    if (options.profile !== null) {
-      tar = yield* store
-        .get(options.profile.objectKey)
-        .pipe(Effect.mapError(failed("get")));
-      from = "profile";
-    } else {
-      const legacy = yield* docker
-        .volumeExists(legacyVolume(options.userId))
-        .pipe(Effect.mapError(failed("import")));
-      if (!legacy) return "empty";
-      tar = yield* importLegacy({
-        userId: options.userId,
-        helperName: `${options.container}-import`,
-      }).pipe(
-        Effect.mapError((error) =>
-          error._tag === "ProfileError" ? error : failed("import")(error),
-        ),
-      );
-      from = "legacy";
-    }
-    yield* docker
-      .putArchive(options.container, HOME_DIR, tar)
-      .pipe(Effect.mapError(failed("restore")));
-    return from;
+    const fetched = yield* fetchProfile(options);
+    yield* putProfile(options.container, fetched);
+    return fetched.from;
   });
 
 /**

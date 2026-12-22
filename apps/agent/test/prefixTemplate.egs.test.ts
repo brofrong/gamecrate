@@ -28,10 +28,9 @@ import {
   egsTemplateBuildSpec,
   PrefixTemplates,
   prefixTemplatesLayer,
-  TEMPLATE_MARKER,
-  templateDir,
   type TemplateOutcome,
 } from "../src/PrefixTemplate";
+import { TEMPLATE_MARKER, templateDir } from "../src/prefixCache";
 import { testConfig, unusedDocker } from "./fakes";
 
 /** Искусственный appId EGS-игры (диапазон `EGS_APP_ID_MIN`–`EGS_APP_ID_MAX` из @cg/rpc). */
@@ -67,12 +66,14 @@ describe("egsTemplateBuildSpec", () => {
         STEAM_COMPAT_CLIENT_INSTALL_PATH: STEAM_DIR,
         GAMEID: "umu-0",
         STORE: "egs",
+        PYTHONPATH: "/home/ubuntu/.cg-pfx",
       },
       labels: { "cg.helper": "prefix-template" },
       network: "none",
       udpPorts: [],
       binds: [
-        `/raid/cloud-gaming/install-scratch/pfx-${APP}/build:${STEAMAPPS_DIR}/compatdata/${APP}`,
+        `/raid/cloud-gaming/install-scratch/pfx-${APP}/build:/home/ubuntu/.cg-build`,
+        `/raid/cloud-gaming/install-scratch/pfx-${APP}/helper:/home/ubuntu/.cg-pfx:ro`,
       ],
       mounts: [
         { volume: `cg-i-pfx-${APP}-client`, target: STEAM_DIR },
@@ -82,9 +83,15 @@ describe("egsTemplateBuildSpec", () => {
       gpus: false,
       shmSizeBytes: 64 * 1024 * 1024,
       securityOpt: ["no-new-privileges:true"],
-      tmpfs: {},
+      tmpfs: {
+        [`${STEAMAPPS_DIR}/compatdata/${APP}`]: "exec,size=2g,mode=1777",
+      },
       user: "1000",
       entrypoint: [
+        "bash",
+        "-c",
+        expect.stringContaining('cp -a "$STEAM_COMPAT_DATA_PATH/."'),
+        "wrapper",
         "/opt/ge-proton/proton",
         "waitforexitandrun",
         "C:\\windows\\system32\\cmd.exe",
@@ -143,7 +150,7 @@ const makeFake = () => {
   };
   const specs = new Map<string, ContainerSpec>();
   const play = (spec: ContainerSpec) => {
-    const target = `${STEAMAPPS_DIR}/compatdata/${APP}`;
+    const target = "/home/ubuntu/.cg-build";
     const bind = spec.binds.find((entry) => entry.endsWith(`:${target}`));
     if (bind === undefined) throw new Error("no prefix bind");
     write(bind.slice(0, -target.length - 1), state.prefix);

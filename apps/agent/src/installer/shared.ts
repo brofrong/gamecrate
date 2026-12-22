@@ -11,9 +11,11 @@ import {
   planRemoval,
   type RemovalPlan,
 } from "../GameRemoval";
-import { readProtonTool, templateDir, templateState } from "../PrefixTemplate";
+import { sessionProtonTool, templateState } from "../PrefixTemplate";
+import { templateDir } from "../prefixCache";
 import { SHARED_MARKER, ShareCommand } from "../SharedLibrary";
 import { isInstallDir, parseAppManifest } from "../steam/vdf";
+import { activeTools } from "../toolsSlots";
 import {
   Abort,
   type InstallGame,
@@ -105,7 +107,7 @@ export const steamSharedPlan = (input: {
   const prefix = prefixItems(
     input.config,
     input.appId,
-    readProtonTool(steamapps)?.build,
+    sessionProtonTool(input.config, activeTools(input.config))?.build,
   );
   return {
     runtimes: input.promotion.moves

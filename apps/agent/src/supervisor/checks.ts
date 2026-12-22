@@ -5,11 +5,14 @@ import {
   failReasons,
   GAME_EXIT_POLL,
   GAME_EXIT_TIMEOUT,
+  GPU_CHANGED_LINE,
   GPU_FAILURE_LINE,
+  GPU_VERIFIED_LINE,
   READY_POLL,
   READY_TIMEOUT,
 } from "./constants";
 import type { SupervisorBase } from "./deps";
+import type { GpuFacts } from "./gpuFacts";
 import {
   Abort,
   CheckFailed,
@@ -18,7 +21,10 @@ import {
   type Target,
 } from "./session";
 
-export const makeChecks = ({ docker }: Pick<SupervisorBase, "docker">) => {
+export const makeChecks = ({
+  docker,
+  gpuFacts,
+}: Pick<SupervisorBase, "docker"> & { readonly gpuFacts: GpuFacts }) => {
   const exec = (target: Target, cmd: ReadonlyArray<string>) =>
     docker.exec(target.name, cmd);
 
@@ -105,9 +111,22 @@ export const makeChecks = ({ docker }: Pick<SupervisorBase, "docker">) => {
         const logs = yield* docker
           .logs(session.name)
           .pipe(Effect.orElseSucceed(() => ""));
-        if (logs.includes(GPU_FAILURE_LINE))
+        if (logs.includes(GPU_FAILURE_LINE)) {
+          gpuFacts.forget();
           return yield* new Abort({ reason: failReasons.gpuCapture });
-        if (ready) return;
+        }
+        if (ready) {
+          // С готовым ответом пробы настоящая ещё идёт в фоне: стрим без GPU не отдаём.
+          if (!session.gpuFactsGiven || logs.includes(GPU_VERIFIED_LINE))
+            return;
+          if (logs.includes(GPU_CHANGED_LINE)) {
+            gpuFacts.forget();
+            return yield* Effect.logWarning(
+              "GPU facts changed, the next session will probe again",
+              { sessionId: session.sessionId },
+            );
+          }
+        }
         yield* Effect.sleep(READY_POLL);
       }
     }).pipe(

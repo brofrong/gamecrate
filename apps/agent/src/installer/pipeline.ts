@@ -1,12 +1,15 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentReport } from "@cg/rpc";
 import { Deferred, Effect } from "effect";
-import type { AgentConfig } from "../config";
+import type { AgentConfig, AgentConfigValues } from "../config";
 import type { DockerClient, DockerClientShape } from "../DockerClient";
 import { cleanup, type Overlays } from "../Overlay";
 import {
   type PrefixTemplatesShape,
   TEMPLATE_INSTALL_WAIT,
 } from "../PrefixTemplate";
+import { TEMPLATE_MARKER, templateDir } from "../prefixCache";
 import type { ProfileCommitter } from "../profile/ProfileCommitter";
 import type { ProfileStore } from "../profile/ProfileStore";
 import { STOP_TIMEOUT_SEC } from "../supervisor/constants";
@@ -26,6 +29,7 @@ export type WithServices = <A, E>(
 ) => Effect.Effect<A, E>;
 
 export interface PipelineDeps {
+  readonly config: AgentConfigValues;
   readonly docker: DockerClientShape;
   readonly templates: PrefixTemplatesShape;
   readonly withServices: WithServices;
@@ -37,7 +41,7 @@ export const abortWith = (reason: string) => (cause: unknown) =>
   new Abort({ reason, cause });
 
 export const makePipeline = (deps: PipelineDeps) => {
-  const { docker, templates, withServices, state, emit } = deps;
+  const { config, docker, templates, withServices, state, emit } = deps;
 
   /** Слот установщика свободен, если его ещё держит эта задача. */
   const release = (job: InstallJob) => {
@@ -84,14 +88,19 @@ export const makePipeline = (deps: PipelineDeps) => {
       ),
     );
 
-  /** Шаблон префикса Proton: ждём не дольше `TEMPLATE_INSTALL_WAIT`, дальше он собирается в фоне. */
+  /**
+   * Шаблон префикса Proton: ждём не дольше `TEMPLATE_INSTALL_WAIT`, дальше он собирается в фоне.
+   * Устаревший не ждём: сессия работает и с ним, а пересоберёт его `refreshTemplates`.
+   */
   const ensureTemplate = (appId: number) =>
-    templates.ensure(appId).pipe(
-      Effect.timeoutOrElse({
-        duration: TEMPLATE_INSTALL_WAIT,
-        orElse: () => Effect.succeed("pending" as const),
-      }),
-    );
+    existsSync(join(templateDir(config, appId), TEMPLATE_MARKER))
+      ? Effect.succeed("present" as const)
+      : templates.ensure(appId).pipe(
+          Effect.timeoutOrElse({
+            duration: TEMPLATE_INSTALL_WAIT,
+            orElse: () => Effect.succeed("pending" as const),
+          }),
+        );
 
   /**
    * Загрузка наперегонки с `CancelInstall`, затем завершение. Любой `Abort`

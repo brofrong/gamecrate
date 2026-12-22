@@ -38,7 +38,9 @@ describe("SessionSupervisor", () => {
             CG_APP_ID: "1794680",
             SELKIES_WEBRTC_UDP_MUX_PORT: "59001",
             SELKIES_WEBRTC_PUBLIC_IP: "203.0.113.7",
-            PASSWD: expect.any(String),
+            PASSWD: "",
+            SELKIES_BASIC_AUTH_PASSWORD: expect.any(String),
+            CG_HOME_GATE: "/var/lib/cg-home/ready",
             SELKIES_MANUAL_WIDTH: "1920",
             SELKIES_MANUAL_HEIGHT: "1080",
             DISPLAY_SIZEW: "1920",
@@ -51,6 +53,7 @@ describe("SessionSupervisor", () => {
             "cg.app": "1794680",
             "cg.user": "u1",
             "cg.base-version": "",
+            "cg.home-gate": "1",
           },
           network: "cg-sessions",
           udpPorts: [59001],
@@ -178,7 +181,11 @@ describe("SessionSupervisor", () => {
           expect(yield* h.drain).toEqual([
             { _tag: "Failed", sessionId: "s1", reason: failReasons.noSpace },
           ]);
-          expect(h.fake.disk.checked).toEqual([h.fake.state.scratch]);
+          expect(h.fake.disk.checked).toEqual([
+            h.fake.state.scratch,
+            // Второй раз — после уборки локальных копий.
+            h.fake.state.scratch,
+          ]);
           expect(h.fake.state.dockerCalls).toBe(before);
           expect(yield* h.supervisor.snapshot).toEqual([]);
         }),
@@ -222,7 +229,9 @@ describe("SessionSupervisor", () => {
           udpPort: 59000,
         });
         yield* h.tick("0 seconds");
-        const passwords = sessionSpecs(h.fake).map((spec) => spec.env.PASSWD);
+        const passwords = sessionSpecs(h.fake).map(
+          (spec) => spec.env.SELKIES_BASIC_AUTH_PASSWORD,
+        );
         expect(passwords).toHaveLength(2);
         for (const password of passwords) {
           expect(password).toMatch(/^[A-Za-z0-9_-]{32,}$/);
@@ -531,7 +540,6 @@ describe("SessionSupervisor", () => {
           "create cg-session-s1",
           "inspect cg-session-s1",
           ...held("s1"),
-          "store.get profiles/u1/v7.cgp",
           "putArchive cg-session-s1 /home/ubuntu",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
           "putArchive cg-session-s1 /home/ubuntu",
@@ -540,6 +548,10 @@ describe("SessionSupervisor", () => {
           "start cg-session-s1",
           "remove cg-s-s1-hold",
         ]);
+        // Профиль качается, пока готовятся слои и контейнер.
+        expect(
+          h.fake.state.calls.indexOf("store.get profiles/u1/v7.cgp"),
+        ).toBeLessThan(h.fake.state.calls.indexOf("create cg-session-s1"));
         expect(h.fake.state.put[0]?.tar).toEqual(bytes("profile-v7-tar"));
         // Каталоги слоёв созданы агентом заранее.
         for (const layer of ["client", "apps"])
@@ -572,7 +584,6 @@ describe("SessionSupervisor", () => {
           "create cg-session-s1",
           "inspect cg-session-s1",
           ...held("s1"),
-          "volumeExists cg-home-u1",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/local.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
@@ -611,7 +622,6 @@ describe("SessionSupervisor", () => {
           "create cg-session-s1",
           "inspect cg-session-s1",
           ...held("s1"),
-          "volumeExists cg-home-u1",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/local.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
@@ -648,7 +658,6 @@ describe("SessionSupervisor", () => {
           "create cg-session-s1",
           "inspect cg-session-s1",
           ...held("s1"),
-          "volumeExists cg-home-u1",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/local.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
@@ -701,11 +710,9 @@ describe("SessionSupervisor", () => {
         Effect.gen(function* () {
           yield* h.supervisor.handle(start);
           yield* h.tick("0 seconds");
-          expect(callsFrom(h.fake, "create cg-session-s1")).toEqual([
-            "create cg-session-s1",
-            "inspect cg-session-s1",
-            ...held("s1"),
-            "volumeExists cg-home-u1",
+          expect(
+            h.fake.state.calls.filter((call) => call.includes("-import")),
+          ).toEqual([
             "remove cg-session-s1-import",
             "create cg-session-s1-import",
             "start cg-session-s1-import",
@@ -713,6 +720,15 @@ describe("SessionSupervisor", () => {
             "archiveSize cg-session-s1-import /tmp/cg-profile.tar",
             "getArchive cg-session-s1-import /tmp/cg-profile.tar",
             "remove cg-session-s1-import",
+          ]);
+          expect(
+            callsFrom(h.fake, "create cg-session-s1").filter(
+              (call) => !call.includes("-import"),
+            ),
+          ).toEqual([
+            "create cg-session-s1",
+            "inspect cg-session-s1",
+            ...held("s1"),
             "putArchive cg-session-s1 /home/ubuntu",
             "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
             "putArchive cg-session-s1 /home/ubuntu",
@@ -768,7 +784,6 @@ describe("SessionSupervisor", () => {
           "create cg-session-s1",
           "inspect cg-session-s1",
           ...held("s1"),
-          "volumeExists cg-home-u1",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/config.vdf",
           "putArchive cg-session-s1 /home/ubuntu",
           "archiveSize cg-session-s1 /usr/local/bin/cg-game-exit",
@@ -796,13 +811,11 @@ describe("SessionSupervisor", () => {
           },
         ]);
         expect(h.fake.state.calls).not.toContain("start cg-session-s1");
-        // Помощник отпустил тома до удаления контейнера и слоёв.
-        expect(callsFrom(h.fake, "create cg-s-s1-hold")).toEqual([
-          ...held("s1").slice(1),
-          "store.get profiles/u1/missing.cgp",
-          "remove cg-s-s1-hold",
-          ...removedWithLayers("s1").slice(1),
-        ]);
+        // Без профиля контейнер не удерживают и не запускают: сразу убирают вместе со слоями.
+        expect(h.fake.state.calls).not.toContain("create cg-s-s1-hold");
+        expect(callsFrom(h.fake, "remove cg-session-s1")).toEqual(
+          removedWithLayers("s1").slice(1),
+        );
       }),
     ));
 
@@ -812,7 +825,8 @@ describe("SessionSupervisor", () => {
       (h) =>
         Effect.gen(function* () {
           yield* startReady(h);
-          const password = sessionSpecs(h.fake)[0]?.env.PASSWD ?? "";
+          const password =
+            sessionSpecs(h.fake)[0]?.env.SELKIES_BASIC_AUTH_PASSWORD ?? "";
           expect(password.length).toBeGreaterThanOrEqual(6);
           const logsDir = join(
             h.fake.state.scratch,

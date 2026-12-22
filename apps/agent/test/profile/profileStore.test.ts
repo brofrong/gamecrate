@@ -1,3 +1,13 @@
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { makeProfileCache } from "../../src/profile/profileCache";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Duration, Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
@@ -99,6 +109,74 @@ describe("ProfileStore", () => {
     await run(store.remove(objectKey));
     const error = await runError(store.get(objectKey));
     expect(error).toBeInstanceOf(ProfileStoreError);
+  });
+});
+
+describe("ProfileStore with a local cache", () => {
+  let root: string;
+  let cachedStore: ProfileStoreShape;
+  let dir: string;
+
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "cg-profile-store-"));
+    dir = join(root, ".profiles");
+    cachedStore = ProfileStore.make({
+      endpoint: `http://127.0.0.1:${fake.server.port}`,
+      bucket,
+      accessKeyId: "test-access-key",
+      secretAccessKey: "test-secret-key",
+      profileKey: await run(
+        importProfileKey(
+          Redacted.make(
+            Buffer.from(new Uint8Array(32).fill(9)).toString("base64"),
+          ),
+        ),
+      ),
+      cache: makeProfileCache({ dir }),
+    });
+  });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("serves a saved profile without the remote store", async () => {
+    const tar = new TextEncoder().encode("local profile");
+    const { objectKey } = await run(cachedStore.put("c1", tar));
+    fake.objects.delete(objectKey);
+    expect(await run(cachedStore.get(objectKey))).toEqual(tar);
+  });
+
+  it("keeps the copy encrypted", async () => {
+    const tar = new TextEncoder().encode("very secret token");
+    await run(cachedStore.put("c2", tar));
+    for (const name of readdirSync(dir))
+      expect(readFileSync(join(dir, name)).includes("very secret")).toBe(false);
+  });
+
+  it("stores a downloaded profile for the next start", async () => {
+    const tar = new TextEncoder().encode("downloaded");
+    const { objectKey } = await run(cachedStore.put("c3", tar));
+    rmSync(dir, { recursive: true, force: true });
+    expect(await run(cachedStore.get(objectKey))).toEqual(tar);
+    fake.objects.delete(objectKey);
+    expect(await run(cachedStore.get(objectKey))).toEqual(tar);
+  });
+
+  it("falls back to the store when the copy is broken", async () => {
+    const tar = new TextEncoder().encode("good profile");
+    const { objectKey } = await run(cachedStore.put("c4", tar));
+    for (const name of readdirSync(dir)) writeFileSync(join(dir, name), "junk");
+    expect(await run(cachedStore.get(objectKey))).toEqual(tar);
+    fake.objects.delete(objectKey);
+    expect(await run(cachedStore.get(objectKey))).toEqual(tar);
+  });
+
+  it("remove deletes the copy too", async () => {
+    const { objectKey } = await run(
+      cachedStore.put("c5", new Uint8Array([1, 2, 3])),
+    );
+    await run(cachedStore.remove(objectKey));
+    expect(await runError(cachedStore.get(objectKey))).toBeInstanceOf(
+      ProfileStoreError,
+    );
   });
 });
 

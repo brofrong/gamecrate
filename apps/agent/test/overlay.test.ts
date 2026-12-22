@@ -20,6 +20,7 @@ import {
   layers,
   prepare,
   sessionLayers,
+  syncApps,
   STEAM_DIR,
   STEAMAPPS_DIR,
   unmarkVolatile,
@@ -93,7 +94,6 @@ describe("Overlay", () => {
         lower: ["/raid/cloud-gaming/steam-client"],
         upper: `${scratch}/s1/client/upper`,
         work: `${scratch}/s1/client/work`,
-        volatile: true,
         metacopy: true,
       },
       apps: {
@@ -101,7 +101,6 @@ describe("Overlay", () => {
         lower: ["/raid/cloud-gaming/library/steamapps"],
         upper: `${scratch}/s1/apps/upper`,
         work: `${scratch}/s1/apps/work`,
-        volatile: true,
         metacopy: true,
       },
     });
@@ -111,12 +110,12 @@ describe("Overlay", () => {
       prefix: "cg-x",
       id: "j1",
       labels: { "cg.x": "j1" },
-      volatile: { client: true, apps: false },
+      keepsApps: true,
     });
     expect(custom.client.volume).toBe("cg-x-j1-client");
     expect(custom.client.upper).toBe("/x/client/j1/client/upper");
     expect(custom.apps.upper).toBe("/x/install/j1/apps/upper");
-    expect([custom.client.volatile, custom.apps.volatile]).toEqual([
+    expect([custom.client.metacopy, custom.apps.metacopy]).toEqual([
       true,
       false,
     ]);
@@ -146,7 +145,6 @@ describe("Overlay", () => {
         lower: ["/raid/cloud-gaming/steam-client"],
         upper: `${scratch}/.install/j1/client/upper`,
         work: `${scratch}/.install/j1/client/work`,
-        volatile: true,
         metacopy: true,
       },
       apps: {
@@ -154,7 +152,6 @@ describe("Overlay", () => {
         lower: ["/raid/cloud-gaming/library/steamapps"],
         upper: `${install}/j1/apps/upper`,
         work: `${install}/j1/apps/work`,
-        volatile: false,
         metacopy: false,
       },
     });
@@ -165,9 +162,7 @@ describe("Overlay", () => {
     ).toThrow("INSTALL_SCRATCH_DIR is not set");
   });
 
-  it("installLayers: volatile client, durable apps", () => {
-    // apps установщика переносится rename-ом в общую библиотеку: без fsync
-    // после сбоя хоста там оказалась бы битая игра.
+  it("installLayers: upper of apps keeps whole files", () => {
     const overlays = installLayers(
       testConfig({
         scratchDir: scratch,
@@ -175,8 +170,6 @@ describe("Overlay", () => {
       }),
       "j1",
     );
-    expect(overlays.client.volatile).toBe(true);
-    expect(overlays.apps.volatile).toBe(false);
     // metacopy: upper с одними метаданными без lower пуст — в библиотеку его не переносить.
     expect(overlays.client.metacopy).toBe(true);
     expect(overlays.apps.metacopy).toBe(false);
@@ -330,7 +323,7 @@ describe("Overlay", () => {
         prefix: "cg/s",
         id: "j1",
         labels: {},
-        volatile: { client: true, apps: true },
+        keepsApps: false,
       }),
     ).toThrow("invalid overlay prefix");
   });
@@ -581,35 +574,24 @@ describe("Overlay", () => {
     });
   });
 
-  it("unmarkVolatile skips non-volatile layers", async () => {
+  it("syncApps flushes only the library layer of an install", async () => {
     const docker = makeDocker();
-    const install = mkdtempSync(join(tmpdir(), "cg-overlay-install-"));
-    try {
-      mkdirSync(join(scratch, INSTALL_CLIENT_DIR, "j1"), { recursive: true });
-      mkdirSync(join(install, "j1"), { recursive: true });
-      await run(
-        unmarkVolatile(
-          installLayers(
-            testConfig({
-              scratchDir: scratch,
-              installScratchDir: Option.some(install),
-            }),
-            "j1",
-          ),
-        ),
-        docker.shape,
-      );
-      expect(docker.created[0]?.entrypoint).toEqual([
-        "sh",
-        "-c",
-        'sync -f "$1" && shift && rm -rf -- "$@"',
-        "unmark",
-        `${scratch}/${INSTALL_CLIENT_DIR}/j1`,
-        `${scratch}/${INSTALL_CLIENT_DIR}/j1/client/work/work/incompat`,
-      ]);
-    } finally {
-      rmSync(install, { recursive: true, force: true });
-    }
+    const overlays = installLayers(
+      testConfig({
+        scratchDir: scratch,
+        installScratchDir: Option.some("/raid/install-scratch"),
+      }),
+      "j1",
+    );
+    await run(syncApps(overlays), docker.shape);
+    const upper = "/raid/install-scratch/j1/apps/upper";
+    expect(docker.created[0]).toMatchObject({
+      name: "cg-i-j1-sync",
+      labels: { "cg.helper": "sync" },
+      user: "1000",
+      entrypoint: ["sync", "-f", upper],
+      binds: [`${upper}:${upper}:ro`],
+    });
   });
 
   it("unmarkVolatile without a scratch dir runs nothing", async () => {

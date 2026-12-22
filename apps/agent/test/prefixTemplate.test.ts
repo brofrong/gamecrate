@@ -35,13 +35,13 @@ import {
   PrefixTemplates,
   prefixTemplatesLayer,
   readProtonTool,
-  TEMPLATE_MARKER,
   TEMPLATE_PROTON_DIR,
   type TemplateOutcome,
   templateBuildSpec,
-  templateDir,
   templateState,
 } from "../src/PrefixTemplate";
+import { TEMPLATE_MARKER, templateDir } from "../src/prefixCache";
+import { redistOf } from "../src/redist";
 import { testConfig, unusedDocker } from "./fakes";
 
 const BUILD = "1791989105 experimental-11.0-20261014";
@@ -143,7 +143,7 @@ const makeFake = () => {
   };
   const specs = new Map<string, ContainerSpec>();
   const play = (spec: ContainerSpec) => {
-    const target = `${STEAMAPPS_DIR}/compatdata/${APP}`;
+    const target = "/home/ubuntu/.cg-build";
     const bind = spec.binds.find((entry) => entry.endsWith(`:${target}`));
     if (bind === undefined) throw new Error("no prefix bind");
     write(bind.slice(0, -target.length - 1), state.prefix);
@@ -268,6 +268,16 @@ const layerDirsExist = (fake: Fake) => [
   existsSync(join(fake.state.scratch, ".install", "pfx-1966900")),
   existsSync(join(fake.state.installScratch, "pfx-1966900")),
 ];
+
+/** Слои убираются уже после ответа: на RAID это долго. */
+const cleaned = (fake: Fake) =>
+  Effect.gen(function* () {
+    const last = `remove cg-i-pfx-${APP}-cleanup`;
+    for (let i = 0; i < 500 && fake.state.calls.at(-1) !== last; i++)
+      yield* Effect.yieldNow;
+    for (let i = 0; i < 50; i++) yield* Effect.yieldNow;
+    expect(layerDirsExist(fake)).toEqual([false, false]);
+  });
 
 describe("readProtonTool", () => {
   it("reads the build and the runtime from the library", () => {
@@ -401,13 +411,15 @@ describe("templateBuildSpec", () => {
           PRESSURE_VESSEL_VARIABLE_DIR: "/tmp/cg-pv",
           BWRAP: "/usr/local/bin/proot-bwrap",
           DBUS_SYSTEM_BUS_ADDRESS: "",
+          PYTHONPATH: "/home/ubuntu/.cg-pfx",
         },
         labels: { "cg.helper": "prefix-template" },
         network: "none",
         udpPorts: [],
         // Префикс пишется мимо overlay: в слое apps может лежать старый шаблон.
         binds: [
-          `/raid/cloud-gaming/install-scratch/pfx-1966900/build:${STEAMAPPS_DIR}/compatdata/1966900`,
+          `/raid/cloud-gaming/install-scratch/pfx-1966900/build:/home/ubuntu/.cg-build`,
+          "/raid/cloud-gaming/install-scratch/pfx-1966900/helper:/home/ubuntu/.cg-pfx:ro",
         ],
         mounts: [
           { volume: "cg-i-pfx-1966900-client", target: STEAM_DIR },
@@ -417,18 +429,26 @@ describe("templateBuildSpec", () => {
         gpus: false,
         shmSizeBytes: 64 * 1024 * 1024,
         securityOpt: ["no-new-privileges:true"],
-        tmpfs: { "/tmp/cg-pv": "exec,size=1g" },
+        tmpfs: {
+          "/tmp/cg-pv": "exec,size=1g",
+          [`${STEAMAPPS_DIR}/compatdata/1966900`]: "exec,size=2g,mode=1777",
+        },
         user: "1000",
         entrypoint: [
+          "bash",
+          "-c",
+          expect.stringContaining('cp -a "$STEAM_COMPAT_DATA_PATH/."'),
+          "wrapper",
           `${STEAMAPPS_DIR}/common/SteamLinuxRuntime_4/_v2-entry-point`,
           "--verb=waitforexitandrun",
           "--",
-          `${STEAMAPPS_DIR}/common/Proton - Experimental/proton`,
-          "waitforexitandrun",
-          "C:\\windows\\system32\\cmd.exe",
-          "/c",
-          "exit",
-          "0",
+          "sh",
+          "-c",
+          expect.stringContaining('"$1/proton" waitforexitandrun'),
+          "build",
+          `${STEAMAPPS_DIR}/common/Proton - Experimental`,
+          "/home/ubuntu/.cg-pfx/redist.cmd",
+          "Z:\\home\\ubuntu\\.cg-pfx\\redist.cmd",
         ],
       },
     );
@@ -454,7 +474,7 @@ describe("PrefixTemplates.ensure", () => {
             "pfx/drive_c/users/steamuser",
           ])
             expect(existsSync(join(dir, path))).toBe(true);
-          expect(layerDirsExist(h.fake)).toEqual([false, false]);
+          yield* cleaned(h.fake);
           const calls = h.fake.state.calls;
           expect(calls.lastIndexOf("list cg.app")).toBeGreaterThan(
             calls.indexOf(`wait cg-i-pfx-${APP}-build`),
@@ -474,6 +494,11 @@ describe("PrefixTemplates.ensure", () => {
             "remove cg-i-pfx-1966900-build",
             "removeVolume cg-i-pfx-1966900-client",
             "removeVolume cg-i-pfx-1966900-apps",
+            "remove cg-i-pfx-1966900-sync",
+            "create cg-i-pfx-1966900-sync",
+            "start cg-i-pfx-1966900-sync",
+            "wait cg-i-pfx-1966900-sync",
+            "remove cg-i-pfx-1966900-sync",
             "list cg.app",
             "removeVolume cg-i-pfx-1966900-client",
             "removeVolume cg-i-pfx-1966900-apps",
@@ -506,7 +531,7 @@ describe("PrefixTemplates.ensure", () => {
           );
           expect(existsSync(join(dir, "pfx/old-only"))).toBe(false);
           expect(existsSync(join(dir, "pfx/creation_sync_guard"))).toBe(true);
-          expect(layerDirsExist(h.fake)).toEqual([false, false]);
+          yield* cleaned(h.fake);
         }),
       {
         setup: (fake) =>
@@ -542,7 +567,7 @@ describe("PrefixTemplates.ensure", () => {
         Effect.gen(function* () {
           expect(yield* h.ensure(APP)).toBe("deferred");
           expect(existsSync(target(h.fake))).toBe(false);
-          expect(layerDirsExist(h.fake)).toEqual([false, false]);
+          yield* cleaned(h.fake);
           // Помощник не запускался, слои не создавались.
           expect(h.fake.state.calls).not.toContain(
             `create cg-i-pfx-${APP}-build`,
@@ -582,7 +607,7 @@ describe("PrefixTemplates.ensure", () => {
         yield* Deferred.succeed(gate, undefined);
         expect(yield* Fiber.join(fiber)).toBe("deferred");
         expect(existsSync(target(h.fake))).toBe(false);
-        expect(layerDirsExist(h.fake)).toEqual([false, false]);
+        yield* cleaned(h.fake);
       }),
     ));
 
@@ -626,7 +651,7 @@ describe("PrefixTemplates.ensure", () => {
           // обычно (тем же `Effect.ensuring(cleanupLogged)`, что и для
           // остальных исходов).
           expect(existsSync(target(h.fake))).toBe(false);
-          expect(layerDirsExist(h.fake)).toEqual([false, false]);
+          yield* cleaned(h.fake);
           expect(
             logs.some(
               (line) =>
@@ -648,7 +673,7 @@ describe("PrefixTemplates.ensure", () => {
           expect(existsSync(join(h.fake.state.steamapps, "compatdata"))).toBe(
             false,
           );
-          expect(layerDirsExist(h.fake)).toEqual([false, false]);
+          yield* cleaned(h.fake);
           expect(
             logs.some(
               (line) =>
@@ -676,7 +701,7 @@ describe("PrefixTemplates.ensure", () => {
           expect(existsSync(join(h.fake.state.steamapps, "compatdata"))).toBe(
             false,
           );
-          expect(layerDirsExist(h.fake)).toEqual([false, false]);
+          yield* cleaned(h.fake);
         }),
       {
         setup: (fake) => {
@@ -693,7 +718,7 @@ describe("PrefixTemplates.ensure", () => {
           expect(existsSync(join(h.fake.state.steamapps, "compatdata"))).toBe(
             false,
           );
-          expect(layerDirsExist(h.fake)).toEqual([false, false]);
+          yield* cleaned(h.fake);
           // Только проверка до сборки: до переноса не дошло.
           expect(
             h.fake.state.calls.filter((call) => call === "list cg.app"),
@@ -807,4 +832,103 @@ describe("PrefixTemplates.ensure", () => {
         expect(h.fake.state.dockerCalls).toBe(0);
       }),
     ));
+});
+
+describe("sitecustomize of the build", () => {
+  it("turns os.sync off for Proton's Python", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        h.fake.state.gate = gate;
+        const fiber = yield* Effect.forkChild(h.ensure(APP));
+        for (let i = 0; i < 50; i++) yield* Effect.yieldNow;
+        const dir = join(h.fake.state.installScratch, `pfx-${APP}`, "helper");
+        const python = Bun.spawnSync(
+          ["python3", "-c", "import os; print(os.sync.__name__)"],
+          { env: { PATH: process.env.PATH ?? "", PYTHONPATH: dir } },
+        );
+        expect(python.stdout.toString().trim()).toBe("<lambda>");
+        yield* Deferred.succeed(gate, undefined);
+        expect(yield* Fiber.join(fiber)).toBe("built");
+      }),
+    ));
+});
+
+describe("redistributables in the template", () => {
+  const manifest = [
+    '"AppState"',
+    "{",
+    `"appid" "${APP}"`,
+    '"StateFlags" "4"',
+    '"installdir" "MinutesTillDawn"',
+    '"SharedDepots" { "228989" "228980" }',
+    "}",
+  ].join("\n");
+  const redist = (name: string) => ({
+    "appmanifest_228980.acf": installed(228980, "Steamworks Shared"),
+    "common/Steamworks Shared/_CommonRedist/vcredist/2022/installscript.vdf": `
+"InstallScript" { "Run Process" {
+  "x86 ${name}" {
+    "HasRunKey" "HKEY_LOCAL_MACHINE\\\\Software\\\\Valve\\\\vcredist\\\\2022"
+    "process 1" "%INSTALLDIR%\\\\_CommonRedist\\\\vcredist\\\\2022\\\\VC x86.cmd"
+  }
+  "x64 ${name}" {
+    "HasRunKey" "HKEY_LOCAL_MACHINE\\\\Software\\\\Valve\\\\vcredist\\\\2022"
+    "process 1" "%INSTALLDIR%\\\\_CommonRedist\\\\vcredist\\\\2022\\\\vc_x64.exe"
+    "command 1" "/quiet /norestart"
+  }
+} }`,
+  });
+  const setup = (fake: Fake) => {
+    write(fake.state.steamapps, {
+      ...redist("14.5"),
+      [`appmanifest_${APP}.acf`]: manifest,
+    });
+    fake.state.prefix["pfx/system.reg"] =
+      '"x86 14.5"=dword:00000001\n"x64 14.5"=dword:00000001\n';
+  };
+  const marker = (fake: Fake) =>
+    readFileSync(join(target(fake), TEMPLATE_MARKER), "utf8");
+
+  it("redistOf reads Steam's own install scripts", () => {
+    const fake = makeFake();
+    setup(fake);
+    const found = redistOf(manifest, [fake.state.steamapps]);
+    expect(found?.names).toEqual(["x86 14.5", "x64 14.5"]);
+    const base =
+      "Z:\\home\\ubuntu\\.local\\share\\Steam\\steamapps\\common\\Steamworks Shared\\_CommonRedist\\vcredist\\2022";
+    const key = "HKEY_LOCAL_MACHINE\\Software\\Valve\\vcredist\\2022";
+    expect(found?.script.split("\r\n").slice(1, 5)).toEqual([
+      `call "${base}\\VC x86.cmd"`,
+      `call :done %ERRORLEVEL% "${key}" "x86 14.5"`,
+      `start /wait "" "${base}\\vc_x64.exe" /quiet /norestart`,
+      `call :done %ERRORLEVEL% "${key}" "x64 14.5"`,
+    ]);
+    // Игре, которой они не нужны, префикс не меняем.
+    expect(
+      redistOf(installed(APP, "MinutesTillDawn"), [fake.state.steamapps]),
+    ).toBeUndefined();
+    rmSync(fake.state.root, { recursive: true, force: true });
+  });
+
+  it("a new build of redistributables makes the template stale", () => {
+    const logs: Array<string> = [];
+    return run(
+      (h) =>
+        Effect.gen(function* () {
+          expect(yield* h.ensure(APP)).toBe("built");
+          expect(marker(h.fake)).toBe(`${BUILD}\nx86 14.5, x64 14.5\n`);
+          yield* cleaned(h.fake);
+          expect(yield* h.ensure(APP)).toBe("fresh");
+          expect(logs.join()).not.toContain("lacks redistributables");
+          write(h.fake.state.steamapps, redist("14.6"));
+          // Запись single-flight убирается следующим тактом.
+          yield* cleaned(h.fake);
+          // Не встали: шаблон всё равно лучше, чем никакого.
+          expect(yield* h.ensure(APP)).toBe("built");
+          expect(logs.join()).toContain("lacks redistributables");
+        }),
+      { setup, logs },
+    );
+  });
 });

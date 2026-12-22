@@ -99,7 +99,7 @@ export interface PromotionPlan {
 export const planPromotion = (
   upper: string,
   lower: string,
-  /** Рантаймы из хранилища: их файлы в upper — копии при записи, не установка. */
+  /** Рантаймы хранилища и слота: их файлы в upper — копии при записи, не установка. */
   shadowed: ReadonlySet<number> = new Set(),
 ): PromotionPlan => {
   const moves: Array<Promotion> = [];

@@ -14,6 +14,7 @@ import { makeAdopt } from "./supervisor/adopt";
 import type { AgentServices } from "./supervisor/deps";
 import { makeCleanup } from "./supervisor/cleanup";
 import { makeChecks } from "./supervisor/checks";
+import { makeGpuFacts } from "./supervisor/gpuFacts";
 import { makeLaunch } from "./supervisor/launch";
 import { makeMetrics } from "./supervisor/metrics";
 import { makeStreamAccess } from "./supervisor/streamAccess";
@@ -100,8 +101,11 @@ const make = Effect.gen(function* () {
   const emit = (report: AgentReport) =>
     Queue.offer(reports, report).pipe(Effect.asVoid);
 
+  const gpuFacts = makeGpuFacts(docker);
+
   const { exec, cloudCount, gameAlive, awaitGameExit, waitReady } = makeChecks({
     docker,
+    gpuFacts,
   });
 
   const { postOwnerTable, setStreamAccess, repostAccess } = makeStreamAccess({
@@ -155,6 +159,7 @@ const make = Effect.gen(function* () {
     reportStage,
     finish,
     fail,
+    gpuFacts,
   });
 
   const { stop, adopt, removeHelpers, removeOrphanLayers } = makeAdopt({

@@ -18,6 +18,7 @@ import {
   USER_LABEL,
 } from "./constants";
 import type { SupervisorBase } from "./deps";
+import { isHomeGated, isHomeUnfinished, openHomeGate } from "./homeGate";
 import { envValue, parseBaseVersion, parseOwnGame } from "./labels";
 import type { Launch } from "./launch";
 import type { Target } from "./session";
@@ -85,6 +86,15 @@ export const makeAdopt = ({
               "Keeping a stopped session container (profile-unsaved)",
               { sessionId, name },
             );
+            return yield* stopped;
+          }
+          if (isHomeUnfinished(config, sessionId, container)) {
+            yield* Effect.logWarning(
+              "Removing a session container without the player profile",
+              { sessionId, name },
+            );
+            yield* docker.remove(name);
+            yield* cleanupLogged(sessionLayers(config, sessionId));
             return yield* stopped;
           }
           const adopted = yield* adoptRunning(container, { stop: true });
@@ -182,7 +192,7 @@ export const makeAdopt = ({
         stopping: options.stop,
       });
       // Новый процесс агента не знает секретов для маскирования в LogSink: достаём
-      // `PASSWD` из окружения контейнера отдельным `inspect` (`listByLabel` не отдаёт
+      // их из окружения контейнера отдельным `inspect` (`listByLabel` не отдаёт
       // `Config.Env`). До `startTails`, иначе первые строки хвоста уйдут немаскированными.
       const inspected = yield* docker
         .inspect(container.name)
@@ -194,7 +204,21 @@ export const makeAdopt = ({
             ).pipe(Effect.as(undefined)),
           ),
         );
-      const password = envValue(inspected?.env, "PASSWD");
+      // Агент мог упасть между меткой готового дома и открытием ворот.
+      if (isHomeGated(container))
+        yield* openHomeGate(docker, container.name).pipe(
+          Effect.catchTag("DockerError", (error) =>
+            Effect.logWarning("Opening the adopted home gate failed", {
+              sessionId,
+              error: error.message,
+            }),
+          ),
+        );
+      // У контейнера старого агента пароль в `PASSWD`, у нового он пустой.
+      const password =
+        envValue(inspected?.env, "SELKIES_BASIC_AUTH_PASSWORD") ||
+        envValue(inspected?.env, "PASSWD") ||
+        undefined;
       const sink = yield* Effect.serviceOption(LogSink);
       if (password !== undefined && Option.isSome(sink))
         sink.value.addSecret(password);
@@ -292,7 +316,10 @@ export const makeAdopt = ({
           yield* keepStopped(sessionId, sessionLayers(config, sessionId));
         continue;
       }
-      if ((yield* adoptRunning(container, { stop: false })) !== undefined)
+      if (
+        !isHomeUnfinished(config, labelled, container) &&
+        (yield* adoptRunning(container, { stop: false })) !== undefined
+      )
         continue;
       yield* Effect.logInfo("Removing leftover session container", {
         name: container.name,

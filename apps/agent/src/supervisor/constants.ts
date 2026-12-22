@@ -13,15 +13,23 @@ export const CLOUD_MARKER = "Upload complete, result OK";
  * (нет `nvidia-drm modeset=1`) — захват пойдёт программно, сессия бесполезна.
  */
 export const GPU_FAILURE_LINE = "GPU: the compositor cannot reach it";
+/** Итог фоновой пробы, если агент передал `CG_GPU_FACTS` (`selkies-gpu-probe` образа). */
+export const GPU_VERIFIED_LINE = "GPU: facts verified";
+export const GPU_CHANGED_LINE = "GPU: facts changed";
+/** Сюда проба образа кладёт годный ответ, если агент его не передал. */
+export const GPU_FACTS_FILE = "/tmp/cg-gpu-facts";
+export const GPU_FACTS_POLL = Duration.millis(200);
+/** Проба идёт 2 с, и до её конца стол не поднимается: ожидание никого не задерживает. */
+export const GPU_FACTS_TIMEOUT = Duration.seconds(6);
 /** Порт веб-интерфейса Selkies в контейнере (наружу не публикуется). */
 export const SELKIES_PORT = 8080;
 
 export const READY_TIMEOUT = Duration.minutes(2);
-export const READY_POLL = Duration.seconds(2);
+export const READY_POLL = Duration.millis(500);
 export const GAME_POLL = Duration.seconds(5);
 export const CLOUD_TIMEOUT = Duration.seconds(60);
 export const CLOUD_POLL = Duration.seconds(2);
-export const STAGE_POLL = Duration.seconds(2);
+export const STAGE_POLL = Duration.seconds(1);
 /**
  * Ожидание ухода обёртки `cg-game-exit` при остановке своей игры (после SIGTERM она
  * дописывает конфиг и сохранения сама: SoH пишет их по SIGTERM) или EGS-игры (после
@@ -72,6 +80,20 @@ export const CLEANUP_STUCK_RETRY = Duration.minutes(5);
  * (в том числе после перезапуска агента). Уходит вместе со scratch.
  */
 export const PROFILE_SAVED_MARKER = "profile-saved";
+/**
+ * Метка образа: его `cg-launch` ждёт файл из `CG_HOME_GATE`, прежде чем запустить Steam или
+ * игру. Без неё контейнер можно стартовать только с уже готовым домом.
+ */
+export const HOME_GATE_LABEL = "ru.gamecrate.home-gate";
+/** Метка агента, который задал `CG_HOME_GATE` и ведёт `HOME_READY_MARKER`. */
+export const AGENT_HOME_GATE_LABEL = "cg.home-gate";
+export const HOME_GATE_DIR = "/var/lib/cg-home";
+export const HOME_GATE_FILE = `${HOME_GATE_DIR}/ready`;
+/**
+ * Файл в `<SCRATCH_DIR>/<id>`: профиль игрока уже в доме контейнера. Запущенный контейнер
+ * с воротами и без этого файла нельзя подхватывать: он сохранил бы пустой дом поверх профиля.
+ */
+export const HOME_READY_MARKER = "home-ready";
 export const SHM_SIZE_BYTES = 2 * 1024 * 1024 * 1024;
 
 /** Причины `Failed` (их видит пользователь). */

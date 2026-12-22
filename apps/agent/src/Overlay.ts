@@ -8,7 +8,14 @@ import { AgentConfig, type AgentConfigValues } from "./config";
 import { DockerClient, type DockerError } from "./DockerClient";
 import { helperSpec, runHelper } from "./Helper";
 import { isValidId } from "./ids";
+import { PREFIX_LABEL, type PrefixLayers } from "./prefixCache";
 import { sharedPath } from "./SharedLibrary";
+import {
+  localSteamapps,
+  type ToolsLayers,
+  toolsLabels,
+  toolsLower,
+} from "./toolsSlots";
 
 export class OverlayError extends Schema.TaggedError<OverlayError>()(
   "OverlayError",
@@ -25,8 +32,7 @@ export interface Layer {
   readonly lower: ReadonlyArray<string>;
   readonly upper: string;
   readonly work: string;
-  readonly volatile: boolean;
-  /** Только у `volatile`: их upper после слоя не нужен и читается только через overlay. */
+  /** Только слоям, чей upper после не нужен и читается лишь через overlay: в нём бывают одни метаданные. */
   readonly metacopy: boolean;
 }
 
@@ -66,7 +72,8 @@ export const layers = (
     readonly prefix: string;
     readonly id: string;
     readonly labels: Readonly<Record<string, string>>;
-    readonly volatile: { readonly client: boolean; readonly apps: boolean };
+    /** upper слоя `apps` переносится в библиотеку. */
+    readonly keepsApps: boolean;
     /** Нет — только локальная библиотека. */
     readonly appsLower?: ReadonlyArray<string>;
   },
@@ -87,8 +94,7 @@ export const layers = (
       lower,
       upper: join(dir, name, "upper"),
       work: join(dir, name, "work"),
-      volatile: options.volatile[name],
-      metacopy: options.volatile[name],
+      metacopy: name === "client" || !options.keepsApps,
     };
   };
   const scratch: Array<ScratchDir> = [];
@@ -105,46 +111,51 @@ export const layers = (
   };
 };
 
-const localSteamapps = (config: AgentConfigValues) =>
-  join(config.libraryDir, "steamapps");
-
 /**
  * `SCRATCH_DIR` — NVMe. С `shared` над локальной библиотекой лежат версия игры,
  * шаблон префикса и рантаймы из хранилища: файлы игры важнее локальных. Шаблон
  * собран под конкретную сборку Proton; с другой сборкой (или неизвестной)
- * префикс создаёт Steam.
+ * префикс создаёт Steam. `tools` — свежие Proton и рантаймы с NVMe: выше обеих
+ * библиотек, иначе видна была бы их старая копия. `prefix` — копия шаблона с NVMe, поверх всего.
  */
 export const sessionLayers = (
   config: AgentConfigValues,
   sessionId: string,
   shared?: SharedMount,
   localProtonBuild?: string,
+  tools?: ToolsLayers,
+  prefix?: PrefixLayers,
 ) =>
   layers(config, {
     roots: { client: config.scratchDir, apps: config.scratchDir },
     prefix: "cg-s",
     id: sessionId,
-    labels: { "cg.session": sessionId },
-    volatile: { client: true, apps: true },
-    ...(shared !== undefined && {
-      appsLower: [
-        sharedPath(config, shared.version),
-        ...(shared.prefix !== undefined &&
-        localProtonBuild !== undefined &&
-        shared.prefix.protonBuild === localProtonBuild
-          ? [sharedPath(config, shared.prefix.path)]
-          : []),
-        ...shared.runtimes.map((runtime) => sharedPath(config, runtime)),
-        localSteamapps(config),
-      ],
-    }),
+    labels: {
+      "cg.session": sessionId,
+      ...toolsLabels(tools),
+      ...(prefix === undefined ? {} : { [PREFIX_LABEL]: prefix.entry }),
+    },
+    keepsApps: false,
+    appsLower: [
+      ...(prefix === undefined ? [] : [prefix.top, prefix.mask]),
+      ...(shared === undefined ? [] : [sharedPath(config, shared.version)]),
+      ...(shared?.prefix !== undefined &&
+      localProtonBuild !== undefined &&
+      shared.prefix.protonBuild === localProtonBuild
+        ? [sharedPath(config, shared.prefix.path)]
+        : []),
+      ...toolsLower(tools),
+      ...(shared?.runtimes ?? []).map((runtime) => sharedPath(config, runtime)),
+      localSteamapps(config),
+    ],
   });
 
 /**
  * Клиент — на NVMe: pressure-vessel при старте копирует в upper ~300 МБ
  * рантайма мелкими файлами с fsync, на RAID это часы. `apps` — на ФС библиотеки
- * (готовая игра переносится `rename`) и без `volatile`: его upper уходит в
- * библиотеку, и после сбоя хоста без fsync там оказалась бы битая игра.
+ * (готовая игра переносится `rename`). `volatile` и там: с fsync на каждый файл
+ * Steam обновлял бы рантайм Proton на RAID минуты. Поэтому перед переносом в
+ * библиотеку обязателен `syncApps`.
  * Без `INSTALL_SCRATCH_DIR` бросает: `agentConfig` требует его для роли gamestore.
  * `runtimes` из хранилища — под локальной библиотекой: Steam их не докачивает,
  * а то, что он скачает, ляжет в upper.
@@ -153,6 +164,7 @@ export const installLayers = (
   config: AgentConfigValues,
   jobId: string,
   runtimes: ReadonlyArray<string> = [],
+  tools?: ToolsLayers,
 ) =>
   layers(config, {
     roots: {
@@ -164,9 +176,10 @@ export const installLayers = (
     },
     prefix: "cg-i",
     id: jobId,
-    labels: { "cg.install": jobId },
-    volatile: { client: true, apps: false },
+    labels: { "cg.install": jobId, ...toolsLabels(tools) },
+    keepsApps: true,
     appsLower: [
+      ...toolsLower(tools),
       localSteamapps(config),
       ...runtimes.map((runtime) => sharedPath(config, runtime)),
     ],
@@ -184,29 +197,35 @@ const fromDocker = (operation: string) => (error: DockerError) =>
 export const prepare = (overlays: Overlays) =>
   Effect.gen(function* () {
     const docker = yield* DockerClient;
-    for (const layer of [overlays.client, overlays.apps]) {
-      yield* Effect.try({
+    const one = (layer: Layer) =>
+      Effect.try({
         try: () => {
           mkdirSync(layer.upper, { recursive: true });
           mkdirSync(layer.work, { recursive: true });
         },
         catch: (cause) =>
           new OverlayError({ operation: "mkdir", message: String(cause) }),
-      });
-      yield* docker
-        .createVolume({
-          name: layer.volume,
-          labels: overlays.labels,
-          overlay: {
-            lower: layer.lower,
-            upper: layer.upper,
-            work: layer.work,
-            volatile: layer.volatile,
-            metacopy: layer.metacopy,
-          },
-        })
-        .pipe(Effect.mapError(fromDocker("createVolume")));
-    }
+      }).pipe(
+        Effect.andThen(
+          docker
+            .createVolume({
+              name: layer.volume,
+              labels: overlays.labels,
+              overlay: {
+                lower: layer.lower,
+                upper: layer.upper,
+                work: layer.work,
+                volatile: true,
+                metacopy: layer.metacopy,
+              },
+            })
+            .pipe(Effect.mapError(fromDocker("createVolume"))),
+        ),
+      );
+    yield* Effect.all([one(overlays.client), one(overlays.apps)], {
+      concurrency: 2,
+      discard: true,
+    });
   });
 
 /** `rm -rf` от root — только ровно `<root>/<id>`. */
@@ -317,17 +336,17 @@ export const unmarkVolatile = (overlays: Overlays) =>
     yield* ownDir(overlays);
     const config = yield* AgentConfig;
     const present = overlays.scratch.filter(({ dir }) => existsSync(dir));
-    const markers = [overlays.client, overlays.apps]
-      .filter((layer) => layer.volatile)
-      .map((layer) => join(layer.work, "work", "incompat"));
+    const markers = [overlays.client, overlays.apps].map((layer) =>
+      join(layer.work, "work", "incompat"),
+    );
     const first = present[0];
-    if (first === undefined || markers.length === 0) return;
+    if (first === undefined) return;
     yield* runHelper(
       helperSpec(config, {
         name: `${overlays.prefix}-${overlays.id}-unmark`,
         kind: "unmark",
         user: "0",
-        // `sync -f` — по одному каталогу: слои с `volatile` лежат на одной ФС.
+        // `sync -f` — по одному каталогу: слои сессии лежат на одной ФС.
         entrypoint: [
           "sh",
           "-c",
@@ -340,6 +359,30 @@ export const unmarkVolatile = (overlays: Overlays) =>
       }),
       Effect.void,
     ).pipe(Effect.mapError(fromDocker("unmarkVolatile")));
+  });
+
+/**
+ * Сбрасывает на диск каталог перед переносом в библиотеку: слой `apps` — `volatile`, и без
+ * этого после сбоя хоста там оказались бы битые файлы. Тома уже убраны. `sync -f` пишет всю ФС
+ * библиотеки, на RAID это десятки секунд: без нужды не вызывать.
+ */
+export const syncApps = (
+  overlays: Overlays,
+  dir: string = overlays.apps.upper,
+) =>
+  Effect.gen(function* () {
+    yield* ownDir(overlays);
+    const config = yield* AgentConfig;
+    yield* runHelper(
+      helperSpec(config, {
+        name: `${overlays.prefix}-${overlays.id}-sync`,
+        kind: "sync",
+        user: "1000",
+        entrypoint: ["sync", "-f", dir],
+        binds: [`${dir}:${dir}:ro`],
+      }),
+      Effect.void,
+    ).pipe(Effect.mapError(fromDocker("syncApps")));
   });
 
 /** Каталоги проверяются до любых вызовов. */

@@ -31,6 +31,7 @@ import {
   removeScratch,
   removeVolumes,
   STEAMAPPS_DIR,
+  syncApps,
 } from "../Overlay";
 import { singleFileTar } from "../profile/codec";
 import { restoreProfile, saveProfile } from "../profile/HomeProfile";
@@ -41,7 +42,9 @@ import {
   connectionLogTail,
 } from "../steam/connectionLog";
 import { clearSteamLogin, seedSteamLogin } from "../steam/seedContainer";
+import { slotToolIds } from "../SteamTools";
 import { parseAppManifest } from "../steam/vdf";
+import { activeTools } from "../toolsSlots";
 import {
   Abort,
   count,
@@ -59,6 +62,7 @@ import {
   planPromotion,
 } from "./disk";
 import { abortWith, type Pipeline, type WithServices } from "./pipeline";
+import { copyToolUpdates, keepToolUpdates } from "./toolUpdates";
 import {
   type SharedInstall,
   type SharedPublish,
@@ -91,6 +95,8 @@ export interface Job extends InstallJob {
   readonly overlays: Overlays;
   /** Общий режим: после скачивания — в хранилище, а не в библиотеку сервера. */
   readonly shared: SharedInstall | undefined;
+  /** Инструменты слота: их файлы в upper — копии при записи, а не установка. */
+  readonly tools: ReadonlySet<number>;
   /** Вход вписан в этот запуск (для `ProfileCommit.steamLoginSeeded` и предупреждения). */
   seeded: boolean;
   /** Метка вписанного входа (`SteamLoginSeed.putAt`, для `ProfileCommit.steamLoginPutAt`). */
@@ -528,6 +534,10 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
           stage: saved.failure.stage,
           error: saved.failure.message,
         });
+      const toolUpdates =
+        job.shared === undefined
+          ? yield* copyToolUpdates(job.name).pipe(withServices)
+          : [];
       // Хвосты дочитываются до остановки: иначе последние строки Steam потеряются.
       yield* job.tails?.finish ?? Effect.void;
       yield* stopAndRemove(job.name);
@@ -544,7 +554,7 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
           planPromotion(
             upper,
             lower,
-            job.shared && sharedRuntimeIds(job.shared),
+            job.shared === undefined ? job.tools : sharedRuntimeIds(job.shared),
           ),
         catch: promoteFailed,
       });
@@ -554,6 +564,11 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
       )
         return yield* promoteFailed(
           `app ${job.appId} is not unpacked in the install layer`,
+        );
+      if (plan.moves.length > 0)
+        yield* syncApps(job.overlays).pipe(
+          withServices,
+          Effect.mapError(promoteFailed),
         );
       yield* Effect.try({
         try: () => applyPromotion(plan, lower),
@@ -600,6 +615,17 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
               shared: published.shared,
             },
       );
+      // После отчёта: игрок этих копий не ждёт.
+      if (toolUpdates.length > 0)
+        yield* syncApps(job.overlays).pipe(
+          withServices,
+          Effect.andThen(keepToolUpdates(config, upper, toolUpdates)),
+          Effect.catchTag("OverlayError", (error) =>
+            Effect.logWarning("Keeping Steam tool updates failed", {
+              error: error.message,
+            }),
+          ),
+        );
       yield* removeScratch(job.overlays).pipe(
         withServices,
         Effect.catchTag("OverlayError", (error) =>
@@ -647,6 +673,9 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
       for (const dir of [scratchRoot, config.scratchDir])
         if (!(yield* hasFreeSpace(freeSpace, dir, config.minFreeGb)))
           return yield* failed(command.jobId, installReasons.noSpace);
+      // В хранилище уходят рантаймы, скачанные установкой: со слотом качать было бы нечего.
+      const tools =
+        command.shared === undefined ? activeTools(config) : undefined;
       const job: Job = {
         jobId: command.jobId,
         appId: command.appId,
@@ -660,8 +689,10 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
           config,
           command.jobId,
           command.shared?.runtimes.map((path) => `${path}/steamapps`),
+          tools,
         ),
         shared: command.shared,
+        tools: slotToolIds(tools),
         cancelRequested: yield* Deferred.make<void>(),
         phase: "downloading",
         publishGrant: undefined,

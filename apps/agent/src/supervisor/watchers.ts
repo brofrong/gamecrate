@@ -296,7 +296,9 @@ export const makeWatchers = ({
           seenAt = now;
         }
         yield* Effect.sleep(
-          now - seenAt >= Duration.toMillis(STAGE_SLOW_AFTER)
+          // Окно ждёт подтверждения следующими опросами: редкий опрос тянул бы его.
+          session.dialog.streak === 0 &&
+            now - seenAt >= Duration.toMillis(STAGE_SLOW_AFTER)
             ? STAGE_SLOW_POLL
             : STAGE_POLL,
         );

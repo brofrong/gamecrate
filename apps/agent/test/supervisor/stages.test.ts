@@ -67,7 +67,7 @@ describe("SessionSupervisor stages", () => {
         Effect.gen(function* () {
           yield* h.supervisor.handle(start);
           yield* h.tick("0 seconds");
-          for (let i = 0; i < 5; i++) yield* h.tick("2 seconds");
+          for (let i = 0; i < 5; i++) yield* h.tick("1 second");
           expect(stagesOf(yield* h.drainAll)).toEqual([
             ["s1", "computer"],
             ["s1", "steam"],
@@ -100,7 +100,7 @@ describe("SessionSupervisor stages", () => {
         Effect.gen(function* () {
           yield* h.supervisor.handle(start);
           yield* h.tick("0 seconds");
-          for (let i = 0; i < 5; i++) yield* h.tick("2 seconds");
+          for (let i = 0; i < 5; i++) yield* h.tick("1 second");
           const stageLogs = h.fake.state.logged.filter((line) =>
             line.includes("Session stage"),
           );
@@ -133,8 +133,8 @@ describe("SessionSupervisor stages", () => {
               for (let i = 0; i < seconds; i++) yield* h.tick("1 second");
               return h.fake.state.stageChecks - before;
             });
-          // Первые 3 минуты на одном этапе — каждые 2 с.
-          expect(yield* checksOver(60)).toBe(30);
+          // Первые 3 минуты на одном этапе — каждую секунду.
+          expect(yield* checksOver(60)).toBe(60);
           yield* checksOver(120);
           // Дольше — каждые 10 с: окно игры так и не нашлось, скрипт дорогой.
           expect(yield* checksOver(60)).toBe(6);
@@ -142,7 +142,7 @@ describe("SessionSupervisor stages", () => {
           h.fake.state.lastStage = "loading";
           yield* checksOver(10);
           expect(stagesOf(yield* h.drainAll).at(-1)).toEqual(["s1", "loading"]);
-          expect(yield* checksOver(20)).toBe(10);
+          expect(yield* checksOver(20)).toBe(20);
         }),
       (fake) => {
         fake.state.lastStage = "prepare";
@@ -155,9 +155,9 @@ describe("SessionSupervisor stages", () => {
         Effect.gen(function* () {
           yield* h.supervisor.handle(start);
           yield* h.tick("0 seconds");
-          yield* h.tick("2 seconds");
-          yield* h.tick("2 seconds");
-          yield* h.tick("2 seconds");
+          yield* h.tick("1 second");
+          yield* h.tick("1 second");
+          yield* h.tick("1 second");
           expect(stagesOf(yield* h.drainAll)).toEqual([
             ["s1", "computer"],
             ["s1", "steam"],
@@ -176,7 +176,7 @@ describe("SessionSupervisor stages", () => {
         Effect.gen(function* () {
           yield* h.supervisor.handle(start);
           yield* h.tick("0 seconds");
-          for (let i = 0; i < 4; i++) yield* h.tick("2 seconds");
+          for (let i = 0; i < 4; i++) yield* h.tick("1 second");
           const reports = yield* h.drainAll;
           expect(stagesOf(reports)).toEqual([
             ["s1", "computer"],
@@ -246,7 +246,7 @@ describe("SessionSupervisor stages", () => {
           Effect.gen(function* () {
             yield* h.supervisor.handle(start);
             yield* h.tick("0 seconds");
-            for (let i = 0; i < 5; i++) yield* h.tick("2 seconds");
+            for (let i = 0; i < 5; i++) yield* h.tick("1 second");
             expect(h.fake.state.stageChecks).toBe(1);
             const warnings = h.fake.state.logged.filter((line) =>
               line.includes("Stage"),
@@ -272,7 +272,7 @@ describe("SessionSupervisor stages", () => {
         Effect.gen(function* () {
           yield* h.supervisor.handle(start);
           yield* h.tick("0 seconds");
-          for (let i = 0; i < 3; i++) yield* h.tick("2 seconds");
+          for (let i = 0; i < 3; i++) yield* h.tick("1 second");
           const reports = yield* h.drainAll;
           expect(reports.map((report) => report._tag)).not.toContain("Failed");
           expect(stagesOf(reports)).toEqual([
@@ -325,7 +325,7 @@ describe("SessionSupervisor stages", () => {
         Effect.gen(function* () {
           yield* h.supervisor.handle(start);
           yield* h.tick("0 seconds");
-          yield* h.tick("2 seconds");
+          yield* h.tick("1 second");
           expect(stagesOf(yield* h.drainAll)).toEqual([
             ["s1", "computer"],
             ["s1", "steam"],
@@ -347,7 +347,7 @@ describe("SessionSupervisor stages", () => {
       (h) =>
         Effect.gen(function* () {
           expect(stagesOf(yield* h.drainAll)).toEqual([["a", "loading"]]);
-          yield* h.tick("2 seconds");
+          yield* h.tick("1 second");
           expect(stagesOf(yield* h.drainAll)).toEqual([["a", "visible"]]);
           yield* h.tick("10 seconds");
           expect(h.fake.state.stageChecks).toBe(2);
@@ -376,7 +376,7 @@ describe("SessionSupervisor stages", () => {
       (h) =>
         Effect.gen(function* () {
           yield* h.supervisor.handle(start);
-          yield* h.tick("2 seconds");
+          yield* h.tick("1 second");
           yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
           yield* h.tick("0 seconds");
           const reports = yield* h.drainAll;
@@ -406,13 +406,15 @@ describe("SessionSupervisor stages", () => {
     expect(pattern.test(commands.stage(1794680).join(" "))).toBe(false);
   });
 
-  it("a dialog title confirmed over 2 polls is reported once, then clears over 2 polls without it", () =>
+  it("a dialog title confirmed over 3 polls is reported once, then clears over 3 polls without it", () =>
     run(
       (h) =>
         Effect.gen(function* () {
           yield* h.supervisor.handle(start);
           yield* h.tick("0 seconds"); // computer, steam (direct); poll 1: login + dialog (candidate)
-          yield* h.tick("2 seconds"); // poll 2: login + same dialog → confirmed
+          yield* h.tick("1 second"); // poll 2: login + same dialog (still a candidate)
+          expect(dialogReportsOf(yield* h.drainAll)).toEqual([]);
+          yield* h.tick("1 second"); // poll 3: login + same dialog → confirmed
           const appeared = yield* h.drainAll;
           expect(dialogReportsOf(appeared)).toEqual([
             {
@@ -433,9 +435,10 @@ describe("SessionSupervisor stages", () => {
             ).length,
           ).toBeGreaterThan(0);
 
-          yield* h.tick("2 seconds"); // poll 3: login, no dialog line (candidate: none)
+          yield* h.tick("1 second"); // poll 4: login, no dialog line (candidate: none)
+          yield* h.tick("1 second"); // poll 5: login, no dialog line
           expect(dialogReportsOf(yield* h.drainAll)).toEqual([]);
-          yield* h.tick("2 seconds"); // poll 4: login, no dialog line again → confirmed gone
+          yield* h.tick("1 second"); // poll 6: login, no dialog line again → confirmed gone
           expect(dialogReportsOf(yield* h.drainAll)).toEqual([
             {
               _tag: "SessionStage",
@@ -454,6 +457,8 @@ describe("SessionSupervisor stages", () => {
         fake.state.stages = [
           "login\ndialog Error - Steam",
           "login\ndialog Error - Steam",
+          "login\ndialog Error - Steam",
+          "login",
           "login",
           "login",
         ];
@@ -467,9 +472,10 @@ describe("SessionSupervisor stages", () => {
         Effect.gen(function* () {
           yield* h.supervisor.handle(start);
           yield* h.tick("0 seconds"); // poll 1: login + dialog X (candidate)
-          yield* h.tick("2 seconds"); // poll 2: login + dialog X → confirmed
+          yield* h.tick("1 second"); // poll 2: login + dialog X
+          yield* h.tick("1 second"); // poll 3: login + dialog X → confirmed
           yield* h.drainAll;
-          yield* h.tick("2 seconds"); // poll 3: visible, no dialog line
+          yield* h.tick("1 second"); // poll 4: visible, no dialog line
           const reports = (yield* h.drainAll).filter(
             (report) => report._tag === "SessionStage",
           );
@@ -483,7 +489,12 @@ describe("SessionSupervisor stages", () => {
           ]);
         }),
       (fake) => {
-        fake.state.stages = ["login\ndialog X", "login\ndialog X", "visible"];
+        fake.state.stages = [
+          "login\ndialog X",
+          "login\ndialog X",
+          "login\ndialog X",
+          "visible",
+        ];
       },
       { minLogLevel: "All" },
     ));
@@ -499,7 +510,7 @@ describe("SessionSupervisor stages", () => {
           yield* h.supervisor.handle(start);
           yield* h.tick("0 seconds"); // computer, steam (direct), poll 1: login, no dialog
           yield* h.drainAll;
-          yield* h.tick("2 seconds"); // poll 2: visible
+          yield* h.tick("1 second"); // poll 2: visible
           const reports = (yield* h.drainAll).filter(
             (report) => report._tag === "SessionStage",
           );
@@ -524,17 +535,19 @@ describe("SessionSupervisor stages", () => {
         Effect.gen(function* () {
           yield* h.supervisor.handle(start);
           yield* h.tick("0 seconds"); // poll 1: login + dialog X (candidate)
-          yield* h.tick("2 seconds"); // poll 2: login + dialog X → confirmed
+          yield* h.tick("1 second"); // poll 2: login + dialog X
+          yield* h.tick("1 second"); // poll 3: login + dialog X → confirmed
           yield* h.drainAll;
-          yield* h.tick("2 seconds"); // poll 3: failed check — must not touch the window
+          yield* h.tick("1 second"); // poll 4: failed check — must not touch the window
           expect(
             (yield* h.drainAll).filter(
               (report) => report._tag === "SessionStage",
             ),
           ).toEqual([]);
-          yield* h.tick("2 seconds"); // poll 4: login, no dialog line (one miss)
+          yield* h.tick("1 second"); // poll 5: login, no dialog line (one miss)
+          yield* h.tick("1 second"); // poll 6: login, no dialog line (two misses)
           expect(dialogReportsOf(yield* h.drainAll)).toEqual([]);
-          yield* h.tick("2 seconds"); // poll 5: login, no dialog line again → confirmed gone
+          yield* h.tick("1 second"); // poll 7: login, no dialog line again → confirmed gone
           expect(dialogReportsOf(yield* h.drainAll)).toEqual([
             {
               _tag: "SessionStage",
@@ -548,7 +561,9 @@ describe("SessionSupervisor stages", () => {
         fake.state.stages = [
           "login\ndialog X",
           "login\ndialog X",
+          "login\ndialog X",
           { exitCode: 1 },
+          "login",
           "login",
           "login",
         ];

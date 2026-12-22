@@ -94,7 +94,7 @@ export interface Session {
   /** `undefined` — хвосты журналов ещё не начаты. */
   tails: TailHandle | undefined;
   /**
-   * `PASSWD`, зарегистрированный в `LogSink`; `cleanupOnce` снимает его по этому значению.
+   * Пароль Selkies, зарегистрированный в `LogSink`; `cleanupOnce` снимает его по этому значению.
    * `undefined` — контейнер не нёс известного пароля.
    */
   password: string | undefined;
@@ -116,6 +116,8 @@ export interface Session {
    * inspect не удался.
    */
   sharedKeyboard: boolean;
+  /** Контейнер стартовал с `CG_GPU_FACTS`: итог настоящей пробы ещё надо дождаться. */
+  readonly gpuFactsGiven: boolean;
   /** Хвосты журналов закрываются с сессией на любом исходе, а не со скоупом сервиса. */
   readonly scope: Scope.Closeable;
   /**

@@ -1,7 +1,8 @@
 // Proton при создании префикса дважды зовёт глобальный `sync()`, а тот ждёт
 // запись всех грязных страниц хоста: на свободном хосте ~6 с, на занятом —
 // минуты, процесс в состоянии D не убить. С готовым префиксом своей версии
-// Proton его не создаёт и `sync()` не зовёт.
+// Proton его не создаёт и `sync()` не зовёт. В самой сборке `os.sync()` отключён
+// (`NO_SYNC`): один сброс на диск делает `syncApps` перед переносом.
 //
 // Шаблон лежит в `compatdata/<appid>` библиотеки — в lower тома `apps` каждой
 // сессии: сессия видит его без правки запуска и пишет только в свой upper.
@@ -15,8 +16,8 @@
 //
 // Помощник собирает по тем же путям, что в сессии: пути Proton в `config_info`,
 // ссылки на dll и шрифты и диск `s:` должны совпасть. Префикс пишется не в upper
-// (там просвечивал бы старый шаблон из lower), а в `build` поверх
-// `compatdata/<appid>` и переносится в библиотеку `rename` (одна ФС).
+// (там просвечивал бы старый шаблон из lower), а в tmpfs поверх
+// `compatdata/<appid>`, копируется в `build` и переносится в библиотеку `rename` (одна ФС).
 //
 // Умолчания `pfx/user.reg` и `drive_c/users/steamuser` остаются в шаблоне: при
 // готовом `creation_sync_guard` Proton их не создаёт, и новый игрок остался бы
@@ -41,6 +42,7 @@ import {
   Effect,
   Layer,
   Option,
+  Semaphore,
 } from "effect";
 import { isEgsAppId } from "@cg/rpc";
 import { AgentConfig, type AgentConfigValues } from "./config";
@@ -57,16 +59,20 @@ import {
   removeVolumes,
   STEAM_DIR,
   STEAMAPPS_DIR,
+  syncApps,
 } from "./Overlay";
+import { cachePrefix, TEMPLATE_MARKER, templateDir } from "./prefixCache";
+import { type Redist, redistOf } from "./redist";
+import { activeTools, localSteamapps, type ToolsLayers } from "./toolsSlots";
 import { getPath, isInstallDir, parseAppManifest, parseVdf } from "./steam/vdf";
 
 export const TEMPLATE_PROTON_DIR = "Proton - Experimental";
 /** Должна совпадать с `ARG GE_PROTON` в `images/session/Dockerfile`. */
 export const EGS_PROTON_BUILD = "GE-Proton11-17";
-/** Содержит сборку Proton, из которой сделан шаблон. */
-export const TEMPLATE_MARKER = "cg-template";
 /** Дольше установка не ждёт: сборка продолжается в фоне. */
 export const TEMPLATE_INSTALL_WAIT = Duration.minutes(2);
+/** Зависший Wine держал бы очередь шаблонов вечно. */
+export const TEMPLATE_BUILD_TIMEOUT = Duration.minutes(10);
 /**
  * Proton после создания префикса запускает команду через `steam.exe`, а тот без
  * клиента Steam падает (`abort()` — 3). Готовность проверяется по файлам.
@@ -78,6 +84,12 @@ const PROTON_WITHOUT_STEAM_EXIT = 3;
  */
 const RUNTIME_COPY_DIR = "/tmp/cg-pv";
 const EXE_DEPTH = 4;
+/** В домашнем каталоге: `/usr` и `/opt` pressure-vessel подменяет своими. */
+const HELPER_DIR = "/home/ubuntu/.cg-pfx";
+const REDIST_FILE = "redist.cmd";
+const BUILD_DIR = "/home/ubuntu/.cg-build";
+/** `proton` — скрипт на Python: `sitecustomize` исполняется до него. */
+const NO_SYNC = "import os\nos.sync = lambda: None\n";
 
 export interface ProtonTool {
   readonly dirName: string;
@@ -105,7 +117,7 @@ const readText = (path: string) => {
 const firstLine = (text: string | undefined) =>
   text?.split("\n")[0]?.trim() || undefined;
 
-const installDirOf = (steamapps: string, appId: number) => {
+export const installDirOf = (steamapps: string, appId: number) => {
   const fields = parseAppManifest(
     readText(join(steamapps, `appmanifest_${appId}.acf`)) ?? "",
   );
@@ -113,8 +125,14 @@ const installDirOf = (steamapps: string, appId: number) => {
   return isInstallDir(dir) ? dir : undefined;
 };
 
-export const readProtonTool = (steamapps: string): ProtonTool | undefined => {
-  const proton = join(steamapps, "common", TEMPLATE_PROTON_DIR);
+/** `stack` — каталоги `steamapps` в порядке слоёв сессии, верхний первым. */
+export const readProtonTool = (
+  ...stack: ReadonlyArray<string>
+): ProtonTool | undefined => {
+  const proton = stack
+    .map((steamapps) => join(steamapps, "common", TEMPLATE_PROTON_DIR))
+    .find((dir) => lstat(dir) !== undefined);
+  if (proton === undefined) return undefined;
   const build = firstLine(readText(join(proton, "version")));
   if (build === undefined || lstat(join(proton, "proton"))?.isFile() !== true)
     return undefined;
@@ -124,28 +142,46 @@ export const readProtonTool = (steamapps: string): ProtonTool | undefined => {
   );
   if (typeof toolAppId !== "string" || !/^[1-9]\d{0,9}$/.test(toolAppId))
     return undefined;
-  const runtimeDirName = installDirOf(steamapps, Number(toolAppId));
-  if (
-    runtimeDirName === undefined ||
-    lstat(
-      join(steamapps, "common", runtimeDirName, "_v2-entry-point"),
-    )?.isFile() !== true
-  )
-    return undefined;
-  return { dirName: TEMPLATE_PROTON_DIR, build, runtimeDirName };
+  for (const steamapps of stack) {
+    const runtimeDirName = installDirOf(steamapps, Number(toolAppId));
+    if (
+      runtimeDirName !== undefined &&
+      lstat(
+        join(steamapps, "common", runtimeDirName, "_v2-entry-point"),
+      )?.isFile() === true
+    )
+      return { dirName: TEMPLATE_PROTON_DIR, build, runtimeDirName };
+  }
+  return undefined;
 };
 
-export const templateDir = (config: AgentConfigValues, appId: number) =>
-  join(config.libraryDir, "steamapps", "compatdata", String(appId));
+/** Тот Proton, на котором игра запустится в сессии этого воркера. */
+export const sessionProtonTool = (
+  config: AgentConfigValues,
+  tools: ToolsLayers | undefined,
+) =>
+  readProtonTool(
+    ...(tools === undefined ? [] : [tools.steamapps]),
+    localSteamapps(config),
+  );
+
+const markerOf = (build: string, redist: Redist | undefined) =>
+  [build, ...(redist === undefined ? [] : [redist.names.join(", ")]), ""].join(
+    "\n",
+  );
 
 /** `Pick`: у EGS-игры настоящего `ProtonTool` нет, только `EGS_PROTON_BUILD`. */
 export const templateState = (
   dir: string,
   tool: Pick<ProtonTool, "build">,
+  redist?: Redist,
 ): "fresh" | "missing" | "stale" => {
   const marker = readText(join(dir, TEMPLATE_MARKER));
   if (marker === undefined) return "missing";
-  return firstLine(marker) === tool.build ? "fresh" : "stale";
+  const fresh =
+    firstLine(marker) === tool.build &&
+    (redist === undefined || marker === markerOf(tool.build, redist));
+  return fresh ? "fresh" : "stale";
 };
 
 /** Ссылки не разыменовываются. */
@@ -185,8 +221,11 @@ export const playerDataIn = (dir: string): ReadonlyArray<string> => {
 };
 
 /** Как у установщика: остатки после падения агента убирает `Installer.reconcile`. */
-export const templateLayers = (config: AgentConfigValues, appId: number) =>
-  installLayers(config, `pfx-${appId}`);
+export const templateLayers = (
+  config: AgentConfigValues,
+  appId: number,
+  tools?: ToolsLayers,
+) => installLayers(config, `pfx-${appId}`, [], tools);
 
 /** На ФС библиотеки, ради `rename`. */
 const scratchOf = (config: AgentConfigValues, appId: number) =>
@@ -200,6 +239,58 @@ const scratchOf = (config: AgentConfigValues, appId: number) =>
 
 const buildDirOf = (config: AgentConfigValues, appId: number) =>
   join(scratchOf(config, appId), "build");
+
+const helperDirOf = (config: AgentConfigValues, appId: number) =>
+  join(scratchOf(config, appId), "helper");
+
+const buildBinds = (config: AgentConfigValues, appId: number) => [
+  `${buildDirOf(config, appId)}:${BUILD_DIR}`,
+  `${helperDirOf(config, appId)}:${HELPER_DIR}:ro`,
+];
+
+/**
+ * `cmd.exe` здесь не исполняется (`steam.exe` падает раньше), но префикс уже создан. Экран этому
+ * шагу давать нельзя: `steam.exe` показал бы окно об ошибке и ждал ответа. Redist ставит
+ * отдельный `runinprefix`: он идёт мимо `steam.exe`, а Wine перед ним запускается заново, уже с
+ * экраном. Реестр на диск пишет `wineserver` при выходе.
+ */
+const BUILD_SCRIPT = `wine_exit() {
+  export WINEPREFIX="$STEAM_COMPAT_DATA_PATH/pfx"
+  timeout 20 "$1/files/bin/wineserver" -w || "$1/files/bin/wineserver" -k
+  timeout 20 "$1/files/bin/wineserver" -w
+}
+env -u DISPLAY "$1/proton" waitforexitandrun 'C:\\windows\\system32\\cmd.exe' /c exit 0
+code=$?
+if [ -f "$2" ] && { [ $code -eq 0 ] || [ $code -eq ${PROTON_WITHOUT_STEAM_EXIT} ]; }; then
+  wine_exit "$1"
+  PROTON_USE_XALIA=0 timeout 240 "$1/proton" runinprefix cmd.exe /c "$3"
+  wine_exit "$1"
+  rm -rf "$STEAM_COMPAT_DATA_PATH"/pfx/drive_c/users/steamuser/AppData/Local/Temp/*
+fi
+exit $code`;
+
+/**
+ * Префикс — тысячи мелких файлов: на RAID Wine создаёт его минуты, поэтому он рождается в tmpfs и
+ * переходит на диск одной копией. Установщикам redist и с `/quiet` нужно окно: без экрана они
+ * выходят с 0x582.
+ */
+const WRAPPER = `if [ -f ${HELPER_DIR}/${REDIST_FILE} ]; then
+  Xvfb :99 -screen 0 1280x720x24 -nolisten tcp >/dev/null 2>&1 &
+  for _ in $(seq 100); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
+  export DISPLAY=:99
+fi
+"$@"
+code=$?
+cp -a "$STEAM_COMPAT_DATA_PATH/." ${BUILD_DIR}/ || exit 1
+exit $code`;
+const wrapped = (...command: ReadonlyArray<string>) => [
+  "bash",
+  "-c",
+  WRAPPER,
+  "wrapper",
+  ...command,
+];
+const PREFIX_TMPFS = "exec,size=2g,mode=1777";
 
 /**
  * Proton через Steam Linux Runtime, как его запускает Steam. `proot-bwrap`: в
@@ -221,8 +312,11 @@ export const templateBuildSpec = (
     kind: "prefix-template",
     user: "1000",
     mounts: mountsFor(templateLayers(config, appId)),
-    binds: [`${buildDirOf(config, appId)}:${compatData}`],
-    tmpfs: { [RUNTIME_COPY_DIR]: "exec,size=1g" },
+    binds: buildBinds(config, appId),
+    tmpfs: {
+      [RUNTIME_COPY_DIR]: "exec,size=1g",
+      [compatData]: PREFIX_TMPFS,
+    },
     env: {
       HOME: "/home/ubuntu",
       SteamAppId: id,
@@ -236,18 +330,20 @@ export const templateBuildSpec = (
       PRESSURE_VESSEL_VARIABLE_DIR: RUNTIME_COPY_DIR,
       BWRAP: "/usr/local/bin/proot-bwrap",
       DBUS_SYSTEM_BUS_ADDRESS: "",
+      PYTHONPATH: HELPER_DIR,
     },
-    entrypoint: [
+    entrypoint: wrapped(
       `${runtime}/_v2-entry-point`,
       "--verb=waitforexitandrun",
       "--",
-      `${proton}/proton`,
-      "waitforexitandrun",
-      "C:\\windows\\system32\\cmd.exe",
-      "/c",
-      "exit",
-      "0",
-    ],
+      "sh",
+      "-c",
+      BUILD_SCRIPT,
+      "build",
+      proton,
+      `${HELPER_DIR}/${REDIST_FILE}`,
+      `Z:${HELPER_DIR.replaceAll("/", "\\")}\\${REDIST_FILE}`,
+    ),
   });
 };
 
@@ -266,21 +362,23 @@ export const egsTemplateBuildSpec = (
     kind: "prefix-template",
     user: "1000",
     mounts: mountsFor(templateLayers(config, appId)),
-    binds: [`${buildDirOf(config, appId)}:${compatData}`],
+    binds: buildBinds(config, appId),
+    tmpfs: { [compatData]: PREFIX_TMPFS },
     env: {
       STEAM_COMPAT_DATA_PATH: compatData,
       STEAM_COMPAT_CLIENT_INSTALL_PATH: STEAM_DIR,
       GAMEID: "umu-0",
       STORE: "egs",
+      PYTHONPATH: HELPER_DIR,
     },
-    entrypoint: [
+    entrypoint: wrapped(
       "/opt/ge-proton/proton",
       "waitforexitandrun",
       "C:\\windows\\system32\\cmd.exe",
       "/c",
       "exit",
       "0",
-    ],
+    ),
   });
 };
 
@@ -297,7 +395,11 @@ export const promoteTemplate = (
 
 export interface PrefixTemplatesShape {
   /** Никогда не падает: сбой — `failed` и лог. */
-  readonly ensure: (appId: number) => Effect.Effect<TemplateOutcome>;
+  readonly ensure: (
+    appId: number,
+    /** Сессия этой игры только что кончилась. */
+    played?: boolean,
+  ) => Effect.Effect<TemplateOutcome>;
   /** Удалять шаблон, в который пишет Proton, нельзя. */
   readonly building: (appId: number) => boolean;
 }
@@ -324,6 +426,7 @@ const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const services = yield* Effect.context<AgentConfig | DockerClient>();
   const inFlight = new Map<number, Deferred.Deferred<TemplateOutcome>>();
+  const caching = yield* Semaphore.make(1);
 
   const skipped = (appId: number, why: string) =>
     Effect.logInfo("Prefix template skipped", { appId, why }).pipe(
@@ -372,6 +475,7 @@ const make = Effect.gen(function* () {
     appId: number,
     overlays: Overlays,
     build: string,
+    redist: Redist | undefined,
     spec: ContainerSpec,
     stillPresent: () => boolean,
   ) =>
@@ -389,10 +493,21 @@ const make = Effect.gen(function* () {
           (error) => new BuildFailed({ error: `prepare: ${error.message}` }),
         ),
       );
-      yield* sync("mkdir", () => mkdirSync(built, { recursive: true }));
+      yield* sync("mkdir", () => {
+        mkdirSync(built, { recursive: true });
+        const helper = helperDirOf(config, appId);
+        mkdirSync(helper, { recursive: true });
+        writeFileSync(join(helper, "sitecustomize.py"), NO_SYNC);
+        if (redist !== undefined)
+          writeFileSync(join(helper, REDIST_FILE), redist.script);
+      });
       yield* runHelper(spec, Effect.void, [0, PROTON_WITHOUT_STEAM_EXIT]).pipe(
         Effect.provideService(DockerClient, docker),
         Effect.mapError((error) => new BuildFailed({ error: error.message })),
+        Effect.timeoutOrElse({
+          duration: TEMPLATE_BUILD_TIMEOUT,
+          orElse: () => fail("Proton did not finish in time"),
+        }),
       );
       yield* removeVolumes(overlays).pipe(
         Effect.provideContext(services),
@@ -414,8 +529,24 @@ const make = Effect.gen(function* () {
         });
         return "failed" as const;
       }
+      // Не встал — не повод оставаться без шаблона: Steam поставит его в сессии сам.
+      const registry = readText(join(built, "pfx", "system.reg")) ?? "";
+      const missing = (redist?.names ?? []).filter(
+        (name) => !registry.includes(`"${name}"=dword:`),
+      );
+      if (missing.length > 0)
+        yield* Effect.logWarning("Prefix template lacks redistributables", {
+          appId,
+          missing,
+        });
       yield* sync("marker", () =>
-        writeFileSync(join(built, TEMPLATE_MARKER), `${build}\n`),
+        writeFileSync(join(built, TEMPLATE_MARKER), markerOf(build, redist)),
+      );
+      yield* syncApps(overlays, built).pipe(
+        Effect.provideContext(services),
+        Effect.mapError(
+          (error) => new BuildFailed({ error: `sync: ${error.message}` }),
+        ),
       );
       // Ещё раз: сессия игры могла стартовать, пока шла сборка.
       if (yield* appInUse(appId)) return yield* deferredInUse(appId);
@@ -435,14 +566,20 @@ const make = Effect.gen(function* () {
       return "built" as const;
     });
 
-  /** Без single-flight. */
-  const build = (appId: number): Effect.Effect<TemplateOutcome> =>
+  /** Без single-flight. `settle` — исход до уборки слоёв: на RAID она долгая. */
+  const build = (
+    appId: number,
+    settle: (outcome: TemplateOutcome) => Effect.Effect<unknown>,
+  ): Effect.Effect<TemplateOutcome> =>
     Effect.gen(function* () {
       if (Option.isNone(config.installScratchDir))
         return yield* skipped(appId, "no INSTALL_SCRATCH_DIR");
-      const steamapps = join(config.libraryDir, "steamapps");
+      const steamapps = localSteamapps(config);
+      // Одни на всю сборку: активный слот может смениться, пока она идёт.
+      const tools = isEgsAppId(appId) ? undefined : activeTools(config);
 
       let buildVersion: string;
+      let redist: Redist | undefined;
       let spec: ContainerSpec;
       let stillPresent: () => boolean;
       if (isEgsAppId(appId)) {
@@ -453,7 +590,7 @@ const make = Effect.gen(function* () {
         spec = egsTemplateBuildSpec(config, appId);
         stillPresent = () => Option.isSome(findEgsGame(config, appId));
       } else {
-        const tool = readProtonTool(steamapps);
+        const tool = sessionProtonTool(config, tools);
         if (tool === undefined)
           return yield* skipped(
             appId,
@@ -465,12 +602,19 @@ const make = Effect.gen(function* () {
         if (!hasWindowsExe(join(steamapps, "common", installDir)))
           return yield* skipped(appId, "no Windows executable");
         buildVersion = tool.build;
+        redist = redistOf(
+          readText(join(steamapps, `appmanifest_${appId}.acf`)) ?? "",
+          [...(tools === undefined ? [] : [tools.steamapps]), steamapps],
+        );
         spec = templateBuildSpec(config, appId, installDir, tool);
         stillPresent = () => installDirOf(steamapps, appId) !== undefined;
       }
       if (
-        templateState(templateDir(config, appId), { build: buildVersion }) ===
-        "fresh"
+        templateState(
+          templateDir(config, appId),
+          { build: buildVersion },
+          redist,
+        ) === "fresh"
       )
         return "fresh" as const;
       if (
@@ -492,11 +636,12 @@ const make = Effect.gen(function* () {
       );
       if (inUse === undefined) return "failed" as const;
       if (inUse) return yield* deferredInUse(appId);
-      const overlays = templateLayers(config, appId);
+      const overlays = templateLayers(config, appId, tools);
       return yield* buildAndPromote(
         appId,
         overlays,
         buildVersion,
+        redist,
         spec,
         stillPresent,
       ).pipe(
@@ -506,6 +651,7 @@ const make = Effect.gen(function* () {
             error: error.error,
           }).pipe(Effect.as<TemplateOutcome>("failed")),
         ),
+        Effect.tap(settle),
         Effect.ensuring(cleanupLogged(overlays, appId)),
       );
     }).pipe(
@@ -517,7 +663,10 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const ensure = (appId: number): Effect.Effect<TemplateOutcome> =>
+  const ensure = (
+    appId: number,
+    played = false,
+  ): Effect.Effect<TemplateOutcome> =>
     Effect.suspend(() => {
       if (!Number.isSafeInteger(appId) || appId <= 0)
         return Effect.logError("Prefix template for an invalid appId", {
@@ -530,8 +679,18 @@ const make = Effect.gen(function* () {
       inFlight.set(appId, deferred);
       // Сборка — в scope сервиса: прерывание ожидающего (таймаут установщика) её не прерывает.
       return Effect.forkIn(
-        build(appId).pipe(
-          Effect.flatMap((outcome) => Deferred.succeed(deferred, outcome)),
+        build(appId, (outcome) => Deferred.succeed(deferred, outcome)).pipe(
+          Effect.tap((outcome) => Deferred.succeed(deferred, outcome)),
+          Effect.tap((outcome) =>
+            outcome === "fresh" || outcome === "built"
+              ? caching
+                  .withPermit(cachePrefix(appId, played))
+                  .pipe(
+                    Effect.provideContext(services),
+                    Effect.provideService(FreeSpace, freeSpace),
+                  )
+              : Effect.void,
+          ),
           Effect.ensuring(
             Effect.suspend(() => {
               inFlight.delete(appId);

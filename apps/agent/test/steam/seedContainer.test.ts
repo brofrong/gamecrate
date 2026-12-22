@@ -608,8 +608,11 @@ const configContainer = (text: string | undefined) => {
   const capture = Logger.make(({ logLevel, message }) => {
     logged.push({ level: logLevel, text: Bun.inspect(message) });
   });
-  const run = () =>
-    disableShaderPreCaching({ container: "c1" }).pipe(
+  const run = (proton?: { appId: number; buildId: string }) =>
+    disableShaderPreCaching({
+      container: "c1",
+      ...(proton !== undefined && { proton }),
+    }).pipe(
       Effect.provideService(DockerClient, docker),
       Effect.provide(Logger.layer([capture])),
       Effect.provideService(References.MinimumLogLevel, "All"),
@@ -712,6 +715,32 @@ describe("disableShaderPreCaching", () => {
     await second.run();
 
     expect(second.put).toEqual([]);
+  });
+
+  it("marks an unseen Proton build as known, a known one keeps its hashes", async () => {
+    const bucket = [...SHADER_PATH, "CompatToolBucketHashes", "1493710"];
+    const proton = { appId: 1493710, buildId: "200" };
+    const fresh = configContainer(FOREIGN_CONFIG);
+    await fresh.run(proton);
+    const tree = parseVdf(entry(fresh.put[0]!, "config.vdf") ?? "") ?? [];
+    expect(getPath(tree, bucket)).toBe("200;");
+    expect(
+      getPath(tree, [...SHADER_PATH, "CompatToolBucketHashes", "proton_9"]),
+    ).toBe("deadbeefdeadbeef");
+
+    const same = configContainer(
+      formatVdf(setPath(tree, bucket, "200;aa_bb;cc_dd")),
+    );
+    await same.run(proton);
+    expect(same.put).toEqual([]);
+
+    const old = configContainer(
+      formatVdf(setPath(tree, bucket, "2001;aa_bb;cc_dd")),
+    );
+    await old.run(proton);
+    expect(
+      getPath(parseVdf(entry(old.put[0]!, "config.vdf") ?? ""), bucket),
+    ).toBe("200;");
   });
 
   it("flips existing wrong values to disabled", async () => {

@@ -75,6 +75,7 @@ const make = Effect.gen(function* () {
     Effect.provideService(DockerClient, docker),
   );
   const pipeline = makePipeline({
+    config,
     docker,
     templates,
     withServices,

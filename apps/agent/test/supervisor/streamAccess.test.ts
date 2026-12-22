@@ -7,6 +7,7 @@ import { Effect, Redacted } from "effect";
 import { LogSink } from "../../src/logs/LogSink";
 import { SHARED_KEYBOARD_LABEL } from "../../src/StreamAccess";
 import { commands, failReasons } from "../../src/SessionSupervisor";
+import { HOME_GATE_FILE } from "../../src/supervisor/constants";
 import {
   type Harness,
   run,
@@ -23,6 +24,10 @@ import {
  * `SELKIES_MASTER_TOKEN` у агента, таблица «только владелец» уходит в
  * фейковый Selkies (`Bun.serve`, как в test/streamAccess.test.ts) до `StreamReady`.
  */
+/** Команда, открывающая ворота дома: к пробам Selkies отношения не имеет. */
+const opensGate = (cmd: ReadonlyArray<string>) =>
+  cmd.join(" ").includes(HOME_GATE_FILE);
+
 describe("protected stream", () => {
   let server: ReturnType<typeof Bun.serve>;
   let url: string;
@@ -257,7 +262,7 @@ describe("protected stream", () => {
             },
           ]);
           const probes = h.fake.state.execCalls.filter(
-            (cmd) => cmd[0] === "sh",
+            (cmd) => cmd[0] === "sh" && !opensGate(cmd),
           );
           expect(probes.length).toBeGreaterThan(0);
           for (const cmd of probes) expect(cmd).toEqual(commands.probeWithKey);
@@ -278,7 +283,7 @@ describe("protected stream", () => {
         const spec = sessionSpecs(h.fake)[0];
         expect(spec?.env.SELKIES_MASTER_TOKEN).toBeUndefined();
         const probes = h.fake.state.execCalls.filter(
-          (cmd) => cmd[0] === "curl" || cmd[0] === "sh",
+          (cmd) => cmd[0] === "curl" || (cmd[0] === "sh" && !opensGate(cmd)),
         );
         expect(probes.length).toBeGreaterThan(0);
         for (const cmd of probes) expect(cmd).toEqual(commands.probe);

@@ -196,7 +196,7 @@ describe("SessionSupervisor", () => {
 
   // Контейнер пережил перезапуск агента —
   // `addSecret` для его пароля вызывается не в `launch` (этот процесс его не
-  // создавал), а в `adoptRunning`, читающим `PASSWD` из `Config.Env` через
+  // создавал), а в `adoptRunning`, читающим пароль из `Config.Env` через
   // `inspect` (список `cg.session` его не отдаёт).
   it("adopted session's password is masked in shipped container lines", () => {
     const password = "adopted-session-secret-value";
@@ -295,7 +295,8 @@ describe("SessionSupervisor", () => {
               "cg.base-version": "3",
             },
             running: true,
-            env: [`PASSWD=${password}`],
+            // У контейнера нового агента `PASSWD` пустой, у старого пароль в нём.
+            env: ["PASSWD=", `SELKIES_BASIC_AUTH_PASSWORD=${password}`],
           },
         ];
       },

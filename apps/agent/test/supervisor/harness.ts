@@ -44,6 +44,11 @@ import {
   SessionSupervisor,
   type SessionSupervisorShape,
 } from "../../src/SessionSupervisor";
+import {
+  GPU_FACTS_FILE,
+  HOME_GATE_FILE,
+  HOME_GATE_LABEL,
+} from "../../src/supervisor/constants";
 import { DiskSpaceError, FreeSpace } from "../../src/DiskSpace";
 import { PrefixTemplates } from "../../src/PrefixTemplate";
 import { CONNECTION_LOG } from "../../src/steam/connectionLog";
@@ -160,6 +165,12 @@ export const makeFake = () => {
     stageChecks: 0,
     /** Закрыт — `docker start` контейнера сессии ждёт его открытия. */
     startGate: undefined as Deferred.Deferred<void> | undefined,
+    /** Держит `ProfileStore.get`, пока не открыт. */
+    storeGate: undefined as Deferred.Deferred<void> | undefined,
+    /** Код выхода команды, открывающей ворота дома. */
+    gateExit: 0,
+    /** Ответ пробы GPU в контейнере; `undefined` — файла нет. */
+    gpuFacts: undefined as string | undefined,
     /** Код выхода помощника по имени (нет — 0). */
     helperExit: {} as Record<string, number>,
     /** Записи лога уровня Warn и выше: `[уровень, сообщение…]`. */
@@ -426,6 +437,19 @@ export const makeFake = () => {
               stdout: "",
             });
           case "sh":
+            if (cmd.join(" ").includes(HOME_GATE_FILE)) {
+              // В журнал — только у образа с воротами: у остальных это пустой вызов.
+              if (
+                state.inspected[name]?.labels[HOME_GATE_LABEL] === "1" ||
+                state.existing.some(
+                  (container) =>
+                    container.name === name &&
+                    container.labels[HOME_GATE_LABEL] === "1",
+                )
+              )
+                state.calls.push(`openGate ${name}`);
+              return Effect.succeed({ exitCode: state.gateExit, stdout: "" });
+            }
             // Проба защищённой сессии (`commands.probeWithKey`): ключ читает
             // сама команда из `$SELKIES_MASTER_TOKEN` окружения контейнера —
             // здесь (как и в проде) его нет литералом в аргументах `cmd`.
@@ -476,6 +500,12 @@ export const makeFake = () => {
               ),
             );
           case "cat":
+            if (cmd[1] === GPU_FACTS_FILE)
+              return Effect.succeed(
+                state.gpuFacts === undefined
+                  ? { exitCode: 1, stdout: "" }
+                  : { exitCode: 0, stdout: state.gpuFacts },
+              );
             if (cmd.join(" ") !== "cat /tmp/cg-game-exit")
               return Effect.succeed({ exitCode: 2, stdout: "" });
             return Effect.succeed(
@@ -545,11 +575,18 @@ export const makeFake = () => {
       Effect.suspend(() => {
         state.calls.push(`store.get ${objectKey}`);
         const tar = state.profiles[objectKey];
-        return tar === undefined
-          ? Effect.fail(
-              new ProfileStoreError({ operation: "get", message: "NoSuchKey" }),
-            )
-          : Effect.succeed(tar);
+        const answer =
+          tar === undefined
+            ? Effect.fail(
+                new ProfileStoreError({
+                  operation: "get",
+                  message: "NoSuchKey",
+                }),
+              )
+            : Effect.succeed(tar);
+        return state.storeGate === undefined
+          ? answer
+          : Deferred.await(state.storeGate).pipe(Effect.andThen(answer));
       }),
     put: (userId, tar) =>
       Effect.suspend(() => {

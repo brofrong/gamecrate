@@ -1,4 +1,5 @@
 // Зашифрованные профили в S3-совместимом бакете (RustFS), поверх `Bun.S3Client` (path-style).
+import { join } from "node:path";
 import { Context, Duration, Effect, Layer, Redacted, Schema } from "effect";
 import { AgentConfig } from "../config";
 import {
@@ -7,6 +8,11 @@ import {
   type ProfileKeyInvalid,
   sealProfile,
 } from "./codec";
+import {
+  makeProfileCache,
+  PROFILE_CACHE_DIR,
+  type ProfileCache,
+} from "./profileCache";
 
 /** Тело объекта и ключ шифрования в `message` никогда не попадают. */
 export class ProfileStoreError extends Schema.TaggedError<ProfileStoreError>()(
@@ -40,6 +46,7 @@ export interface ProfileStoreOptions {
   readonly accessKeyId: string;
   readonly secretAccessKey: string;
   readonly profileKey: CryptoKey;
+  readonly cache?: ProfileCache | undefined;
 }
 
 /**
@@ -88,29 +95,51 @@ export const make = (options: ProfileStoreOptions): ProfileStoreShape => {
     virtualHostedStyle: false,
   });
 
+  const open = (sealed: Uint8Array) =>
+    openProfile(sealed, options.profileKey).pipe(
+      Effect.mapError(
+        (error) =>
+          new ProfileStoreError({ operation: "get", message: error.reason }),
+      ),
+    );
+
+  const download = (objectKey: string) =>
+    Effect.gen(function* () {
+      const stat = yield* Effect.tryPromise({
+        try: () => client.file(objectKey).stat(),
+        catch: toStoreError("get"),
+      }).pipe(withTimeout("get", STAT_TIMEOUT));
+      const buffer = yield* Effect.tryPromise({
+        try: () => client.file(objectKey).arrayBuffer(),
+        catch: toStoreError("get"),
+      }).pipe(withTimeout("get", transferTimeout(stat.size)));
+      return new Uint8Array(buffer);
+    });
+
+  const cached = (cache: ProfileCache, objectKey: string) =>
+    Effect.gen(function* () {
+      const sealed = yield* cache.read(objectKey);
+      if (sealed === undefined) return undefined;
+      return yield* open(sealed).pipe(
+        Effect.catchTag("ProfileStoreError", (error) =>
+          Effect.logWarning("Dropping a broken cached profile", {
+            error: error.message,
+          }).pipe(Effect.andThen(cache.drop(objectKey)), Effect.as(undefined)),
+        ),
+      );
+    });
+
+  const { cache } = options;
   return {
     get: (objectKey) =>
       Effect.gen(function* () {
-        const stat = yield* Effect.tryPromise({
-          try: () => client.file(objectKey).stat(),
-          catch: toStoreError("get"),
-        }).pipe(withTimeout("get", STAT_TIMEOUT));
-        const buffer = yield* Effect.tryPromise({
-          try: () => client.file(objectKey).arrayBuffer(),
-          catch: toStoreError("get"),
-        }).pipe(withTimeout("get", transferTimeout(stat.size)));
-        return yield* openProfile(
-          new Uint8Array(buffer),
-          options.profileKey,
-        ).pipe(
-          Effect.mapError(
-            (error) =>
-              new ProfileStoreError({
-                operation: "get",
-                message: error.reason,
-              }),
-          ),
-        );
+        if (cache === undefined) return yield* open(yield* download(objectKey));
+        const local = yield* cached(cache, objectKey);
+        if (local !== undefined) return local;
+        const sealed = yield* download(objectKey);
+        const tar = yield* open(sealed);
+        yield* cache.write(objectKey, sealed);
+        return tar;
       }),
 
     put: (userId, tar) =>
@@ -121,6 +150,7 @@ export const make = (options: ProfileStoreOptions): ProfileStoreShape => {
           try: () => client.write(objectKey, sealed),
           catch: toStoreError("put"),
         }).pipe(withTimeout("put", transferTimeout(sealed.byteLength)));
+        if (cache !== undefined) yield* cache.write(objectKey, sealed);
         return { objectKey, sizeBytes: sealed.length };
       }),
 
@@ -128,7 +158,11 @@ export const make = (options: ProfileStoreOptions): ProfileStoreShape => {
       Effect.tryPromise({
         try: () => client.delete(objectKey),
         catch: toStoreError("remove"),
-      }).pipe(Effect.asVoid, withTimeout("remove", REMOVE_TIMEOUT)),
+      }).pipe(
+        Effect.asVoid,
+        withTimeout("remove", REMOVE_TIMEOUT),
+        Effect.ensuring(cache?.drop(objectKey) ?? Effect.void),
+      ),
   };
 };
 
@@ -153,6 +187,9 @@ export class ProfileStore extends Context.Service<
         accessKeyId: Redacted.value(config.s3AccessKey),
         secretAccessKey: Redacted.value(config.s3SecretKey),
         profileKey,
+        cache: makeProfileCache({
+          dir: join(config.scratchDir, PROFILE_CACHE_DIR),
+        }),
       });
     }),
   );

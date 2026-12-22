@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentCommand, AgentReport, ProfileCommit } from "@cg/rpc";
+import { HOME_GATE_FILE } from "../src/supervisor/constants";
 import {
   Context,
   type Duration,
@@ -138,7 +139,9 @@ describe("sessionSpec for egs", () => {
       CG_APP_ID: String(EGS_APP_ID),
       SELKIES_WEBRTC_UDP_MUX_PORT: "59001",
       SELKIES_WEBRTC_PUBLIC_IP: "203.0.113.7",
-      PASSWD: "pw",
+      PASSWD: "",
+      SELKIES_BASIC_AUTH_PASSWORD: "pw",
+      CG_HOME_GATE: "/var/lib/cg-home/ready",
       SELKIES_MANUAL_WIDTH: "1920",
       SELKIES_MANUAL_HEIGHT: "1080",
       DISPLAY_SIZEW: "1920",
@@ -151,6 +154,7 @@ describe("sessionSpec for egs", () => {
       "cg.app": String(EGS_APP_ID),
       "cg.user": "u1",
       "cg.base-version": "",
+      "cg.home-gate": "1",
     });
     expect(spec.tmpfs).toEqual({
       "/dev/input": "mode=1777,size=64k,nosuid,nodev,noexec",
@@ -372,6 +376,12 @@ const makeFake = () => {
           case "grep":
             state.cloudChecks++;
             return Effect.succeed({ exitCode: 1, stdout: "0\n" });
+          // Метки образа в этом фейке не читаются — агент открывает ворота дома вслепую.
+          case "sh":
+            return Effect.succeed({
+              exitCode: cmd.join(" ").includes(HOME_GATE_FILE) ? 0 : 2,
+              stdout: "",
+            });
           case "cat":
             if (cmd.join(" ") !== "cat /tmp/cg-game-exit")
               return Effect.succeed({ exitCode: 2, stdout: "" });
@@ -609,7 +619,6 @@ describe("EGS session lifecycle", () => {
           // размонтирования ядро не даёт смонтировать их снова (EINVAL).
           ...held("s1"),
           "putArchive cg-session-s1 /var/lib/cg-egs",
-          "volumeExists cg-home-u1",
           "start cg-session-s1",
           "remove cg-s-s1-hold",
         ]);

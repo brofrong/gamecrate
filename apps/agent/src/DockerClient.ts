@@ -97,7 +97,7 @@ export interface ContainerInfo {
   readonly running: boolean;
   /**
    * `KEY=VALUE`, с которыми контейнер создан: переусыновление берёт отсюда
-   * `PASSWD` сессии. Есть только у `inspect`; у `listByLabel` поля нет вовсе
+   * пароль сессии. Есть только у `inspect`; у `listByLabel` поля нет вовсе
    * (список `Config.Env` не отдаёт), и это не пустое окружение.
    */
   readonly env?: ReadonlyArray<string>;
@@ -513,6 +513,8 @@ export const make = (socketPath: string): DockerClientShape => {
             unix: socketPath,
             // Редирект — значит, отвечает не наш dockerd: не следовать.
             redirect: "error",
+            // Свой предел у fetch в Bun — 5 минут: он обрывал бы долгий `wait`.
+            timeout: false,
             method,
             signal,
             ...(options.tar !== undefined
@@ -696,7 +698,13 @@ export const make = (socketPath: string): DockerClientShape => {
             try: (signal) =>
               fetch(
                 `http://docker/${DOCKER_API_VERSION}${containerPath(name)}/logs?${params}`,
-                { unix: socketPath, redirect: "error", method: "GET", signal },
+                {
+                  unix: socketPath,
+                  redirect: "error",
+                  timeout: false,
+                  method: "GET",
+                  signal,
+                },
               ),
             catch: (cause) =>
               new DockerError({

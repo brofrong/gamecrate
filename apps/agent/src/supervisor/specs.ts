@@ -17,8 +17,11 @@ import { mountsFor, sessionLayers } from "../Overlay";
 import { ShareCommand } from "../SharedLibrary";
 import { EGS_GAME_RUN } from "./commands";
 import {
+  AGENT_HOME_GATE_LABEL,
   BASE_VERSION_LABEL,
   EGS_GAME_LABEL,
+  HOME_GATE_FILE,
+  HOME_READY_MARKER,
   PROFILE_SAVED_MARKER,
   SELKIES_PORT,
   SHM_SIZE_BYTES,
@@ -32,6 +35,8 @@ export const profileSavedMarker = (
   config: AgentConfigValues,
   sessionId: string,
 ) => join(config.scratchDir, sessionId, PROFILE_SAVED_MARKER);
+export const homeReadyMarker = (config: AgentConfigValues, sessionId: string) =>
+  join(config.scratchDir, sessionId, HOME_READY_MARKER);
 export const streamUrlFor = (sessionId: string) =>
   `http://${containerName(sessionId)}:${SELKIES_PORT}`;
 
@@ -42,11 +47,19 @@ export const GBM_TARGETS = [
 ];
 
 /**
- * `PASSWD` базового образа по умолчанию общеизвестный (`mypasswd`), поэтому случайный
- * на каждый контейнер; нигде не логируется и не сообщается. `sudo-root chpasswd` в entrypoint при
- * `no-new-privileges` не срабатывает — и не нужно: поднять права нечем.
+ * Пароль Selkies базового образа по умолчанию общеизвестный (`mypasswd`), поэтому случайный
+ * на каждый контейнер; нигде не логируется и не сообщается.
  */
 export const sessionPassword = () => randomBytes(24).toString("base64url");
+
+/**
+ * `PASSWD` пустой: с ним entrypoint зовёт `sudo-root chpasswd`, который при
+ * `no-new-privileges` не срабатывает, но держит старт стола 2 с.
+ */
+export const passwordEnv = (password: string) => ({
+  PASSWD: "",
+  SELKIES_BASIC_AUTH_PASSWORD: password,
+});
 
 /** Общее для сессии и установщика; `binds` идут после GBM. */
 export const desktopSpec = (
@@ -126,10 +139,13 @@ export const sessionSpec = (
   {
     masterToken,
     ownGameDir: ownDir,
+    gpuFacts,
   }: {
     readonly masterToken?: string | undefined;
     /** Из `resolveOwnGameDir`; нужен, если в команде есть `ownGame`. */
     readonly ownGameDir?: string | undefined;
+    /** Ответ пробы GPU из прошлой сессии этого агента (`gpuFacts.ts`). */
+    readonly gpuFacts?: string | undefined;
   } = {},
 ): ContainerSpec => {
   const { width, height } = allowedDisplaySize(command.display);
@@ -142,7 +158,9 @@ export const sessionSpec = (
       CG_APP_ID: String(command.appId),
       SELKIES_WEBRTC_UDP_MUX_PORT: String(command.udpPort),
       SELKIES_WEBRTC_PUBLIC_IP: config.publicIp,
-      PASSWD: password,
+      ...passwordEnv(password),
+      CG_HOME_GATE: HOME_GATE_FILE,
+      ...(gpuFacts !== undefined ? { CG_GPU_FACTS: gpuFacts } : {}),
       SELKIES_MANUAL_WIDTH: String(width),
       SELKIES_MANUAL_HEIGHT: String(height),
       DISPLAY_SIZEW: String(width),
@@ -165,6 +183,7 @@ export const sessionSpec = (
       "cg.slot": String(command.slot),
       "cg.app": String(command.appId),
       [USER_LABEL]: command.userId,
+      [AGENT_HOME_GATE_LABEL]: "1",
       [BASE_VERSION_LABEL]: formatBaseVersion(command.profile?.version ?? null),
       ...(own !== undefined ? { [OWN_GAME_LABEL]: formatOwnGame(own) } : {}),
       ...(egs !== undefined ? { [EGS_GAME_LABEL]: egs.appName } : {}),

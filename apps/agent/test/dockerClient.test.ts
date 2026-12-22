@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -225,6 +225,27 @@ describe("DockerClient", () => {
       docker.getArchive("c", "/tmp/x", { timeout: "20 millis" }),
     );
     expect(archive.message).toBe("timeout");
+  });
+
+  it("turns off the built-in five-minute fetch timeout for long waits", async () => {
+    respond = () => Response.json({ StatusCode: 0 });
+    const timeouts: Array<unknown> = [];
+    const original = globalThis.fetch;
+    const spy = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        (input: string | URL | Request, init?: BunFetchRequestInit) => {
+          timeouts.push(init?.timeout);
+          return original(input, init);
+        },
+        { preconnect: original.preconnect },
+      ),
+    );
+    try {
+      expect(await run(docker.wait("cg-i-pfx-1-build"))).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(timeouts).toEqual([false]);
   });
 
   it("exec on a stopped container fails with status 409", async () => {

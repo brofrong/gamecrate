@@ -9,6 +9,7 @@ import {
   Deferred,
   Effect,
   Exit,
+  Fiber,
   Option,
   Redacted,
   Scope,
@@ -22,8 +23,23 @@ import { isValidId } from "../ids";
 import { LogSink } from "../logs/LogSink";
 import { startTails, STEAM_LOG_FILES } from "../logs/tails";
 import { holdVolumes, prepare, sessionLayers } from "../Overlay";
-import { EGS_PROTON_BUILD, readProtonTool } from "../PrefixTemplate";
-import { restoreProfile } from "../profile/HomeProfile";
+import {
+  EGS_PROTON_BUILD,
+  installDirOf,
+  sessionProtonTool,
+} from "../PrefixTemplate";
+import {
+  cachedPrefix,
+  dropLocalCaches,
+  templateDir,
+  touchPrefix,
+} from "../prefixCache";
+import {
+  type FetchedProfile,
+  fetchProfile,
+  type ProfileError,
+  putProfile,
+} from "../profile/HomeProfile";
 import { initialDialogState } from "../stageOutput";
 import { CONNECTION_LOG } from "../steam/connectionLog";
 import {
@@ -34,11 +50,15 @@ import {
 } from "../steam/seedContainer";
 import { ShareCommand, sharedPath } from "../SharedLibrary";
 import { SHARED_KEYBOARD_LABEL, streamMasterToken } from "../StreamAccess";
+import { PROTON_TOOL, readTool } from "../SteamTools";
+import { activeTools, localSteamapps, type ToolsLayers } from "../toolsSlots";
 import type { Checks } from "./checks";
 import type { Cleanup } from "./cleanup";
 import { isEgs, isOwn } from "./commands";
 import { failReasons } from "./constants";
 import type { SupervisorBase } from "./deps";
+import type { GpuFacts } from "./gpuFacts";
+import { isHomeGated, markHomeReady, openHomeGate } from "./homeGate";
 import { formatOwnGame } from "./labels";
 import { Abort, type Session, type StartSession } from "./session";
 import {
@@ -50,6 +70,7 @@ import {
   streamUrlFor,
 } from "./specs";
 import type { StreamAccess } from "./streamAccess";
+import { prewarm } from "./prewarm";
 import type { Watchers } from "./watchers";
 
 export const makeLaunch = ({
@@ -69,6 +90,7 @@ export const makeLaunch = ({
   reportStage,
   finish,
   fail,
+  gpuFacts,
 }: Pick<
   SupervisorBase,
   | "config"
@@ -85,7 +107,7 @@ export const makeLaunch = ({
     Watchers,
     "watchGame" | "watchStage" | "watchSeededLogin" | "reportStage"
   > &
-  Pick<Cleanup, "finish" | "fail">) => {
+  Pick<Cleanup, "finish" | "fail"> & { readonly gpuFacts: GpuFacts }) => {
   const untilStop = <A, E, R>(
     session: Session,
     effect: Effect.Effect<A, E, R>,
@@ -126,7 +148,17 @@ export const makeLaunch = ({
         session.seedPutAt = steamLogin.putAt;
       }
       // Иначе при старте игры блокирует окно «Processing Vulkan shaders … Skip».
-      yield* disableShaderPreCaching({ container: session.name }).pipe(
+      const tools = activeTools(config);
+      const proton = readTool(
+        tools?.steamapps ?? localSteamapps(config),
+        PROTON_TOOL,
+      );
+      yield* disableShaderPreCaching({
+        container: session.name,
+        ...(proton !== undefined && {
+          proton: { appId: PROTON_TOOL, buildId: proton.buildId },
+        }),
+      }).pipe(
         withServices,
         Effect.catchTag("SeedError", (error) =>
           Effect.logWarning("Disabling Steam shader pre-caching failed", {
@@ -168,6 +200,24 @@ export const makeLaunch = ({
           );
     });
 
+  /** Игру из хранилища не прогреваем: чтение по сети спорило бы с самой игрой. */
+  const gameDirs = (session: Session): ReadonlyArray<string> => {
+    if (session.shared !== undefined || session.ownGame !== undefined)
+      return [];
+    // Копия префикса на SCRATCH_DIR быстрая и без прогрева.
+    const prefix =
+      cachedPrefix(config, session.appId) === undefined
+        ? [templateDir(config, session.appId)]
+        : [];
+    if (session.egs !== undefined)
+      return [...prefix, egsGameDir(config, session.egs.appName)];
+    const steamapps = localSteamapps(config);
+    const installDir = installDirOf(steamapps, session.appId);
+    return installDir === undefined
+      ? []
+      : [...prefix, join(steamapps, "common", installDir)];
+  };
+
   /** Код обмена EGS — секрет: кладётся файлом, не в env и не в метки. */
   const launch = (
     session: Session,
@@ -183,66 +233,101 @@ export const makeLaunch = ({
     Effect.gen(function* () {
       const dockerStart = (cause: unknown) =>
         new Abort({ reason: failReasons.dockerStart, cause });
+      const profileFailed = (cause: ProfileError) =>
+        new Abort({
+          reason:
+            cause.stage === "size"
+              ? failReasons.profileTooLarge
+              : failReasons.profileRestore,
+          cause,
+        });
       yield* reportStage(session, "computer");
+      const fetching = yield* fetchProfile({
+        container: session.name,
+        userId: session.userId,
+        profile,
+      }).pipe(
+        withServices,
+        Effect.mapError(profileFailed),
+        Effect.forkScoped({ startImmediately: true }),
+      );
       yield* prepare(session.overlays).pipe(
         withServices,
         Effect.mapError(dockerStart),
       );
       yield* docker.create(spec).pipe(Effect.mapError(dockerStart));
       session.created = true;
-      // Метка общей клавиатуры приходит из образа, а не из спеки агента. Сбой
-      // inspect не валит сессию: клавиатура считается не общей, как у старого образа.
+      // Метки общей клавиатуры и ворот приходят из образа, а не из спеки агента. Сбой
+      // inspect не валит сессию: клавиатура считается не общей, а дом готовится до старта,
+      // как у старого образа.
       const inspected = yield* docker.inspect(session.name).pipe(
         Effect.catchTag("DockerError", (error) =>
-          Effect.logWarning("Reading shared-keyboard label failed", {
+          Effect.logWarning("Reading session image labels failed", {
             sessionId: session.sessionId,
             error: error.message,
           }).pipe(Effect.as(undefined)),
         ),
       );
       session.sharedKeyboard = inspected?.labels[SHARED_KEYBOARD_LABEL] === "1";
-      // Код обмена EGS, профиль, посев входа и старт — по одному монтированию
-      // volatile-слоёв: любой putArchive в незапущенный контейнер вне holdVolumes
-      // сам смонтирует и размонтирует слои, и docker start упадёт с EINVAL.
-      const from = yield* Effect.scoped(
+      const putHome = (fetched: FetchedProfile) =>
         Effect.gen(function* () {
-          // withServices заменил бы весь контекст вместе со Scope.
-          yield* holdVolumes(session.overlays).pipe(
-            Effect.provideService(AgentConfig, config),
-            Effect.provideService(DockerClient, docker),
-            Effect.mapError(dockerStart),
-          );
           if (egs !== undefined)
             yield* putExchangeCode(docker, session.name, egs.exchangeCode).pipe(
               Effect.mapError(dockerStart),
             );
-          const from = yield* restoreProfile({
-            container: session.name,
-            userId: session.userId,
-            profile,
-          }).pipe(
+          yield* putProfile(session.name, fetched).pipe(
             withServices,
-            Effect.mapError(
-              (cause) =>
-                new Abort({
-                  reason:
-                    cause.stage === "size"
-                      ? failReasons.profileTooLarge
-                      : failReasons.profileRestore,
-                  cause,
-                }),
-            ),
+            Effect.mapError(profileFailed),
           );
           if (!isOwn(session) && !isEgs(session))
             yield* prepareSteam(session, steamLogin, steamLoginResetAt);
-          yield* docker.start(session.name).pipe(Effect.mapError(dockerStart));
-          // Своя игра и EGS-игра: этап остаётся `computer`, пока нет обёртки
-          // игры (`cg-session-stage --own`/`--egs`).
-          if (!isOwn(session) && !isEgs(session))
-            yield* reportStage(session, "steam");
-          return from;
-        }),
-      );
+          yield* markHomeReady(config, session.sessionId).pipe(
+            Effect.mapError(dockerStart),
+          );
+        });
+      const start = docker
+        .start(session.name)
+        .pipe(Effect.mapError(dockerStart));
+      let from: FetchedProfile["from"];
+      if (inspected !== undefined && isHomeGated(inspected)) {
+        yield* start;
+        const fetched = yield* Fiber.join(fetching);
+        from = fetched.from;
+        yield* Effect.all([putHome(fetched), gpuFacts.learn(session.name)], {
+          concurrency: 2,
+          discard: true,
+        });
+        yield* openHomeGate(docker, session.name).pipe(
+          Effect.mapError(dockerStart),
+        );
+      } else {
+        const fetched = yield* Fiber.join(fetching);
+        from = fetched.from;
+        // Код обмена EGS, профиль, посев входа и старт — по одному монтированию
+        // volatile-слоёв: любой putArchive в незапущенный контейнер вне holdVolumes
+        // сам смонтирует и размонтирует слои, и docker start упадёт с EINVAL.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            // withServices заменил бы весь контекст вместе со Scope.
+            yield* holdVolumes(session.overlays).pipe(
+              Effect.provideService(AgentConfig, config),
+              Effect.provideService(DockerClient, docker),
+              Effect.mapError(dockerStart),
+            );
+            yield* putHome(fetched);
+            yield* start;
+          }),
+        );
+        // Метки прочитать не вышло: образ может оказаться с воротами.
+        if (inspected === undefined)
+          yield* openHomeGate(docker, session.name).pipe(
+            Effect.mapError(dockerStart),
+          );
+      }
+      // Своя игра и EGS-игра: этап остаётся `computer`, пока нет обёртки
+      // игры (`cg-session-stage --own`/`--egs`).
+      if (!isOwn(session) && !isEgs(session))
+        yield* reportStage(session, "steam");
       yield* Effect.logInfo("Session container started", {
         sessionId: session.sessionId,
         slot: session.slot,
@@ -250,6 +335,20 @@ export const makeLaunch = ({
         steamLoginSeeded: session.seeded,
         steamLoginCleared: session.loginResetAt !== undefined,
       });
+      // Не раньше: тома Docker лежат на том же медленном диске, и под чтением игры их создание и
+      // монтирование встают на десятки секунд.
+      const warmDirs = gameDirs(session);
+      if (warmDirs.length > 0)
+        yield* prewarm(warmDirs).pipe(
+          Effect.flatMap((warmed) =>
+            Effect.logInfo("Game files prewarmed", {
+              sessionId: session.sessionId,
+              files: warmed.files,
+              mib: Math.round(warmed.bytes / 1024 ** 2),
+            }),
+          ),
+          Effect.forkIn(session.scope),
+        );
       // Секреты регистрируются до `startTails`: контейнер уже стартовал, и первые
       // строки хвоста иначе уйдут немаскированными.
       const sink = yield* Effect.serviceOption(LogSink);
@@ -275,7 +374,7 @@ export const makeLaunch = ({
         Effect.provideService(DockerClient, docker),
         Effect.provideService(Scope.Scope, session.scope),
       );
-    });
+    }).pipe(Effect.scoped);
 
   const lifecycle = (
     session: Session,
@@ -360,10 +459,20 @@ export const makeLaunch = ({
           | "phase"
           | "gameRunning"
           | "cloudBaseline"
+          | "gpuFactsGiven"
         >
       >,
   ) =>
     Effect.gen(function* () {
+      const tools =
+        fields.ownGame === undefined && fields.egs === undefined
+          ? activeTools(config)
+          : undefined;
+      const prefix =
+        fields.ownGame === undefined && fields.shared === undefined
+          ? cachedPrefix(config, fields.appId)
+          : undefined;
+      if (prefix !== undefined) yield* touchPrefix(config, prefix);
       const session: Session = {
         ...fields,
         ownGame: fields.ownGame,
@@ -375,7 +484,9 @@ export const makeLaunch = ({
           fields.shared,
           fields.shared === undefined
             ? undefined
-            : localProtonBuild(fields.egs),
+            : localProtonBuild(fields.egs, tools),
+          tools,
+          prefix,
         ),
         streamUrl: streamUrlFor(fields.sessionId),
         created: fields.created ?? false,
@@ -396,6 +507,7 @@ export const makeLaunch = ({
         access: undefined,
         // Узнаётся из inspect в `launch`/`adoptRunning`.
         sharedKeyboard: false,
+        gpuFactsGiven: fields.gpuFactsGiven ?? false,
         scope: yield* Scope.make(),
         accessLock: yield* Semaphore.make(1),
       };
@@ -406,12 +518,15 @@ export const makeLaunch = ({
   /**
    * Префикс из хранилища годится, только если его создал тот же Proton, что
    * запустит игру здесь: EGS-игры идут на своём GE-Proton, Steam — на Proton
-   * Experimental из локальной библиотеки.
+   * Experimental этого воркера.
    */
-  const localProtonBuild = (egs: Session["egs"]) =>
+  const localProtonBuild = (
+    egs: Session["egs"],
+    tools: ToolsLayers | undefined,
+  ) =>
     egs !== undefined
       ? EGS_PROTON_BUILD
-      : readProtonTool(join(config.libraryDir, "steamapps"))?.build;
+      : sessionProtonTool(config, tools)?.build;
 
   const invalidShared = (shared: SharedMount) => {
     try {
@@ -527,8 +642,16 @@ export const makeLaunch = ({
         });
         return;
       }
+      const enoughSpace = hasFreeSpace(
+        freeSpace,
+        config.scratchDir,
+        config.minFreeGb,
+      );
       if (
-        !(yield* hasFreeSpace(freeSpace, config.scratchDir, config.minFreeGb))
+        !(yield* enoughSpace) &&
+        !(yield* withServices(dropLocalCaches).pipe(
+          Effect.andThen(enoughSpace),
+        ))
       ) {
         yield* emit({
           _tag: "Failed",
@@ -537,6 +660,7 @@ export const makeLaunch = ({
         });
         return;
       }
+      const facts = gpuFacts.known();
       const session = yield* register({
         sessionId: command.sessionId,
         userId: command.userId,
@@ -550,6 +674,7 @@ export const makeLaunch = ({
         shared: command.shared,
         slot: command.slot,
         name: containerName(command.sessionId),
+        gpuFactsGiven: facts !== undefined,
       });
       yield* Effect.logInfo("StartSession accepted", {
         sessionId: command.sessionId,
@@ -584,6 +709,7 @@ export const makeLaunch = ({
           spec: sessionSpec(config, command, password, {
             masterToken,
             ownGameDir,
+            gpuFacts: facts,
           }),
           profile: command.profile,
           steamLogin: command.steamLogin,

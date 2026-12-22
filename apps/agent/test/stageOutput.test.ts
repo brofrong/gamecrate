@@ -42,31 +42,31 @@ describe("parseStageOutput", () => {
   });
 });
 
+/** Состояние после опросов с такими ответами подряд. */
+const after = (...observed: ReadonlyArray<string | null>) =>
+  observed.reduce(nextDialog, initialDialogState);
+
 describe("nextDialog", () => {
-  it("one poll of a new title does not change current", () => {
-    const state = nextDialog(initialDialogState, "A");
-    expect(state.current).toBeNull();
+  it("two polls of a new title do not change current", () => {
+    expect(after("A").current).toBeNull();
+    expect(after("A", "A").current).toBeNull();
   });
 
-  it("two polls in a row of the same title set current", () => {
-    const state = nextDialog(nextDialog(initialDialogState, "A"), "A");
-    expect(state.current).toBe("A");
+  it("three polls in a row of the same title set current", () => {
+    expect(after("A", "A", "A").current).toBe("A");
   });
 
-  it("a different title before the second poll keeps current unset", () => {
-    const state = nextDialog(nextDialog(initialDialogState, "A"), "B");
-    expect(state.current).toBeNull();
+  it("a different title before the third poll starts the count again", () => {
+    expect(after("A", "A", "B").current).toBeNull();
+    expect(after("A", "A", "B", "B").current).toBeNull();
+    expect(after("A", "A", "B", "B", "B").current).toBe("B");
   });
 
-  it("one null poll after a set title keeps current", () => {
-    const set = nextDialog(nextDialog(initialDialogState, "A"), "A");
-    const state = nextDialog(set, null);
-    expect(state.current).toBe("A");
+  it("two null polls after a set title keep current", () => {
+    expect(after("A", "A", "A", null, null).current).toBe("A");
   });
 
-  it("two null polls in a row after a set title clear current", () => {
-    const set = nextDialog(nextDialog(initialDialogState, "A"), "A");
-    const state = nextDialog(nextDialog(set, null), null);
-    expect(state.current).toBeNull();
+  it("three null polls in a row after a set title clear current", () => {
+    expect(after("A", "A", "A", null, null, null).current).toBeNull();
   });
 });
