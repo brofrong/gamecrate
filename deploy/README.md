@@ -13,11 +13,13 @@
 ## Что здесь
 
 - `Dockerfile` — один образ приложения `cg-app:<тег>`: `bun install --frozen-lockfile`,
-  `bun run build` (SPA в `apps/web/dist`), `CG_COMMIT`/`CG_VERSION` зашиты (CI передаёт коммит
-  и тег). По умолчанию запускает api; `cg-orchestrator` и `cg-agent` берут тот же
-  образ со своим `command`. Всё запускается из исходников; копия репозитория в образе нужна и
-  оркестратору — он отдаёт из неё файлы установки игрового сервера. Секретов в образе нет
-  (`.dockerignore`).
+  `bun run build` (SPA в `apps/web/dist`), `bun run compile` (исполняемый файл `cg-app`),
+  `CG_COMMIT`/`CG_VERSION` зашиты (CI передаёт коммит и тег). Роль — первый аргумент: по умолчанию
+  `cg-app api`, `cg-orchestrator` и `cg-agent` берут тот же образ со своим `command`. Миграции,
+  `games/` и файлы установки игрового сервера, которые отдаёт оркестратор, лежат внутри `cg-app`;
+  исходников, `node_modules` и Bun в образе нет. Основа — `debian:12-slim` с `zstd` и `unzip`, а не
+  distroless: агент запускает `tar`, `unzip`, `cp`, `mv`, `rm`. Секретов в образе нет
+  (`.dockerignore`). Команды образа — раздел «Команды cg-app».
 - `compose.main.yaml` — главный сервер: `cg-api`, `cg-orchestrator`, `cg-postgres`, `cg-rustfs`;
   одноразовый `cg-rustfs-bucket` (профиль `tools`).
 - `compose.worker.yaml` — игровой сервер: только `cg-agent`.
@@ -39,6 +41,26 @@
   ниже).
 - `measure-session-start.sh` — замер запуска установленной игры; `compose.dev.yaml` — локальный
   Postgres для разработки и тестов.
+
+## Команды cg-app
+
+| Команда                                             | Где             | Что                                                |
+| --------------------------------------------------- | --------------- | -------------------------------------------------- |
+| `cg-app api`                                        | cg-api          | сайт и RPC (`CMD` образа)                          |
+| `cg-app orchestrator`                               | cg-orchestrator | оркестратор                                        |
+| `cg-app agent`                                      | cg-agent        | агент игрового сервера                             |
+| `cg-app healthcheck <api\|orchestrator>`            | главный         | `GET /healthz` своего контейнера, код 0 или 1      |
+| `cg-app own-games add-version …`                    | cg-api          | версия своей игры из архива в stdin                |
+| `cg-app prefix-template <appId>…`                   | cg-agent        | шаблоны префикса Proton                            |
+
+Compose-файлы на серверах обновляют отдельно от образа, поэтому `bun` в образе — ссылка на
+`cg-app`, и он понимает ровно прежние строки: `bun apps/{api,orchestrator,agent}/src/main.ts`,
+healthcheck `bun -e "fetch('http://localhost:'+…"`, `bun apps/api/src/ownGames/cli.ts …`,
+`bun apps/agent/src/prefixTemplateCli.ts …`. Другой код или скрипт `bun` из образа не выполнит:
+печатает список команд, код 2.
+
+Compose-файл с `cg-app …` нужен вместе с новым `CG_VERSION` или позже: образ, в котором ещё нет
+`cg-app`, с ним не запустится. Поэтому при откате на такой релиз вернуть и прежний compose-файл.
 
 ## Главный сервер
 
@@ -1039,7 +1061,7 @@ data` (пути). У установки в `Install finished` — `prefixTemplat
 По очереди, на каждый appid — строка `<appid> <исход>`, код 1 при `failed`:
 
 ```sh
-ssh brofrong 'cd /raid/cloud-gaming/library/steamapps && docker exec cg-agent bun apps/agent/src/prefixTemplateCli.ts $(ls appmanifest_*.acf | sed "s/appmanifest_//; s/\.acf//")'
+ssh brofrong 'cd /raid/cloud-gaming/library/steamapps && docker exec cg-agent cg-app prefix-template $(ls appmanifest_*.acf | sed "s/appmanifest_//; s/\.acf//")'
 ```
 
 Рантаймы и игры без `.exe` дадут `skipped` — это нормально.
@@ -1159,15 +1181,15 @@ of Harkinian, рецепт в `games/<slug>/`, `games/README.md`): он соби
   под любым именем (тот же размер и SHA-256). Не прошли — дерево пакета удаляется;
 - `tar -C out -czf package.tar.gz .` и его SHA-256, `out/` удаляется;
 - выкладка с хоста сборки (её ведёт мак, без повторов):
-  `ssh <main> docker exec -i cg-api bun apps/api/src/ownGames/cli.ts add-version --slug <slug>
-  --format tar.gz --sha256 <hex> < package.tar.gz`. `cli.ts` пишет архив частями по 64 МиБ в
+  `ssh <main> docker exec -i cg-api cg-app own-games add-version --slug <slug>
+  --format tar.gz --sha256 <hex> < package.tar.gz`. Команда пишет архив частями по 64 МиБ в
   multipart-загрузку бакета, сверяет SHA-256 (обрыв ssh для него — обычный конец stdin, без сверки
   обрезок стал бы версией), заводит готовую версию со следующим номером и делает её текущей.
   Печатает `appId версия sha256 размер`. Игры с таким slug нет в админке — отказ до загрузки.
 
 Выкладка не удалась — скрипт печатает команду повтора без пересборки (пакет лежит на хосте
 сборки сутки). Перед повтором проверить версии игры в админке: оборванная выкладка могла уже дойти,
-повтор заведёт вторую версию с тем же архивом. Ключи S3 не покидают главный: `cli.ts` берёт их из
+повтор заведёт вторую версию с тем же архивом. Ключи S3 не покидают главный: команда берёт их из
 окружения `cg-api`.
 
 Сборка не трогает сессии и compose-сервисы, деплой для неё не нужен. Новую версию игровые серверы

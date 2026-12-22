@@ -38,6 +38,15 @@
         "@types/nodemailer": "8.0.2",
       },
     },
+    "apps/app": {
+      "name": "@cg/app",
+      "version": "0.0.0",
+      "dependencies": {
+        "@cg/agent": "workspace:*",
+        "@cg/api": "workspace:*",
+        "@cg/orchestrator": "workspace:*",
+      },
+    },
     "apps/desktop": {
       "name": "@cg/desktop",
       "version": "0.0.0",
@@ -151,6 +160,8 @@
     "@cg/agent": ["@cg/agent@workspace:apps/agent"],
 
     "@cg/api": ["@cg/api@workspace:apps/api"],
+
+    "@cg/app": ["@cg/app@workspace:apps/app"],
 
     "@cg/brands": ["@cg/brands@workspace:packages/brands"],
 

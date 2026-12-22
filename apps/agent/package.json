@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./main": "./src/main.ts",
+    "./prefix-template-cli": "./src/prefixTemplateCli.ts"
+  },
   "scripts": {
     "dev": "bun --env-file=../../.env --watch src/main.ts",
     "start": "bun src/main.ts",

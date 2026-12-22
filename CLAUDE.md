@@ -11,14 +11,17 @@
 - `apps/api` → `@cg/rpc`, `@cg/db`, `@cg/brands`
 - `apps/orchestrator` → `@cg/db`, `@cg/rpc`
 - `apps/agent` → `@cg/rpc` (в базу не ходит: всё через оркестратор)
+- `apps/app` → `@cg/api`, `@cg/orchestrator`, `@cg/agent`: точка входа образа `cg-app`, своей
+  логики серверов в ней нет
 - `packages/db` → `@cg/rpc`; `packages/rpc` и `packages/brands` ни от кого не зависят
 - `apps/desktop` (Tauri) от пакетов не зависит
 
 Импорт только из корня пакета: `from "@cg/rpc"`, `from "@cg/db"`, в тестах `from "@cg/db/test"`.
 Исключение — файлы схемы `packages/db/src/schema/` берут списки строк из `@cg/rpc/literals`:
-drizzle-kit грузит их без резолва TS-пакетов монорепы. Публичные имена `@cg/rpc` и `@cg/db` —
-общий контракт процессов: переименование ломает соседей. Контракт SPA ↔ api — `AppRpcs`,
-протокол агента — `AgentRpcs` (в `AppRpcs` не входит).
+drizzle-kit грузит их без резолва TS-пакетов монорепы. `apps/app` берёт только входы ролей и
+разовых команд из `exports` серверных пакетов (`@cg/api/main`, `@cg/api/own-games-cli`, …).
+Публичные имена `@cg/rpc` и `@cg/db` — общий контракт процессов: переименование ломает соседей.
+Контракт SPA ↔ api — `AppRpcs`, протокол агента — `AgentRpcs` (в `AppRpcs` не входит).
 
 ## Структура по фичам
 
@@ -45,6 +48,8 @@ drizzle-kit грузит их без резолва TS-пакетов монор
   циклы (`auth` ↔ `share` ↔ `session`, `admin` ↔ `session`, `auth` ↔ `brand`) — это не образец,
   новых не добавляем. Входные файлы из одних реэкспортов есть у двух фич: `session/SessionRepo.ts`
   и `share/ShareRepo.ts`; у остальных фич api их нет.
+- **app**: разбор аргументов `cg-app` (`command.ts`) и healthcheck. Новая команда образа, в том
+  числе разовая для `docker exec`, — здесь: `bun` и исходников в образе нет.
 - **agent**: подсистемы в `apps/agent/src/{installer,supervisor,profile,steam,logs,egs,ownGames}/`,
   сервисы верхнего уровня (`SessionSupervisor.ts`, `Installer.ts`, `OrchestratorLink.ts`, …) — в
   корне `src/`.
@@ -119,5 +124,9 @@ bun test deploy/test                            # если менялись ск
 CI (`.gitlab-ci.yml`) гоняет `check`, линт, тесты и формат; эталон формата — Bun 1.5.0 из джобы
 `format`, `bun run fmt` повторяют до чистого `fmt:check`. Версия Bun одна: `packageManager`, образы
 CI, `deploy/Dockerfile` и `desktop.yml` меняют вместе.
+
+Серверы в проде — не исходники, а `cg-app`, собранный `bun compile` (`bun run compile`). Файл
+репозитория, который код читает на ходу через `import.meta.url`, попадает в образ, только если он
+есть среди `--asset` этого скрипта; дочерним процессам зашитые файлы не видны.
 
 Коммиты — на русском, `тип(область): что сделано`: `fix(api): …`, `chore(ci): …`, `docs: …`.

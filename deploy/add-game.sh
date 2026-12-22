@@ -2,7 +2,7 @@
 # Сборка пакета своей игры games/<slug> на сервере сборки и выкладка новой версией в «Из ящика».
 #   ./deploy/add-game.sh <slug> [--input <name>=<путь>]... [--host <ssh-хост сборки>]
 #     [--main <ssh-хост главного, как его видит хост сборки>] [--forward-agent] [--session-image <образ>]
-# Игра уже должна быть в админке: скрипт добавляет ей версию через cli.ts в cg-api, и версия сразу
+# Игра уже должна быть в админке: скрипт добавляет ей версию через cg-app own-games в cg-api, и версия сразу
 # становится текущей. Файлов Nintendo (ROM, .o2r) не должно быть ни в git, ни в слоях образа, ни в
 # пакете: ROM на хосте живёт только во временном каталоге и в /input сборщика (bind) и удаляется на
 # любом выходе. Сборка на хосте стартует (setsid nohup) до передачи входных файлов: каталог входа
@@ -421,7 +421,7 @@ fi
 echo "==> ${run_dir}/package.tar.gz"
 du -sh "${out}"
 ls -la "${out}"
-# Архив файлом, а не трубой в ssh: его SHA-256 сверяет cli.ts, и выкладку можно повторить без пересборки.
+# Архив файлом, а не трубой в ssh: его SHA-256 сверяет cg-api, и выкладку можно повторить без пересборки.
 tar -C "${out}" -czf "${run_dir}/package.tar.gz" .
 sha256sum "${run_dir}/package.tar.gz" | cut -d ' ' -f 1 >"${run_dir}/package.sha256"
 du -h "${run_dir}/package.tar.gz"
@@ -497,7 +497,7 @@ fi
 # Загрузку ведёт мак, а не фоновая сборка: проброшенный агент (--forward-agent) живёт, пока жив этот
 # ssh. Без повторов: оборванная загрузка могла уже стать версией — повтор создал бы вторую.
 upload="ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4 ${MAIN_HOST} \
-docker exec -i cg-api bun apps/api/src/ownGames/cli.ts add-version --slug ${slug} --format tar.gz \
+docker exec -i cg-api cg-app own-games add-version --slug ${slug} --format tar.gz \
 --sha256 ${sum} < '${run_dir}/package.tar.gz'"
 echo "==> ${REMOTE_HOST} -> ${MAIN_HOST}: новая версия ${slug} (SHA-256 ${sum})"
 if ! added="$(ssh ${forward[@]+"${forward[@]}"} "${REMOTE_HOST}" "${upload}")"; then
@@ -507,7 +507,7 @@ if ! added="$(ssh ${forward[@]+"${forward[@]}"} "${REMOTE_HOST}" "${upload}")"; 
   echo "  ssh ${forward[*]+${forward[*]} }${REMOTE_HOST} \"${upload}\"" >&2
   exit 1
 fi
-# cli.ts печатает «appId версия sha256 размер».
+# own-games add-version печатает «appId версия sha256 размер».
 version="$(printf '%s\n' "${added}" | tail -n 1 | cut -d ' ' -f 2)"
 echo "    ${added}"
 ssh "${REMOTE_HOST}" "rm -rf '${run_dir}'" || true

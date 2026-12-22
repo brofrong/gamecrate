@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./main": "./src/main.ts",
+    "./own-games-cli": "./src/ownGames/cli.ts"
+  },
   "scripts": {
     "dev": "bun --env-file=../../.env --watch src/main.ts",
     "check": "bun check",

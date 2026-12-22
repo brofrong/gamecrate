@@ -15,6 +15,7 @@ GPU, картинка приходит стримом Selkies. Одна база
 | `apps/api`          | HTTP-сервер для SPA: RPC по WebSocket `/rpc`, вход (Better Auth), прокси стрима |
 | `apps/orchestrator` | очередь и размещение сессий, установки игр, автомасштаб, связь с агентами       |
 | `apps/agent`        | агент игрового сервера: контейнеры сессий и установок через Docker API          |
+| `apps/app`          | точка входа образа `cg-app`: роль или команда — первый аргумент                 |
 | `apps/desktop`      | десктоп-оболочка Tauri 2 вокруг сайта                                           |
 | `packages/rpc`      | контракты RPC: SPA ↔ api и агент ↔ оркестратор                                  |
 | `packages/db`       | схема drizzle, миграции, общие запросы, тестовая база                           |
@@ -45,6 +46,7 @@ Dev-сервер SPA (`apps/web/dev.ts`) слушает `WEB_PORT` (по умо�
 | `bun run check`                                   | проверка типов всех пакетов (`bun check` через Turbo)                            |
 | `bun run lint`                                    | `bun lint` по `apps`, `packages`, `deploy/test` (его же запускает CI)            |
 | `bunx turbo run lint`                             | тот же линт по пакетам через Turbo (без `deploy/test`)                           |
+| `bun run compile`                                 | исполняемый файл `dist/cg-app` под текущую платформу (в образе — под Linux)      |
 | `bun run fmt` / `bun run fmt:check`               | формат `bun fmt` / проверка формата (её же запускает CI)                         |
 | `bun run test --concurrency=1 -- --timeout=30000` | тесты всех пакетов, как в CI                                                     |
 | `bun test deploy/test`                            | тесты скриптов деплоя                                                            |
