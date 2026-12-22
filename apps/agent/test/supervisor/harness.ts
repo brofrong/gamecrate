@@ -843,21 +843,26 @@ export const protectedStart: typeof start = {
 };
 
 /**
- * Ждёт, пока `predicate` станет истинным, тикая по чуть-чуть (до 50 раз).
+ * Ждёт, пока `predicate` станет истинным: до 50 тиков, потом до 5 с с паузами.
  * Нужен там, где `finish` хвостов читает настоящие файлы через
  * `node:fs/promises`: это реальный ввод-вывод, а не сон на `TestClock`, и
  * конечное число `yieldNow` внутри одного `tick` не гарантирует, что чтение
  * успеет завершиться — особенно под нагрузкой (весь набор тестов агента
- * параллельно). Условие обычно истинно уже после первого-второго тика;
- * 50 — подстраховка, а не ожидаемое число попыток.
+ * параллельно). Условие обычно истинно уже после первого-второго тика,
+ * остальное — подстраховка.
  */
 export const until = (h: Harness, predicate: () => boolean) =>
   Effect.gen(function* () {
     for (let i = 0; i < 50 && !predicate(); i++) yield* h.tick("0 seconds");
+    const deadline = performance.now() + 5_000;
+    while (!predicate() && performance.now() < deadline) {
+      yield* Effect.promise(() => Bun.sleep(5));
+      yield* h.tick("0 seconds");
+    }
   });
 
 /**
- * Старт сессии и ожидание StreamReady (Selkies уже отвечает). Тикает до 50 раз, как
+ * Старт сессии и ожидание StreamReady (Selkies уже отвечает). Ждёт так же, как
  * `until`: с `LogSink` хвосты читают настоящие файлы, и под нагрузкой CI одного
  * тика не хватает, чтобы StreamReady успел дойти.
  */
@@ -869,7 +874,9 @@ export const startReady = (h: Harness) =>
       reports.some(
         (report) => (report as { _tag: string })._tag === "StreamReady",
       );
-    for (let i = 0; i < 50 && !ready(); i++) {
+    const deadline = performance.now() + 5_000;
+    for (let i = 0; !ready() && (i < 50 || performance.now() < deadline); i++) {
+      if (i >= 50) yield* Effect.promise(() => Bun.sleep(5));
       yield* h.tick("0 seconds");
       reports.push(...(yield* h.drain));
     }
