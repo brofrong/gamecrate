@@ -114,7 +114,8 @@ const runUnderTestClock = <E, R>(pass: Effect.Effect<unknown, E, R>) =>
   Effect.gen(function* () {
     const fiber = yield* Effect.forkChild(pass);
     for (let seconds = 0; seconds <= 60; seconds++) {
-      yield* Effect.promise(() => Bun.sleep(10));
+      // На занятом раннере CI Postgres отвечает сотни мс, а виртуальное время не ждёт.
+      yield* Effect.promise(() => Bun.sleep(100));
       if (fiber.pollUnsafe() !== undefined) {
         yield* Fiber.join(fiber);
         return seconds;
