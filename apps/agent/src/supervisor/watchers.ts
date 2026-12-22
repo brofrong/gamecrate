@@ -24,6 +24,7 @@ import {
   STAGE_SLOW_POLL,
 } from "./constants";
 import type { SupervisorBase } from "./deps";
+import type { GameFramesWatcher } from "./gameFrames";
 import type { Metrics } from "./metrics";
 import {
   isScriptStage,
@@ -41,9 +42,11 @@ export const makeWatchers = ({
   cloudCount,
   finalMetrics,
   sampleGame,
+  watchFrames,
 }: Pick<SupervisorBase, "docker" | "emit"> &
   Pick<Checks, "exec" | "gameAlive" | "cloudCount"> &
-  Pick<Metrics, "finalMetrics" | "sampleGame">) => {
+  Pick<Metrics, "finalMetrics" | "sampleGame"> &
+  GameFramesWatcher) => {
   /** Файл `cg-game-exit` не прочитался — `unknown`. */
   const gameEnd = (
     session: Session,
@@ -104,7 +107,10 @@ export const makeWatchers = ({
             }),
           );
           if (session.metrics !== undefined)
+{
             yield* Effect.forkScoped(sampleGame(session, session.metrics));
+            yield* Effect.forkScoped(watchFrames(session, session.metrics));
+          }
           yield* Effect.logInfo(alive ? "Game started" : "Game exited", {
             sessionId: session.sessionId,
           });

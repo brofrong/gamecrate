@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AuthMiddleware } from "./auth";
 import { installStages, sessionStages, sessionStates } from "./literals";
+import { GameFrames, MAX_STREAM_POINTS, StreamPoint } from "./streamHealth";
 
 /** Тот же список — колонка `sessions.state`. Активная сессия — не `ended`/`failed`. */
 export const SessionState = Schema.Literals(sessionStates);
@@ -215,6 +216,8 @@ const SessionId = Schema.Struct({ sessionId: Schema.String });
  * - `session.stop` лишь просит, останавливает оркестратор; для завершённой — ничего.
  * - `session.focusWindow` возвращает список уже после переключения; окна больше нет — просто
  *   свежий список.
+ * - `session.reportStream` пишет замеры браузера и отдаёт последние кадры игры; `null` — их нет
+ *   (старый агент, игра ничего не показывала).
  */
 export const SessionRpcs = RpcGroup.make(
   Rpc.make("session.start", {
@@ -245,6 +248,16 @@ export const SessionRpcs = RpcGroup.make(
       inputAgeMs: NonNegativeInt,
       queueOnly: Schema.optional(Schema.Boolean),
     }),
+    error: SessionNotFound,
+  }),
+  Rpc.make("session.reportStream", {
+    payload: Schema.Struct({
+      sessionId: Schema.String,
+      points: Schema.Array(StreamPoint).check(
+        Schema.isMaxLength(MAX_STREAM_POINTS),
+      ),
+    }),
+    success: Schema.NullOr(GameFrames),
     error: SessionNotFound,
   }),
   Rpc.make("session.stop", { payload: SessionId, error: SessionNotFound }),

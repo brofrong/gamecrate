@@ -1,0 +1,182 @@
+#!/usr/bin/python3
+"""cg-game-fps <секунды> — сколько кадров игра показала за это время.
+
+Печатает «<кадров в секунду>\\t<самая длинная пауза, мс>»; ни одного кадра — пустой вывод.
+Коды: 0 — готово, 1 — X11 не ответил, 2 — неверные аргументы. Агент зовёт через `cg-session-exec`:
+оттуда DISPLAY.
+
+Источник — события Present «кадр показан» от X-сервера: по одному на кадр, в процесс игры не лезем.
+Событий Damage на кадр Vulkan приходит то одно, то два. `encoded_fps` Selkies тоже не годится: в
+потоковом режиме он кодирует 60 кадров всегда, повторяя прошлый.
+"""
+
+import ctypes as C
+import select
+import sys
+import time
+
+MAX_SECONDS = 60
+RESCAN_S = 0.5
+MAX_DEPTH = 6
+
+PRESENT_COMPLETE_MASK = 2
+GENERIC_EVENT = 35
+COMPLETE_NOTIFY = 1
+KIND_PIXMAP = 0
+MODE_SKIP = 2
+
+
+def summarize(stamps, start, end):
+    """Кадров в секунду и длиннейшая пауза в мс; отметки и границы — мкс одних часов.
+
+    Паузы у краёв замера тоже в счёт: зависшая на них игра кадров между ними не оставит.
+    """
+    if not stamps:
+        return None
+    marks = [start, *sorted(min(max(s, start), end) for s in stamps), end]
+    gap = max(b - a for a, b in zip(marks, marks[1:]))
+    return [round(len(stamps) * 1e6 / (end - start), 1), round(gap / 1000)]
+
+
+class Display:
+    """Дерево окон — Xlib; события Present — xcb: в Xlib для них нет клиентской библиотеки образа."""
+
+    def __init__(self):
+        ptr, ulong, u32 = C.c_void_p, C.c_ulong, C.c_uint32
+        self.x = x = C.CDLL("libX11.so.6")
+        self.xcb = xcb = C.CDLL("libxcb.so.1")
+        self.present = present = C.CDLL("libxcb-present.so.0")
+        self.free = C.CDLL(None).free
+        self.free.argtypes = [ptr]
+
+        x.XOpenDisplay.restype = ptr
+        x.XOpenDisplay.argtypes = [C.c_char_p]
+        x.XDefaultRootWindow.restype = ulong
+        x.XDefaultRootWindow.argtypes = [ptr]
+        x.XInternAtom.restype = ulong
+        x.XInternAtom.argtypes = [ptr, C.c_char_p, C.c_int]
+        x.XFree.argtypes = [ptr]
+        x.XQueryTree.argtypes = [
+            ptr, ulong, C.POINTER(ulong), C.POINTER(ulong), C.POINTER(ptr), C.POINTER(C.c_uint),
+        ]
+        x.XGetWindowProperty.argtypes = [
+            ptr, ulong, ulong, C.c_long, C.c_long, C.c_int, ulong, C.POINTER(ulong),
+            C.POINTER(C.c_int), C.POINTER(ulong), C.POINTER(ulong), C.POINTER(ptr),
+        ]
+
+        class Cookie(C.Structure):
+            _fields_ = [("sequence", C.c_uint)]
+
+        xcb.xcb_connect.restype = ptr
+        xcb.xcb_connect.argtypes = [C.c_char_p, ptr]
+        xcb.xcb_connection_has_error.argtypes = [ptr]
+        xcb.xcb_generate_id.restype = u32
+        xcb.xcb_generate_id.argtypes = [ptr]
+        xcb.xcb_poll_for_event.restype = ptr
+        xcb.xcb_poll_for_event.argtypes = [ptr]
+        xcb.xcb_flush.argtypes = [ptr]
+        xcb.xcb_get_file_descriptor.argtypes = [ptr]
+        present.xcb_present_query_version.restype = Cookie
+        present.xcb_present_query_version.argtypes = [ptr, u32, u32]
+        present.xcb_present_select_input.restype = Cookie
+        present.xcb_present_select_input.argtypes = [ptr, u32, u32, u32]
+
+        # Окно может исчезнуть между обходом и запросом: штатный обработчик Xlib завершил бы процесс.
+        self.ignore_errors = C.CFUNCTYPE(C.c_int, ptr, ptr)(lambda *_: 0)
+        x.XSetErrorHandler(self.ignore_errors)
+
+        self.display = x.XOpenDisplay(None)
+        self.conn = xcb.xcb_connect(None, None)
+        if not self.display or xcb.xcb_connection_has_error(self.conn):
+            raise OSError("no X display")
+        self.root = x.XDefaultRootWindow(self.display)
+        self.active_atom = x.XInternAtom(self.display, b"_NET_ACTIVE_WINDOW", 0)
+        present.xcb_present_query_version(self.conn, 1, 2)
+        self.fd = xcb.xcb_get_file_descriptor(self.conn)
+
+    def children(self, window):
+        root, parent, kids, count = C.c_ulong(), C.c_ulong(), C.c_void_p(), C.c_uint()
+        ok = self.x.XQueryTree(
+            self.display, window, C.byref(root), C.byref(parent), C.byref(kids), C.byref(count))
+        if not ok or not kids.value:
+            return []
+        found = C.cast(kids, C.POINTER(C.c_ulong))[: count.value]
+        self.x.XFree(kids)
+        return found
+
+    def tree(self, window, depth=0):
+        yield window
+        if depth < MAX_DEPTH:
+            for child in self.children(window):
+                yield from self.tree(child, depth + 1)
+
+    def active(self):
+        kind, fmt, count, left, data = (
+            C.c_ulong(), C.c_int(), C.c_ulong(), C.c_ulong(), C.c_void_p())
+        self.x.XGetWindowProperty(
+            self.display, self.root, self.active_atom, 0, 1, 0, 0, C.byref(kind), C.byref(fmt),
+            C.byref(count), C.byref(left), C.byref(data))
+        if not data.value:
+            return None
+        window = C.cast(data, C.POINTER(C.c_ulong))[0] if count.value else None
+        self.x.XFree(data)
+        return window
+
+    def watch(self, window):
+        self.present.xcb_present_select_input(
+            self.conn, self.xcb.xcb_generate_id(self.conn), window, PRESENT_COMPLETE_MASK)
+
+    def frames(self):
+        """Показанные с прошлого вызова кадры: (окно, мкс CLOCK_MONOTONIC)."""
+        while event := self.xcb.xcb_poll_for_event(self.conn):
+            raw = C.string_at(event, 32)
+            self.free(event)
+            # xcb_present_complete_notify_event_t: event_type@8, kind@10, mode@11, window@16, ust@24.
+            if (raw[0] & 127) != GENERIC_EVENT or raw[8] != COMPLETE_NOTIFY:
+                continue
+            if raw[10] != KIND_PIXMAP or raw[11] == MODE_SKIP:
+                continue
+            yield int.from_bytes(raw[16:20], "little"), int.from_bytes(raw[24:32], "little")
+
+
+def measure(display, seconds):
+    watched, stamps = set(), {}
+    start = time.monotonic()
+    next_scan = start
+    while (now := time.monotonic()) < start + seconds:
+        if now >= next_scan:
+            for window in display.tree(display.root):
+                if window not in watched:
+                    watched.add(window)
+                    display.watch(window)
+            display.xcb.xcb_flush(display.conn)
+            next_scan = now + RESCAN_S
+        select.select([display.fd], [], [], 0.05)
+        for window, stamp in display.frames():
+            stamps.setdefault(window, []).append(stamp)
+    end = time.monotonic()
+    if not stamps:
+        return None
+    # Wine рисует в дочернее окно. Кадров в активном нет — берём окно, где их больше всего.
+    active = display.active()
+    mine = [w for w in display.tree(active) if w in stamps] if active else []
+    shown = max((stamps[w] for w in mine or stamps), key=len)
+    return summarize(shown, start * 1e6, end * 1e6)
+
+
+def main(argv):
+    if len(argv) != 2 or not argv[1].isdigit() or not 1 <= int(argv[1]) <= MAX_SECONDS:
+        print("[cg-game-fps] usage: cg-game-fps <seconds 1..60>", file=sys.stderr)
+        return 2
+    try:
+        result = measure(Display(), int(argv[1]))
+    except OSError as error:
+        print(f"[cg-game-fps] {error}", file=sys.stderr)
+        return 1
+    if result is not None:
+        print(f"{result[0]}\t{result[1]}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

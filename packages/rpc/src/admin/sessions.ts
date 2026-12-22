@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { Rpc } from "effect/rpc";
 import { SessionStage, SessionState } from "../session";
+import { SessionHealth } from "../streamHealth";
 import { NonNegativeInt } from "./common";
 
 /**
@@ -37,6 +38,11 @@ export const sessionsRpcs = {
       active: Schema.Array(AdminSession),
       recent: Schema.Array(AdminSession),
     }),
+  }),
+  // Неизвестная сессия — пустые ряды.
+  health: Rpc.make("admin.sessions.health", {
+    payload: Schema.Struct({ sessionId: Schema.String }),
+    success: SessionHealth,
   }),
   // Без проверки владельца. Существующая сессия (даже завершённая) — `true`,
   // неизвестный id — `false`.

@@ -16,6 +16,7 @@ import { makeCleanup } from "./supervisor/cleanup";
 import { makeChecks } from "./supervisor/checks";
 import { makeGpuFacts } from "./supervisor/gpuFacts";
 import { makeLaunch } from "./supervisor/launch";
+import { makeGameFrames } from "./supervisor/gameFrames";
 import { makeMetrics } from "./supervisor/metrics";
 import { makeStreamAccess } from "./supervisor/streamAccess";
 import { makeWatchers } from "./supervisor/watchers";
@@ -118,6 +119,7 @@ const make = Effect.gen(function* () {
   const { sessionWindows } = makeWindows({ docker, sessions, emit });
 
   const { finalMetrics, sampleGame } = makeMetrics({ docker, probe, emit });
+  const { watchFrames } = makeGameFrames({ docker, emit });
 
   const { watchGame, reportStage, watchStage, watchSeededLogin, waitCloud } =
     makeWatchers({
@@ -128,6 +130,7 @@ const make = Effect.gen(function* () {
       cloudCount,
       finalMetrics,
       sampleGame,
+      watchFrames,
     });
 
   const { cleanupLogged, keepStopped, settle, finish, fail } = makeCleanup({

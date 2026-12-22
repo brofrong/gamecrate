@@ -3,6 +3,7 @@ import {
   CLOUD_LOG,
   CLOUD_MARKER,
   GAME_EXIT_FILE,
+  GAME_FPS_SECONDS,
   SELKIES_PORT,
 } from "./constants";
 import type { Target } from "./session";
@@ -58,6 +59,11 @@ export const commands = {
   /** Отзывает сессию Epic и завершает игру (`wineserver -k`). */
   closeEgsGame: ["/usr/local/bin/cg-egs-close"],
   egsStage: ["/usr/local/bin/cg-session-stage", "--egs"],
+  gameFps: [
+    "/usr/local/bin/cg-session-exec",
+    "/usr/local/bin/cg-game-fps",
+    String(GAME_FPS_SECONDS),
+  ],
   windows: ["/usr/local/bin/cg-session-windows", "list"],
   focusWindow: (id: string) => [
     "/usr/local/bin/cg-session-windows",

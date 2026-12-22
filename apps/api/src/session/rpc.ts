@@ -13,10 +13,11 @@ import {
   type SessionView,
   WindowsUnavailable,
 } from "@cg/rpc";
-import { Effect, Stream } from "effect";
+import { DateTime, Effect, Stream } from "effect";
 import { SessionEvents } from "./SessionEvents";
 import * as SessionRepo from "./SessionRepo";
 import { SessionWindows } from "./SessionWindows";
+import * as StreamHealth from "./StreamHealth";
 
 /** Как часто `session.watch` перечитывает сессию без уведомлений (`playedSeconds`, `idleDeadline`). */
 const watchRefresh = "5 seconds";
@@ -150,6 +151,20 @@ export const SessionRpcHandlers = SessionRpcs.toLayer(
             queueOnly ?? false,
           );
           if (!accepted) return yield* new SessionNotFound({ sessionId });
+        }),
+      "session.reportStream": ({ sessionId, points }) =>
+        Effect.gen(function* () {
+          const current = yield* CurrentUser;
+          const now = yield* DateTime.nowAsDate;
+          const frames = yield* StreamHealth.record(
+            current.id,
+            sessionId,
+            points,
+            now,
+          );
+          if (frames === undefined)
+            return yield* new SessionNotFound({ sessionId });
+          return frames;
         }),
       "session.stop": ({ sessionId }) =>
         Effect.gen(function* () {

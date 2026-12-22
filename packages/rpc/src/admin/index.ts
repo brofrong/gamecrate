@@ -68,6 +68,7 @@ export const AdminRpcs = RpcGroup.make(
   workers.list,
   workers.setDraining,
   sessions.list,
+  sessions.health,
   sessions.stop,
   games.list,
   games.delete,

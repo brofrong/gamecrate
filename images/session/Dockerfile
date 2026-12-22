@@ -156,6 +156,9 @@ COPY --chmod=0755 cg-session-stage /usr/local/bin/
 # Список окон и переключение между ними для меню сайта — тоже `docker exec`.
 COPY --chmod=0755 cg-session-windows /usr/local/bin/
 
+# FPS игры для диагностики лагов — агент зовёт `docker exec` раз в 5 с, пока идёт игра.
+COPY --chmod=0755 cg-game-fps /usr/local/bin/
+
 # Код выхода игры → /tmp/cg-game-exit; Steam зовёт обёртку через LaunchOptions из localconfig.vdf.
 COPY --chmod=0755 cg-game-exit cg-redist-ready cg-proton-entry /usr/local/bin/
 

@@ -48,6 +48,7 @@ import {
 } from "./regions";
 import { adminGameRequirements, setRequirements } from "./requirements";
 import { loadSessionSettings, saveSessionSettings } from "./settings";
+import { sessionHealth } from "./sessionHealth";
 import { adminStop, listSessions } from "./sessions";
 import {
   createHourPack,
@@ -94,6 +95,7 @@ export const AdminRpcHandlers = AdminRpcs.toLayer({
       const now = yield* DateTime.nowAsDate;
       return yield* listSessions(failedOnly, now);
     }),
+  "admin.sessions.health": ({ sessionId }) => sessionHealth(sessionId),
   "admin.sessions.stop": ({ sessionId }) => adminStop(sessionId),
   "admin.games.list": () =>
     Effect.gen(function* () {
