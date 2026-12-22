@@ -71,6 +71,7 @@ export const rpcStubs = {
     }),
     sessionWatchAtom: queryFamily(),
     heartbeatAtom: mutation(),
+    reportStreamAtom: mutation(),
     stopSessionAtom: mutation(),
     sessionWindowsAtom: mutation(),
     focusWindowAtom: mutation(),

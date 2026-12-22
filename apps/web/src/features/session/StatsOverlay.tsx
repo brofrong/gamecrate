@@ -7,6 +7,7 @@ import {
   type Percentiles,
   type StatsSnapshot,
 } from "@/features/session/streamStats";
+import type { LagCause } from "@/shared/lib/lag";
 import { formatStat, Sparkline } from "./Sparkline";
 
 /** `1920x1080` → `1920×1080`; нет значения — «—». */
@@ -131,16 +132,30 @@ function Detailed({ snapshot }: { snapshot: StatsSnapshot | null }) {
   );
 }
 
+/** `null` — замеров ещё нет: молчим, а не обещаем, что всё хорошо. */
+function Verdict({ causes }: { causes: ReadonlyArray<LagCause> | null }) {
+  if (causes === null) return null;
+  if (causes.length === 0) return <p className="text-brand-ok">Лагов нет</p>;
+  return causes.map(({ kind, text }) => (
+    <p key={kind} className="font-semibold text-brand-warn">
+      {text}
+    </p>
+  ));
+}
+
 export function StatsOverlay({
   mode,
   snapshot,
+  causes = null,
 }: {
   mode: "short" | "detailed";
   snapshot: StatsSnapshot | null;
+  causes?: ReadonlyArray<LagCause> | null;
 }) {
   const latest = snapshot?.latest ?? null;
   return (
     <div className="pointer-events-none absolute top-3 right-24 z-20 rounded-md bg-black/65 px-2.5 py-1.5 font-mono text-[11px] leading-4 text-brand-text tabular-nums">
+      <Verdict causes={causes} />
       {mode === "short" ? (
         <div className="whitespace-nowrap">
           <p>
