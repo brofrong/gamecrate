@@ -21,8 +21,15 @@ export const AntiCheatEntries = Schema.Array(
 
 const blockedStatuses: ReadonlySet<string> = new Set(["Denied", "Broken"]);
 
-/** VAC на Linux работает, а PunkBuster не мешает одиночной игре: из-за них не предупреждаем. */
-const harmless: ReadonlySet<string> = new Set(["VAC", "PunkBuster"]);
+/**
+ * VAC на Linux работает, а PunkBuster не мешает одиночной игре: из-за них не предупреждаем.
+ * Написание в списке гуляет — сравниваем в нижнем регистре.
+ */
+const harmless: ReadonlySet<string> = new Set([
+  "vac",
+  "valve anti-cheat",
+  "punkbuster",
+]);
 
 export const blockedGames = (
   entries: typeof AntiCheatEntries.Type,
@@ -31,7 +38,9 @@ export const blockedGames = (
   // Один id бывает у двух записей (переименованная игра): работает хоть одна — не предупреждаем.
   const playable = new Set<string>();
   for (const { status, anticheats, storeIds } of entries) {
-    const names = anticheats.filter((name) => !harmless.has(name));
+    const names = anticheats.filter(
+      (name) => !harmless.has(name.toLowerCase()),
+    );
     const ids = [
       { store: "steam" as const, storeId: storeIds.steam },
       { store: "epic" as const, storeId: storeIds.epic?.namespace },

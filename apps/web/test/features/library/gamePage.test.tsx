@@ -9,7 +9,13 @@ import {
   type RecentEntry,
   type SessionView,
 } from "@cg/rpc";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import {
   createMemoryHistory,
   createRouter,
@@ -17,7 +23,7 @@ import {
 } from "@tanstack/react-router";
 import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { RegistryProvider } from "@effect/atom-react";
+import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { toast } from "sonner";
 import { testRouter } from "../../router";
 import { mockRpc } from "../../moduleStubs";
@@ -357,6 +363,36 @@ describe("GamePage", () => {
           /Античиты BattlEye и FairFight в этой игре не поддерживают/,
         ),
       ).toBeTruthy();
+    });
+
+    it("кнопка «Играть» пропала при открытом окне — само оно не возвращается", async () => {
+      let update!: (game: GameView) => void;
+      const liveGame = gameAtom(1086940) as Atom.Writable<
+        AsyncResult.AsyncResult<GameView, { readonly _tag: string }>
+      >;
+      const Page = () => {
+        const set = useAtomSet(liveGame);
+        update = (game) => set(AsyncResult.success(game));
+        return <GamePage appId={1086940} />;
+      };
+      render(
+        <RegistryProvider
+          initialValues={[
+            [gameAtom(1086940), AsyncResult.success(risky())],
+            [activeSessionAtom, AsyncResult.success(null)],
+          ]}
+        >
+          <RouterProvider router={testRouter(<Page />)} />
+        </RegistryProvider>,
+      );
+      await clickPlay();
+      await screen.findByRole("alertdialog");
+
+      act(() => update(risky({ available: false })));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      act(() => update(risky()));
+      await screen.findByRole("button", { name: "Играть: Baldur's Gate 3" });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
     });
 
     it("без риска запуск сразу", async () => {

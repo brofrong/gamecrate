@@ -100,6 +100,8 @@ export function GamePage({ appId }: { appId: number }) {
   const notRunnable = game.egs?.notRunnable ?? null;
   const playAction =
     game.inLibrary && notRunnable === null ? cardAction(game, play) : null;
+  // Кнопка пропала (сессию начали в другой вкладке) — вопрос не должен всплыть сам, когда вернётся.
+  if (confirming && playAction?.kind !== "play") setConfirming(false);
   const risk = notRunnable === null ? game.risk : undefined;
   const action =
     playAction?.kind === "play" && risk !== undefined

@@ -32,6 +32,8 @@ describe("blockedGames", () => {
     expect(
       blockedGames([
         entry("Broken", ["PunkBuster"], { steam: "17300" }),
+        entry("Broken", ["Punkbuster"], { steam: "32770" }),
+        entry("Broken", ["Valve Anti-Cheat"], { steam: "208090" }),
         entry("Broken", [], { steam: "3" }),
         entry("Denied", ["Easy Anti-Cheat", "VAC"], { steam: "252490" }),
       ]),
