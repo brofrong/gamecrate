@@ -117,7 +117,7 @@ const startRunner = () =>
   Layer.build(EpicRunner.layerWith({ interval: "20 millis" }));
 
 /** Ждёт условие, на каждой непройденной попытке понемногу продвигая и `TestClock` (20 мс — тик
- * раннера в тестах), и настоящее время (не дольше ~1.5 c всего): один большой `TestClock.adjust`
+ * раннера в тестах), и настоящее время (не дольше ~6 c всего): один большой `TestClock.adjust`
  * перед `waitFor`, рассчитанный на то, чтобы разбудить сон фонового fiber'а, может случиться до
  * того, как этот fiber успел этот сон зарегистрировать (он сначала пишет строку в Postgres —
  * настоящий async — и только потом вызывает `Effect.sleep`); тогда сон считает себя от уже
@@ -136,7 +136,8 @@ const waitFor = <A, E, R>(
       const value = yield* read;
       if (done(value)) return value;
       yield* TestClock.adjust("20 millis");
-      yield* Effect.promise(() => Bun.sleep(5));
+      // Postgres на загруженном CI-раннере отвечает медленно: дальше ждём дольше, часы идут так же.
+      yield* Effect.promise(() => Bun.sleep(i < 100 ? 5 : 25));
     }
     return yield* Effect.die(new Error(`timed out waiting for ${what}`));
   });
