@@ -171,6 +171,13 @@
   тем же статусом (смерть от сигнала — `128+n`). Steam зовёт её через `LaunchOptions` игры, которые
   агент пишет в `localconfig.vdf` контейнера до старта и убирает перед снятием профиля; агент
   читает файл, когда процесс игры пропал.
+- `overlay-guard/` → `/usr/lib/<arch>/cg-overlay-guard.so`: `LD_PRELOAD` игры, ставит `cg-game-exit`.
+  Оверлей Steam в потоке кадров без таймаута ждёт от `gameoverlayui` дескриптор кадра
+  (`/tmp/steam_chrome_overlay_uid<uid>_spid<pid>`); переподключился при смене окна вывода — кадр может
+  не прийти никогда, и игра висит с чёрным окном. Библиотека ждёт 250 мс и отвечает «кадра нет».
+  Узнать такое зависание: `dxvk-submit` игры стоит в `unix_stream_data_wait`, в
+  `/tmp/gameoverlay_ui.txt` — «hasn't rendered a frame from us in over 10 seconds». Сработавшая
+  защита пишет `[cg-overlay-guard]` в вывод игры. Сборка гоняет `test.c` на 64 и 32 битах.
 - `cg-proton-entry` → `/usr/local/bin/`: Proton запускается на библиотеках образа, без
   pressure-vessel. Тот работает через proot, который перехватывает каждый системный вызов с путём:
   старт Wine ~8,5 с против 1,5 с. Библиотек не хватает (Proton обновился) или команда — не Proton —

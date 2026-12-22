@@ -31,6 +31,20 @@ ADD --checksum=sha256:998b190f03be3de22d1e4822bb0b6e77db15a90321b4ae51abf1f0bd5b
     https://repo.steampowered.com/steamrt/pool/main/z/zlib/zlib1g_1.2.3.4.dfsg-3ubuntu4+srt7_i386.deb /deb/
 RUN for deb in /deb/*.deb; do dpkg-deb -x "$deb" /out || exit 1; done
 
+# Защита от зависания оверлея Steam. Тест без неё обязан зависнуть, с ней — пройти; иначе сборка падает.
+FROM debian:bookworm-slim AS overlay-guard
+RUN apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc gcc-multilib libc6-dev
+COPY overlay-guard/ /src/
+RUN set -eu; \
+    cd /src; \
+    for bits in 64 32; do \
+      mkdir -p "/out/$bits"; \
+      gcc "-m$bits" -O2 -Wall -Wextra -Werror -shared -fPIC -o "/out/$bits/cg-overlay-guard.so" guard.c; \
+      gcc "-m$bits" -O2 -Wall -Wextra -Werror -o "/tmp/test$bits" test.c; \
+      sh test.sh "/tmp/test$bits" "/out/$bits/cg-overlay-guard.so"; \
+    done
+
 # Образ сессии — киоск: Selkies 2.0 base + labwc + Steam; игра стартует из автостарта labwc.
 # Собирается под версию драйвера хоста (deploy/build-session-image.sh) → cg-session:<NV_VER>[-<суффикс>].
 # Контекст сборки: этот каталог + nv/x — распакованный NVIDIA-Linux-x86_64-<NV_VER>.run (--extract-only).
@@ -169,6 +183,9 @@ COPY --chmod=0755 cg-game-fps /usr/local/bin/
 
 # Код выхода игры → /tmp/cg-game-exit; Steam зовёт обёртку через LaunchOptions из localconfig.vdf.
 COPY --chmod=0755 cg-game-exit cg-redist-ready cg-proton-entry /usr/local/bin/
+# Подключает её cg-game-exit.
+COPY --from=overlay-guard /out/64/cg-overlay-guard.so /usr/lib/x86_64-linux-gnu/
+COPY --from=overlay-guard /out/32/cg-overlay-guard.so /usr/lib/i386-linux-gnu/
 
 # steamrt64 под fakechroot зовёт steam-runtime-launch-client через execvpe по PATH=/usr/bin:/bin,
 # а execvpe libfakechroot не перехватывает — ядро ищет в настоящем корне. Без ссылки игра сразу

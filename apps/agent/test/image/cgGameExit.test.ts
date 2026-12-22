@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -62,6 +68,50 @@ describe("cg-game-exit", () => {
       ).exitCode,
     ).toBe(0);
     expect(readFileSync(marker, "utf8")).toBe("x y");
+  });
+
+  const preloadOf = (env: Record<string, string>, ...assign: string[]) => {
+    const marker = join(dir, "preload");
+    Bun.spawnSync(
+      [
+        "bash",
+        script,
+        ...assign,
+        "bash",
+        "-c",
+        'printf "%s" "${LD_PRELOAD-unset}" > "$0"',
+        marker,
+      ],
+      {
+        env: {
+          PATH: process.env.PATH ?? "/usr/bin:/bin",
+          CG_GAME_EXIT_FILE: out,
+          ...env,
+        },
+      },
+    );
+    return readFileSync(marker, "utf8");
+  };
+
+  it("puts the overlay guard before Steam's own preloads", () => {
+    const guard = join(dir, "guard.so");
+    writeFileSync(guard, "");
+    expect(preloadOf({ CG_OVERLAY_GUARD: guard })).toBe(guard);
+    expect(
+      preloadOf({ CG_OVERLAY_GUARD: guard, LD_PRELOAD: "/a.so:/b.so" }),
+    ).toBe(`${guard}:/a.so:/b.so`);
+    expect(
+      preloadOf({ CG_OVERLAY_GUARD: guard }, "LD_PRELOAD=/player.so"),
+    ).toBe(`${guard}:/player.so`);
+  });
+
+  it("without the guard library leaves the preloads alone", () => {
+    expect(
+      preloadOf({
+        CG_OVERLAY_GUARD: join(dir, "none.so"),
+        LD_PRELOAD: "/a.so",
+      }),
+    ).toBe("/a.so");
   });
 
   it("a missing command is recorded as code 127", () => {

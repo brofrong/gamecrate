@@ -16,6 +16,13 @@ if [ $# -eq 0 ]; then
   exit 2
 fi
 
+# Без неё игра иногда зависает на старте с чёрным окном: overlay-guard/guard.c. `$LIB` раскрывает
+# загрузчик — у 32-битной игры своя сборка. CG_OVERLAY_GUARD — подмена для тестов.
+guard="${CG_OVERLAY_GUARD:-/usr/\$LIB/cg-overlay-guard.so}"
+if [ -f "${guard/\$LIB/lib/x86_64-linux-gnu}" ]; then
+  export LD_PRELOAD="${guard}${LD_PRELOAD:+:${LD_PRELOAD}}"
+fi
+
 # SIGTERM/SIGINT/SIGHUP самой обёртке (остановка сессии: pkill по командной строке) не убивают
 # её раньше игры: обработчик откладывается до выхода игры, а в игру сигнал не наследуется
 # игнорированным (обработчики сбрасываются при exec).
