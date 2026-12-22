@@ -82,6 +82,21 @@ export const gameDetails = pgTable("game_details", {
 });
 
 /**
+ * Игры, чей античит не пускает с Linux (список AreWeAntiCheatYet). Без ссылки на `games`: там
+ * только игры, которые уже есть у кого-то в библиотеке. `storeId` — appid Steam или namespace
+ * Epic. Таблицу целиком заменяет api раз в сутки.
+ */
+export const antiCheatGames = pgTable(
+  "anti_cheat_games",
+  {
+    store: text("store").$type<"steam" | "epic">().notNull(),
+    storeId: text("store_id").notNull(),
+    antiCheats: text("anti_cheats").array().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.store, t.storeId] })],
+);
+
+/**
  * Своя сборка вне Steam; check дублирует `OWN_APP_ID_MIN` из `@cg/rpc`. `version` —
  * текущая версия из `own_game_versions`, `null` — готовой ещё нет (игру не запускают).
  * Путь на месте — `<slug>/<version>/`, фактическое на воркере — `WorkerStats.ownGames`

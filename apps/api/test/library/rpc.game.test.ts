@@ -2,6 +2,7 @@
 // устаревший перезаписывается, при падении Steam отдаётся старый, `success: false` тоже кэшируется.
 import { describe, expect, it } from "bun:test";
 import {
+  antiCheatGames,
   Db,
   gameAchievements,
   gameDetails,
@@ -196,6 +197,49 @@ const insertSharedVersion = (db: Db["Service"]) =>
     sizeBytes: 90 * 2 ** 30,
     publishedAt: new Date(),
   });
+
+describe("library.game: risk", () => {
+  const riskOf = (
+    protonTier: string,
+    antiCheats?: ReadonlyArray<string>,
+    store: "steam" | "epic" = "steam",
+  ) =>
+    run(
+      Effect.gen(function* () {
+        reset();
+        const db = yield* Db;
+        yield* seedGame(db);
+        yield* db.update(games).set({ protonTier });
+        if (antiCheats !== undefined)
+          yield* db.insert(antiCheatGames).values({
+            store,
+            storeId: "1086940",
+            antiCheats: [...antiCheats],
+          });
+        return (yield* game()).risk;
+      }),
+    );
+
+  it("античит из списка важнее тира ProtonDB", async () => {
+    expect(await riskOf("borked", ["BattlEye"])).toEqual({
+      _tag: "AntiCheat",
+      names: ["BattlEye"],
+    });
+    expect(await riskOf("silver", ["BattlEye"])).toEqual({
+      _tag: "AntiCheat",
+      names: ["BattlEye"],
+    });
+  });
+
+  it("borked без античита", async () => {
+    expect(await riskOf("borked")).toEqual({ _tag: "Borked" });
+  });
+
+  it("нет ни того ни другого; запись чужого магазина не в счёт", async () => {
+    expect(await riskOf("bronze")).toBeUndefined();
+    expect(await riskOf("gold", ["BattlEye"], "epic")).toBeUndefined();
+  });
+});
 
 describe("library.game", () => {
   it("fresh cache: Steam Store not called, details from DB", async () => {

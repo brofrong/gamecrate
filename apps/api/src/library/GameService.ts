@@ -23,11 +23,13 @@ import {
   type GameView,
   isEgsAppId,
   isOwnAppId,
+  type LaunchRisk,
   ownGameAssetUrl,
   ProtonTier,
 } from "@cg/rpc";
 import { and, desc, eq, inArray, isNull, max, ne } from "drizzle-orm";
 import { Effect, Schema } from "effect";
+import * as AntiCheatRepo from "../antiCheat/AntiCheatRepo";
 import { SteamApi } from "../steam/SteamApi";
 import { SteamStoreApi } from "../steam/SteamStoreApi";
 import * as CloudRepo from "./CloudRepo";
@@ -233,6 +235,19 @@ const ownGameView = (
     };
   });
 
+/** Античит важнее тира: он называет причину, а тир у таких игр бывает и «silver». */
+const launchRisk = (
+  store: "steam" | "epic",
+  storeId: string,
+  tier: ProtonTier,
+): Effect.Effect<LaunchRisk | undefined, never, Db> =>
+  AntiCheatRepo.antiCheatsOf(store, storeId).pipe(
+    Effect.map((names) => {
+      if (names.length > 0) return { _tag: "AntiCheat", names };
+      return tier === "borked" ? { _tag: "Borked" } : undefined;
+    }),
+  );
+
 /**
  * Выключенный магазин EGS — `GameNotFound`: на сайте EGS тогда не виден вовсе.
  * В отличие от своей игры, `inLibrary` — настоящая проверка `user_games`: магазин EGS
@@ -250,7 +265,7 @@ const egsGameView = (
     const row = yield* egsGameOf(appId);
     if (row === undefined) return yield* new GameNotFound({ appId });
     const db = yield* Db;
-    const [owned, playtime, sessionList, available] = yield* Effect.all(
+    const [owned, playtime, sessionList, available, risk] = yield* Effect.all(
       [
         db
           .select({ appId: userGames.appId })
@@ -260,6 +275,7 @@ const egsGameView = (
         OwnGamesRepo.ownPlaytimeMinutes(userId, [appId]),
         userSessions(userId, appId, now),
         gameAvailable(userId, appId, now),
+        launchRisk("epic", row.namespace, "pending"),
       ],
       { concurrency: "unbounded" },
     );
@@ -287,6 +303,7 @@ const egsGameView = (
         heroUrl: row.heroUrl,
         notRunnable: egsNotRunnable(row),
       },
+      ...(risk !== undefined ? { risk } : {}),
     };
   });
 
@@ -314,47 +331,57 @@ export const gameView = (
       .pipe(Effect.orDie);
     if (gameRow === undefined) return yield* new GameNotFound({ appId });
 
-    const [owned, installed, shared, cloud, sessionList, cached, available] =
-      yield* Effect.all(
-        [
-          db
-            .select({ playtimeMinutes: userGames.playtimeMinutes })
-            .from(userGames)
-            .where(
-              and(eq(userGames.userId, userId), eq(userGames.appId, appId)),
-            )
-            .pipe(Effect.orDie),
-          // Игра может стоять на нескольких серверах и в общей библиотеке разных
-          // сборок — берём наибольший размер.
-          db
-            .select({ sizeBytes: max(gamestoreApps.sizeBytes) })
-            .from(gamestoreApps)
-            .where(eq(gamestoreApps.appId, appId))
-            .pipe(Effect.orDie),
-          // Как в `cloudStatuses`: выключенный режим и удаляемые версии не в счёт.
-          loadCloudSettings.pipe(
-            Effect.flatMap((settings) =>
-              settings.sharedLibrary.enabled
-                ? db
-                    .select({ sizeBytes: max(sharedVersions.sizeBytes) })
-                    .from(sharedVersions)
-                    .where(
-                      and(
-                        eq(sharedVersions.appId, appId),
-                        isNull(sharedVersions.deletingAt),
-                      ),
-                    )
-                    .pipe(Effect.orDie)
-                : Effect.succeed([]),
-            ),
+    const protonTier = isProtonTier(gameRow.protonTier)
+      ? gameRow.protonTier
+      : "pending";
+    const [
+      owned,
+      installed,
+      shared,
+      cloud,
+      sessionList,
+      cached,
+      available,
+      risk,
+    ] = yield* Effect.all(
+      [
+        db
+          .select({ playtimeMinutes: userGames.playtimeMinutes })
+          .from(userGames)
+          .where(and(eq(userGames.userId, userId), eq(userGames.appId, appId)))
+          .pipe(Effect.orDie),
+        // Игра может стоять на нескольких серверах и в общей библиотеке разных
+        // сборок — берём наибольший размер.
+        db
+          .select({ sizeBytes: max(gamestoreApps.sizeBytes) })
+          .from(gamestoreApps)
+          .where(eq(gamestoreApps.appId, appId))
+          .pipe(Effect.orDie),
+        // Как в `cloudStatuses`: выключенный режим и удаляемые версии не в счёт.
+        loadCloudSettings.pipe(
+          Effect.flatMap((settings) =>
+            settings.sharedLibrary.enabled
+              ? db
+                  .select({ sizeBytes: max(sharedVersions.sizeBytes) })
+                  .from(sharedVersions)
+                  .where(
+                    and(
+                      eq(sharedVersions.appId, appId),
+                      isNull(sharedVersions.deletingAt),
+                    ),
+                  )
+                  .pipe(Effect.orDie)
+              : Effect.succeed([]),
           ),
-          CloudRepo.cloudStatuses([appId]),
-          userSessions(userId, appId, now),
-          resolveDetails(appId, now),
-          gameAvailable(userId, appId, now),
-        ],
-        { concurrency: "unbounded" },
-      );
+        ),
+        CloudRepo.cloudStatuses([appId]),
+        userSessions(userId, appId, now),
+        resolveDetails(appId, now),
+        gameAvailable(userId, appId, now),
+        launchRisk("steam", String(appId), protonTier),
+      ],
+      { concurrency: "unbounded" },
+    );
     const details = cached?.details ?? null;
     const achievements = yield* resolveAchievements(
       appId,
@@ -369,9 +396,7 @@ export const gameView = (
       name: gameRow.name,
       coverUrl: coverUrl(appId),
       cloud: CloudRepo.cloudStatusOf(cloud, appId),
-      protonTier: isProtonTier(gameRow.protonTier)
-        ? gameRow.protonTier
-        : "pending",
+      protonTier,
       inLibrary: owned.length > 0,
       playtimeMinutes: owned[0]?.playtimeMinutes ?? 0,
       sizeBytes: largerSize(installed[0]?.sizeBytes, shared[0]?.sizeBytes),
@@ -381,5 +406,6 @@ export const gameView = (
       achievements,
       available,
       own: null,
+      ...(risk !== undefined ? { risk } : {}),
     };
   });

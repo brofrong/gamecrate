@@ -3,6 +3,7 @@
 // проверок запуска (`SessionRepo.startSession`) для игр EGS.
 import { describe, expect, it } from "bun:test";
 import {
+  antiCheatGames,
   Db,
   egsGames,
   epicAccounts,
@@ -519,6 +520,27 @@ describe("EGS: страница игры", () => {
       notRunnable: null,
     });
     expect(view.inLibrary).toBe(true);
+  });
+
+  it("античит игры Epic находится по namespace", async () => {
+    const egs = egsAppId(16);
+    const view = await runLibrary(
+      Effect.gen(function* () {
+        yield* insertUser(steamUser);
+        yield* saveEgsSettings({ enabled: true });
+        yield* seedEgsGame(egs, { title: "VALORANT", namespace: "val-ns" });
+        yield* ownsAppId(steamUser.id, egs);
+        const db = yield* Db;
+        yield* db.insert(antiCheatGames).values({
+          store: "epic",
+          storeId: "val-ns",
+          antiCheats: ["Vanguard"],
+        });
+        return yield* (yield* libraryClient)["library.game"]({ appId: egs });
+      }),
+      steamUser,
+    );
+    expect(view.risk).toEqual({ _tag: "AntiCheat", names: ["Vanguard"] });
   });
 
   it("switch off hides the EGS game page (GameNotFound)", async () => {

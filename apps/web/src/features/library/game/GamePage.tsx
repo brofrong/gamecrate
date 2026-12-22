@@ -6,6 +6,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { BookOpen, Gamepad2 } from "lucide-react";
+import { useState } from "react";
 import { StickySlot } from "@/shared/shell/AppShell";
 import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { AboutPanel } from "@/features/library/game/AboutPanel";
@@ -14,6 +15,10 @@ import { CompatPanel } from "@/features/library/game/CompatPanel";
 import { FactsPanel } from "@/features/library/game/FactsPanel";
 import { GameHero, HeroButton } from "@/features/library/game/GameHero";
 import { KeyValueList } from "@/features/library/game/KeyValueList";
+import {
+  LaunchRiskDialog,
+  LaunchRiskNotice,
+} from "@/features/library/game/LaunchRisk";
 import { MediaStrip } from "@/features/library/game/MediaStrip";
 import { OwnGamePanel, Paragraphs } from "@/features/library/game/OwnGamePanel";
 import { SessionsPanel } from "@/features/library/game/SessionsPanel";
@@ -74,6 +79,7 @@ export function GamePage({ appId }: { appId: number }) {
   const reload = useAtomRefresh(atom);
   const [stalled, restartWait] = useStalled(AsyncResult.isInitial(result));
   const { play } = usePlaySession();
+  const [confirming, setConfirming] = useState(false);
   const now = new Date();
 
   if (resultErrorTag(result) === "GameNotFound") return <NotFound />;
@@ -92,8 +98,13 @@ export function GamePage({ appId }: { appId: number }) {
   // EGS-игру, которую нельзя запустить в GameCrate, видно в библиотеке, но вместо
   // «Играть»/«Установить» — причина.
   const notRunnable = game.egs?.notRunnable ?? null;
-  const action =
+  const playAction =
     game.inLibrary && notRunnable === null ? cardAction(game, play) : null;
+  const risk = notRunnable === null ? game.risk : undefined;
+  const action =
+    playAction?.kind === "play" && risk !== undefined
+      ? { ...playAction, onPlay: () => setConfirming(true) }
+      : playAction;
 
   return (
     <div className="flex flex-col gap-6">
@@ -115,6 +126,15 @@ export function GamePage({ appId }: { appId: number }) {
         notRunnable={notRunnable}
         now={now}
       />
+      {risk !== undefined && <LaunchRiskNotice risk={risk} />}
+      {risk !== undefined && playAction?.kind === "play" && (
+        <LaunchRiskDialog
+          risk={risk}
+          open={confirming}
+          onOpenChange={setConfirming}
+          onLaunch={playAction.onPlay}
+        />
+      )}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex min-w-0 flex-col gap-6">
           {game.own !== null ? (
