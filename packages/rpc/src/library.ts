@@ -202,6 +202,13 @@ export const EgsGameInfo = Schema.Struct({
 });
 export type EgsGameInfo = typeof EgsGameInfo.Type;
 
+/** Почему игра скорее всего не заработает; запуску не мешает. */
+export const LaunchRisk = Schema.Union([
+  Schema.TaggedStruct("AntiCheat", { names: Schema.Array(Schema.String) }),
+  Schema.TaggedStruct("Borked", {}),
+]);
+export type LaunchRisk = typeof LaunchRisk.Type;
+
 /**
  * Страница `/app/game/<appId>`. `details: null` — Steam Store не ответил и кэша нет.
  * `inLibrary: false` — игры нет в библиотеке пользователя (открыта из «В тренде»).
@@ -224,6 +231,7 @@ export const GameView = Schema.Struct({
   available: Schema.Boolean,
   own: Schema.NullOr(OwnGameInfo),
   egs: Schema.optional(EgsGameInfo),
+  risk: Schema.optional(LaunchRisk),
 });
 export type GameView = typeof GameView.Type;
 

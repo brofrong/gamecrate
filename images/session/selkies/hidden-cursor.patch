@@ -1,0 +1,27 @@
+diff --git a/src/selkies/webrtc_mode.py b/src/selkies/webrtc_mode.py
+index 00e6d13..75a8a52 100644
+--- a/src/selkies/webrtc_mode.py
++++ b/src/selkies/webrtc_mode.py
+@@ -74,6 +74,7 @@ from types import SimpleNamespace
+ from .webrtc_ice_config import HMACRTCMonitor, RESTRTCMonitor, RTCConfigFileMonitor, CloudflareRTCMonitor
+ from .stream_server import BaseStreamingService, CentralizedStreamServer
+ from .audio_control import AudioControl
++from . import hidden_cursor
+ 
+ logger = logging.getLogger("webrtc")
+ 
+@@ -643,9 +644,12 @@ class WebRTCService(BaseStreamingService):
+         self.input_handler.on_cursor_change = lambda data: (
+             self.rtc_app.send_cursor_data(data)
+         )
+-        self.media_pipeline.on_cursor_data = lambda data: (
+-            self.input_handler.on_cursor_change(data)
++        cursor_gate = hidden_cursor.CursorGate(
++            lambda data: self.input_handler.on_cursor_change(data)
+         )
++        self.media_pipeline.on_cursor_data = cursor_gate.image
++        if IS_WAYLAND:
++            hidden_cursor.start(self.media_pipeline.async_event_loop, cursor_gate)
+         self.media_pipeline.get_cursor_size_cap = lambda: getattr(
+             self.input_handler, "cursor_size_cap", 0
+         )

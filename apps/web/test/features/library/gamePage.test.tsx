@@ -9,7 +9,13 @@ import {
   type RecentEntry,
   type SessionView,
 } from "@cg/rpc";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import {
   createMemoryHistory,
   createRouter,
@@ -17,7 +23,7 @@ import {
 } from "@tanstack/react-router";
 import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { RegistryProvider } from "@effect/atom-react";
+import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { toast } from "sonner";
 import { testRouter } from "../../router";
 import { mockRpc } from "../../moduleStubs";
@@ -297,6 +303,105 @@ describe("GamePage", () => {
       expect(router.state.location.pathname).toBe("/launch/1086940"),
     );
     expect(startSessionCalls).toBe(0);
+  });
+
+  describe("предупреждение перед запуском", () => {
+    const risky = (patch: Partial<GameView> = {}) =>
+      view({ risk: { _tag: "AntiCheat", names: ["Vanguard"] }, ...patch });
+    const clickPlay = async (name = "Играть: Baldur's Gate 3") =>
+      fireEvent.click(await screen.findByRole("button", { name }));
+
+    it("античит: строка на странице, «Играть» сначала спрашивает", async () => {
+      startSessionCalls = 0;
+      renderGame(AsyncResult.success(risky()));
+      expect(await screen.findByText(/Vanguard/)).toBeTruthy();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+
+      await clickPlay();
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog.textContent).toContain("Скорее всего, не заработает");
+      expect(dialog.textContent).toContain("Античит Vanguard в этой игре");
+      expect(startSessionCalls).toBe(0);
+
+      fireEvent.click(screen.getByRole("button", { name: "Отмена" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(startSessionCalls).toBe(0);
+    });
+
+    it("«Всё равно запустить» запускает; спрашиваем и перед установкой", async () => {
+      startSessionCalls = 0;
+      renderGame(AsyncResult.success(risky({ cloud: { _tag: "Missing" } })));
+      await clickPlay("Установить: Baldur's Gate 3");
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Всё равно запустить" }),
+      );
+      await waitFor(() => expect(startSessionCalls).toBe(1));
+    });
+
+    it("borked: причина — отзывы ProtonDB", async () => {
+      renderGame(
+        AsyncResult.success(
+          view({ protonTier: "borked", risk: { _tag: "Borked" } }),
+        ),
+      );
+      await clickPlay();
+      expect((await screen.findByRole("alertdialog")).textContent).toContain(
+        "По отзывам на ProtonDB",
+      );
+    });
+
+    it("несколько античитов — во множественном числе", async () => {
+      renderGame(
+        AsyncResult.success(
+          risky({
+            risk: { _tag: "AntiCheat", names: ["BattlEye", "FairFight"] },
+          }),
+        ),
+      );
+      expect(
+        await screen.findByText(
+          /Античиты BattlEye и FairFight в этой игре не поддерживают/,
+        ),
+      ).toBeTruthy();
+    });
+
+    it("кнопка «Играть» пропала при открытом окне — само оно не возвращается", async () => {
+      let update!: (game: GameView) => void;
+      const liveGame = gameAtom(1086940) as Atom.Writable<
+        AsyncResult.AsyncResult<GameView, { readonly _tag: string }>
+      >;
+      const Page = () => {
+        const set = useAtomSet(liveGame);
+        update = (game) => set(AsyncResult.success(game));
+        return <GamePage appId={1086940} />;
+      };
+      render(
+        <RegistryProvider
+          initialValues={[
+            [gameAtom(1086940), AsyncResult.success(risky())],
+            [activeSessionAtom, AsyncResult.success(null)],
+          ]}
+        >
+          <RouterProvider router={testRouter(<Page />)} />
+        </RegistryProvider>,
+      );
+      await clickPlay();
+      await screen.findByRole("alertdialog");
+
+      act(() => update(risky({ available: false })));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      act(() => update(risky()));
+      await screen.findByRole("button", { name: "Играть: Baldur's Gate 3" });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("без риска запуск сразу", async () => {
+      startSessionCalls = 0;
+      renderGame(AsyncResult.success(view()));
+      await clickPlay();
+      await waitFor(() => expect(startSessionCalls).toBe(1));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
   });
 
   it("unavailable game: «Играть» disabled with the no-server reason", async () => {

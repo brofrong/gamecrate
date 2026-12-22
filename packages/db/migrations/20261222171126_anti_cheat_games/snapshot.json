@@ -1,0 +1,103 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "28f347a5-cf52-486f-88fe-1604ca9ff130",
+  "prevIds": [
+    "ccca119b-a370-4ccb-975d-e650ff0cb515"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "anti_cheat_games"
+      ],
+      "writes": [
+        "s|tbl|public.anti_cheat_games",
+        "n|tbl|public.anti_cheat_games",
+        "e|tbl|public.anti_cheat_games",
+        "n|rel|public.anti_cheat_games",
+        "n|type|public.anti_cheat_games",
+        "n|rel|public.anti_cheat_games_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "anti_cheat_games",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "anti_cheat_games",
+        "name": "store",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "anti_cheat_games",
+        "name": "store_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "anti_cheat_games",
+        "name": "anti_cheats",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "anti_cheat_games",
+        "name": "anti_cheat_games_pkey",
+        "columns": [
+          "store",
+          "store_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

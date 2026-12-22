@@ -196,30 +196,31 @@ type FrameDocument = Pick<
   | "exitPointerLock"
 >;
 
-/** `window.webrtcInput.element` окна iframe; `null`, пока Selkies его не создал. */
-const selkiesInputElement = (frame: HTMLIFrameElement): Element | null => {
+/** `window.webrtcInput` окна iframe; `null`, пока Selkies не создал его вместе с элементом. */
+export const selkiesInput = (
+  frame: HTMLIFrameElement,
+): { readonly element: Element; resetKeyboard?: unknown } | null => {
   const input = (
     frame.contentWindow as { webrtcInput?: { element?: unknown } } | null
   )?.webrtcInput;
-  const element = input?.element;
-  return typeof element === "object" && element !== null
-    ? (element as Element)
+  return typeof input?.element === "object" && input.element !== null
+    ? (input as { element: Element })
     : null;
 };
 
 /** Отказ браузера (нет жеста, окно не в фокусе) — не ошибка: останется обычный курсор. */
-function lockPointer(frame: HTMLIFrameElement): void {
+export function lockPointer(frame: HTMLIFrameElement): void {
   try {
     if (frame.contentDocument?.pointerLockElement != null) return;
-    const element = selkiesInputElement(frame);
-    if (element === null) return;
+    const element = selkiesInput(frame)?.element;
+    if (element === undefined) return;
     Promise.resolve(element.requestPointerLock()).catch(() => {});
   } catch {
     // окно iframe выгружается/недоступно.
   }
 }
 
-function unlockPointer(frame: HTMLIFrameElement): void {
+export function unlockPointer(frame: HTMLIFrameElement): void {
   try {
     const doc = frame.contentDocument;
     if (doc?.pointerLockElement != null) doc.exitPointerLock();

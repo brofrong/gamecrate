@@ -53,7 +53,7 @@ export const menuTour: ReadonlyArray<{ section: TourSection; text: string }> = [
   },
   {
     section: "mouse",
-    text: "Камера не крутится — кликни по игре в полном экране или Ctrl+Shift+клик в окне.",
+    text: "Камера не крутится — Ctrl+Shift+клик по игре захватит мышь.",
   },
   { section: "end", text: "Игра закроется, сохранения останутся." },
 ];
@@ -370,10 +370,24 @@ export function SessionMenu({
         <h3 id={`${ids}-mouse`} className={sectionTitle}>
           Мышь
         </h3>
+        <div className="flex items-center justify-between gap-3">
+          <label htmlFor={`${ids}-cursor`}>Курсор рисует браузер</label>
+          <Switch
+            id={`${ids}-cursor`}
+            checked={settings.browserCursor}
+            onCheckedChange={(browserCursor) => onChange({ browserCursor })}
+          />
+        </div>
+        <p className={note}>
+          В полном экране курсор не отстаёт от руки. Уходит на соседний монитор
+          — выключите, и его нарисует игра.
+        </p>
         <p className={note}>
           Камера в игре не крутится? <kbd className={key}>Ctrl+Shift+клик</kbd>{" "}
-          по игре захватит мышь, <kbd className={key}>Esc</kbd> отпустит. В
-          полном экране хватит клика, выйти — удержать{" "}
+          по игре захватит мышь, <kbd className={key}>Esc</kbd> отпустит.{" "}
+          {settings.browserCursor
+            ? "Выйти из полного экрана — удержать "
+            : "В полном экране хватит клика, выйти — удержать "}
           <kbd className={key}>Esc</kbd>.
         </p>
         {callout("mouse")}

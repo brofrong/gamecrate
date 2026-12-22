@@ -119,7 +119,7 @@ export const appPlansRoute = createRoute({
 function GameRoutePage() {
   const { appId } = appGameRoute.useParams();
   if (!Number.isInteger(appId) || appId <= 0) return <Navigate to="/app" />;
-  return <GamePage appId={appId} />;
+  return <GamePage key={appId} appId={appId} />;
 }
 
 export const appGameRoute = createRoute({

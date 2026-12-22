@@ -58,16 +58,22 @@ ARG GE_PROTON
 ARG LEGENDARY
 USER root
 
-# Наш патч Selkies 2.0.0: клавиатура у нескольких токенов (`kb_control`), мышь у одного
-# (`mk_control`). Не наложился или тест упал — сборка падает. `git apply`: patch в базе нет, а git
+# Наши патчи Selkies 2.0.0: клавиатура у нескольких токенов (`kb_control`), мышь у одного
+# (`mk_control`); сигнал клиенту «игра спрятала курсор». По <meta> сайт узнаёт, что сигнал есть: без
+# него он отпустил бы мышь и камера в играх не крутилась бы. Не наложился или тест упал — сборка падает. `git apply`: patch в базе нет, а git
 # apply без fuzz и атомарный. При смене base патч надо перенести (README.md, «selkies/»).
 COPY selkies/ /tmp/selkies-patch/
 RUN set -eu; \
     pkg="$(python3 -B -c 'import os, selkies; print(os.path.dirname(selkies.__file__))')"; \
     cd "$pkg"; \
     git apply -p3 --verbose /tmp/selkies-patch/shared-keyboard.patch; \
+    git apply -p3 --verbose /tmp/selkies-patch/hidden-cursor.patch; \
+    install -m 0644 /tmp/selkies-patch/hidden_cursor.py hidden_cursor.py; \
+    sed -i 's#<head>#<head><meta name="cg-hidden-cursor">#' selkies_web/index.html; \
+    grep -q '<meta name="cg-hidden-cursor">' selkies_web/index.html; \
     cd /; \
     SELKIES_PATH="$(dirname "$pkg")" python3 -I -B /tmp/selkies-patch/test_shared_keyboard.py; \
+    SELKIES_PATH="$(dirname "$pkg")" python3 -I -B /tmp/selkies-patch/test_hidden_cursor.py; \
     rm -rf /tmp/selkies-patch
 LABEL ru.gamecrate.selkies.shared-keyboard="1"
 

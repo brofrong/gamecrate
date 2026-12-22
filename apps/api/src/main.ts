@@ -2,6 +2,7 @@ import { Db, runMigrations } from "@cg/db";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
+import { AntiCheatSync } from "./antiCheat/AntiCheatSync";
 import { BetterAuth } from "./auth/auth";
 import { serverMaxRequestBodySize } from "./bodyLimit";
 import { AppConfig } from "./config";
@@ -32,9 +33,10 @@ const Services = Layer.mergeAll(
   PackageStore.layer,
 ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(Db.layer));
 
-const Server = Layer.merge(
+const Server = Layer.mergeAll(
   HttpRouter.serve(HttpApp),
   PackageVerifier.layer,
+  AntiCheatSync.layer.pipe(Layer.provide(FetchHttpClient.layer)),
 ).pipe(
   Layer.provide(BetterAuth.layer),
   Layer.provide(Services),

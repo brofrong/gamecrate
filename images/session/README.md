@@ -92,6 +92,13 @@
   что сервер умеет общую клавиатуру). **При смене base** (новый digest или версия Selkies) патч надо
   перенести: склонировать Selkies на нужном теге, применить, поправить, снова `git diff > shared-keyboard.patch`,
   тест — `SELKIES_PATH=<каталог с пакетом selkies> python3 -I test_shared_keyboard.py`.
+  Второй патч — «игра спрятала курсор» (спека `2026-12-22-browser-cursor-and-launch-risk-design.md`):
+  `hidden_cursor.py` кладётся в пакет, `hidden-cursor.patch` (поверх первого, файл `webrtc_mode.py`)
+  его подключает, тест — `test_hidden_cursor.py`. Wine прячет курсор прозрачной картинкой 1x1, и
+  pixelflux 2.1.0 о ней клиенту не сообщает; патч следит за XFixes на Xwayland и шлёт штатное
+  сообщение с `handle: 0`. Сайт узнаёт образ с патчем по `<meta name="cg-hidden-cursor">` в
+  `selkies_web/index.html`; на старом образе мышь в полном экране захвачена всегда, как раньше.
+  `XFixesHideCursor` так не виден — там игроку остаётся Ctrl+Shift+клик.
 - `steamrt/_v2-entry-point` → `/opt/cg-steamrt/` — подмена рантайма для `steamwebhelper` (окно входа и
   весь интерфейс Steam): штатный собирает контейнер pressure-vessel ~4 с на каждый старт. Библиотеки —
   из образа; если обновлённому клиенту их не хватает (`ldd` → `not found`), сам уходит на штатный
