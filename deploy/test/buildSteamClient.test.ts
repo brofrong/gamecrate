@@ -136,6 +136,15 @@ describe("build-steam-client.sh", () => {
     expect(r.log).toContain("docker restart cg-agent");
   });
 
+  it("forbids sessions to download client updates, but not the build itself", () => {
+    const r = build();
+    expect(r.exitCode).toBe(0);
+    expect(readFileSync(join(sandbox.target, "steam.cfg"), "utf8")).toBe(
+      "BootStrapperInhibitAll=enable\n",
+    );
+    expect(r.log.some((l) => l.includes("steam.cfg"))).toBe(false);
+  });
+
   it("leaves a stopped cg-agent alone", () => {
     writeFileSync(join(sandbox.dir, "agent-stopped"), "");
     const r = build();

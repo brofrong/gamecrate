@@ -220,6 +220,9 @@ mkdir "${new}"
 docker cp "${name}:${steam}/." "${new}"
 rm -rf "${new}/logs" "${new}/steamapps"
 mkdir "${new}/steamapps"
+# Слой сессии одноразовый: без запрета каждая через 2 минуты после старта качала бы обновление
+# клиента (~430 МБ) поверх загрузки игры и стрима. Обновляет клиент только пересборка шаблона.
+printf 'BootStrapperInhibitAll=enable\n' >"${new}/steam.cfg"
 # docker cp от root создаёт файлы root, а сессии и агент работают от uid 1000.
 if [ "$(id -u)" = 0 ]; then
   chown -R 1000:1000 "${new}"
