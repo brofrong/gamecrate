@@ -476,7 +476,7 @@ export const makeFake = () => {
               cmd.join(" ") !==
               (state.ownGame
                 ? "pgrep -f cg-game-exit /opt/cg-game/run( |$)"
-                : "pgrep -f AppId=1794680( |$)")
+                : "pgrep -f AppId=1794680( [^I]|$)")
             )
               return Effect.succeed({ exitCode: 2, stdout: "" });
             return Effect.succeed({

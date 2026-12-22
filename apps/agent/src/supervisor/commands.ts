@@ -16,6 +16,12 @@ import type { Target } from "./session";
 export const gamePattern = (appId: number) => `AppId=${appId}( |$)`;
 
 /**
+ * Перед игрой Steam ставит её зависимости тем же `reaper … AppId=<id> Install=1 -- …`. Принять
+ * его за игру нельзя: его конец выглядел бы выходом из игры и закрыл бы сессию до её старта.
+ */
+const runningGamePattern = (appId: number) => `AppId=${appId}( [^I]|$)`;
+
+/**
  * Ищем обёртку, а не саму игру: обёртка живёт, пока не запишет `GAME_EXIT_FILE`, а
  * у вышедшей игры конец может быть ещё не записан.
  */
@@ -45,7 +51,7 @@ export const commands = {
     `curl -fsS -o /dev/null --max-time 5 -H "Authorization: Bearer $SELKIES_MASTER_TOKEN" http://localhost:${SELKIES_PORT}/api/status`,
   ],
   /** Напрямую, не через `sh -c`: иначе pgrep найдёт сам shell. */
-  game: (appId: number) => ["pgrep", "-f", gamePattern(appId)],
+  game: (appId: number) => ["pgrep", "-f", runningGamePattern(appId)],
   closeGame: (appId: number) => ["pkill", "-TERM", "-f", gamePattern(appId)],
   cloud: ["grep", "-cF", CLOUD_MARKER, CLOUD_LOG],
   /** Файла нет — код ≠ 0. */

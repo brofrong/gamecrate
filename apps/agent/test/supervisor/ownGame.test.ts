@@ -555,7 +555,7 @@ describe("own game", () => {
       ownGame: undefined,
       egs: undefined,
     });
-    expect(steam.game).toEqual(["pgrep", "-f", "AppId=1794680( |$)"]);
+    expect(steam.game).toEqual(["pgrep", "-f", "AppId=1794680( [^I]|$)"]);
     expect(steam.closeGame).toEqual([
       "pkill",
       "-TERM",

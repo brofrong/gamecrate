@@ -184,7 +184,7 @@ describe("SessionSupervisor", () => {
     ));
 
   it("game process pattern is anchored after the appId", () => {
-    expect(commands.game(10)).toEqual(["pgrep", "-f", "AppId=10( |$)"]);
+    expect(commands.game(10)).toEqual(["pgrep", "-f", "AppId=10( [^I]|$)"]);
     expect(commands.closeGame(10)).toEqual([
       "pkill",
       "-TERM",
@@ -198,6 +198,9 @@ describe("SessionSupervisor", () => {
     expect(pattern.test("reaper SteamLaunch AppId=105 -- /g/a.exe")).toBe(
       false,
     );
+    expect(
+      pattern.test("reaper SteamLaunch AppId=10 Install=1 -- /p/proton run"),
+    ).toBe(false);
   });
 
   it("cloud upload during play is not taken for the final sync on game exit", () =>
