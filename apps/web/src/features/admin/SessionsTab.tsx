@@ -2,6 +2,7 @@ import type { AdminSession } from "@cg/rpc";
 import * as React from "react";
 import { AdminSessionsTable } from "@/features/admin/AdminSessionsTable";
 import { Polled } from "@/features/admin/Polled";
+import { SessionHealthDialog } from "@/features/admin/SessionHealthDialog";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/card";
@@ -30,7 +31,13 @@ function HistoryStatus({ session }: { session: AdminSession }) {
   );
 }
 
-function HistoryTable({ sessions }: { sessions: ReadonlyArray<AdminSession> }) {
+function HistoryTable({
+  sessions,
+  onHealth,
+}: {
+  sessions: ReadonlyArray<AdminSession>;
+  onHealth: (session: AdminSession) => void;
+}) {
   const th = "px-2 py-1.5 text-left font-medium";
   const td = "px-2 py-2";
   return (
@@ -42,6 +49,7 @@ function HistoryTable({ sessions }: { sessions: ReadonlyArray<AdminSession> }) {
             <th className={th}>Игрок</th>
             <th className={th}>Игра</th>
             <th className={th}>Статус</th>
+            <th className={th} aria-label="Лаги" />
           </tr>
         </thead>
         <tbody>
@@ -54,6 +62,15 @@ function HistoryTable({ sessions }: { sessions: ReadonlyArray<AdminSession> }) {
               <td className={td}>{session.gameName}</td>
               <td className={td}>
                 <HistoryStatus session={session} />
+              </td>
+              <td className={cn(td, "text-right")}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onHealth(session)}
+                >
+                  Лаги
+                </Button>
               </td>
             </tr>
           ))}
@@ -72,6 +89,7 @@ export function SessionsTab({
   // отдаёт один объект на одинаковый аргумент): второй опрос на него выключен, иначе
   // запросы шли бы вдвое чаще.
   const [failedOnly, setFailedOnly] = React.useState(false);
+  const [healthOf, setHealthOf] = React.useState<AdminSession | null>(null);
 
   const activeAtom = adminSessionsAtom(false);
   const active = usePolledValue(activeAtom);
@@ -84,6 +102,10 @@ export function SessionsTab({
 
   return (
     <div className="flex flex-col gap-6">
+      <SessionHealthDialog
+        session={healthOf}
+        onClose={() => setHealthOf(null)}
+      />
       <Card>
         <CardHeader>
           <CardTitle>Сейчас идут</CardTitle>
@@ -104,6 +126,7 @@ export function SessionsTab({
                   sessions={value.active}
                   now={now}
                   showWorker
+                  onHealth={setHealthOf}
                   onStop={onStop}
                 />
               )
@@ -137,7 +160,7 @@ export function SessionsTab({
                   {failedOnly ? "Сбоев не было" : "За 7 дней сессий не было"}
                 </p>
               ) : (
-                <HistoryTable sessions={value.recent} />
+                <HistoryTable sessions={value.recent} onHealth={setHealthOf} />
               )
             }
           </Polled>

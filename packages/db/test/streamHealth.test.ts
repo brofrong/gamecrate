@@ -31,9 +31,9 @@ describe("pruneStreamHealth", () => {
             .insert(sessionGameFrames)
             .values({ sessionId: "s1", at, fps: 60, maxGapMs: 17 });
         }
-        expect(
-          yield* pruneStreamHealth(new Date("2026-12-22T12:00:00Z")),
-        ).toBe(2);
+        expect(yield* pruneStreamHealth(new Date("2026-12-22T12:00:00Z"))).toBe(
+          2,
+        );
         const left = (yield* db.select().from(sessionStreamPoints)).concat();
         expect(left.map((row) => row.at)).toEqual([fresh]);
         const frames = yield* db.select().from(sessionGameFrames);

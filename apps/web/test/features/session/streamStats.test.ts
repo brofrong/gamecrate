@@ -10,6 +10,10 @@ import {
 /** Выборка Selkies с заданными числовыми полями, остальное — `null`. */
 function sample(overrides: Partial<SelkiesSample>): SelkiesSample {
   return {
+    at: null,
+    encodedFps: null,
+    gpuPercent: null,
+    cpuPercent: null,
     fps: null,
     mbps: null,
     rttMs: null,

@@ -106,8 +106,7 @@ export const makeWatchers = ({
               );
             }),
           );
-          if (session.metrics !== undefined)
-{
+          if (session.metrics !== undefined) {
             yield* Effect.forkScoped(sampleGame(session, session.metrics));
             yield* Effect.forkScoped(watchFrames(session, session.metrics));
           }

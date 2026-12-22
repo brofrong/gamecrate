@@ -59,6 +59,11 @@ export const adminSessionsAtom = Atom.family((failedOnly: boolean) =>
   ),
 );
 
+/** Замеры стрима и кадры игры одной сессии. */
+export const adminSessionHealthAtom = Atom.family((sessionId: string) =>
+  Api.query("admin.sessions.health", { sessionId }),
+);
+
 /** Время от «Играть» до окна игры по фазам за период (вкладка «Запуски»); ключ — фильтр целиком. */
 export const adminLaunchesAtom = Atom.family((query: AdminLaunchesQuery) =>
   Api.query("admin.launches.list", query, { reactivityKeys: adminKeys }),

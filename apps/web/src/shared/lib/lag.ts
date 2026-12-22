@@ -27,7 +27,7 @@ export const BAD_RTT_MS = 100;
 /** Буфер WebRTC растёт, когда кадры приходят рывками. */
 const BAD_JITTER_MS = 80;
 /** Кадр при 60 FPS — 16,7 мс: декодер медленнее уже не успевает. */
-const SLOW_DECODE_MS = 16;
+export const SLOW_DECODE_MS = 16;
 const BAD_DROPPED_PER_SECOND = 5;
 /** Доля дошедших кадров; меньше — часть потерялась по дороге. */
 const MIN_RECEIVED_SHARE = 0.8;

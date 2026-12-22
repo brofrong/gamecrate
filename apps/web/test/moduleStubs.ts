@@ -117,6 +117,7 @@ export const rpcStubs = {
     }),
     adminWorkersAtom: query(),
     adminSessionsAtom: queryFamily(),
+    adminSessionHealthAtom: queryFamily(),
     adminLaunchesAtom: queryFamily(),
     adminFeedbackAtom: queryFamily(),
     adminStopSessionAtom: mutation(),

@@ -169,14 +169,25 @@ describe("поля строки проходят кодек agent.logs", () => {
   const encodedFields = (fields: Record<string, unknown>): unknown => {
     const parts = logMessageParts(["m", fields]);
     const batch = encode({
-      lines: [{ at: "2026-12-22T00:00:00Z", source: "agent", level: "Info", ...parts }],
+      lines: [
+        {
+          at: "2026-12-22T00:00:00Z",
+          source: "agent",
+          level: "Info",
+          ...parts,
+        },
+      ],
     }) as { lines: ReadonlyArray<{ fields?: unknown }> };
     return batch.lines[0]?.fields;
   };
 
   it("drops undefined keys at any depth", () => {
     expect(
-      encodedFields({ url: "u", sharedLibrary: undefined, a: { b: undefined } }),
+      encodedFields({
+        url: "u",
+        sharedLibrary: undefined,
+        a: { b: undefined },
+      }),
     ).toEqual({ url: "u", a: {} });
   });
 

@@ -423,9 +423,12 @@ export const makeFake = () => {
         state.dockerCalls++;
         state.execCalls.push(cmd);
         if (cmd[0] === "/usr/local/bin/cg-session-stage") state.stageChecks++;
-        // Опрос кадров частый, как и этапов: в `calls` не пишется.
-        else if (cmd[1] === "/usr/local/bin/cg-game-fps") {
-        } else if (cmd[0] === "pkill" || cmd[0]?.startsWith("/usr/local/bin/cg-"))
+        else if (
+          cmd[0] === "pkill" ||
+          // Опрос кадров (`cg-session-exec cg-game-fps`) частый, как и этапов: в `calls` не пишется.
+          (cmd[0]?.startsWith("/usr/local/bin/cg-") &&
+            cmd[1] !== "/usr/local/bin/cg-game-fps")
+        )
           state.calls.push(`exec ${name} ${cmd.join(" ")}`);
         if (state.gone)
           return Effect.fail(

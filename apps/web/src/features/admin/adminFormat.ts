@@ -104,6 +104,18 @@ export function formatMoscowTime(iso: string): string {
   return moscowTimeFormatter.format(new Date(iso));
 }
 
+const moscowClockFormatter = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Europe/Moscow",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+/** «14:30:05» по московскому времени. */
+export function formatMoscowClock(at: number): string {
+  return moscowClockFormatter.format(at);
+}
+
 const CLOUD_SERVER_STATE_LABELS: Readonly<Record<CloudServerState, string>> = {
   requested: "заказан",
   creating: "создаётся",

@@ -7,7 +7,7 @@
 // один. Перехватываются только вызовы с `timeout === 5000` (умолчание `usePolling`),
 // остальные — настоящим таймерам (их использует testing-library в `findByText`/`waitFor`).
 import { describe, expect, it, spyOn } from "bun:test";
-import type { AdminSession, CurrentUserShape } from "@cg/rpc";
+import type { AdminSession, CurrentUserShape, SessionHealth } from "@cg/rpc";
 import { fireEvent, render, screen } from "@testing-library/react";
 import {
   createMemoryHistory,
@@ -41,6 +41,11 @@ const adminSessionsAtom = Atom.family((_failedOnly: boolean) =>
     Atom.make(AsyncResult.initial<SessionsList, { readonly _tag: string }>()),
   ),
 );
+const adminSessionHealthAtom = Atom.family((_sessionId: string) =>
+  Atom.keepAlive(
+    Atom.make(AsyncResult.initial<SessionHealth, { readonly _tag: string }>()),
+  ),
+);
 const adminWorkersAtom = Atom.make(AsyncResult.initial());
 const sessionSettingsAtom = Atom.make(AsyncResult.initial());
 const adminStopSessionAtom = Atom.fn((_arg: unknown) => Effect.succeed(true));
@@ -53,6 +58,7 @@ mockRpc(() => ({
   meAtom,
   adminPingAtom,
   adminSessionsAtom,
+  adminSessionHealthAtom,
   adminStopSessionAtom,
   adminStopSessionArgs: (sessionId: string) => ({
     payload: { sessionId },
@@ -176,6 +182,7 @@ const routeTree = rootRoute.addChildren([adminRoute]);
 function renderSessions(sessions: {
   unfiltered: SessionsList;
   failedOnly?: SessionsList;
+  health?: readonly [sessionId: string, health: SessionHealth];
 }) {
   const router = createRouter({
     routeTree,
@@ -191,6 +198,13 @@ function renderSessions(sessions: {
     initialValues.push([
       adminSessionsAtom(true),
       AsyncResult.success(sessions.failedOnly),
+    ]);
+  }
+  if (sessions.health !== undefined) {
+    const [sessionId, health] = sessions.health;
+    initialValues.push([
+      adminSessionHealthAtom(sessionId),
+      AsyncResult.success(health),
     ]);
   }
   return render(
@@ -283,6 +297,79 @@ describe("SessionsTab", () => {
     expect(await screen.findByText("Петя")).toBeTruthy();
     expect(screen.getByText("Коля")).toBeTruthy();
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  describe("lags of a session", () => {
+    const ended = session({
+      id: "s2",
+      userName: "Петя",
+      gameName: "Megabonk",
+      state: "ended",
+      endedAt: new Date("2026-10-27T10:10:00Z").toISOString(),
+    });
+    const at = (seconds: number) =>
+      new Date(
+        Date.parse("2026-10-27T10:00:00Z") + seconds * 1000,
+      ).toISOString();
+    const point = (seconds: number, lossPercent: number) => ({
+      at: at(seconds),
+      fps: 60,
+      encodedFps: 60,
+      lossPercent,
+      rttMs: 12,
+      jitterMs: 4,
+      decodeMs: 3,
+      framesDropped: 0,
+      mbps: 18,
+      gpuPercent: 40,
+      cpuPercent: 30,
+    });
+    const open = async (health: SessionHealth) => {
+      renderSessions({
+        unfiltered: { active: [], recent: [ended] },
+        health: ["s2", health],
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Лаги" }));
+      await screen.findByText("Лаги: Megabonk");
+    };
+
+    it("names shares and bad spans, and reads values under the pointer", async () => {
+      await open({
+        stream: [point(0, 0), point(5, 7), point(10, 7), point(15, 0)],
+        game: [0, 5, 10, 15].map((s) => ({ at: at(s), fps: 60, maxGapMs: 18 })),
+      });
+      expect(
+        screen.getByText("Лагает сеть").parentElement?.textContent,
+      ).toContain("50 % времени");
+      expect(screen.getByText("Лагает сеть: потери 7 %").textContent).toContain(
+        "13:00:05–13:00:15",
+      );
+      const lane = (name: string) =>
+        screen.getByRole("img", { name }).querySelectorAll("rect").length;
+      expect(lane("Лаги: Сеть")).toBe(2);
+      expect(lane("Лаги: Игра")).toBe(0);
+
+      const area = screen.getByTestId("health-pointer");
+      area.getBoundingClientRect = () => ({ left: 0, width: 400 }) as DOMRect;
+      fireEvent.pointerMove(area, { clientX: 150 });
+      expect(
+        screen.getAllByText("Лагает сеть: потери 7 %", { exact: false }),
+      ).toHaveLength(2);
+      expect(screen.getByText("7 %")).toBeTruthy();
+      fireEvent.pointerLeave(area);
+      expect(screen.queryByText("7 %")).toBeNull();
+    });
+
+    it("says why there is nothing to show", async () => {
+      await open({ stream: [], game: [] });
+      expect(screen.getByText(/^Замеров нет/)).toBeTruthy();
+    });
+
+    it("warns that game lags are unknown without the server's frames", async () => {
+      await open({ stream: [point(0, 0)], game: [] });
+      expect(screen.getByText(/^Сервер не прислал кадры игры/)).toBeTruthy();
+      expect(screen.getByText("Лагов не было")).toBeTruthy();
+    });
   });
 
   it("polls the shared active/history request only once (regression: it used to poll twice)", async () => {

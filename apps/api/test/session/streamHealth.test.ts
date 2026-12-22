@@ -18,7 +18,10 @@ import * as StreamHealth from "../../src/session/StreamHealth";
 const now = new Date("2026-12-22T12:00:00Z");
 const ago = (ms: number) => new Date(now.getTime() - ms);
 
-const point = (ageMs: number, patch: Partial<StreamPoint> = {}): StreamPoint => ({
+const point = (
+  ageMs: number,
+  patch: Partial<StreamPoint> = {},
+): StreamPoint => ({
   ageMs,
   fps: 60,
   encodedFps: 60,
@@ -39,7 +42,11 @@ const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
 const seed = Effect.gen(function* () {
   const db = yield* Db;
   yield* db.insert(user).values(
-    ["alice", "bob"].map((id) => ({ id, name: id, email: `${id}@example.test` })),
+    ["alice", "bob"].map((id) => ({
+      id,
+      name: id,
+      email: `${id}@example.test`,
+    })),
   );
   yield* db.insert(games).values({ appId: 10, name: "Hades" });
   yield* db.insert(sessions).values([
@@ -85,7 +92,12 @@ describe("StreamHealth.record", () => {
     run(
       Effect.gen(function* () {
         yield* seed;
-        yield* StreamHealth.record("alice", "s1", [point(5_000), point(0)], now);
+        yield* StreamHealth.record(
+          "alice",
+          "s1",
+          [point(5_000), point(0)],
+          now,
+        );
         // Ответ потерялся: те же точки приходят позже, но на секунду «моложе» из-за задержки.
         const later = new Date(now.getTime() + 5_000);
         yield* StreamHealth.record(
@@ -110,9 +122,7 @@ describe("StreamHealth.record", () => {
         yield* db
           .insert(sessionGameFrames)
           .values({ sessionId: "s1", at: ago(60_000), fps: 20, maxGapMs: 90 });
-        expect(
-          yield* StreamHealth.record("alice", "s1", [], now),
-        ).toBeNull();
+        expect(yield* StreamHealth.record("alice", "s1", [], now)).toBeNull();
       }),
     ));
 
@@ -139,7 +149,12 @@ describe("admin.sessions.health", () => {
       Effect.gen(function* () {
         yield* seed;
         const db = yield* Db;
-        yield* StreamHealth.record("alice", "s1", [point(5_000), point(0)], now);
+        yield* StreamHealth.record(
+          "alice",
+          "s1",
+          [point(5_000), point(0)],
+          now,
+        );
         yield* db.insert(sessionGameFrames).values([
           { sessionId: "s1", at: now, fps: 30, maxGapMs: 40 },
           { sessionId: "s1", at: ago(5_000), fps: 60, maxGapMs: 18 },

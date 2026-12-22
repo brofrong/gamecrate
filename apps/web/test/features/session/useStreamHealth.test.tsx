@@ -1,5 +1,13 @@
 // Сбор замеров для сервера и вывода о причине лага.
-import { afterEach, describe, expect, it, jest, mock, setSystemTime } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  jest,
+  mock,
+  setSystemTime,
+} from "bun:test";
 import type { GameFrames, StreamPoint } from "@cg/rpc";
 import { act, renderHook } from "@testing-library/react";
 import type { SelkiesBridge } from "../../../src/features/session/selkiesBridge";
@@ -109,9 +117,10 @@ describe("useStreamHealth", () => {
   it("blames the game from the server's answer", async () => {
     jest.useFakeTimers();
     const { bridge } = fakeSelkies();
-    const report = mock(
-      async (): Promise<GameFrames | null> => ({ fps: 24, maxGapMs: 60 }),
-    );
+    const report = mock(async (): Promise<GameFrames | null> => ({
+      fps: 24,
+      maxGapMs: 60,
+    }));
     const { result } = renderHook(() =>
       useStreamHealth(bridge, 1, true, report),
     );

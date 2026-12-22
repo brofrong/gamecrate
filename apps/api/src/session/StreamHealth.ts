@@ -50,7 +50,10 @@ export const record = (
         }))
         .filter((row) => row.at.getTime() > after);
       if (rows.length > 0)
-        yield* db.insert(sessionStreamPoints).values(rows).onConflictDoNothing();
+        yield* db
+          .insert(sessionStreamPoints)
+          .values(rows)
+          .onConflictDoNothing();
     }
 
     const [frames] = yield* db
@@ -62,10 +65,7 @@ export const record = (
       .where(
         and(
           eq(sessionGameFrames.sessionId, sessionId),
-          gt(
-            sessionGameFrames.at,
-            new Date(now.getTime() - FRAMES_FRESH_MS),
-          ),
+          gt(sessionGameFrames.at, new Date(now.getTime() - FRAMES_FRESH_MS)),
         ),
       )
       .orderBy(desc(sessionGameFrames.at))

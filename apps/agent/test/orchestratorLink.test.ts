@@ -793,7 +793,9 @@ describe("OrchestratorLink", () => {
         const before = server.logs.length;
         yield* buildWithSink(sink);
         const messages = () =>
-          server.logs.slice(before).flatMap((b) => b.lines.map((l) => l.message));
+          server.logs
+            .slice(before)
+            .flatMap((b) => b.lines.map((l) => l.message));
         yield* waitUntil(() => messages().includes("healthy"), 8000);
         expect(messages().filter((m) => m === "poison")).toHaveLength(1);
       }).pipe(

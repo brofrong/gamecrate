@@ -27,7 +27,10 @@ print(json.dumps(module.summarize(*json.loads(sys.argv[2]))))
 
 /** Кадры каждые `step` мкс на отрезке `[from, to)`. */
 const every = (step: number, from: number, to: number) =>
-  Array.from({ length: Math.floor((to - from) / step) }, (_, i) => from + i * step);
+  Array.from(
+    { length: Math.floor((to - from) / step) },
+    (_, i) => from + i * step,
+  );
 
 describe("cg-game-fps", () => {
   it("counts shown frames per second and the longest pause", () => {
@@ -37,7 +40,10 @@ describe("cg-game-fps", () => {
     // Секунда тишины посередине.
     expect(
       summarize(
-        [...every(20_000, 0, 2_000_000), ...every(20_000, 3_000_000, 4_000_000)],
+        [
+          ...every(20_000, 0, 2_000_000),
+          ...every(20_000, 3_000_000, 4_000_000),
+        ],
         0,
         4_000_000,
       ),
@@ -56,6 +62,8 @@ describe("cg-game-fps", () => {
 
   it("rejects a wrong duration", () => {
     for (const args of [[], ["x"], ["0"], ["61"]])
-      expect(Bun.spawnSync(["python3", "-B", script, ...args]).exitCode).toBe(2);
+      expect(Bun.spawnSync(["python3", "-B", script, ...args]).exitCode).toBe(
+        2,
+      );
   });
 });
