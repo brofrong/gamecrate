@@ -777,6 +777,34 @@ describe("OrchestratorLink", () => {
   }, 15_000);
 
   it(
+    "a line whose fields cannot be encoded does not block the queue",
+    () =>
+      Effect.gen(function* () {
+        const sink = LogSink.make();
+        const at = new Date(0).toISOString();
+        sink.push({
+          at,
+          source: "agent",
+          level: "Info",
+          message: "poison",
+          fields: { broken: undefined },
+        });
+        sink.push({ at, source: "agent", level: "Info", message: "healthy" });
+        const before = server.logs.length;
+        yield* buildWithSink(sink);
+        const messages = () =>
+          server.logs.slice(before).flatMap((b) => b.lines.map((l) => l.message));
+        yield* waitUntil(() => messages().includes("healthy"), 8000);
+        expect(messages().filter((m) => m === "poison")).toHaveLength(1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(References.MinimumLogLevel, "None"),
+        Effect.runPromise,
+      ),
+    15_000,
+  );
+
+  it(
     "ships buffered lines to agent.logs in batches of at most LOG_BATCH_MAX_LINES",
     () =>
       Effect.gen(function* () {

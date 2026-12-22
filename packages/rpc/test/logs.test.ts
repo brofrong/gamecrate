@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { Cause, Redacted } from "effect";
+import { Cause, Redacted, Schema } from "effect";
 import {
+  AgentLogBatch,
   LOG_FIELDS_MAX_BYTES,
   LOG_LINE_MAX_BYTES,
   LOG_TRUNCATED_MARK,
@@ -160,5 +161,42 @@ describe("logMessageParts", () => {
     const result = logMessageParts(["Login failed"], cause);
     expect(result.fields?.cause).toBeDefined();
     expect(String(result.fields?.cause)).not.toContain("abc.def");
+  });
+});
+
+describe("поля строки проходят кодек agent.logs", () => {
+  const encode = Schema.encodeUnknownSync(Schema.toCodecJson(AgentLogBatch));
+  const encodedFields = (fields: Record<string, unknown>): unknown => {
+    const parts = logMessageParts(["m", fields]);
+    const batch = encode({
+      lines: [{ at: "2026-12-22T00:00:00Z", source: "agent", level: "Info", ...parts }],
+    }) as { lines: ReadonlyArray<{ fields?: unknown }> };
+    return batch.lines[0]?.fields;
+  };
+
+  it("drops undefined keys at any depth", () => {
+    expect(
+      encodedFields({ url: "u", sharedLibrary: undefined, a: { b: undefined } }),
+    ).toEqual({ url: "u", a: {} });
+  });
+
+  it("keeps array positions when an item is undefined", () => {
+    expect(encodedFields({ list: [1, undefined, 3] })).toEqual({
+      list: [1, null, 3],
+    });
+  });
+
+  it("turns numbers, functions and symbols JSON cannot hold into text", () => {
+    const fields = encodedFields({
+      nan: Number.NaN,
+      inf: Number.POSITIVE_INFINITY,
+      sym: Symbol("s"),
+      deep: { a: { b: { c: undefined, d: Number.NaN } } },
+    });
+    expect(fields).toMatchObject({
+      nan: "NaN",
+      inf: "Infinity",
+      sym: "Symbol(s)",
+    });
   });
 });
