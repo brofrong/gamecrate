@@ -1,0 +1,103 @@
+#!/usr/bin/python3
+"""Exit 0 — запуск рантайма можно пропустить: это `iscriptevaluator.exe`, а всё, что он поставил бы,
+в префиксе уже стоит. Steam зовёт его перед каждым стартом Windows-игры с общими redist, и ради
+проверки отметок в реестре поднимается целый Proton. Зовёт `cg-proton-entry`. Любое сомнение (незнакомый ключ, нет отметки, сбой разбора) — exit 1:
+Steam идёт обычным путём.
+
+Env: STEAM_COMPAT_DATA_PATH — префикс игры; CG_STEAM_DIR — подмена для тестов.
+"""
+import os
+import re
+import sys
+
+SCRIPT = re.compile(r"legacycompat[\\/](evaluatorscript_\d+\.vdf)")
+SCRIPT_KEYS = {"appid", "mode", "language", "install_path", "steamid", "compat_installscript"}
+STEP_KEY = re.compile(r"hasrunkey|(process|command) \d+|nocleanup|requirement_os")
+TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])')
+HKLM = "hkey_local_machine\\software\\"
+# Steam — 32-битный: отметки он читает в Wow6432Node.
+WOW64 = "software\\wow6432node\\"
+
+
+def unescape(text):
+    return re.sub(r"\\(.)", r"\1", text)
+
+
+def parse_vdf(text):
+    root = {}
+    stack = [root]
+    key = None
+    for quoted, brace in TOKEN.findall(text):
+        if brace == "{":
+            child = {}
+            stack[-1][key] = child
+            stack.append(child)
+            key = None
+        elif brace == "}":
+            stack.pop()
+        elif key is None:
+            key = unescape(quoted).lower()
+        else:
+            stack[-1][key] = unescape(quoted)
+            key = None
+    if len(stack) != 1:
+        raise ValueError("unbalanced vdf")
+    return root
+
+
+def required_marks(script):
+    marks = set()
+    for entry in parse_vdf(script)["evaluatorscript"].values():
+        if set(entry) - SCRIPT_KEYS or entry["mode"] != "1":
+            raise ValueError("unknown script")
+        install = entry["compat_installscript"]
+        if set(install) != {"run process"}:
+            raise ValueError("unknown action")
+        for name, step in install["run process"].items():
+            key = step["hasrunkey"].lower()
+            if not key.startswith(HKLM) or not all(map(STEP_KEY.fullmatch, step)):
+                raise ValueError("unknown step")
+            marks.add((WOW64 + key[len(HKLM):], name))
+    if not marks:
+        raise ValueError("nothing to check")
+    return marks
+
+
+def present_marks(registry, wanted):
+    keys = {key for key, _ in wanted}
+    found = set()
+    section = None
+    for line in registry:
+        if line.startswith("["):
+            section = unescape(line[1:line.rindex("]")]).lower()
+        elif section in keys and line.startswith('"'):
+            name, _, value = line.rstrip().rpartition("=")
+            if value.startswith("dword:") and int(value[6:], 16) != 0:
+                found.add((section, unescape(name[1:-1]).lower()))
+    return found
+
+
+def main():
+    if len(sys.argv) < 3 or not sys.argv[-2].endswith("/iscriptevaluator.exe"):
+        return 1
+    match = SCRIPT.fullmatch(sys.argv[-1])
+    if match is None:
+        return 1
+    steam = os.environ.get("CG_STEAM_DIR") or os.path.expanduser("~/.local/share/Steam")
+    with open(os.path.join(steam, "legacycompat", match.group(1)), encoding="utf-8") as script:
+        wanted = required_marks(script.read())
+    registry = os.path.join(os.environ["STEAM_COMPAT_DATA_PATH"], "pfx", "system.reg")
+    with open(registry, encoding="utf-8", errors="replace") as lines:
+        missing = wanted - present_marks(lines, wanted)
+    if missing:
+        return 1
+    print("[cg-redist-ready] redistributables are in place, skipping the evaluator", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as error:
+        print(f"[cg-redist-ready] {error!r}, running the evaluator", file=sys.stderr)
+        sys.exit(1)

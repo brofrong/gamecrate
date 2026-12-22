@@ -4,7 +4,7 @@
 #   $1 = --own          — своя игра: computer | loading | visible
 #   $1 = --egs          — EGS-игра: computer | prepare | loading | visible
 # $1 не число и не --own — exit 2. Агент зовёт `docker exec <container> cg-session-stage <appid>`
-# раз в 2 с и показывает этап на сайте.
+# раз в секунду и показывает этап на сайте.
 #
 # Без root и без KDE: окружение X11 для xdotool — из /proc/<pid клиента Steam или cg-game-exit>/environ.
 #

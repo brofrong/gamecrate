@@ -19,6 +19,9 @@ const files = [
   `${steam}/config/avatarcache/1.png`,
   `${steam}/local.vdf`,
   `${steam}/userdata/42/7/remote/save.dat`,
+  `${steam}/appcache/appinfo.vdf`,
+  `${steam}/appcache/packageinfo.vdf`,
+  `${steam}/appcache/librarycache/42.jpg`,
   `${steam}/core.1234`,
   `${steam}/logs/cloud_log.txt`,
   `${steam}/steamapps/appmanifest_1966900.acf`,
@@ -77,6 +80,8 @@ describe("cg-profile-pack", () => {
       `${steam}/config/config.vdf`,
       `${steam}/local.vdf`,
       `${steam}/userdata/42/7/remote/save.dat`,
+      `${steam}/appcache/appinfo.vdf`,
+      `${steam}/appcache/packageinfo.vdf`,
       ".steam/registry.vdf",
     ];
     for (const path of wanted) {
@@ -92,6 +97,7 @@ describe("cg-profile-pack", () => {
       expect(entry).not.toContain("htmlcache");
       expect(entry).not.toContain("avatarcache");
       expect(entry).not.toContain("core.");
+      expect(entry).not.toContain("librarycache");
       expect(entry).not.toContain("20 Minutes Till Dawn");
       expect(entry).not.toContain("drive_c/windows");
       expect(entry).not.toContain("system.reg");

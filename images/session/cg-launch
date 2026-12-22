@@ -4,7 +4,10 @@
 # CG_GAME — `run` своей игры, через обёртку cg-game-exit, без Steam; проверяется раньше CG_APP_ID.
 # CG_MODE=install — только клиент Steam: он сам докачивает игры с appmanifest «нужно обновление».
 # Не больше одного запуска на контейнер, даже если композитор перезапустится: замок — каталог в /tmp
-# (слой контейнера, не том дома), mkdir атомарен. CG_GAME_EXIT, CG_LAUNCH_LOCK — подмены для тестов.
+# (слой контейнера, не том дома), mkdir атомарен.
+# CG_HOME_GATE — файл, до появления которого игру и Steam запускать нельзя: стол поднимается, пока
+# агент ещё распаковывает профиль игрока. Таймаута нет: не дождавшийся контейнер удаляет агент.
+# CG_GAME_EXIT, CG_LAUNCH_LOCK, CG_STEAMRT, CG_PROTON_ENTRY, CG_WATCH_SEC — подмены для тестов.
 set -u
 
 mode="${CG_MODE:-}"
@@ -35,6 +38,12 @@ if ! mkdir "${lock}" 2>/dev/null; then
   exit 0
 fi
 
+gate="${CG_HOME_GATE:-}"
+if [ -n "${gate}" ] && [ ! -e "${gate}" ]; then
+  echo "[cg-launch] waiting for the player home (${gate})" >&2
+  until [ -e "${gate}" ]; do sleep 0.05; done
+fi
+
 if [ "${mode}" = "install" ]; then
   echo "[cg-launch] install mode: steam -silent" >&2
   exec steam -silent
@@ -45,6 +54,52 @@ if [ -n "${game}" ]; then
   echo "[cg-launch] ${game_exit} ${game}" >&2
   exec "${game_exit}" "${game}"
 fi
+
+steam_dir="${HOME:-/home/ubuntu}/.local/share/Steam"
+
+# Быстрый старт steamwebhelper. Не в install и не без распакованного stock-рантайма: с этой
+# переменной steam.sh сам его не распаковывает, а играм и запасному пути он нужен.
+steamrt="${CG_STEAMRT:-/opt/cg-steamrt}"
+stock="${steam_dir}/steamrt64/pv-runtime/steam-runtime-steamrt"
+if [ -x "${steamrt}/_v2-entry-point" ] && [ -x "${stock}/_v2-entry-point" ]; then
+  export STEAM_RUNTIME_STEAMRT="${steamrt}"
+fi
+
+# Proton без proot и без холостой проверки redist: Steam зовёт рантайм Proton через этот файл.
+proton_entry="${CG_PROTON_ENTRY:-/usr/local/bin/cg-proton-entry}"
+for entry in "${steam_dir}"/steamapps/common/SteamLinuxRuntime*/_v2-entry-point; do
+  if [ -f "${proton_entry}" ] && [ -f "${entry}" ] && [ ! -e "${entry}.stock" ]; then
+    mv "${entry}" "${entry}.stock" && cp "${proton_entry}" "${entry}"
+  fi
+done
+
+# Если перед игрой обновлялись её зависимости (Proton, рантайм, redist), Steam иногда теряет запуск:
+# всё скачано, а действие навсегда остаётся в DownloadingDepots. Повторная команда идёт дальше сразу.
+watch_launch() {
+  local step="${CG_WATCH_SEC:-1}" idle=0 try action queue
+  for ((try = 0; try < 1800; try++)); do
+    sleep "${step}"
+    # `$$` — будущий Steam: без него ждать нечего.
+    kill -0 $$ 2>/dev/null || return
+    action=$(grep -F "GameAction [AppID ${app_id}," "${steam_dir}/logs/console_log.txt" 2>/dev/null | tail -n 1)
+    case "${action}" in
+      "") continue ;;
+      *"changed task to DownloadingDepots"*) ;;
+      *) return ;;
+    esac
+    queue=$(grep -F "AppID ${app_id} scheduler " "${steam_dir}/logs/content_log.txt" 2>/dev/null | tail -n 1)
+    case "${queue}" in
+      *"scheduler finished : removed from schedule"*) idle=$((idle + 1)) ;;
+      *) idle=0 ;;
+    esac
+    if [ "${idle}" -ge 4 ]; then
+      echo "[cg-launch] Steam lost the launch after an update, asking again" >&2
+      "${steam_dir}/ubuntu12_32/steam" -applaunch "${app_id}" >/dev/null 2>&1
+      return
+    fi
+  done
+}
+watch_launch &
 
 echo "[cg-launch] steam -silent -applaunch ${app_id}" >&2
 exec steam -silent -applaunch "${app_id}"

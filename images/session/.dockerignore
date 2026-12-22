@@ -11,10 +11,14 @@
 !cg-session-exec
 !cg-session-stage
 !cg-game-exit
+!cg-redist-ready
+!cg-proton-entry
 !cg-egs-launch
 !cg-egs-install
 !cg-egs-close
 !cg-egs-meta
+!selkies-gpu-probe
+!steamrt/
 !cg-nm-stub
 !cg-nm-stub.conf
 !cg-nm-stub.run

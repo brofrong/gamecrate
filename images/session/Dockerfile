@@ -15,7 +15,22 @@ RUN mkdir -p /opt/ge-proton \
     && tar xzf /tmp/ge-proton.tar.gz --strip-components=1 -C /opt/ge-proton \
     && rm /tmp/ge-proton.tar.gz \
     && test -x /opt/ge-proton/proton && test -f /opt/ge-proton/version
-#
+
+# fontconfig из Steam Runtime: 32-битный steam читает шрифты им, а не системным, и формат кеша у
+# него свой. Без готового кеша клиент на каждом старте ~5 с сканирует все шрифты образа.
+FROM debian:bookworm-slim AS steamrt-fontconfig
+ADD --checksum=sha256:5c471b52cba73eaaa7789a17de2b38c78bf34965e25388406134315d9a819be3 \
+    https://repo.steampowered.com/steamrt/pool/main/f/fontconfig/fontconfig_2.8.0-3ubuntu9.2+steamrt1.3+srt1_i386.deb /deb/
+ADD --checksum=sha256:590357b27761c4fecf5614461d6677bdbb54d593f2a2b1cf78ab527b8ec6fd83 \
+    https://repo.steampowered.com/steamrt/pool/main/f/fontconfig/libfontconfig1_2.8.0-3ubuntu9.2+steamrt1.3+srt1_i386.deb /deb/
+ADD --checksum=sha256:1095df27bc6519bf43def1629e909fa341d624b5181d76059e49f7f71b0373dd \
+    https://repo.steampowered.com/steamrt/pool/main/f/freetype/libfreetype6_2.4.8-1ubuntu2.7+steamrt1.1+srt1_i386.deb /deb/
+ADD --checksum=sha256:184ad1a503a125fa1ca1c785f558c5c107dd807e7a2023a18d9fa09720eac58d \
+    https://repo.steampowered.com/steamrt/pool/main/e/expat/libexpat1_2.0.1-7.2ubuntu1.7+steamrt1.1+srt1_i386.deb /deb/
+ADD --checksum=sha256:998b190f03be3de22d1e4822bb0b6e77db15a90321b4ae51abf1f0bd5b9f9190 \
+    https://repo.steampowered.com/steamrt/pool/main/z/zlib/zlib1g_1.2.3.4.dfsg-3ubuntu4+srt7_i386.deb /deb/
+RUN for deb in /deb/*.deb; do dpkg-deb -x "$deb" /out || exit 1; done
+
 # Образ сессии — киоск: Selkies 2.0 base + labwc + Steam; игра стартует из автостарта labwc.
 # Собирается под версию драйвера хоста (deploy/build-session-image.sh) → cg-session:<NV_VER>[-<суффикс>].
 # Контекст сборки: этот каталог + nv/x — распакованный NVIDIA-Linux-x86_64-<NV_VER>.run (--extract-only).
@@ -26,7 +41,10 @@ RUN mkdir -p /opt/ge-proton \
 #   CG_MODE=install               установщик: только клиент Steam, без игры
 #   SELKIES_WEBRTC_UDP_MUX_PORT   UDP-порт слота (публикуется наружу 1:1)
 #   SELKIES_WEBRTC_PUBLIC_IP      публичный IP воркера
-#   PASSWD                        пароль ubuntu, случайный (при no-new-privileges не применяется)
+#   PASSWD                        пусто: смена пароля ubuntu при no-new-privileges только ждёт 2 с
+#   SELKIES_BASIC_AUTH_PASSWORD   пароль Selkies, случайный (умолчание базы общеизвестно)
+#   CG_HOME_GATE                  файл, до которого cg-launch ничего не запускает (метка home-gate)
+#   CG_GPU_FACTS                  ответ пробы GPU из прошлой сессии воркера (selkies-gpu-probe)
 # Дом пользователя — слой контейнера; ~/.local/share/Steam (клиент Steam) и
 # ~/.local/share/Steam/steamapps (библиотека) — overlay-тома сессии; профиль (вход Steam, сохранения)
 # агент кладёт в созданный контейнер до старта и снимает cg-profile-pack при остановке.
@@ -67,11 +85,13 @@ COPY --chmod=0755 vendor/proot vendor/proot-bwrap /usr/local/bin/
 # steamwebhelper; libtalloc2 — для proot. steam и steamdeps уводятся dpkg-divert: steam — с
 # BWRAP=proot-bwrap, steamdeps — exit 0 (ставить зависимости некому). xterm — зависимость
 # steam-launcher, удаляется с --force-depends: apt в готовом образе никто не запускает.
+# libibus … libxres1 — для steamwebhelper на библиотеках образа (steamrt/_v2-entry-point).
 RUN apt-get update -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
          steam-launcher steam-libs-amd64 steam-libs-i386:i386 \
          python3-gi gir1.2-glib-2.0 \
          libfakechroot:amd64 libfakechroot:i386 libtalloc2 \
+         libibus-1.0-5 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxres1 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && dpkg --purge --force-depends xterm \
@@ -81,6 +101,25 @@ RUN apt-get update -qq \
     && ln -sfn bin_steam.sh /usr/lib/steam/steam \
     && /usr/local/bin/proot --version >/dev/null
 COPY --chmod=0755 vendor/steam vendor/steamdeps /usr/bin/
+
+# После всех пакетов: кеш годен, пока mtime каталогов шрифтов не изменился.
+RUN --mount=type=bind,from=steamrt-fontconfig,source=/out,target=/mnt/steamrt \
+    LD_LIBRARY_PATH=/mnt/steamrt/usr/lib/i386-linux-gnu:/mnt/steamrt/lib/i386-linux-gnu \
+      /mnt/steamrt/usr/bin/fc-cache -s \
+    && ls /var/cache/fontconfig/*-le32d4.cache-3 >/dev/null
+
+# Подмена рантайма steamwebhelper, включает её cg-launch. Остальное в ней — ссылки на stock-рантайм:
+# steam.sh делает из `bin` ссылки на инструменты, которыми Steam запускает игры.
+COPY --chmod=0755 steamrt/_v2-entry-point /opt/cg-steamrt/_v2-entry-point
+RUN for name in bin pressure-vessel run VERSIONS.txt; do \
+      ln -s "/home/ubuntu/.local/share/Steam/steamrt64/pv-runtime/steam-runtime-steamrt/$name" \
+        "/opt/cg-steamrt/$name" || exit 1; \
+    done
+
+# /usr/local/sbin в PATH раньше /usr/local/bin, где настоящая проба базы.
+COPY --chmod=0755 selkies-gpu-probe /usr/local/sbin/selkies-gpu-probe
+# Службы ждут друг друга опросом; на старте стола это складывается в секунды.
+RUN sed -i 's/sleep 0\.5/sleep 0.05/' /etc/service/*/run
 
 # Клиент Steam 32-битный, а NVIDIA Container Toolkit прокидывает только 64-битные библиотеки.
 # Версия должна совпадать с драйвером хоста.
@@ -111,11 +150,11 @@ COPY --chmod=0644 labwc/rc.xml /etc/xdg/labwc/rc.xml
 # Агент зовёт их `docker exec`: штатное закрытие Steam, затем снятие профиля.
 COPY --chmod=0755 cg-profile-pack cg-steam-shutdown cg-session-exec /usr/local/bin/
 
-# Этап запуска для экрана загрузки — агент зовёт `docker exec` раз в 2 с.
+# Этап запуска для экрана загрузки — агент зовёт `docker exec` раз в секунду.
 COPY --chmod=0755 cg-session-stage /usr/local/bin/
 
 # Код выхода игры → /tmp/cg-game-exit; Steam зовёт обёртку через LaunchOptions из localconfig.vdf.
-COPY --chmod=0755 cg-game-exit /usr/local/bin/
+COPY --chmod=0755 cg-game-exit cg-redist-ready cg-proton-entry /usr/local/bin/
 
 # steamrt64 под fakechroot зовёт steam-runtime-launch-client через execvpe по PATH=/usr/bin:/bin,
 # а execvpe libfakechroot не перехватывает — ядро ищет в настоящем корне. Без ссылки игра сразу
@@ -139,6 +178,11 @@ RUN install -d -o 1000 -g 1000 \
       /home/ubuntu/.local/share/Steam \
       /home/ubuntu/.local/share/Steam/steamapps \
       /home/ubuntu/.steam
+
+# Файл-ворота CG_HOME_GATE. По метке агент узнаёт, что cg-launch его ждёт: старый образ запустил бы
+# Steam без профиля.
+RUN install -d -o 1000 -g 1000 -m 0700 /var/lib/cg-home
+LABEL ru.gamecrate.home-gate="1"
 
 # EGS: Legendary + GE-Proton для Windows-игр без Steam. Контракт путей — в cg-egs-launch.
 COPY --from=ge-proton-builder /opt/ge-proton /opt/ge-proton

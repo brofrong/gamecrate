@@ -4,7 +4,8 @@
 #
 # Состав (whitelist, несуществующие пути пропускаются):
 #   .local/share/Steam/config (без htmlcache, avatarcache), .local/share/Steam/local.vdf,
-#   .local/share/Steam/userdata, .steam/registry.vdf, .config, всё в .local/share кроме Steam,
+#   .local/share/Steam/userdata, .local/share/Steam/appcache/{appinfo,packageinfo}.vdf (без них Steam
+#     при каждом старте заново качает сведения обо всех играх аккаунта), .steam/registry.vdf, .config, всё в .local/share кроме Steam,
 #   .local/share/Steam/steamapps/compatdata/*/pfx/drive_c/users/steamuser (сохранения Proton; без
 #     мусора: AppData/Local/*/Saved/Logs, AppData/Local/*/Saved/Crashes и каталогов webcache,
 #     Cache, GPUCache, ShaderCache),
@@ -60,6 +61,8 @@ entries() {
   emit "${steam}/config"
   emit "${steam}/local.vdf"
   emit "${steam}/userdata"
+  emit "${steam}/appcache/appinfo.vdf"
+  emit "${steam}/appcache/packageinfo.vdf"
   emit .steam/registry.vdf
   emit .config
   for path in .local/share/*; do

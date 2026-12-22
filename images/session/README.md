@@ -21,7 +21,13 @@
   `~/.local/share/Steam/steamapps` и `~/.steam` (с родителями) заранее, владелец `ubuntu`; `PATH` с
   `/usr/games`.
 - `cg-launch` — `steam -silent -applaunch "$CG_APP_ID"`; пустой `CG_APP_ID` — ничего не делает,
-  не число — ошибка (exit 1). Непустой `CG_GAME` (план «свои игры») — своя игра вместо Steam:
+  не число — ошибка (exit 1). Если агент задал `CG_HOME_GATE`, сначала ждёт этот файл: рабочий стол
+  поднимается, пока агент ещё скачивает профиль, а Steam и игра стартуют уже на готовом доме.
+  Перед Steam (кроме `CG_MODE=install`) выставляет `STEAM_RUNTIME_STEAMRT=/opt/cg-steamrt`, если в
+  клиенте уже распакован его собственный рантайм, и заменяет `_v2-entry-point`
+  рантаймов Proton на `cg-proton-entry`. Steam иногда теряет запуск, если перед игрой
+  обновлялись её зависимости: действие навсегда остаётся в `DownloadingDepots`. Фоновый сторож видит это
+  по `console_log.txt`/`content_log.txt` и один раз повторяет `-applaunch`. Непустой `CG_GAME` (план «свои игры») — своя игра вместо Steam:
   `exec /usr/local/bin/cg-game-exit "$CG_GAME"` (`CG_GAME_EXIT` — другой путь обёртки, тесты); не
   исполняемый файл — ошибка (exit 1); проверяется раньше `CG_APP_ID`, тем же замком. `CG_MODE=install`
   (установщик) — `steam -silent` без игры, `CG_APP_ID`/`CG_GAME` не нужны. Запускает Steam/игру не
@@ -86,11 +92,22 @@
   что сервер умеет общую клавиатуру). **При смене base** (новый digest или версия Selkies) патч надо
   перенести: склонировать Selkies на нужном теге, применить, поправить, снова `git diff > shared-keyboard.patch`,
   тест — `SELKIES_PATH=<каталог с пакетом selkies> python3 -I test_shared_keyboard.py`.
+- `steamrt/_v2-entry-point` → `/opt/cg-steamrt/` — подмена рантайма для `steamwebhelper` (окно входа и
+  весь интерфейс Steam): штатный собирает контейнер pressure-vessel ~4 с на каждый старт. Библиотеки —
+  из образа; если обновлённому клиенту их не хватает (`ldd` → `not found`), сам уходит на штатный
+  рантайм: старт станет медленнее, но не сломается. Тогда недостающий пакет добавляют в `Dockerfile`.
+- `selkies-gpu-probe` → `/usr/local/sbin/` — обёртка пробы GPU базового образа (~2 с). Первая сессия
+  на воркере пробует по-настоящему, агент запоминает ответ и отдаёт следующим в `CG_GPU_FACTS`; тогда
+  проба идёт в фоне и только сверяет его. В логе контейнера — `GPU: facts verified|changed|…`.
+- кэш шрифтов Steam (стадия сборки в `Dockerfile`): 32-битный клиент берёт fontconfig 2.8 из своего
+  рантайма, его формат кэша (`*-le32d4.cache-3`) системный `fc-cache` не пишет, и без готового кэша
+  клиент перечитывал все шрифты при каждом старте.
 - `cg-profile-pack` — профиль из `$HOME` в `/tmp/cg-profile.tar` (GNU tar, записи 1000:1000) по
   whitelist: `.local/share/Steam/config` (без `htmlcache`, `avatarcache`), `.local/share/Steam/local.vdf`,
   `.local/share/Steam/userdata`, `.steam/registry.vdf`, `.config`, всё в `.local/share` кроме `Steam`,
   `steamapps/compatdata/*/pfx/drive_c/users/steamuser` и `…/pfx/user.reg` (сохранения и реестр
-  Proton), `steamapps/common/Steam Controller Configs`. Несуществующие пути пропускаются. Перед путями —
+  Proton), `steamapps/common/Steam Controller Configs`, `appcache/{appinfo,packageinfo}.vdf` (без них
+  клиент после входа заново скачивает описания всех игр аккаунта). Несуществующие пути пропускаются. Перед путями —
   записи всех каталогов-родителей (от `.local`/`.steam`): иначе при распаковке Docker создаёт их от
   root, и Steam молча выходит (`bin_steam.sh: ln: Permission denied`). `--list` — только напечатать
   записи. Агент зовёт его `docker exec` при остановке и как entrypoint помощника импорта старого тома.
@@ -131,12 +148,20 @@
   `pgrep -f` (шаблон собирается внутри скрипта, как `AppId=<appid>` выше); `visible` — у её потомка
   (игра — прямой потомок, `run` делает `exec`) есть видимое окно ≥ 64×64, окружение X11 — из
   `/proc/<pid обёртки>/environ`; `loading` — обёртка жива, окна нет; иначе `computer`. Агент зовёт
-  `docker exec` раз в 2 с.
+  `docker exec` раз в секунду.
 - `cg-game-exit` → `/usr/local/bin/`: обёртка процесса игры (спека «требования к железу» §4.2):
   `cg-game-exit <команда…>` запускает команду, пишет `code <n>` в `/tmp/cg-game-exit` и выходит с
   тем же статусом (смерть от сигнала — `128+n`). Steam зовёт её через `LaunchOptions` игры, которые
   агент пишет в `localconfig.vdf` контейнера до старта и убирает перед снятием профиля; агент
   читает файл, когда процесс игры пропал.
+- `cg-proton-entry` → `/usr/local/bin/`: Proton запускается на библиотеках образа, без
+  pressure-vessel. Тот работает через proot, который перехватывает каждый системный вызов с путём:
+  старт Wine ~8,5 с против 1,5 с. Библиотек не хватает (Proton обновился) или команда — не Proton —
+  обычный рантайм. Нативные игры и сборка шаблона префикса — по-прежнему в pressure-vessel.
+- `cg-redist-ready` → `/usr/local/bin/`: Steam перед каждым стартом Windows-игры с общими redist
+  поднимает Proton ради `iscriptevaluator.exe`, даже если ставить нечего. Скрипт сверяет сценарий
+  Steam с отметками в `system.reg` префикса: всё на месте — Proton не запускается; незнакомый
+  сценарий или нет отметки — обычный путь.
 - `.dockerignore` — в контекст сборки идут только эти файлы, `labwc/`, `vendor/` и `nv/x/32/`.
 
 ## Сборка
@@ -175,15 +200,15 @@ Lower overlay `~/.local/share/Steam` сессий и установщиков �
 | `CG_APP_ID`                   | appid игры для автозапуска                                                                                                                                                                          |
 | `SELKIES_WEBRTC_UDP_MUX_PORT` | UDP-порт слота, публикуется наружу 1:1 (`-p P:P/udp`)                                                                                                                                               |
 | `SELKIES_WEBRTC_PUBLIC_IP`    | публичный IP воркера                                                                                                                                                                                |
-| дом `/home/ubuntu`            | слой контейнера; профиль (вход Steam, сохранения) агент кладёт архивом в созданный контейнер до старта (`PUT /containers/{id}/archive`), при остановке снимает `cg-profile-pack`                    |
+| дом `/home/ubuntu`            | слой контейнера; профиль (вход Steam, сохранения) агент кладёт архивом (`PUT /containers/{id}/archive`): образу с меткой `ru.gamecrate.home-gate=1` — в запущенный контейнер, затем открывает `CG_HOME_GATE`; образу без неё — до старта. При остановке снимает `cg-profile-pack`                    |
 | том `cg-s-<id>-client`        | overlay (lower — чистый клиент Steam `STEAM_CLIENT_DIR`, upper — `SCRATCH_DIR/<id>/client`) на `/home/ubuntu/.local/share/Steam`                                                                    |
-| том `cg-s-<id>-apps`          | overlay (lower — библиотека `LIBRARY_DIR/steamapps`, upper — `SCRATCH_DIR/<id>/apps`) на `/home/ubuntu/.local/share/Steam/steamapps`                                                                |
+| том `cg-s-<id>-apps`          | overlay (lower — библиотека `LIBRARY_DIR/steamapps`, над ней свежие Proton и рантаймы из `SCRATCH_DIR/.tools`, upper — `SCRATCH_DIR/<id>/apps`) на `/home/ubuntu/.local/share/Steam/steamapps`                                                                |
 | метки                         | `cg.session=<sessionId>`, `cg.slot`, `cg.app`, `cg.user=<userId>`, `cg.base-version` (версия профиля, из которой собран дом; пусто — профиля не было)                                               |
 | сеть                          | `cg-sessions` (bridge); веб-порт 8080 наружу не публикуется                                                                                                                                         |
 | GPU                           | `--runtime nvidia --gpus all --shm-size 2g`                                                                                                                                                         |
 | права                         | `--security-opt no-new-privileges:true`: setuid (`sudo-root`, `su`, `pkexec`) не поднимает права; базовый образ без него даёт `ubuntu` root (`NOPASSWD: ALL`)                                       |
 | `/dev/input`                  | `--tmpfs /dev/input:mode=1777,size=64k,nosuid,nodev,noexec`: entrypoint создаёт каталог через `sudo-root`, при `no-new-privileges` — не может; без каталога интерпозер геймпадов не работает        |
-| `PASSWD`                      | случайный на каждый контейнер (по умолчанию в базовом образе — `mypasswd`); при `no-new-privileges` entrypoint его не применит (`selkies: cannot change the password of ubuntu` в логе — ожидаемо)  |
+| `PASSWD`                      | пустой: сменить пароль `ubuntu` entrypoint при `no-new-privileges` всё равно не может и лишь теряет 2,5 с. Пароль Selkies — отдельно, в `SELKIES_BASIC_AUTH_PASSWORD`, случайный на каждый контейнер  |
 | `SELKIES_MASTER_TOKEN`        | главный ключ защищённого режима Selkies, задаёт агент, если оркестратор прислал токен владельца; не задан — стрим без токенов, как раньше                                                          |
 | Debian                        | GBM-бэкенд: `/usr/lib/x86_64-linux-gnu/nvidia/current/libnvidia-allocator.so.<ver>` → `/usr/lib/x86_64-linux-gnu/libnvidia-allocator.so.1` и `/usr/lib/x86_64-linux-gnu/gbm/nvidia-drm_gbm.so` (ro) |
 

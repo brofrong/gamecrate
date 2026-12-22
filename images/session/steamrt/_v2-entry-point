@@ -1,0 +1,28 @@
+#!/bin/bash
+# Подмена `_v2-entry-point` для steamwebhelper.sh (STEAM_RUNTIME_STEAMRT): stock-вариант собирает
+# контейнер pressure-vessel ~4 с на каждый старт Steam, а изоляции не добавляет — он и так без user
+# namespaces. Библиотеки берутся из образа; если их не хватает (клиент Steam обновился) — stock.
+# CG_STEAMRT_STOCK — подмена для тестов.
+set -u
+
+stock="${CG_STEAMRT_STOCK:-${HOME}/.local/share/Steam/steamrt64/pv-runtime/steam-runtime-steamrt}"
+args=("$@")
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do shift; done
+[ $# -gt 0 ] && shift
+
+run_stock() {
+  export STEAM_RUNTIME_STEAMRT="${stock}"
+  exec "${stock}/_v2-entry-point" "${args[@]}"
+}
+
+[ $# -gt 0 ] || run_stock
+# `env -u`: пути Steam runtime ведут на старые библиотеки, с ними steamwebhelper не стартует.
+missing="$(env -u STEAM_RUNTIME_LIBRARY_PATH LD_LIBRARY_PATH=. ldd ./steamwebhelper ./libcef.so 2>&1)" \
+  || run_stock
+case "${missing}" in *"not found"*) run_stock ;; esac
+
+unset STEAM_RUNTIME_LIBRARY_PATH LD_LIBRARY_PATH
+# В образе есть только GTK4. Он на каждом окне Steam пробует GL и Vulkan: под Xwayland с NVIDIA это
+# ошибки GLX BadAccess и 0,2–0,5 с на окно, а окон до запуска игры больше десятка.
+export GDK_DISABLE=gl,vulkan
+exec "$@"

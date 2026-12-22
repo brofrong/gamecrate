@@ -1,0 +1,33 @@
+#!/bin/bash
+# Подмена `_v2-entry-point` рантаймов Proton (ставит cg-launch, stock-вариант лежит рядом с `.stock`).
+# pressure-vessel здесь работает через proot: тот останавливает процесс на каждом системном вызове с
+# путём, и Wine стартует ~10 с вместо 1,5, а изоляции не добавляет — игра и так в своём контейнере.
+# Поэтому Proton запускается на библиотеках образа, как EGS-игры. Если их не хватает (Proton
+# обновился) или команда — не Proton, идёт stock.
+# CG_PROTON_STOCK, CG_REDIST_READY — подмены для тестов.
+set -u
+
+stock="${CG_PROTON_STOCK:-$0.stock}"
+args=("$@")
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do shift; done
+[ $# -gt 0 ] && shift
+
+run_stock() {
+  exec "${stock}" "${args[@]}"
+}
+
+case "$*" in
+  *evaluatorscript_*) "${CG_REDIST_READY:-/usr/local/bin/cg-redist-ready}" "$@" && exit 0 ;;
+esac
+
+case "${1:-}" in */proton) proton="${1%/proton}" ;; *) run_stock ;; esac
+libs="${proton}/files/lib/x86_64-linux-gnu"
+unix="${proton}/files/lib/wine/x86_64-unix"
+missing="$(LD_PRELOAD='' LD_LIBRARY_PATH="${libs}:${unix}" ldd "${proton}/files/bin/wineserver" \
+  "${unix}"/{ntdll,win32u,winex11,winevulkan,winepulse,winebus,winegstreamer}.so 2>&1)" || run_stock
+case "${missing}" in *"not found"*) run_stock ;; esac
+
+# Пути Steam runtime ведут на старые библиотеки и программы; свои каталоги Proton добавит сам.
+unset LD_LIBRARY_PATH STEAM_RUNTIME_LIBRARY_PATH
+[ -z "${SYSTEM_PATH:-}" ] || export PATH="${SYSTEM_PATH}"
+exec "$@"
