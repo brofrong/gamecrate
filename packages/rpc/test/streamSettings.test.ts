@@ -48,6 +48,13 @@ describe("StreamSettings schema", () => {
 });
 
 describe("decodeStreamSettings", () => {
+  it("a tab without browserCursor still saves", () => {
+    const { browserCursor: _, ...old } = defaultStreamSettings;
+    expect(Schema.decodeUnknownSync(StreamSettings)(old)).toEqual(
+      defaultStreamSettings,
+    );
+  });
+
   it("falls back per field, drops unknown keys", () => {
     expect(
       decodeStreamSettings({
@@ -58,6 +65,7 @@ describe("decodeStreamSettings", () => {
         menuSeen: true,
         localLayout: "yes",
         fullscreenTutorialSeen: 1,
+        browserCursor: "no",
         extra: 1,
       }),
     ).toEqual({
@@ -66,6 +74,9 @@ describe("decodeStreamSettings", () => {
       menuTourSeen: true,
     });
     expect(decodeStreamSettings({ localLayout: true }).localLayout).toBe(true);
+    expect(decodeStreamSettings({ browserCursor: false }).browserCursor).toBe(
+      false,
+    );
     expect(
       decodeStreamSettings({ fullscreenTutorialSeen: true })
         .fullscreenTutorialSeen,

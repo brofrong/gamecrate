@@ -38,6 +38,7 @@ export const saveStreamSettings = (
       menuTourSeen: value.menuTourSeen,
       localLayout: value.localLayout,
       fullscreenTutorialSeen: value.fullscreenTutorialSeen,
+      browserCursor: value.browserCursor,
     };
     yield* db
       .insert(userStreamSettings)

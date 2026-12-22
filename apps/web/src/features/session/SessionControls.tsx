@@ -32,6 +32,7 @@ import {
   useIsFullscreen,
   watchEscape,
 } from "@/features/session/fullscreen";
+import { followGameCursor } from "@/features/session/gameCursor";
 import { physicalKeysInFrame } from "@/features/session/physicalKeys";
 import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
 import type { StreamSettingsControl } from "@/features/session/useStreamSettings";
@@ -225,8 +226,10 @@ export function SessionControls({
   useEffect(() => {
     const frame = frameRef.current;
     if (!fullscreen || frame === null) return;
-    return lockPointerOnClick(frame);
-  }, [fullscreen, frameRef]);
+    return settings.browserCursor
+      ? followGameCursor(frame)
+      : lockPointerOnClick(frame);
+  }, [fullscreen, frameRef, settings.browserCursor]);
 
   // Переключатель читается на каждое нажатие — переподписываться на его смену не нужно.
   const localLayoutRef = useRef(settings.localLayout);

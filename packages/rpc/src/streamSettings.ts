@@ -26,7 +26,8 @@ export const autoBitrateMbps = 20;
  * - `resolution` — со следующего запуска: идущая сессия разрешение не меняет.
  * - `localLayout` — клавиши символами раскладки игрока (чаты на русском); по умолчанию —
  *   по физическому месту, игры ждут WASD на любой раскладке.
- * - `menuTourSeen`/`fullscreenTutorialSeen` необязательны на входе: вкладки со старым
+ * - `browserCursor` — курсор игры в полном экране рисует браузер, а не видео.
+ * - `browserCursor`/`menuTourSeen`/`fullscreenTutorialSeen` необязательны на входе: вкладки со старым
  *   сайтом сохраняют без них, и `save` не должен им отказывать.
  */
 export const StreamSettings = Schema.Struct({
@@ -43,6 +44,9 @@ export const StreamSettings = Schema.Struct({
   fullscreenTutorialSeen: Schema.Boolean.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(false)),
   ),
+  browserCursor: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(true)),
+  ),
 });
 export type StreamSettings = typeof StreamSettings.Type;
 
@@ -54,6 +58,7 @@ export const defaultStreamSettings: StreamSettings = {
   menuTourSeen: false,
   localLayout: false,
   fullscreenTutorialSeen: false,
+  browserCursor: true,
 };
 
 const decodeField = <S extends Schema.ConstraintDecoder<unknown>>(
@@ -104,6 +109,11 @@ export const decodeStreamSettings = (value: unknown): StreamSettings => {
       Schema.Boolean,
       record["fullscreenTutorialSeen"],
       defaultStreamSettings.fullscreenTutorialSeen,
+    ),
+    browserCursor: decodeField(
+      Schema.Boolean,
+      record["browserCursor"],
+      defaultStreamSettings.browserCursor,
     ),
   };
 };
