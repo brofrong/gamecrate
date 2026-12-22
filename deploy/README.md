@@ -969,27 +969,38 @@ Proton в сессии его не создаёт и `sync()` не зовёт (�
 префикса: проба сборки»).
 
 Где: `/raid/cloud-gaming/library/steamapps/compatdata/<appid>` (~375 МБ на игру) — lower слоя
-`apps` каждой сессии, сессия пишет только в свой upper. В нём файл `cg-template` — сборка Proton
-(первая строка `common/Proton - Experimental/version`), из которой он сделан. Другая сборка —
-шаблон устарел и пересобирается; до пересборки сессии работают со старым (Proton обновляет его в
+`apps` каждой сессии, сессия пишет только в свой upper. В нём файл `cg-template`: первая строка — сборка
+Proton (первая строка `common/Proton - Experimental/version`), из которой он сделан, вторая —
+поставленные Visual C++ (только у игр, которым нужны общие redist `228980`). Другая сборка Proton
+или redist — шаблон устарел и пересобирается; до пересборки сессии работают со старым (Proton обновляет его в
 своём upper без создания префикса).
 
 Когда собирается (только агентом, только для игр с `.exe` на глубине до 4 и при Proton
 Experimental и его Steam Linux Runtime в библиотеке):
 
 - после установки, до «готово»: установка ждёт шаблон не дольше 2 мин, дальше он собирается в
-  фоне, а первая сессия идёт без него;
+  фоне, а первая сессия идёт без него; уже имеющийся устаревший шаблон установка не ждёт;
+- раз в час на свободном воркере, если шаблон собран не той сборкой Proton или redist;
 - после сессии, в которой Proton создавал префикс, если шаблона нет или он устарел (в фоне, после
   удаления контейнера сессии);
 - вручную — CLI ниже.
 
 Как: помощник `cg-i-pfx-<appid>-build` (метка `cg.helper=prefix-template`) из `SESSION_IMAGE`
 без сети, GPU, входа в Steam и профиля; слои — как у установщика (`<SCRATCH_DIR>/.install/pfx-<appid>`,
-`<INSTALL_SCRATCH_DIR>/pfx-<appid>`), префикс пишется в `<INSTALL_SCRATCH_DIR>/pfx-<appid>/build`
-и переносится в библиотеку `rename`. ~45–60 с на игру (копия рантайма pressure-vessel в tmpfs
-помощника ~20 с, Proton ~25–30 с). Пока в библиотеке есть контейнер этой игры (`cg.app=<appid>`:
+`<INSTALL_SCRATCH_DIR>/pfx-<appid>`), префикс создаётся в tmpfs помощника, копируется в
+`<INSTALL_SCRATCH_DIR>/pfx-<appid>/build`, сбрасывается на диск помощником `…-sync` и переносится в
+библиотеку `rename`. `os.sync()` самого Proton в сборке отключён. Visual C++ ставятся сценариями
+Steam из `Steamworks Shared/_CommonRedist/vcredist` вместе с отметками `HasRunKey` в реестре: без
+них Steam ставил бы их заново перед каждым запуском игры. Пока в библиотеке есть контейнер этой игры (`cg.app=<appid>`:
 сессия или установка), шаблон не собирается и не переносится (`deferred`; проверка до сборки и
 ещё раз перед переносом) — повторится при следующем поводе.
+
+Если библиотека на другом диске, чем `SCRATCH_DIR`, агент держит на `SCRATCH_DIR/.prefixes` копии
+шаблонов (`<appid>-<хэш метки>`): с медленного диска Wine читает метаданные префикса десятки секунд.
+Копия создаётся после сборки, при часовой проверке и после сессии (в логе `Prefix template cached`),
+одинаковые файлы у игр — жёсткие ссылки. Копий не больше 12 и только пока свободно `MIN_FREE_GB` + 1 ГБ;
+не хватает места на старт сессии — агент сам убирает незанятые копии и запасной слот
+`.tools` (`Local caches dropped…`). Удалять руками можно, когда нет сессий.
 
 Удаление игры (`DeleteGame`, см. «Удаление игры» выше) переносит шаблон (`compatdata/<appid>`) в
 корзину вместе с манифестом и остальными каталогами игры. Пока шаблон собирается (`ensure` этой
@@ -1012,10 +1023,11 @@ ssh brofrong 'docker logs cg-agent 2>&1 | grep "Install finished" | tail -3'   #
 ```
 
 Исходы в логе: `Prefix template built` (`appId`, `build`), `Prefix template deferred: app in use`,
-`Prefix template skipped` (`why`: нет Proton/рантайма, нет `.exe`, мало места, нет
+`Prefix template lacks redistributables` (Visual C++ не встали: шаблон годен, но Steam будет ставить
+их в каждой сессии), `Prefix template skipped` (`why`: нет Proton/рантайма, нет `.exe`, мало места, нет
 `INSTALL_SCRATCH_DIR`), `Prefix template build failed` (`error`), `Prefix template has player
-data` (пути). У установки в `Install finished` — `prefixTemplate`: `built`/`fresh`/…, `pending` —
-не дождались за 2 мин.
+data` (пути). У установки в `Install finished` — `prefixTemplate`: `built`/`fresh`/…, `present` —
+шаблон уже был (пусть и устаревший), `pending` — не дождались за 2 мин.
 
 Пересобрать вручную (например, после ручной смены Proton в библиотеке — сам установщик Proton
 не обновляет): только когда нет сессий и установок (`docker ps -a --filter label=cg.session`,

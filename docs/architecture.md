@@ -58,9 +58,10 @@ Effect, запускаются из исходников (`src/main.ts` паке
 4. Агент: `OrchestratorLink` (`apps/agent/src/OrchestratorLink.ts`) передаёт команду
    `SessionSupervisor` (`apps/agent/src/SessionSupervisor.ts`), запуск — в
    `apps/agent/src/supervisor/launch.ts`: overlay-тома дома Steam (`apps/agent/src/Overlay.ts`),
-   профиль игрока из S3 (`apps/agent/src/profile/`), спецификация контейнера
+   профиль игрока из S3 или локальной копии (`apps/agent/src/profile/`), спецификация контейнера
    (`apps/agent/src/supervisor/specs.ts`), `docker.create` и `docker.start` через
-   `apps/agent/src/DockerClient.ts`. Этапы запуска уходят отчётами `SessionStage`, готовность
+   `apps/agent/src/DockerClient.ts`. Контейнер стартует, пока профиль ещё скачивается: Steam и игра
+   ждут в нём файл-ворота (`apps/agent/src/supervisor/homeGate.ts`). Этапы запуска уходят отчётами `SessionStage`, готовность
    стрима — `StreamReady`.
 5. Оркестратор: `SessionRunner` (`apps/orchestrator/src/sessions/SessionRunner.ts`) превращает
    отчёты агента и таймеры в события автомата `decide` (`apps/orchestrator/src/lifecycle.ts`) и
@@ -179,10 +180,14 @@ Effect, запускаются из исходников (`src/main.ts` паке
 
 - Корень: сервисы верхнего уровня — `OrchestratorLink.ts`, `SessionSupervisor.ts`,
   `Installer.ts`, `WorkerMonitor.ts`, `TunnelClient.ts`, `DockerClient.ts`, `Overlay.ts`,
-  `config.ts`, `RemoteConfig.ts`, `main.ts` и др.
+  `config.ts`, `RemoteConfig.ts`, `main.ts` и др. `SteamTools.ts` держит в `SCRATCH_DIR/.tools`
+  свежие Proton, рантаймы Steam и общие redist (два слота, раскладка — `toolsSlots.ts`); то, что
+  анонимный steamcmd не отдаёт, приносит установка игры (`installer/toolUpdates.ts`).
+  `prefixCache.ts` — там же, в `.prefixes`, копии шаблонов префикса с медленного диска библиотеки.
 - `supervisor/` — запуск, подхват, наблюдение и уборка контейнеров сессий.
 - `installer/` — конвейер установки, Steam, Epic, диск, удаление, уборка установок прошлого запуска.
-- `profile/` — профиль игрока: упаковка, шифрование, хранение в S3.
+- `profile/` — профиль игрока: упаковка, шифрование, хранение в S3, зашифрованная копия
+  последней версии в `SCRATCH_DIR/.profiles`.
 - `steam/` — посев входа Steam, VDF, лог соединения.
 - `egs/` — игры Epic на сервере.
 - `ownGames/` — скачивание, распаковка и учёт копий пакетов «Из ящика».
