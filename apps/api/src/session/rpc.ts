@@ -11,10 +11,12 @@ import {
   SessionNotFound,
   SessionRpcs,
   type SessionView,
+  WindowsUnavailable,
 } from "@cg/rpc";
 import { Effect, Stream } from "effect";
 import { SessionEvents } from "./SessionEvents";
 import * as SessionRepo from "./SessionRepo";
+import { SessionWindows } from "./SessionWindows";
 
 /** Как часто `session.watch` перечитывает сессию без уведомлений (`playedSeconds`, `idleDeadline`). */
 const watchRefresh = "5 seconds";
@@ -96,6 +98,19 @@ const watchActive = (
 export const SessionRpcHandlers = SessionRpcs.toLayer(
   Effect.gen(function* () {
     const events = yield* SessionEvents;
+    const windows = yield* SessionWindows;
+
+    /** Окна — только владельцу активной сессии: гостю переключать их нельзя. */
+    const askWindows = (sessionId: string, focus?: string) =>
+      Effect.gen(function* () {
+        const current = yield* CurrentUser;
+        const view = yield* SessionRepo.ownView(current.id, sessionId);
+        if (view === undefined || isTerminalSessionState(view.state))
+          return yield* new SessionNotFound({ sessionId });
+        if (!view.streamReady) return yield* new WindowsUnavailable();
+        return yield* windows.ask(sessionId, focus);
+      });
+
     return SessionRpcs.of({
       "session.start": ({ appId }) =>
         Effect.gen(function* () {
@@ -142,6 +157,9 @@ export const SessionRpcHandlers = SessionRpcs.toLayer(
           const found = yield* SessionRepo.requestStop(current.id, sessionId);
           if (!found) return yield* new SessionNotFound({ sessionId });
         }),
+      "session.windows": ({ sessionId }) => askWindows(sessionId),
+      "session.focusWindow": ({ sessionId, windowId }) =>
+        askWindows(sessionId, windowId),
     });
   }),
 );

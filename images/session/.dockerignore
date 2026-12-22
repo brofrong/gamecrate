@@ -10,6 +10,7 @@
 !cg-steam-shutdown
 !cg-session-exec
 !cg-session-stage
+!cg-session-windows
 !cg-game-exit
 !cg-redist-ready
 !cg-proton-entry

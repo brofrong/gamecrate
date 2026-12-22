@@ -153,6 +153,9 @@ COPY --chmod=0755 cg-profile-pack cg-steam-shutdown cg-session-exec /usr/local/b
 # Этап запуска для экрана загрузки — агент зовёт `docker exec` раз в секунду.
 COPY --chmod=0755 cg-session-stage /usr/local/bin/
 
+# Список окон и переключение между ними для меню сайта — тоже `docker exec`.
+COPY --chmod=0755 cg-session-windows /usr/local/bin/
+
 # Код выхода игры → /tmp/cg-game-exit; Steam зовёт обёртку через LaunchOptions из localconfig.vdf.
 COPY --chmod=0755 cg-game-exit cg-redist-ready cg-proton-entry /usr/local/bin/
 

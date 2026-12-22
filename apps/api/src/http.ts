@@ -1,6 +1,11 @@
 import { AppRpcs } from "@cg/rpc";
 import { Effect, Layer } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import { AccountRpcHandlers } from "./account/rpc";
 import { AdminRpcHandlers } from "./admin/rpc";
@@ -20,6 +25,7 @@ import { OwnGameImagesRoute } from "./ownGames/imagesRoute";
 import { OwnGameUploadRoute } from "./ownGames/uploadRoute";
 import { SessionEvents } from "./session/SessionEvents";
 import { SessionRpcHandlers } from "./session/rpc";
+import { SessionWindows } from "./session/SessionWindows";
 import { StreamProxyRoute } from "./session/streamProxy";
 import { ShareGuestRpcHandlers, ShareRpcHandlers } from "./share/rpc";
 import { ShareRoute } from "./share/routes";
@@ -56,7 +62,11 @@ export const RpcHandlers = Layer.mergeAll(
   EpicRpcHandlers,
   FeedbackRpcHandlers,
   LibraryRpcHandlers,
-  SessionRpcHandlers.pipe(Layer.provide(SessionEvents.layer)),
+  SessionRpcHandlers.pipe(
+    Layer.provide(SessionEvents.layer),
+    Layer.provide(SessionWindows.layer),
+    Layer.provide(FetchHttpClient.layer),
+  ),
   ShareRpcHandlers.pipe(Layer.provide(SessionEvents.layer)),
   ShareGuestRpcHandlers.pipe(Layer.provide(SessionEvents.layer)),
   TimeRpcHandlers,

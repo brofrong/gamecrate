@@ -44,6 +44,7 @@ import {
   SessionMenu,
 } from "./SessionMenu";
 import type { ShareController } from "@/features/share";
+import type { WindowsController } from "./useSessionWindows";
 
 /**
  * Полупрозрачная квадратная кнопка поверх игры: ярче при наведении и фокусе. Клики берут
@@ -87,6 +88,7 @@ export function SessionControls({
   returning = false,
   limits = noQualityLimits,
   share,
+  windows,
 }: {
   control: StreamSettingsControl;
   gameName: string;
@@ -101,6 +103,8 @@ export function SessionControls({
   limits?: QualityLimits;
   /** Нет — раздела «Поделиться» нет. */
   share?: ShareController;
+  /** Нет — раздела «Окна» нет. */
+  windows?: WindowsController;
 }) {
   const { settings, loaded, update } = control;
   const fullscreen = useIsFullscreen();
@@ -296,7 +300,8 @@ export function SessionControls({
                 container={rootRef.current}
                 align="end"
                 sideOffset={8}
-                className="w-[300px]"
+                // Длинный список окон на низком экране: меню прокручивается, а не уходит за край.
+                className="max-h-(--radix-popover-content-available-height) w-[300px] overflow-y-auto"
                 // В полном экране Esc (захваченный) — клавиша игры, а не «закрыть меню».
                 onEscapeKeyDown={(event) => {
                   if (fullscreen) event.preventDefault();
@@ -324,6 +329,7 @@ export function SessionControls({
                   tourStep={tourStep}
                   onTourStep={setTourStep}
                   {...(share !== undefined ? { share } : {})}
+                  {...(windows !== undefined ? { windows } : {})}
                 />
               </PopoverContent>
             </Popover>

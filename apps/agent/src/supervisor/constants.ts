@@ -47,6 +47,8 @@ export const STAGE_SLOW_AFTER = Duration.minutes(3);
 export const STAGE_SLOW_POLL = Duration.seconds(10);
 /** Сколько ждать `cg-session-stage`: зависший X11 не должен останавливать опрос. */
 export const STAGE_CHECK_TIMEOUT = Duration.seconds(10);
+/** Сколько ждать `cg-session-windows`: игрок в это время смотрит на открытое меню. */
+export const WINDOWS_TIMEOUT = Duration.seconds(5);
 export const LOGIN_LOG_POLL = Duration.seconds(2);
 /**
  * Журнал подключения так и не пошёл — клиент не дошёл до подключения, это не отказ

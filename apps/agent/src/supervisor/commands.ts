@@ -58,6 +58,12 @@ export const commands = {
   /** Отзывает сессию Epic и завершает игру (`wineserver -k`). */
   closeEgsGame: ["/usr/local/bin/cg-egs-close"],
   egsStage: ["/usr/local/bin/cg-session-stage", "--egs"],
+  windows: ["/usr/local/bin/cg-session-windows", "list"],
+  focusWindow: (id: string) => [
+    "/usr/local/bin/cg-session-windows",
+    "focus",
+    id,
+  ],
 } as const;
 
 export const isOwn = (target: Target) => target.ownGame !== undefined;

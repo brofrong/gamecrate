@@ -161,6 +161,9 @@ export const makeFake = () => {
      */
     stages: [] as Array<string | DockerError | { exitCode: number }>,
     lastStage: "steam" as string | DockerError | { exitCode: number },
+    /** Коды `cg-session-windows` и его список; `undefined` — скрипта нет (старый образ). */
+    windows: undefined as
+      { focus: number; list: number; stdout: string } | undefined,
     /** Число вызовов `cg-session-stage` (в `calls` не пишутся: опрос частый). */
     stageChecks: 0,
     /** Закрыт — `docker start` контейнера сессии ждёт его открытия. */
@@ -536,6 +539,16 @@ export const makeFake = () => {
               typeof answer === "string"
                 ? { exitCode: 0, stdout: `${answer}\n` }
                 : { exitCode: answer.exitCode, stdout: "" },
+            );
+          }
+          case "/usr/local/bin/cg-session-windows": {
+            const { windows } = state;
+            if (windows === undefined)
+              return Effect.succeed({ exitCode: 127, stdout: "" });
+            return Effect.succeed(
+              cmd[1] === "focus"
+                ? { exitCode: windows.focus, stdout: "" }
+                : { exitCode: windows.list, stdout: windows.stdout },
             );
           }
           case "tail": {

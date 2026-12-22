@@ -1,0 +1,123 @@
+#!/bin/bash
+# Окна сессии для меню «Окна» на сайте. Агент зовёт `docker exec`.
+#   cg-session-windows list        — строка на окно: «<id>\t<1 — активное, иначе 0>\t<заголовок>»
+#   cg-session-windows focus <id>  — вывести окно вперёд и отдать ему фокус
+# Коды: 0 — готово, 1 — X11 не ответил, 2 — неверные аргументы, 3 — такого окна уже нет.
+#
+# Источник — _NET_CLIENT_LIST: только окна, которыми управляет labwc. Выпадающие меню и подсказки
+# (override-redirect) туда не входят, и активировать их нельзя. Порядок списка от переключений не
+# меняется, поэтому кнопки в меню не прыгают. Wayland-окна без Xwayland здесь не видны.
+#
+# CG_WINDOWS_PROC — другой корень вместо /proc (тесты).
+set -u
+
+proc_root="${CG_WINDOWS_PROC:-/proc}"
+x11_timeout_sec=1
+# Агент ждёт скрипт 5 с: окон больше, чем успели обойти, — отдаём, что есть.
+list_deadline_sec=3
+
+x11() { timeout "${x11_timeout_sec}" "$@" 2>/dev/null; }
+
+# У `docker exec` нет DISPLAY. Клиент Steam — как в cg-session-stage; у своих и EGS-игр его нет,
+# там окружение обёртки. Никого нет — Xwayland labwc всегда :0.
+load_x11_env() {
+  local pid var
+  export DISPLAY=:0
+  pid=$(pgrep -f '(ubuntu12_32|steamrt64)/steam( |$)' | head -1)
+  [ -n "${pid}" ] || pid=$(pgrep -f 'cg-game-exit /' | head -1)
+  [ -n "${pid}" ] && [ -r "${proc_root}/${pid}/environ" ] || return 0
+  while IFS= read -r -d '' var; do
+    case "${var}" in
+      DISPLAY=* | XAUTHORITY=*) export "${var?}" ;;
+    esac
+  done <"${proc_root}/${pid}/environ"
+}
+
+# Десятичные id, старые окна первыми (labwc ставит новое в начало).
+client_ids() {
+  local raw id ids=""
+  raw=$(x11 xprop -root _NET_CLIENT_LIST) || return 1
+  case "${raw}" in
+    *'# '*) ;;
+    *) return 0 ;;
+  esac
+  raw="${raw##*\# }"
+  for id in ${raw//,/ }; do
+    case "${id}" in
+      0x*[!0-9a-fA-Fx]* | 0x) continue ;;
+      0x*) ids="$((id)) ${ids}" ;;
+    esac
+  done
+  printf '%s' "${ids}"
+}
+
+# Окна меньше 64×64 и неотображённые — служебные (Wine, трей).
+is_shown() {
+  local info width height
+  info=$(x11 xwininfo -id "$1") || return 1
+  case "${info}" in *IsViewable*) ;; *) return 1 ;; esac
+  width=$(printf '%s\n' "${info}" | sed -n 's/^ *Width: *//p')
+  height=$(printf '%s\n' "${info}" | sed -n 's/^ *Height: *//p')
+  [ "${width:-0}" -ge 64 ] && [ "${height:-0}" -ge 64 ]
+}
+
+# Служебные окна клиента Steam. Пустой заголовок прячем только у самого Steam: у игры он бывает
+# пустым, и такое окно должно остаться в списке.
+is_service_window() {
+  local win="$1" title="$2"
+  case "${title}" in
+    steamwebhelper | 'Chromium clipboard') return 0 ;;
+    '' | Untitled)
+      x11 xprop -id "${win}" WM_CLASS | grep -qiE '"(steam|steamwebhelper)"'
+      return
+      ;;
+  esac
+  return 1
+}
+
+list_windows() {
+  local ids active win title mark
+  ids=$(client_ids) || return 1
+  active=$(x11 xdotool getactivewindow) || active=""
+  for win in ${ids}; do
+    [ "${SECONDS}" -lt "${list_deadline_sec}" ] || break
+    is_shown "${win}" || continue
+    title=$(x11 xdotool getwindowname "${win}" | tr '\t\r\n' '   ' | sed 's/^ *//; s/ *$//')
+    is_service_window "${win}" "${title}" && continue
+    mark=0
+    [ "${win}" = "${active}" ] && mark=1
+    printf '%s\t%s\t%s\n' "${win}" "${mark}" "${title}"
+  done
+  return 0
+}
+
+focus_window() {
+  local ids
+  ids=$(client_ids) || return 1
+  case " ${ids} " in
+    *" $1 "*) ;;
+    *) return 3 ;;
+  esac
+  x11 xdotool windowactivate "$1" || return 1
+}
+
+case "${1:-}" in
+  list)
+    load_x11_env
+    list_windows
+    ;;
+  focus)
+    case "${2:-}" in
+      '' | *[!0-9]*)
+        echo "[cg-session-windows] window id is not a number" >&2
+        exit 2
+        ;;
+    esac
+    load_x11_env
+    focus_window "$2"
+    ;;
+  *)
+    echo "[cg-session-windows] usage: list | focus <id>" >&2
+    exit 2
+    ;;
+esac

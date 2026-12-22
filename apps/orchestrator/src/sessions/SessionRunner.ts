@@ -491,6 +491,9 @@ const make = (options: SessionRunnerOptions) =>
                 // Удаление и раскладка игр к сессиям не относятся: их ведут GameDeleter,
                 // SharedLibrary и OwnGamePlacer.
                 return Effect.void;
+              case "SessionWindows":
+                // Ответа ждёт `agents/windows.ts`.
+                return Effect.void;
               case "StreamAccessApplied":
                 return withDb(
                   SessionRepo.markAccessApplied(

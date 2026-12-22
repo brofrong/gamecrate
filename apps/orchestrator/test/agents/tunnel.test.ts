@@ -14,6 +14,7 @@ import {
   MAX_STREAM_BODY_BYTES,
   RELAY_SECRET_HEADER,
   type TunnelControl,
+  WINDOWS_CAPABILITY,
 } from "@cg/rpc";
 import { BunHttpServer, BunSocket } from "@effect/platform-bun";
 import { eq } from "drizzle-orm";
@@ -223,6 +224,7 @@ const rawUpgrade = (path: string, authorization?: string) =>
 const connectAgent = (
   workerId: string,
   onCommand: (command: AgentCommand) => void,
+  capabilities: ReadonlyArray<string> = [],
 ) =>
   Effect.gen(function* () {
     const context = yield* Layer.build(
@@ -247,10 +249,12 @@ const connectAgent = (
       running: [],
       roles: ["worker"],
       installs: [],
+      capabilities: [...capabilities],
     }).pipe(
       Stream.runForEach((command) => Effect.sync(() => onCommand(command))),
       Effect.forkScoped,
     );
+    return client;
   });
 
 /**
@@ -297,6 +301,7 @@ beforeAll(async () => {
       yield* seedUsers();
       yield* seedWorker("w1", { token: tokenOf("w1") });
       yield* seedWorker("w2", { token: tokenOf("w2") });
+      yield* seedWorker("w3", { token: tokenOf("w3") });
     }),
   );
   agentScope = Effect.runSync(Scope.make());
@@ -549,6 +554,50 @@ describe("relay", () => {
     } finally {
       agent.dials = true;
     }
+  });
+});
+
+describe("windows", () => {
+  const windowsUrl = (sessionId: string, search = "") =>
+    `http://127.0.0.1:${relayPort}/windows/${sessionId}${search}`;
+
+  it("asks the agent and returns its answer as JSON", async () => {
+    const windows = [{ id: "42", title: "Игра", active: true }];
+    const commands: Array<AgentCommand> = [];
+    const client = await run(
+      connectAgent("w3", (command) => commands.push(command), [
+        WINDOWS_CAPABILITY,
+      ]).pipe(Effect.provideService(Scope.Scope, agentScope)),
+    );
+    const hub = await run(AgentHub.useSync((hub) => hub));
+    await until(() => hub.info("w3") !== undefined);
+    const id = await run(liveSession("w3"));
+
+    const pending = relayFetch(windowsUrl(id, "?focus=42"), { method: "POST" });
+    await until(() => commands.length === 1);
+    const [command] = commands;
+    if (command?._tag !== "SessionWindows") throw new Error("wrong command");
+    expect(command).toMatchObject({ sessionId: id, focus: "42" });
+    await run(
+      client["agent.report"]({
+        _tag: "SessionWindows",
+        requestId: command.requestId,
+        windows,
+      }),
+    );
+    const response = await pending;
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(windows);
+  });
+
+  it("refuses without the secret, a bad window id and an old agent", async () => {
+    const id = await run(liveSession("w1"));
+    expect((await fetch(windowsUrl(id))).status).toBe(403);
+    for (const search of ["", "?focus=1;id"])
+      expect(
+        (await relayFetch(windowsUrl(id, search), { method: "POST" })).status,
+      ).toBe(400);
+    expect((await relayFetch(windowsUrl(id))).status).toBe(502);
   });
 });
 

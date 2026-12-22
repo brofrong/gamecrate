@@ -19,6 +19,7 @@ import {
   type WorkerHardware,
   type WorkerStats,
   type WorkerVersions,
+  WINDOWS_CAPABILITY,
 } from "@cg/rpc";
 import { BunHttpServer } from "@effect/platform-bun";
 import {
@@ -502,6 +503,7 @@ describe("OrchestratorLink", () => {
             LOGS_CAPABILITY,
             STREAM_ACCESS_CAPABILITY,
             OWN_GAMES_CAPABILITY,
+            WINDOWS_CAPABILITY,
           ],
         });
         // Без SHARED_LIBRARY_DIR поля нет вовсе: старый оркестратор его не знает.

@@ -16,7 +16,9 @@ export type StartSession = Extract<AgentCommand, { _tag: "StartSession" }>;
 /** Команды сессий; команды установки идут в Installer (см. OrchestratorLink). */
 export type SessionCommand = Extract<
   AgentCommand,
-  { _tag: "StartSession" | "StopSession" | "SetStreamAccess" }
+  {
+    _tag: "StartSession" | "StopSession" | "SetStreamAccess" | "SessionWindows";
+  }
 >;
 
 export type Phase = "starting" | "ready" | "stopping";

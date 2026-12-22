@@ -9,4 +9,5 @@ export { Player, StreamFrame } from "./Player";
 export { QueueWatcher } from "./QueueWatcher";
 export { SessionMissing } from "./SessionStatus";
 export { reportStartError, usePlaySession } from "./usePlaySession";
+export { useSessionWindows } from "./useSessionWindows";
 export { useStreamSettings } from "./useStreamSettings";

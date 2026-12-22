@@ -41,6 +41,7 @@ import { RpcMiddlewares } from "../../src/auth/currentUser";
 import { SessionEvents } from "../../src/session/SessionEvents";
 import { SessionRpcHandlers, sameView } from "../../src/session/rpc";
 import * as SessionRepo from "../../src/session/SessionRepo";
+import { SessionWindows } from "../../src/session/SessionWindows";
 import * as StageNorms from "../../src/session/StageNorms";
 
 const player = (id: string): CurrentUserShape => ({
@@ -62,9 +63,20 @@ const fakeAuth = Layer.succeed(BetterAuth, {
   currentUser: () => Effect.sync(() => Option.fromNullishOr(auth.current)),
 });
 
+/** Вопросы оркестратору об окнах: `[sessionId, focus]`. */
+const windowAsks: Array<[string, string | undefined]> = [];
+const fakeWindows = Layer.succeed(SessionWindows, {
+  ask: (sessionId, focus) =>
+    Effect.sync(() => {
+      windowAsks.push([sessionId, focus]);
+      return [{ id: "42", title: "Hades", active: true }];
+    }),
+});
+
 const env = Layer.mergeAll(SessionRpcHandlers, RpcMiddlewares).pipe(
   Layer.provide(fakeAuth),
   Layer.provide(SessionEvents.layer),
+  Layer.provide(fakeWindows),
   Layer.provideMerge(DbTest),
 );
 
@@ -568,6 +580,44 @@ describe("session rpc", () => {
     expect(result.ended.stopRequestedAt?.getTime()).toBe(
       result.stopped.stopRequestedAt?.getTime(),
     );
+  });
+
+  it("windows: only the owner of a session with a ready stream gets them", async () => {
+    windowAsks.length = 0;
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const rpc = yield* client;
+        const { id } = yield* rpc["session.start"]({ appId: 10 });
+        const notReady = yield* Effect.flip(
+          rpc["session.windows"]({ sessionId: id }),
+        );
+        yield* setSession(id, {
+          state: "playing",
+          streamUrl: `http://cg-session-${id}:8080`,
+        });
+        const list = yield* rpc["session.windows"]({ sessionId: id });
+        yield* rpc["session.focusWindow"]({ sessionId: id, windowId: "42" });
+        auth.current = bob;
+        const foreign = yield* Effect.flip(
+          rpc["session.focusWindow"]({ sessionId: id, windowId: "42" }),
+        );
+        auth.current = alice;
+        yield* setSession(id, { state: "ended", endedAt: new Date() });
+        const ended = yield* Effect.flip(
+          rpc["session.windows"]({ sessionId: id }),
+        );
+        return { id, notReady, list, foreign, ended };
+      }),
+    );
+    expect(result.notReady._tag).toBe("WindowsUnavailable");
+    expect(result.list).toEqual([{ id: "42", title: "Hades", active: true }]);
+    expect(result.foreign._tag).toBe("SessionNotFound");
+    expect(result.ended._tag).toBe("SessionNotFound");
+    expect(windowAsks).toEqual([
+      [result.id, undefined],
+      [result.id, "42"],
+    ]);
   });
 
   it("view reports stopRequested after session.stop while still playing", async () => {

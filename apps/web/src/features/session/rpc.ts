@@ -49,6 +49,12 @@ export const heartbeatAtom = Api.mutation("session.heartbeat");
 
 export const stopSessionAtom = Api.mutation("session.stop");
 
+/** Мутация, а не запрос: список нужен только открытому меню, кэш и общий атом ни к чему. */
+export const sessionWindowsAtom = Api.mutation("session.windows");
+
+/** Возвращает список уже после переключения. */
+export const focusWindowAtom = Api.mutation("session.focusWindow");
+
 /** Ключ реактивности настроек стрима: `save` перезапрашивает `get` следующей сессией. */
 const streamSettingsKeys = ["streamSettings"] as const;
 

@@ -15,6 +15,9 @@
 // больше `MAX_STREAM_BODY_BYTES` (больше — 413 без канала). Ответ: статус,
 // заголовки и тело потоком — как прислал агент (переписывает api).
 //
+// `GET /windows/<sessionId>` — окна сессии JSON-ом, `POST …?focus=<id>` — сначала вывести окно
+// вперёд. Тоннель не нужен: ответ приходит отчётом агента (`windows.ts`).
+//
 // Relay слушается и в сети обратного прокси (оркестратор в `proxy` ради
 // маршрута `/agent*`), поэтому любой запрос без общего секрета api
 // (`RELAY_SECRET` в заголовке `x-cg-relay-secret`) — 403 сразу, до разбора
@@ -29,6 +32,7 @@ import {
   pipeFrames,
   RELAY_SECRET_HEADER,
   readStreamBody,
+  SessionWindowId,
   type TunnelControl,
 } from "@cg/rpc";
 import { BunHttpServer } from "@effect/platform-bun";
@@ -54,6 +58,7 @@ import {
 import * as Socket from "effect/socket/Socket";
 import { AgentHub } from "./AgentHub";
 import { OrchestratorConfig } from "../config";
+import { askWindows } from "./windows";
 import { TunnelError, Tunnels } from "./Tunnels";
 
 /** Сколько ждём ответа агента (заголовков HTTP или открытия WebSocket) после открытия канала. */
@@ -61,6 +66,8 @@ export const TUNNEL_ANSWER_TIMEOUT = "10 seconds";
 
 /** `/relay/<id>` и остаток пути (с начальным `/`, если есть). */
 const relayPath = /^\/relay\/([^/?#]+)(\/[^?#]*)?$/;
+
+const windowsPath = /^\/windows\/([^/?#]+)$/;
 
 /** Hop-by-hop (RFC 9110 §7.6.1) и то, что агент ставит сам по своему запросу. */
 const droppedRequestHeaders = new Set([
@@ -413,6 +420,30 @@ const relayFailed = (sessionId: string, workerId: string) => (error: unknown) =>
       : badGateway(),
   );
 
+const isWindowId = Schema.is(SessionWindowId);
+
+const windowsResponse = (
+  hub: AgentHub["Service"],
+  request: HttpServerRequest.HttpServerRequest,
+  workerId: string,
+  sessionId: string,
+  focus: string | null,
+) =>
+  Effect.gen(function* () {
+    const wantsFocus = request.method === "POST";
+    if (wantsFocus ? !isWindowId(focus) : request.method !== "GET")
+      return HttpServerResponse.text("Bad Request", { status: 400 });
+    const windows = yield* askWindows(
+      hub,
+      workerId,
+      sessionId,
+      wantsFocus && focus !== null ? focus : undefined,
+    );
+    return windows === null
+      ? badGateway()
+      : HttpServerResponse.jsonUnsafe(windows);
+  });
+
 /** Мосты WebSocket — в `runBridge`: живут в scope слоя, а не запроса. */
 const handler = Effect.gen(function* () {
   const { relaySecret } = yield* OrchestratorConfig;
@@ -430,7 +461,8 @@ const handler = Effect.gen(function* () {
     if (!relaySecretMatches(request.headers[RELAY_SECRET_HEADER], relaySecret))
       return forbidden();
     const url = new URL(request.url, "http://localhost");
-    const match = relayPath.exec(url.pathname);
+    const windows = windowsPath.exec(url.pathname);
+    const match = windows ?? relayPath.exec(url.pathname);
     const sessionId = match?.[1];
     if (match === null || sessionId === undefined) return notFound();
     if (!isSessionId(sessionId)) return badGateway();
@@ -440,6 +472,14 @@ const handler = Effect.gen(function* () {
     );
     if (workerId === undefined || hub.info(workerId) === undefined)
       return badGateway();
+    if (windows !== null)
+      return yield* windowsResponse(
+        hub,
+        request,
+        workerId,
+        sessionId,
+        url.searchParams.get("focus"),
+      );
 
     const path = (match[2] ?? "/") + url.search;
     if (isWebSocketUpgrade(request))

@@ -11,7 +11,12 @@ import {
   OwnGameSlug,
   OwnGameVersion,
 } from "./ownGames";
-import { InstallStage, SessionStage } from "./session";
+import {
+  InstallStage,
+  SessionStage,
+  SessionWindow,
+  SessionWindowId,
+} from "./session";
 import { StreamAccessEntry } from "./streamAccess";
 
 const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -163,6 +168,9 @@ export type WorkerStats = typeof WorkerStats.Type;
 /** Агент принимает `PlaceOwnGame`/`GrantOwnGameSpace`/`RemoveOwnGame`; другим они не уходят. */
 export const OWN_GAMES_CAPABILITY = "own-games-place";
 
+/** Агент отвечает на `SessionWindows`; другим команда не уходит. */
+export const WINDOWS_CAPABILITY = "session-windows";
+
 /**
  * Подключение агента. Слот `i` — UDP-порт `udpPortBase + i`. `installs` — id задач
  * установки с живыми контейнерами (как `running` для сессий).
@@ -311,6 +319,8 @@ const Sha256Hex = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
  * `PlaceOwnGame` — скачать пакет «Из ящика» по подписанной ссылке, сверить размер и
  * SHA-256, разложить в `<slug>/<version>`; `GrantOwnGameSpace` — место в общей библиотеке
  * под копию выделено. Итоги — отчёты `OwnGame*` по `copyId`.
+ * `SessionWindows` — список окон сессии, с `focus` — сначала вывести это окно вперёд; ответ —
+ * одноимённый отчёт с тем же `requestId`.
  */
 export const AgentCommand = Schema.Union([
   Schema.TaggedStruct("StartSession", {
@@ -384,6 +394,11 @@ export const AgentCommand = Schema.Union([
     slug: OwnGameSlug,
     version: OwnGameVersion,
     target: OwnGameTarget,
+  }),
+  Schema.TaggedStruct("SessionWindows", {
+    requestId: Schema.String,
+    sessionId: Schema.String,
+    focus: Schema.optional(SessionWindowId),
   }),
 ]);
 export type AgentCommand = typeof AgentCommand.Type;
@@ -566,6 +581,11 @@ export const AgentReport = Schema.Union([
   Schema.TaggedStruct("OwnGameRemoveFailed", {
     copyId: Schema.String,
     reason: Schema.String,
+  }),
+  /** Ответ на команду `SessionWindows`; `null` — список получить не удалось. */
+  Schema.TaggedStruct("SessionWindows", {
+    requestId: Schema.String,
+    windows: Schema.NullOr(Schema.Array(SessionWindow)),
   }),
 ]);
 export type AgentReport = typeof AgentReport.Type;

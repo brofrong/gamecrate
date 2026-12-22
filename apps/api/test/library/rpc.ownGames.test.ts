@@ -22,6 +22,7 @@ import { RpcMiddlewares } from "../../src/auth/currentUser";
 import { LibraryRpcHandlers } from "../../src/library/rpc";
 import { SessionEvents } from "../../src/session/SessionEvents";
 import { SessionRpcHandlers } from "../../src/session/rpc";
+import { SessionWindows } from "../../src/session/SessionWindows";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamApi } from "../../src/steam/SteamApi";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
@@ -99,6 +100,11 @@ const env = Layer.mergeAll(
 ).pipe(
   Layer.provide(fakeAuth),
   Layer.provide(SessionEvents.layer),
+  Layer.provide(
+    Layer.succeed(SessionWindows, {
+      ask: () => Effect.die("SessionWindows called"),
+    }),
+  ),
   Layer.provideMerge(Layer.mergeAll(steamLayer, storeLayer, protonLayer)),
   Layer.provideMerge(DbTest),
 );

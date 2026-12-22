@@ -23,6 +23,7 @@ import { LimitWarning } from "./LimitWarning";
 import { noQualityLimits, type QualityLimits } from "./SessionMenu";
 import { StatsOverlay } from "./StatsOverlay";
 import type { ShareController } from "@/features/share";
+import type { WindowsController } from "./useSessionWindows";
 import { SessionStatus } from "./SessionStatus";
 import { SteamQrLogin, type SteamQrLoginComponent } from "@/features/account";
 
@@ -213,6 +214,7 @@ export function Player({
   qualityLimits = noQualityLimits,
   higherTariffExists = false,
   share,
+  windows,
 }: {
   view: SessionView;
   /** И «Отменить» на экране загрузки. */
@@ -234,6 +236,8 @@ export function Player({
   higherTariffExists?: boolean;
   /** Раздел меню и плашка «Вернуть себе»; нет — без них. */
   share?: ShareController;
+  /** Раздел меню «Окна»; нет — без него. */
+  windows?: WindowsController;
 }) {
   const { settings } = streamSettings;
   const settingsRef = useRef(settings);
@@ -341,6 +345,7 @@ export function Player({
           returning={afterBreak(view.previousPlayedAt, Date.now())}
           limits={qualityLimits}
           {...(share !== undefined ? { share } : {})}
+          {...(windows !== undefined ? { windows } : {})}
         />
       )}
     </main>

@@ -11,6 +11,7 @@ import {
   LOGS_CAPABILITY,
   OWN_GAMES_CAPABILITY,
   STREAM_ACCESS_CAPABILITY,
+  WINDOWS_CAPABILITY,
 } from "@cg/rpc";
 import { BunSocket } from "@effect/platform-bun";
 import {
@@ -159,6 +160,7 @@ export const run = Effect.gen(function* () {
         LOGS_CAPABILITY,
         STREAM_ACCESS_CAPABILITY,
         OWN_GAMES_CAPABILITY,
+        WINDOWS_CAPABILITY,
       ],
       ...(sharedLibrary !== undefined && { sharedLibrary }),
     };
@@ -312,27 +314,27 @@ export const run = Effect.gen(function* () {
     };
     const commands = client["agent.connect"](payload).pipe(
       Stream.runForEach((command) =>
-        // Тоннелей — десяток на загрузку плеера: в обычном логе это шум.
-        (command._tag === "OpenTunnel" ? Effect.logDebug : Effect.logInfo)(
-          "Command received",
-          {
-            command: command._tag,
-            id:
-              "sessionId" in command
-                ? command.sessionId
-                : "jobId" in command
-                  ? command.jobId
-                  : "flushId" in command
-                    ? command.flushId
-                    : "versionId" in command
-                      ? command.versionId
-                      : "copyId" in command
-                        ? command.copyId
-                        : "appId" in command
-                          ? command.appId
-                          : undefined,
-          },
-        ).pipe(Effect.andThen(route(command))),
+        // Тоннелей — десяток на загрузку плеера, список окон открытое меню просит раз в
+        // несколько секунд: в обычном логе это шум.
+        (command._tag === "OpenTunnel" || command._tag === "SessionWindows"
+          ? Effect.logDebug
+          : Effect.logInfo)("Command received", {
+          command: command._tag,
+          id:
+            "sessionId" in command
+              ? command.sessionId
+              : "jobId" in command
+                ? command.jobId
+                : "flushId" in command
+                  ? command.flushId
+                  : "versionId" in command
+                    ? command.versionId
+                    : "copyId" in command
+                      ? command.copyId
+                      : "appId" in command
+                        ? command.appId
+                        : undefined,
+        }).pipe(Effect.andThen(route(command))),
       ),
     );
 

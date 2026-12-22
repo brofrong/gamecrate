@@ -175,6 +175,25 @@ export class SessionNotFound extends Schema.TaggedError<SessionNotFound>()(
   { sessionId: Schema.String },
 ) {}
 
+/** Окно X11: `id` — десятичный номер, `title` может быть пустым. */
+export const SessionWindowId = Schema.String.check(
+  Schema.isPattern(/^[0-9]{1,10}$/),
+);
+
+/** `active` — окно, которое сейчас видно в стриме; активного может не быть. */
+export const SessionWindow = Schema.Struct({
+  id: SessionWindowId,
+  title: Schema.String,
+  active: Schema.Boolean,
+});
+export type SessionWindow = typeof SessionWindow.Type;
+
+/** Сервер не ответил: стрим не готов, старый агент или образ сессии, завис X11. */
+export class WindowsUnavailable extends Schema.TaggedError<WindowsUnavailable>()(
+  "WindowsUnavailable",
+  {},
+) {}
+
 const sessionIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -194,6 +213,8 @@ const SessionId = Schema.Struct({ sessionId: Schema.String });
  * - `session.heartbeat`: `inputAgeMs` — мс с последнего ввода (часы клиента не нужны);
  *   `queueOnly` — обновляет только `client_seen_at` и только в `queued`.
  * - `session.stop` лишь просит, останавливает оркестратор; для завершённой — ничего.
+ * - `session.focusWindow` возвращает список уже после переключения; окна больше нет — просто
+ *   свежий список.
  */
 export const SessionRpcs = RpcGroup.make(
   Rpc.make("session.start", {
@@ -227,4 +248,17 @@ export const SessionRpcs = RpcGroup.make(
     error: SessionNotFound,
   }),
   Rpc.make("session.stop", { payload: SessionId, error: SessionNotFound }),
+  Rpc.make("session.windows", {
+    payload: SessionId,
+    success: Schema.Array(SessionWindow),
+    error: Schema.Union([SessionNotFound, WindowsUnavailable]),
+  }),
+  Rpc.make("session.focusWindow", {
+    payload: Schema.Struct({
+      sessionId: Schema.String,
+      windowId: SessionWindowId,
+    }),
+    success: Schema.Array(SessionWindow),
+    error: Schema.Union([SessionNotFound, WindowsUnavailable]),
+  }),
 ).middleware(AuthMiddleware);

@@ -17,6 +17,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
 import { formatClock } from "@/shared/lib/formatTime";
 import { cn } from "@/shared/lib/utils";
 import { SharePanel, type ShareController } from "@/features/share";
+import type { WindowsController } from "./useSessionWindows";
+import { WindowsPanel } from "./WindowsPanel";
 
 const resolutions: ReadonlyArray<StreamResolution> = ["720p", "1080p", "1440p"];
 
@@ -153,6 +155,7 @@ export function SessionMenu({
   tourStep = null,
   onTourStep = () => {},
   share,
+  windows,
 }: {
   gameName: string;
   played: PlayedClock;
@@ -168,6 +171,8 @@ export function SessionMenu({
   onTourStep?: (next: number | null) => void;
   /** «Поделиться»; нет (или представление ещё не пришло) — раздела нет. */
   share?: ShareController;
+  /** «Окна»; нет — раздела нет. */
+  windows?: WindowsController;
 }) {
   const ids = useId();
   // Значение под пальцем, пока ползунок тянут; отпустили — `null`, на экране снова `settings`.
@@ -180,7 +185,7 @@ export function SessionMenu({
   const debugOptions = debugModes.map((mode) => mode.value);
   const touring =
     tourStep === null ? null : (menuTour[tourStep]?.section ?? null);
-  const spot = (section: TourSection | "debug" | "share") =>
+  const spot = (section: TourSection | "debug" | "share" | "windows") =>
     touring === null
       ? undefined
       : touring === section
@@ -209,6 +214,17 @@ export function SessionMenu({
         </span>
         <PlayedTime played={played} />
       </div>
+      {windows !== undefined && (
+        <section
+          className={cn("grid grid-cols-1 gap-2", spot("windows"))}
+          aria-labelledby={`${ids}-windows`}
+        >
+          <h3 id={`${ids}-windows`} className={sectionTitle}>
+            Окна
+          </h3>
+          <WindowsPanel windows={windows} />
+        </section>
+      )}
       <section
         className={cn("grid gap-3", spot("quality"))}
         aria-labelledby={`${ids}-quality`}

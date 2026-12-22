@@ -37,6 +37,7 @@ import {
 import { LibraryRpcHandlers } from "../../src/library/rpc";
 import { SessionEvents } from "../../src/session/SessionEvents";
 import { SessionRpcHandlers } from "../../src/session/rpc";
+import { SessionWindows } from "../../src/session/SessionWindows";
 import * as StageNorms from "../../src/session/StageNorms";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { type OwnedGames, SteamApi } from "../../src/steam/SteamApi";
@@ -641,6 +642,11 @@ const fakeSessionAuth = Layer.succeed(BetterAuth, {
 const sessionEnv = Layer.mergeAll(SessionRpcHandlers, RpcMiddlewares).pipe(
   Layer.provide(fakeSessionAuth),
   Layer.provide(SessionEvents.layer),
+  Layer.provide(
+    Layer.succeed(SessionWindows, {
+      ask: () => Effect.die("SessionWindows called"),
+    }),
+  ),
   Layer.provideMerge(DbTest),
 );
 const runSession = <A, E>(

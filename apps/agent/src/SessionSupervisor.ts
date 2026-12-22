@@ -19,6 +19,7 @@ import { makeLaunch } from "./supervisor/launch";
 import { makeMetrics } from "./supervisor/metrics";
 import { makeStreamAccess } from "./supervisor/streamAccess";
 import { makeWatchers } from "./supervisor/watchers";
+import { makeWindows } from "./supervisor/windows";
 import { HEARTBEAT_INTERVAL } from "./supervisor/constants";
 import { type Session, type SessionCommand } from "./supervisor/session";
 
@@ -114,6 +115,8 @@ const make = Effect.gen(function* () {
     upstreamFor,
   });
 
+  const { sessionWindows } = makeWindows({ docker, sessions, emit });
+
   const { finalMetrics, sampleGame } = makeMetrics({ docker, probe, emit });
 
   const { watchGame, reportStage, watchStage, watchSeededLogin, waitCloud } =
@@ -203,6 +206,8 @@ const make = Effect.gen(function* () {
           return stop(command.sessionId);
         case "SetStreamAccess":
           return setStreamAccess(command);
+        case "SessionWindows":
+          return sessionWindows(command);
       }
     },
     snapshot: Effect.sync(() =>

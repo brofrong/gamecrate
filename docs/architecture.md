@@ -73,6 +73,11 @@ Effect, запускаются из исходников (`src/main.ts` паке
    (`apps/orchestrator/src/agents/Tunnels.ts`) → агент (`apps/agent/src/TunnelClient.ts`) →
    Selkies в `cg-session-<id>:8080`. Видео WebRTC идёт напрямую на UDP-порт сессии на игровом
    сервере.
+7. Меню игры «Окна»: `session.windows`/`session.focusWindow` → api
+   (`apps/api/src/session/SessionWindows.ts`) → `/windows/<id>` на том же relay
+   (`apps/orchestrator/src/agents/windows.ts`) → команда `SessionWindows` агенту
+   (`apps/agent/src/supervisor/windows.ts`) → скрипт образа `cg-session-windows`. Список в БД не
+   пишется.
 
 ## Установка игры
 
