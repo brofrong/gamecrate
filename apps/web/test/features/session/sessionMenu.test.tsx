@@ -585,7 +585,10 @@ describe("session menu", () => {
     const element = frameDoc.createElement("div");
     const requestPointerLock = mock(async () => {});
     element.requestPointerLock = requestPointerLock;
-    const win = Object.assign(new EventTarget(), { webrtcInput: { element } });
+    const win = { webrtcInput: { element } };
+    const marker = frameDoc.createElement("meta");
+    marker.name = "cg-hidden-cursor";
+    frameDoc.head.append(marker);
     Object.defineProperty(frame, "contentDocument", { value: frameDoc });
     Object.defineProperty(frame, "contentWindow", { value: win });
     const click = () =>
@@ -601,38 +604,47 @@ describe("session menu", () => {
     expect(requestPointerLock).toHaveBeenCalled();
   });
 
-  it("курсор рисует игра: in fullscreen a click on the game locks the pointer", () => {
-    const player = renderPlayer({
-      streamSettings: control({ browserCursor: false }),
-    });
-    const frame = player.frame();
-    const frameDoc = document.implementation.createHTMLDocument("stream");
-    const element = frameDoc.createElement("div");
-    const requestPointerLock = mock(async () => {});
-    element.requestPointerLock = requestPointerLock;
-    Object.defineProperty(frame, "contentDocument", { value: frameDoc });
-    Object.defineProperty(frame, "contentWindow", {
-      value: { webrtcInput: { element } },
-    });
+  it.each([
+    ["курсор рисует игра", { browserCursor: false }, true],
+    ["старый образ без сигнала", { browserCursor: true }, false],
+  ])(
+    "%s: in fullscreen a click on the game locks the pointer",
+    (_, patch, marked) => {
+      const player = renderPlayer({ streamSettings: control(patch) });
+      const frame = player.frame();
+      const frameDoc = document.implementation.createHTMLDocument("stream");
+      if (marked) {
+        const marker = frameDoc.createElement("meta");
+        marker.name = "cg-hidden-cursor";
+        frameDoc.head.append(marker);
+      }
+      const element = frameDoc.createElement("div");
+      const requestPointerLock = mock(async () => {});
+      element.requestPointerLock = requestPointerLock;
+      Object.defineProperty(frame, "contentDocument", { value: frameDoc });
+      Object.defineProperty(frame, "contentWindow", {
+        value: { webrtcInput: { element } },
+      });
 
-    // Документ без своего окна: `fireEvent` его не умеет — событие руками.
-    const click = () =>
-      frameDoc.body.dispatchEvent(
-        new MouseEvent("mousedown", { button: 0, bubbles: true }),
-      );
+      // Документ без своего окна: `fireEvent` его не умеет — событие руками.
+      const click = () =>
+        frameDoc.body.dispatchEvent(
+          new MouseEvent("mousedown", { button: 0, bubbles: true }),
+        );
 
-    // В окне захвата нет — курсор не захватывается.
-    click();
-    expect(requestPointerLock).not.toHaveBeenCalled();
+      // В окне захвата нет — курсор не захватывается.
+      click();
+      expect(requestPointerLock).not.toHaveBeenCalled();
 
-    setFullscreen(player.main());
-    click();
-    expect(requestPointerLock).toHaveBeenCalledTimes(1);
+      setFullscreen(player.main());
+      click();
+      expect(requestPointerLock).toHaveBeenCalledTimes(1);
 
-    setFullscreen(null);
-    click();
-    expect(requestPointerLock).toHaveBeenCalledTimes(1);
-  });
+      setFullscreen(null);
+      click();
+      expect(requestPointerLock).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("entering fullscreen locks the pointer at once", async () => {
     const player = renderPlayer({ streamSettings: control() });

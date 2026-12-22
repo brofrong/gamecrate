@@ -25,14 +25,28 @@ const keepKeysPressed = (input: KeyboardOwner): (() => void) => {
   };
 };
 
-function followDocument(
-  frame: HTMLIFrameElement,
-  win: Window,
-  doc: Document,
-): () => void {
+/**
+ * Образ сессии умеет сообщать, что игра спрятала курсор (`images/session/selkies/hidden_cursor.py`).
+ * Без этого курсор всегда выглядит видимым — мышь отпускать нельзя: камера в играх не крутилась бы.
+ */
+export function reportsHiddenCursor(frame: HTMLIFrameElement): boolean {
+  try {
+    return (
+      frame.contentDocument?.querySelector('meta[name="cg-hidden-cursor"]') !=
+      null
+    );
+  } catch {
+    return false;
+  }
+}
+
+function followDocument(frame: HTMLIFrameElement, doc: Document): () => void {
   let input: ReturnType<typeof selkiesInput> = null;
   /** Не `null` — мышь отпускаем мы, браузер ещё не подтвердил. */
   let releasing: (() => void) | null = null;
+  let released: ReturnType<typeof setTimeout> | undefined;
+  /** Игрок захватил мышь сам (Ctrl+Shift+клик) — держим, даже если курсор виден. */
+  let manual = false;
 
   const hidden = () =>
     (input?.element as HTMLElement | undefined)?.style.cursor === "none";
@@ -41,7 +55,7 @@ function followDocument(
     if (input === null || releasing !== null) return;
     const locked = doc.pointerLockElement != null;
     if (hidden() && !locked) lockPointer(frame);
-    if (!hidden() && locked) {
+    if (!hidden() && locked && !manual) {
       releasing = keepKeysPressed(input);
       unlockPointer(frame);
     }
@@ -53,15 +67,23 @@ function followDocument(
       sync();
       return;
     }
+    manual = false;
     // Мышь отпустил сам игрок — силой не возвращаем, только по клику.
     if (releasing === null) return;
-    releasing();
-    releasing = null;
-    sync();
+    // Событие не всплывает, слушаем тот же документ, что и Selkies, и порядок не наш: клавиши
+    // возвращаем после всех обработчиков.
+    released = setTimeout(() => {
+      releasing?.();
+      releasing = null;
+      sync();
+    });
   };
 
-  // Без жеста игрока браузер может отказать в захвате — клик его даёт.
-  const onMouseDown = () => {
+  const onMouseDown = (event: MouseEvent) => {
+    // Во время захвата то же сочетание — обычная игра: присел, бежит, стреляет.
+    if (doc.pointerLockElement != null) return;
+    manual = !hidden() && event.button === 0 && event.ctrlKey && event.shiftKey;
+    // Без жеста игрока браузер может отказать в захвате — клик его даёт.
     if (hidden()) sync();
   };
 
@@ -79,14 +101,13 @@ function followDocument(
   const poll = setInterval(findInput, INPUT_POLL_MS);
   findInput();
 
-  // На окне, а не на документе: обработчик Selkies висит на документе и должен отработать раньше,
-  // чем вернётся `resetKeyboard`.
-  win.addEventListener("pointerlockchange", onLockChange);
+  doc.addEventListener("pointerlockchange", onLockChange);
   doc.addEventListener("mousedown", onMouseDown, true);
   return () => {
     clearInterval(poll);
+    clearTimeout(released);
     observer.disconnect();
-    win.removeEventListener("pointerlockchange", onLockChange);
+    doc.removeEventListener("pointerlockchange", onLockChange);
     doc.removeEventListener("mousedown", onMouseDown, true);
     releasing?.();
     unlockPointer(frame);
@@ -99,9 +120,8 @@ export function followGameCursor(frame: HTMLIFrameElement): () => void {
     detach();
     detach = () => {};
     try {
-      const { contentWindow: win, contentDocument: doc } = frame;
-      if (win !== null && doc !== null)
-        detach = followDocument(frame, win, doc);
+      const doc = frame.contentDocument;
+      if (doc !== null) detach = followDocument(frame, doc);
     } catch {
       // окно iframe выгружается/недоступно — следующая загрузка подпишет заново.
     }

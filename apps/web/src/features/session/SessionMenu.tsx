@@ -53,7 +53,7 @@ export const menuTour: ReadonlyArray<{ section: TourSection; text: string }> = [
   },
   {
     section: "mouse",
-    text: "Камера не крутится — кликни по игре в полном экране или Ctrl+Shift+клик в окне.",
+    text: "Камера не крутится — Ctrl+Shift+клик по игре захватит мышь.",
   },
   { section: "end", text: "Игра закроется, сохранения останутся." },
 ];
@@ -384,8 +384,10 @@ export function SessionMenu({
         </p>
         <p className={note}>
           Камера в игре не крутится? <kbd className={key}>Ctrl+Shift+клик</kbd>{" "}
-          по игре захватит мышь, <kbd className={key}>Esc</kbd> отпустит. В
-          полном экране хватит клика, выйти — удержать{" "}
+          по игре захватит мышь, <kbd className={key}>Esc</kbd> отпустит.{" "}
+          {settings.browserCursor
+            ? "Выйти из полного экрана — удержать "
+            : "В полном экране хватит клика, выйти — удержать "}
           <kbd className={key}>Esc</kbd>.
         </p>
         {callout("mouse")}

@@ -6,7 +6,7 @@ import { followGameCursor } from "../../../src/features/session/gameCursor";
 const fakeStream = (cursor: string) => {
   const element = document.createElement("div");
   element.style.setProperty("cursor", cursor, "important");
-  const win = new EventTarget() as EventTarget & Record<string, unknown>;
+  const win: Record<string, unknown> = {};
   const doc = new EventTarget() as EventTarget & {
     pointerLockElement: Element | null;
     exitPointerLock: () => void;
@@ -35,9 +35,14 @@ const fakeStream = (cursor: string) => {
     if (next === undefined) return;
     doc.pointerLockElement = next;
     next = undefined;
-    if (doc.pointerLockElement === null) input.resetKeyboard();
-    win.dispatchEvent(new Event("pointerlockchange"));
+    // Событие не всплывает: приходит только документу.
+    doc.dispatchEvent(new Event("pointerlockchange"));
   };
+  /** Selkies подписался позже нас: сброс клавиш идёт после нашего обработчика. */
+  const selkiesListens = () =>
+    doc.addEventListener("pointerlockchange", () => {
+      if (doc.pointerLockElement === null) input.resetKeyboard();
+    });
   const setCursor = async (value: string) => {
     element.style.setProperty("cursor", value, "important");
     // Наблюдатель за `style` зовётся не синхронно.
@@ -48,12 +53,24 @@ const fakeStream = (cursor: string) => {
     doc,
     input,
     settle,
+    selkiesListens,
     setCursor,
     requestPointerLock,
     exitPointerLock,
     releasedKeys,
   };
 };
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+const ctrlShiftClick = (stream: { doc: EventTarget }) =>
+  stream.doc.dispatchEvent(
+    Object.assign(new Event("mousedown"), {
+      button: 0,
+      ctrlKey: true,
+      shiftKey: true,
+    }),
+  );
 
 type FakeStream = ReturnType<typeof fakeStream>;
 
@@ -117,6 +134,7 @@ describe("followGameCursor", () => {
     await stream.setCursor(arrow);
     await stream.setCursor("none");
     stream.settle();
+    await tick();
     stream.settle();
     expect(stream.doc.pointerLockElement).not.toBeNull();
   });
@@ -124,11 +142,13 @@ describe("followGameCursor", () => {
   it("зажатые клавиши при нашем отпускании не сбрасываются, потом — как обычно", async () => {
     const stream = fakeStream("none");
     follow(stream);
+    stream.selkiesListens();
     stream.settle();
     await stream.setCursor(arrow);
     stream.settle();
     expect(stream.doc.pointerLockElement).toBeNull();
     expect(stream.releasedKeys).not.toHaveBeenCalled();
+    await tick();
     stream.input.resetKeyboard();
     expect(stream.releasedKeys).toHaveBeenCalledTimes(1);
   });
@@ -156,6 +176,34 @@ describe("followGameCursor", () => {
     stream.doc.exitPointerLock();
     stream.settle();
     expect(stream.requestPointerLock).toHaveBeenCalledTimes(1);
+  });
+
+  it("Ctrl+Shift+клик — захват держится и при видимом курсоре, пока игрок не отпустит", async () => {
+    const stream = fakeStream(arrow);
+    follow(stream);
+    ctrlShiftClick(stream);
+    void stream.requestPointerLock();
+    stream.settle();
+    await stream.setCursor("default");
+    expect(stream.exitPointerLock).not.toHaveBeenCalled();
+
+    stream.doc.exitPointerLock();
+    stream.settle();
+    await stream.setCursor("none");
+    stream.settle();
+    await stream.setCursor(arrow);
+    stream.settle();
+    expect(stream.doc.pointerLockElement).toBeNull();
+  });
+
+  it("Ctrl+Shift+клик во время захвата — игра, а не ручной захват", async () => {
+    const stream = fakeStream("none");
+    follow(stream);
+    stream.settle();
+    ctrlShiftClick(stream);
+    await stream.setCursor(arrow);
+    stream.settle();
+    expect(stream.doc.pointerLockElement).toBeNull();
   });
 
   it("новый документ iframe — следим за его элементом", async () => {
@@ -186,6 +234,7 @@ describe("followGameCursor", () => {
   it("stop отпускает мышь и больше не следит", async () => {
     const stream = fakeStream("none");
     follow(stream);
+    stream.selkiesListens();
     stream.settle();
     stop();
     expect(stream.exitPointerLock).toHaveBeenCalledTimes(1);

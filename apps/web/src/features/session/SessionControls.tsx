@@ -32,7 +32,10 @@ import {
   useIsFullscreen,
   watchEscape,
 } from "@/features/session/fullscreen";
-import { followGameCursor } from "@/features/session/gameCursor";
+import {
+  followGameCursor,
+  reportsHiddenCursor,
+} from "@/features/session/gameCursor";
 import { physicalKeysInFrame } from "@/features/session/physicalKeys";
 import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
 import type { StreamSettingsControl } from "@/features/session/useStreamSettings";
@@ -226,7 +229,7 @@ export function SessionControls({
   useEffect(() => {
     const frame = frameRef.current;
     if (!fullscreen || frame === null) return;
-    return settings.browserCursor
+    return settings.browserCursor && reportsHiddenCursor(frame)
       ? followGameCursor(frame)
       : lockPointerOnClick(frame);
   }, [fullscreen, frameRef, settings.browserCursor]);
