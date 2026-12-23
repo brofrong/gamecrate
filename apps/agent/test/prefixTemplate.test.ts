@@ -31,6 +31,7 @@ import { FreeSpace } from "../src/DiskSpace";
 import { STEAM_DIR, STEAMAPPS_DIR } from "../src/Overlay";
 import {
   hasWindowsExe,
+  needsPrefix,
   playerDataIn,
   PrefixTemplates,
   prefixTemplatesLayer,
@@ -342,6 +343,27 @@ describe("templateState", () => {
 });
 
 describe("hasWindowsExe / playerDataIn", () => {
+  it("a game with its own Linux program needs no Proton prefix despite an .exe", () => {
+    const root = mkdtempSync(join(tmpdir(), "cg-pfx-elf-"));
+    const elf = "\u007fELF\u0002\u0001";
+    try {
+      // Сборка Mono: `Game.exe` — байт-код, его запускает `Game.bin.x86_64`.
+      write(join(root, "mono"), { "Game.exe": "MZ", "Game.bin.x86_64": elf });
+      expect(needsPrefix(join(root, "mono"))).toBe(false);
+      write(join(root, "windows"), {
+        "Game.exe": "MZ, not ELF",
+        "libsteam_api.so": elf,
+        "tools/server.x86_64": elf,
+      });
+      expect(needsPrefix(join(root, "windows"))).toBe(true);
+      write(join(root, "native"), { "Game.x86_64": elf });
+      expect(needsPrefix(join(root, "native"))).toBe(false);
+      expect(needsPrefix(join(root, "nowhere"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("finds .exe up to depth 4 without following links", () => {
     const root = mkdtempSync(join(tmpdir(), "cg-pfx-exe-"));
     try {
