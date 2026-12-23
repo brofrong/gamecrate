@@ -2,8 +2,14 @@
 // десктопе фильтры панели применяются сразу, на телефоне открывается шторка `FilterSheet`.
 // Строка поиска прилипает под полосой запущенной игры (`--stage-dock` пишет `useStageMotion`),
 // поэтому обёртки вокруг неё и чипов нет: `sticky` живёт только внутри родителя.
+import type { SteamCollection } from "@cg/rpc";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { type Ref, useEffect, useRef, useState } from "react";
+import {
+  CollectionChips,
+  CollectionList,
+  COLLECTIONS_PENDING,
+} from "@/features/library/CollectionChips";
 import {
   activeFilterCount,
   type Chip,
@@ -31,7 +37,7 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
 ];
 
 const SORT_OPTIONS: ReadonlyArray<{ value: SortKey; label: string }> = [
-  { value: "recent", label: "недавние" },
+  { value: "recent", label: "по последней активности" },
   { value: "name", label: "по названию" },
   { value: "playtime", label: "по времени в игре" },
 ];
@@ -61,6 +67,7 @@ export function filtersEqual(a: Filters, b: Filters): boolean {
     a.proton === b.proton &&
     a.q === b.q &&
     a.store === b.store &&
+    a.collection === b.collection &&
     a.chips.length === b.chips.length &&
     a.chips.every((chip, i) => chip === b.chips[i])
   );
@@ -113,11 +120,13 @@ function OptionRow<T extends string>({
 function FilterPanel({
   filters,
   storeVisible,
+  collections,
   onChange,
   onClose,
 }: {
   filters: Filters;
   storeVisible: boolean;
+  collections: ReadonlyArray<SteamCollection> | undefined;
   onChange: (next: Filters) => void;
   onClose: () => void;
 }) {
@@ -163,6 +172,23 @@ function FilterPanel({
         selected={filters.sort}
         onSelect={(sort) => onChange({ ...filters, sort })}
       />
+      {collections === undefined ? (
+        <>
+          <GroupTitle>Коллекции Steam</GroupTitle>
+          <p className="mb-3 text-xs text-[#a9afc6]">{COLLECTIONS_PENDING}</p>
+        </>
+      ) : (
+        collections.length > 0 && (
+          <>
+            <GroupTitle>Коллекции Steam</GroupTitle>
+            <CollectionList
+              collections={collections}
+              selected={filters.collection}
+              onSelect={(collection) => onChange({ ...filters, collection })}
+            />
+          </>
+        )
+      )}
       <GroupTitle>Статус</GroupTitle>
       <OptionRow
         options={STATUS_OPTIONS}
@@ -229,6 +255,7 @@ export function FilterBar({
   total,
   focusSearch,
   hasEpicGames,
+  collections,
   dockRef,
 }: {
   filters: Filters;
@@ -243,6 +270,8 @@ export function FilterBar({
    * уметь сбросить.
    */
   hasEpicGames: boolean;
+  /** `undefined` — ещё не прочитаны из Steam: в панели подсказка, когда появятся. */
+  collections: ReadonlyArray<SteamCollection> | undefined;
   /** Прилипающая строка: под неё подводят начало списка. */
   dockRef?: Ref<HTMLDivElement>;
 }) {
@@ -282,16 +311,24 @@ export function FilterBar({
     }, 150);
   }
 
+  function selectCollection(collection: string, found: boolean) {
+    // Отложенный поиск со старыми фильтрами отменил бы выбор.
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    const q = found ? "" : query;
+    setQuery(q);
+    onChange({ ...filters, collection, q });
+  }
+
   function toggleStatusChip(value: StatusFilter) {
     onChange({ ...filters, status: filters.status === value ? "all" : value });
   }
 
-  function onFiltersClick() {
+  function openFilters(toggle: boolean) {
     if (window.matchMedia(SHEET_MEDIA_QUERY).matches) {
       onOpenSheet();
       return;
     }
-    setPanelOpen((open) => !open);
+    setPanelOpen((open) => !toggle || !open);
   }
 
   const activeCount = activeFilterCount(filters);
@@ -327,7 +364,7 @@ export function FilterBar({
             type="button"
             aria-haspopup="dialog"
             aria-expanded={panelOpen}
-            onClick={onFiltersClick}
+            onClick={() => openFilters(true)}
             className={cn(
               "flex h-12 items-center gap-2.5 rounded-full bg-[#1b1f2b] px-4 text-[15px] font-semibold text-[#eef1ff] ring-1 ring-white/15 transition-colors ring-inset hover:bg-[#262b3a] md:px-5",
               (panelOpen || activeCount > 0) && chipActiveClassName,
@@ -345,6 +382,7 @@ export function FilterBar({
             <FilterPanel
               filters={filters}
               storeVisible={storeVisible}
+              collections={collections}
               onChange={onChange}
               onClose={() => setPanelOpen(false)}
             />
@@ -407,6 +445,15 @@ export function FilterBar({
           </button>
         )}
       </div>
+      {collections !== undefined && collections.length > 0 && (
+        <CollectionChips
+          collections={collections}
+          selected={filters.collection}
+          query={filters.q}
+          onSelect={selectCollection}
+          onMore={() => openFilters(false)}
+        />
+      )}
     </>
   );
 }

@@ -71,7 +71,10 @@ export const appRoute = createRoute({
  * иначе `/app` превращался бы в `/app?status=all&sort=recent&...`.
  */
 type AppIndexSearch = Partial<
-  Record<"status" | "sort" | "proton" | "chips" | "q" | "store", string>
+  Record<
+    "status" | "sort" | "proton" | "chips" | "q" | "store" | "collection",
+    string
+  >
 > & {
   focus?: "q";
   error?: string;

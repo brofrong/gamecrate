@@ -4,19 +4,19 @@
 
 ## Задачи
 
-- [ ] **1. Контракт** (`packages/rpc`): `SteamLibrary`, `ProfileCommit.steamLibraries?`
+- [x] **1. Контракт** (`packages/rpc`): `SteamLibrary`, `ProfileCommit.steamLibraries?`
   (`agent.ts`); `SteamCollection {id, name, appIds}`, `LibraryView.Ready.collections?`
   (`library.ts`). Тест: коммит без поля и с полем декодируются.
-- [ ] **2. Агент**: `apps/agent/src/steam/library.ts` — `parseCollections`, `parseLastPlayed`,
+- [x] **2. Агент**: `apps/agent/src/steam/library.ts` — `parseCollections`, `parseLastPlayed`,
   `readSteamLibraries(container)`; опция `steamLibraries` у `saveProfile`; передают сессия Steam и
   установка. Тесты: удалённые, динамические, скрытые, битый JSON, пределы, сбой чтения.
-- [ ] **3. База и оркестратор**: таблица `steam_libraries`, колонка
+- [x] **3. База и оркестратор**: таблица `steam_libraries`, колонка
   `user_games.steam_last_played_at`; `sessions/SteamLibraryRepo.ts`; вызов из
   `applyProfileCommit`. Тесты: чужой `steamId`, отклонённый коммит, нет поля — прежнее остаётся,
   смена аккаунта — прежнее стирается.
-- [ ] **4. Api**: `rtime_last_played` в `getOwnedGames`/`replaceLibrary`; `library/SteamLibraryRepo.ts`;
+- [x] **4. Api**: `rtime_last_played` в `getOwnedGames`/`replaceLibrary`; `library/SteamLibraryRepo.ts`;
   сводный `lastPlayedAt`, `collections` в `libraryView`. Тесты в `test/library/rpc.test.ts`.
-- [ ] **5. Web**: `collection` в `Filters`; `CollectionChips.tsx`; группа в `FilterPanel` и
+- [x] **5. Web**: `collection` в `Filters`; `CollectionChips.tsx`; группа в `FilterPanel` и
   `FilterSheet`; подпись сортировки. Тесты фильтров, ряда, страницы.
 - [ ] **6. Проверки**: `check`, `lint`, `fmt:check`, тесты пяти пакетов, вид в браузере на заглушках,
   независимое ревью.

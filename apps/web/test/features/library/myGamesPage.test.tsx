@@ -312,6 +312,57 @@ describe("MyGamesPage", () => {
     expect(screen.queryByText("Elden Ring")).toBeNull();
   });
 
+  describe("коллекции Steam", () => {
+    const hades = entry({ appId: 1, name: "Hades", cloud: { _tag: "Ready" } });
+    const library = ready(
+      [
+        hades,
+        entry({ appId: 2, name: "Outlast", cloud: { _tag: "Ready" } }),
+        entry({ appId: 3, name: "Alien", cloud: { _tag: "Missing" } }),
+      ],
+      { collections: [{ id: "uc-1", name: "Хорроры", appIds: [2, 3] }] },
+    );
+    const recent: ReadonlyArray<RecentEntry> = [
+      {
+        appId: 1,
+        name: "Hades",
+        coverUrl: hades.coverUrl,
+        cloud: { _tag: "Ready" },
+        lastPlayedAt: "2026-10-22T10:00:00.000Z",
+        lastDurationMinutes: 30,
+      },
+    ];
+    const shown = () =>
+      screen
+        .getAllByRole("link", { name: /^Игра: / })
+        .map((link) => link.getAttribute("aria-label"));
+
+    it("выбранная коллекция — только её игры, без «Запускал недавно»", async () => {
+      renderMyGames("/app?collection=uc-1", { library, recent });
+      expect(
+        await screen.findByRole("heading", { name: /^Готовы к запуску/ }),
+      ).toBeTruthy();
+      expect(shown()).toEqual(["Игра: Outlast", "Игра: Alien"]);
+      expect(screen.queryByText("Запускал недавно")).toBeNull();
+    });
+
+    it("ссылка на удалённую коллекцию открывает все игры", async () => {
+      renderMyGames("/app?collection=uc-gone", { library });
+      await screen.findByRole("heading", { name: /^Готовы к запуску/ });
+      expect(shown()).toHaveLength(3);
+      expect(screen.getByRole("button", { name: "Фильтры" })).toBeTruthy();
+    });
+
+    it("ничего не подошло — подпись и возврат ко всем играм", async () => {
+      renderMyGames("/app?collection=uc-1&q=hades", { library });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Показать все игры" }),
+      );
+      await screen.findByRole("heading", { name: /^Готовы к запуску/ });
+      expect(shown()).toHaveLength(3);
+    });
+  });
+
   it("renders «Запускал недавно» as regular tiles with date · duration caption", async () => {
     const entries = [
       entry({ appId: 620, name: "Portal 2", cloud: { _tag: "Ready" } }),

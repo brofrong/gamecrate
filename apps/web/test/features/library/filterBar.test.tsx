@@ -1,6 +1,7 @@
 // Фильтры библиотеки: строка на десктопе (FilterBar) и шторка на телефоне
 // (FilterSheet). Оба компонента контролируемые и ничего не знают про URL —
 // адрес хранит родитель (`MyGamesPage`).
+import type { SteamCollection } from "@cg/rpc";
 import { describe, expect, it, jest, mock } from "bun:test";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
@@ -20,6 +21,7 @@ function renderBar(
     total: number;
     focusSearch: boolean;
     hasEpicGames: boolean;
+    collections: ReadonlyArray<SteamCollection> | undefined;
   }> = {},
 ) {
   const onChange = overrides.onChange ?? mock(() => {});
@@ -33,6 +35,7 @@ function renderBar(
           onOpenSheet={onOpenSheet}
           total={overrides.total ?? 148}
           hasEpicGames={overrides.hasEpicGames ?? false}
+          collections={"collections" in overrides ? overrides.collections : []}
           {...(overrides.focusSearch !== undefined
             ? { focusSearch: overrides.focusSearch }
             : {})}
@@ -336,6 +339,7 @@ describe("FilterSheet", () => {
       <FilterSheet
         open={true}
         storeVisible={false}
+        collections={[]}
         filters={DEFAULT_FILTERS}
         onApply={() => {}}
         onClose={() => {}}
@@ -350,6 +354,7 @@ describe("FilterSheet", () => {
       <FilterSheet
         open={false}
         storeVisible={false}
+        collections={[]}
         filters={DEFAULT_FILTERS}
         onApply={() => {}}
         onClose={() => {}}
@@ -366,6 +371,7 @@ describe("FilterSheet", () => {
       <FilterSheet
         open={true}
         storeVisible={false}
+        collections={[]}
         filters={DEFAULT_FILTERS}
         onApply={onApply}
         onClose={onClose}
@@ -387,6 +393,7 @@ describe("FilterSheet", () => {
       <FilterSheet
         open={true}
         storeVisible={false}
+        collections={[]}
         filters={DEFAULT_FILTERS}
         onApply={() => {}}
         onClose={() => {}}
@@ -401,6 +408,7 @@ describe("FilterSheet", () => {
       <FilterSheet
         open={true}
         storeVisible={false}
+        collections={[]}
         filters={DEFAULT_FILTERS}
         onApply={() => {}}
         onClose={() => {}}
@@ -417,6 +425,7 @@ describe("FilterSheet", () => {
       <FilterSheet
         open={true}
         storeVisible={false}
+        collections={[]}
         filters={DEFAULT_FILTERS}
         onApply={onApply}
         onClose={onClose}
@@ -436,6 +445,7 @@ describe("FilterSheet", () => {
       <FilterSheet
         open={true}
         storeVisible={false}
+        collections={[]}
         filters={DEFAULT_FILTERS}
         onApply={onApply}
         onClose={onClose}
@@ -453,6 +463,7 @@ describe("FilterSheet", () => {
       <FilterSheet
         open={true}
         storeVisible={false}
+        collections={[]}
         filters={{ ...DEFAULT_FILTERS, status: "ready" }}
         onApply={onApply}
         onClose={() => {}}
@@ -470,6 +481,7 @@ describe("FilterSheet", () => {
       <FilterSheet
         open={true}
         storeVisible={true}
+        collections={[]}
         filters={{ ...DEFAULT_FILTERS, q: "port", store: "epic" }}
         onApply={onApply}
         onClose={() => {}}
@@ -493,6 +505,7 @@ describe("FilterSheet", () => {
       <FilterSheet
         open={true}
         storeVisible={false}
+        collections={[]}
         filters={DEFAULT_FILTERS}
         onApply={() => {}}
         onClose={() => {}}
@@ -500,5 +513,112 @@ describe("FilterSheet", () => {
       />,
     );
     expect(screen.queryByText("Магазин")).toBeNull();
+  });
+});
+
+const collection = (id: string, name: string, games = 1): SteamCollection => ({
+  id,
+  name,
+  appIds: Array.from({ length: games }, (_, i) => i + 1),
+});
+const horror = collection("uc-horror", "Хорроры", 12);
+const many = [
+  collection("favorite", "Избранное", 3),
+  ...Array.from({ length: 8 }, (_, i) => collection(`uc-${i}`, `Набор ${i}`)),
+  horror,
+];
+const row = () => screen.findByRole("group", { name: "Коллекции Steam" });
+const names = (root: HTMLElement) =>
+  within(root)
+    .getAllByRole("button")
+    .map((button) => button.textContent);
+
+describe("коллекции Steam", () => {
+  it("ряд: шесть первых с числом игр, остальные — «Ещё N» открывает «Фильтры»", async () => {
+    renderBar({ collections: many });
+    expect(names(await row())).toEqual([
+      "Избранное3",
+      "Набор 01",
+      "Набор 11",
+      "Набор 21",
+      "Набор 31",
+      "Набор 41",
+      "Ещё 4",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Ещё 4" }));
+    const panel = await screen.findByRole("dialog", { name: "Фильтры" });
+    expect(within(panel).getByRole("button", { name: /Хорроры/ })).toBeTruthy();
+  });
+
+  it("нажатие выбирает, повторное снимает; выбранная из «Ещё» видна в ряду", async () => {
+    const { onChange } = renderBar({
+      collections: many,
+      filters: { ...DEFAULT_FILTERS, collection: "uc-horror" },
+    });
+    const chip = within(await row()).getByRole("button", { name: /Хорроры/ });
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(chip);
+    expect(onChange).toHaveBeenLastCalledWith(DEFAULT_FILTERS);
+    fireEvent.click(within(await row()).getByRole("button", { name: /Избр/ }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_FILTERS,
+      collection: "favorite",
+    });
+  });
+
+  it("поиск находит коллекцию: выбор очищает запрос", async () => {
+    const { onChange } = renderBar({
+      collections: many,
+      filters: { ...DEFAULT_FILTERS, q: "хорр" },
+    });
+    expect(names(await row())).toEqual(["Хорроры12"]);
+    fireEvent.click(within(await row()).getByRole("button"));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_FILTERS,
+      collection: "uc-horror",
+    });
+  });
+
+  it("выбор сразу после набора не теряется из-за отложенного поиска", async () => {
+    const { onChange } = renderBar({ collections: [horror] });
+    fireEvent.change(await screen.findByLabelText("Найти игру"), {
+      target: { value: "alien" },
+    });
+    fireEvent.click(within(await row()).getByRole("button"));
+    await Bun.sleep(200);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_FILTERS,
+      q: "alien",
+      collection: "uc-horror",
+    });
+  });
+
+  it("ещё не прочитаны — ряда нет, в панели подсказка; пусто — нет и её", async () => {
+    renderBar({ collections: undefined });
+    fireEvent.click(await screen.findByRole("button", { name: "Фильтры" }));
+    expect(screen.getByText(/Появятся после следующей игры/)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Коллекции Steam" })).toBeNull();
+  });
+
+  it("в шторке выбор попадает в черновик", () => {
+    const onApply = mock(() => {});
+    render(
+      <FilterSheet
+        open
+        storeVisible={false}
+        collections={[horror]}
+        filters={DEFAULT_FILTERS}
+        onApply={onApply}
+        onClose={() => {}}
+        countFor={(f) => (f.collection === "uc-horror" ? 12 : 148)}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Хорроры/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Показать 12 игр" }));
+    expect(onApply).toHaveBeenCalledWith({
+      ...DEFAULT_FILTERS,
+      collection: "uc-horror",
+    });
   });
 });
