@@ -1,11 +1,17 @@
 import type { AdminFeedback, FeedbackKind } from "@cg/rpc";
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { RefreshCw } from "lucide-react";
+import { Check, RefreshCw } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Polled } from "@/features/admin/Polled";
 import { formatShortDate } from "@/features/admin/adminFormat";
-import { adminFeedbackAtom } from "@/features/admin/rpc";
+import {
+  adminConfirmBugArgs,
+  adminConfirmBugAtom,
+  adminFeedbackAtom,
+} from "@/features/admin/rpc";
 import {
   Stars,
   TEXT_QUESTIONS,
@@ -113,6 +119,30 @@ function SurveyBody({ item }: { item: AdminFeedback }) {
   );
 }
 
+function ConfirmBug({ item }: { item: AdminFeedback }) {
+  const confirm = useAtomSet(adminConfirmBugAtom, { mode: "promiseExit" });
+  const [saving, setSaving] = useState(false);
+  const toggle = async () => {
+    setSaving(true);
+    const exit = await confirm(adminConfirmBugArgs(item.id, !item.confirmed));
+    setSaving(false);
+    if (Exit.isFailure(exit)) toast.error("Не удалось изменить отметку");
+  };
+  return (
+    <Button
+      variant={item.confirmed ? "secondary" : "outline"}
+      size="sm"
+      className="self-start"
+      aria-pressed={item.confirmed}
+      disabled={saving}
+      onClick={toggle}
+    >
+      {item.confirmed && <Check />}
+      {item.confirmed ? "Ошибка подтверждена" : "Подтвердить ошибку"}
+    </Button>
+  );
+}
+
 function BugBody({ item }: { item: AdminFeedback }) {
   return (
     <div className="flex flex-col gap-3">
@@ -128,6 +158,7 @@ function BugBody({ item }: { item: AdminFeedback }) {
           <span className="break-all">{item.userAgent}</span>
         )}
       </div>
+      <ConfirmBug item={item} />
     </div>
   );
 }

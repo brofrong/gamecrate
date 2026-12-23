@@ -71,8 +71,15 @@ export const adminLaunchesAtom = Atom.family((query: AdminLaunchesQuery) =>
 
 /** Отзывы игроков, новые сверху; `all` — опросы и баг-репорты вместе. */
 export const adminFeedbackAtom = Atom.family((kind: FeedbackKind | "all") =>
-  Api.query("admin.feedback.list", kind === "all" ? {} : { kind }),
+  Api.query("admin.feedback.list", kind === "all" ? {} : { kind }, {
+    reactivityKeys: adminKeys,
+  }),
 );
+
+/** Отметка «это правда ошибка» у баг-репорта. */
+export const adminConfirmBugAtom = Api.mutation("admin.feedback.setConfirmed");
+export const adminConfirmBugArgs = (id: string, confirmed: boolean) =>
+  ({ payload: { id, confirmed }, reactivityKeys: adminKeys }) as const;
 
 /** «Остановить» чужую сессию из админки (тот же `stop_requested_at`, что у игрока). */
 export const adminStopSessionAtom = Api.mutation("admin.sessions.stop");

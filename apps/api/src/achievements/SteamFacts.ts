@@ -5,6 +5,7 @@ import { and, eq, gt, max, ne } from "drizzle-orm";
 import { Effect } from "effect";
 import { resolveDetails } from "../library/GameService";
 import { SteamApi } from "../steam/SteamApi";
+import { SteamOpenData } from "../steam/SteamOpenData";
 import type { SteamStoreApi } from "../steam/SteamStoreApi";
 import * as AchievementRepo from "./AchievementRepo";
 import type { DueSession } from "./AchievementRepo";
@@ -24,6 +25,9 @@ const POLL_EVERY = 10 * MINUTE;
 
 /** Steam публикует последние достижения не сразу после выхода из игры. */
 const LAST_POLL_AFTER = 5 * MINUTE;
+
+/** Процент игроков, открывших достижение: меньше — редкое. */
+const RARE_PERCENT = 1;
 
 const isSteamApp = (appId: number) => !isOwnAppId(appId) && !isEgsAppId(appId);
 
@@ -188,7 +192,8 @@ export const unlocksDue = (
 export const unlocks = (
   session: DueSession,
   start: Date,
-): Effect.Effect<void, never, Db | SteamApi> =>
+  now: Date,
+): Effect.Effect<void, never, Db | SteamApi | SteamOpenData> =>
   Effect.gen(function* () {
     const { userId, steamId, appId } = session;
     if (steamId === null || !isSteamApp(appId)) return;
@@ -241,6 +246,42 @@ export const unlocks = (
       isOurs(latest)
         ? [fact("steam-complete", String(appId), new Date(latest))]
         : []),
+    ]);
+
+    // Редкость Steam отдаёт на сегодня: для открытого давно она могла быть другой.
+    const fresh = ours.filter(({ at }) => now.getTime() - at.getTime() <= DAY);
+    if (fresh.length === 0) return;
+    const rarities = yield* SteamOpenData.use((data) => data.rarities(appId));
+    yield* AchievementRepo.addFacts(
+      fresh
+        .filter(
+          ({ apiName }) =>
+            (rarities?.get(apiName) ?? RARE_PERCENT) < RARE_PERCENT,
+        )
+        .map(({ apiName, at }) =>
+          fact("rare-unlock", `${appId}:${apiName}`, at),
+        ),
+    );
+  });
+
+/** С запасом на часовые пояса вокруг «31 октября 12:00 – 1 ноября 06:00» у игрока. */
+const isHalloween = (now: Date) => {
+  const day = now.getUTCDate();
+  return now.getUTCMonth() === 9
+    ? day >= 30
+    : now.getUTCMonth() === 10 && day <= 2;
+};
+
+export const horror = (
+  { userId, appId }: DueSession,
+  now: Date,
+): Effect.Effect<void, never, Db | SteamOpenData> =>
+  Effect.gen(function* () {
+    if (!isHalloween(now) || !isSteamApp(appId)) return;
+    if ((yield* SteamOpenData.use((data) => data.isHorror(appId))) !== true)
+      return;
+    yield* AchievementRepo.addFacts([
+      { userId, kind: "horror", item: String(appId), at: now },
     ]);
   });
 

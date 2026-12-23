@@ -28,6 +28,8 @@ export const AdminFeedback = Schema.Struct({
   page: Schema.NullOr(Schema.String),
   userAgent: Schema.NullOr(Schema.String),
   images: Schema.Array(AdminFeedbackImage),
+  /** Баг-репорт признан ошибкой; у опроса всегда `false`. */
+  confirmed: Schema.Boolean,
 });
 export type AdminFeedback = typeof AdminFeedback.Type;
 
@@ -36,5 +38,10 @@ export const feedbackRpcs = {
   list: Rpc.make("admin.feedback.list", {
     payload: { kind: Schema.optional(FeedbackKind) },
     success: Schema.Array(AdminFeedback),
+  }),
+  /** `false` — такого баг-репорта нет. */
+  setConfirmed: Rpc.make("admin.feedback.setConfirmed", {
+    payload: { id: Schema.String, confirmed: Schema.Boolean },
+    success: Schema.Boolean,
   }),
 };

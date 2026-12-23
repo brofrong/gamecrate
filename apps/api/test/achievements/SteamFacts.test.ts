@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { achievementFacts, Db, gameDetails, user, userGames } from "@cg/db";
 import { DbTest } from "@cg/db/test";
-import { SteamUnavailable } from "@cg/rpc";
+import { EGS_APP_ID_MIN, OWN_APP_ID_MIN, SteamUnavailable } from "@cg/rpc";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import * as SteamFacts from "../../src/achievements/SteamFacts";
@@ -10,6 +10,7 @@ import {
   type PlayerAchievements,
   SteamApi,
 } from "../../src/steam/SteamApi";
+import { SteamOpenData } from "../../src/steam/SteamOpenData";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
 import { seedGames, seedSession, seedUser, START } from "./seed";
 
@@ -18,6 +19,10 @@ const steam = {
   player: { _tag: "None" } as PlayerAchievements,
   ownedCalls: 0,
   storeCalls: 0,
+  rarities: null as ReadonlyMap<string, number> | null,
+  rarityCalls: 0,
+  horror: null as boolean | null,
+  horrorCalls: 0,
 };
 
 const env = Layer.mergeAll(
@@ -40,13 +45,27 @@ const env = Layer.mergeAll(
         return { _tag: "NotFound" } as const;
       }),
   }),
+  Layer.succeed(SteamOpenData, {
+    rarities: () =>
+      Effect.sync(() => {
+        steam.rarityCalls++;
+        return steam.rarities;
+      }),
+    isHorror: () =>
+      Effect.sync(() => {
+        steam.horrorCalls++;
+        return steam.horror;
+      }),
+  }),
 );
 
 const run = <A, E>(
-  effect: Effect.Effect<A, E, Db | SteamApi | SteamStoreApi>,
+  effect: Effect.Effect<A, E, Db | SteamApi | SteamOpenData | SteamStoreApi>,
 ) => {
   steam.ownedCalls = 0;
   steam.storeCalls = 0;
+  steam.rarityCalls = 0;
+  steam.horrorCalls = 0;
   return Effect.runPromise(effect.pipe(Effect.provide(env)));
 };
 
@@ -70,7 +89,9 @@ const facts = (
     | "dormant"
     | "steam-unlock"
     | "steam-almost"
-    | "steam-complete",
+    | "steam-complete"
+    | "rare-unlock"
+    | "horror",
 ) =>
   Db.use((db) =>
     db
@@ -278,44 +299,45 @@ describe("библиотека до запуска", () => {
   });
 });
 
+const list = (
+  total: number,
+  unlocked: ReadonlyArray<readonly [string, Date]>,
+): PlayerAchievements => ({
+  _tag: "Ready",
+  total,
+  unlocked: unlocked.map(([apiName, at]) => ({
+    apiName,
+    unlockedAt: at.toISOString(),
+  })),
+});
+
+const unlocks = (player: PlayerAchievements, now = plus(70)) => {
+  steam.player = player;
+  return run(
+    Effect.gen(function* () {
+      yield* seedUser("u1", "765");
+      yield* seedSession(
+        {
+          id: "s",
+          userId: "u1",
+          appId: 1,
+          state: "playing",
+          createdAt: CREATED,
+        },
+        { play: [plus(5).toISOString(), plus(65).toISOString()] },
+      );
+      yield* SteamFacts.unlocks(session, START, now);
+      return {
+        unlocked: yield* facts("steam-unlock"),
+        almost: yield* facts("steam-almost"),
+        complete: yield* facts("steam-complete"),
+        rare: yield* facts("rare-unlock"),
+      };
+    }),
+  );
+};
+
 describe("достижения Steam", () => {
-  const list = (
-    total: number,
-    unlocked: ReadonlyArray<readonly [string, Date]>,
-  ): PlayerAchievements => ({
-    _tag: "Ready",
-    total,
-    unlocked: unlocked.map(([apiName, at]) => ({
-      apiName,
-      unlockedAt: at.toISOString(),
-    })),
-  });
-
-  const unlocks = (player: PlayerAchievements) => {
-    steam.player = player;
-    return run(
-      Effect.gen(function* () {
-        yield* seedUser("u1", "765");
-        yield* seedSession(
-          {
-            id: "s",
-            userId: "u1",
-            appId: 1,
-            state: "playing",
-            createdAt: CREATED,
-          },
-          { play: [plus(5).toISOString(), plus(65).toISOString()] },
-        );
-        yield* SteamFacts.unlocks(session, START);
-        return {
-          unlocked: yield* facts("steam-unlock"),
-          almost: yield* facts("steam-almost"),
-          complete: yield* facts("steam-complete"),
-        };
-      }),
-    );
-  };
-
   it("наши — только открытые во время игры, с запасом в две минуты", async () => {
     const result = await unlocks(
       list(20, [
@@ -359,9 +381,85 @@ describe("достижения Steam", () => {
   });
 
   it("закрытый профиль и молчание Steam не дают ничего", async () => {
-    const nothing = { unlocked: [], almost: [], complete: [] };
+    const nothing = { unlocked: [], almost: [], complete: [], rare: [] };
     expect(await unlocks({ _tag: "Private" })).toEqual(nothing);
     expect(await unlocks({ _tag: "None" })).toEqual(nothing);
+  });
+});
+
+describe("редкие достижения", () => {
+  const rare = (
+    rarities: typeof steam.rarities,
+    unlocked: ReadonlyArray<readonly [string, Date]>,
+    now?: Date,
+  ) => {
+    steam.rarities = rarities;
+    return unlocks(list(20, unlocked), now);
+  };
+  const rarities = new Map([
+    ["gem", 0.9],
+    ["edge", 1],
+    ["home", 0.1],
+  ]);
+
+  it("меньше процента игроков — редкое, ровно процент — нет", async () => {
+    const result = await rare(rarities, [
+      ["gem", plus(30)],
+      ["edge", plus(31)],
+      ["unknown", plus(32)],
+      ["home", plus(-600)],
+    ]);
+    expect(result.rare).toEqual(["1:gem"]);
+    expect(steam.rarityCalls).toBe(1);
+  });
+
+  it("открытое три дня назад не считаем: тогда редкость могла быть другой", async () => {
+    const result = await rare(rarities, [["gem", plus(30)]], plus(3 * 24 * 60));
+    expect(result).toMatchObject({ unlocked: ["1:gem"], rare: [] });
+    expect(steam.rarityCalls).toBe(0);
+  });
+
+  it("Steam молчит о редкости — само достижение записано", async () => {
+    const result = await rare(null, [["gem", plus(30)]]);
+    expect(result).toMatchObject({ unlocked: ["1:gem"], rare: [] });
+  });
+});
+
+describe("хорроры на Хэллоуин", () => {
+  const horror = (at: string, answer: boolean | null = true, appId = 1) => {
+    steam.horror = answer;
+    return run(
+      Effect.gen(function* () {
+        yield* seedUser("u1");
+        yield* SteamFacts.horror(
+          { ...session, steamId: null, appId },
+          new Date(at),
+        );
+        return yield* facts("horror");
+      }),
+    );
+  };
+
+  it("спрашивает только с 30 октября по 2 ноября", async () => {
+    for (const at of ["2027-10-30T00:00:00Z", "2027-11-02T23:59:00Z"])
+      expect(await horror(at)).toEqual(["1"]);
+    for (const at of [
+      "2027-10-29T23:59:00Z",
+      "2027-11-03T00:00:00Z",
+      "2027-12-31T12:00:00Z",
+    ]) {
+      expect(await horror(at)).toEqual([]);
+      expect(steam.horrorCalls).toBe(0);
+    }
+  });
+
+  it("не хоррор и молчание — без отметки; игры не из Steam не спрашивает", async () => {
+    expect(await horror("2027-10-31T12:00:00Z", false)).toEqual([]);
+    expect(await horror("2027-10-31T12:00:00Z", null)).toEqual([]);
+    for (const appId of [OWN_APP_ID_MIN, EGS_APP_ID_MIN]) {
+      expect(await horror("2027-10-31T12:00:00Z", true, appId)).toEqual([]);
+      expect(steam.horrorCalls).toBe(0);
+    }
   });
 });
 

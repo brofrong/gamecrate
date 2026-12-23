@@ -29,7 +29,7 @@ import {
   deleteCloudServer,
   updateCloudSettings,
 } from "./cloud";
-import { listFeedback } from "./feedback";
+import { listFeedback, setBugConfirmed } from "./feedback";
 import {
   deleteGame,
   deleteShared,
@@ -231,6 +231,11 @@ export const AdminRpcHandlers = AdminRpcs.toLayer({
     }),
   "admin.logs.list": (query) => adminLogsList(query),
   "admin.feedback.list": ({ kind }) => listFeedback(kind),
+  "admin.feedback.setConfirmed": ({ id, confirmed }) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.nowAsDate;
+      return yield* setBugConfirmed(id, confirmed, now);
+    }),
   "admin.launches.list": (query) =>
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;

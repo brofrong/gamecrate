@@ -17,6 +17,7 @@ import { PackageVerifier } from "./ownGames/PackageVerifier";
 import { ProtonDb } from "./steam/ProtonDb";
 import { SteamApi } from "./steam/SteamApi";
 import { SteamChartsApi } from "./steam/SteamChartsApi";
+import { SteamOpenData } from "./steam/SteamOpenData";
 import { SteamStoreApi } from "./steam/SteamStoreApi";
 
 /** ≈ 501 МиБ только ради выкладки десктоп-сборок; остальным маршрутам `BodyLimit` оставляет 1 МиБ. */
@@ -36,6 +37,7 @@ const Services = Layer.mergeAll(
   Mailer.layer,
   PackageStore.layer,
   SteamChartsApi.layer,
+  SteamOpenData.layer,
 ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(Db.layer));
 
 const Server = Layer.mergeAll(

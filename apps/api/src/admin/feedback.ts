@@ -8,7 +8,7 @@ import {
   isSyntheticEmail,
   SurveyAnswers,
 } from "@cg/rpc";
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 
 const LIST_LIMIT = 200;
@@ -35,6 +35,7 @@ export const listFeedback = (
         text: feedback.text,
         page: feedback.page,
         userAgent: feedback.userAgent,
+        confirmedAt: feedback.confirmedAt,
       })
       .from(feedback)
       .innerJoin(user, eq(user.id, feedback.userId))
@@ -83,5 +84,22 @@ export const listFeedback = (
       page: row.page,
       userAgent: row.userAgent,
       images: byFeedback.get(row.id) ?? [],
+      confirmed: row.confirmedAt !== null,
     }));
   }).pipe(Effect.orDie);
+
+export const setBugConfirmed = (
+  id: string,
+  confirmed: boolean,
+  now: Date,
+): Effect.Effect<boolean, never, Db> =>
+  Db.use((db) =>
+    db
+      .update(feedback)
+      .set({ confirmedAt: confirmed ? now : null })
+      .where(and(eq(feedback.id, id), eq(feedback.kind, "bug")))
+      .returning({ id: feedback.id }),
+  ).pipe(
+    Effect.map((rows) => rows.length > 0),
+    Effect.orDie,
+  );

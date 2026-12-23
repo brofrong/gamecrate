@@ -3,6 +3,7 @@ import type { Db } from "@cg/db";
 import { Cause, Context, DateTime, Effect, Layer, Schedule } from "effect";
 import { crateTop } from "../library/CrateTop";
 import type { SteamApi } from "../steam/SteamApi";
+import type { SteamOpenData } from "../steam/SteamOpenData";
 import type { SteamStoreApi } from "../steam/SteamStoreApi";
 import * as AchievementRepo from "./AchievementRepo";
 import type { DueSession } from "./AchievementRepo";
@@ -41,10 +42,12 @@ export class AchievementSweep extends Context.Service<
   static readonly make: Effect.Effect<
     AchievementSweep["Service"],
     never,
-    Achievements | Db | SteamApi | SteamStoreApi
+    Achievements | Db | SteamApi | SteamOpenData | SteamStoreApi
   > = Effect.gen(function* () {
     const achievements = yield* Achievements;
-    const context = yield* Effect.context<Db | SteamApi | SteamStoreApi>();
+    const context = yield* Effect.context<
+      Db | SteamApi | SteamOpenData | SteamStoreApi
+    >();
     const prepared = new Set<string>();
     const triedAt = new Map<string, Date>();
     const polledAt = new Map<string, Date>();
@@ -69,7 +72,8 @@ export class AchievementSweep extends Context.Service<
           !SteamFacts.unlocksDue(session, polledAt.get(session.sessionId), now)
         )
           return;
-        yield* SteamFacts.unlocks(session, achievements.start);
+        yield* SteamFacts.horror(session, now);
+        yield* SteamFacts.unlocks(session, achievements.start, now);
         polledAt.set(session.sessionId, now);
       });
 
@@ -145,7 +149,7 @@ export class AchievementSweep extends Context.Service<
   static readonly layer: Layer.Layer<
     AchievementSweep,
     never,
-    Achievements | Db | SteamApi | SteamStoreApi
+    Achievements | Db | SteamApi | SteamOpenData | SteamStoreApi
   > = Layer.effect(
     AchievementSweep,
     Effect.gen(function* () {

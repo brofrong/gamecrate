@@ -130,6 +130,7 @@ export const AdminRpcs = RpcGroup.make(
   ownGames.completeUpload,
   ownGames.cancelUpload,
   feedback.list,
+  feedback.setConfirmed,
 )
   .middleware(AdminMiddleware)
   .middleware(AuthMiddleware);

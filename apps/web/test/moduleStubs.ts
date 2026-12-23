@@ -133,6 +133,11 @@ export const rpcStubs = {
     adminSessionHealthAtom: queryFamily(),
     adminLaunchesAtom: queryFamily(),
     adminFeedbackAtom: queryFamily(),
+    adminConfirmBugAtom: mutation(),
+    adminConfirmBugArgs: (id: string, confirmed: boolean) => ({
+      payload: { id, confirmed },
+      reactivityKeys: adminKeys,
+    }),
     adminStopSessionAtom: mutation(),
     adminStopSessionArgs: (sessionId: string) => ({
       payload: { sessionId },

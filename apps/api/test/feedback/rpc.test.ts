@@ -1,4 +1,4 @@
-// RPC `feedback.*` и `admin.feedback.list` на тестовой базе.
+// RPC `feedback.*` и `admin.feedback.*` на тестовой базе.
 import { describe, expect, it } from "bun:test";
 import { Db, games, sessions, user } from "@cg/db";
 import { DbTest } from "@cg/db/test";
@@ -243,5 +243,77 @@ describe("feedback.reportBug", () => {
       gameName: null,
     });
     expect(bugs[0]?.images.map((image) => image.slot)).toEqual(["bug"]);
+  });
+});
+
+describe("admin.feedback.setConfirmed", () => {
+  it("подтверждает баг и снимает отметку, а опрос не подтвердить", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const rpc = yield* feedbackClient;
+        yield* rpc["feedback.reportBug"]({
+          text: "кнопка не жмётся",
+          page: "/app",
+          images: [],
+        });
+        yield* rpc["feedback.submitSurvey"]({
+          sessionId: "s-last",
+          answers,
+          images: [],
+        });
+        auth.current = admin;
+        const panel = yield* adminClient;
+        const marks = panel["admin.feedback.list"]({}).pipe(
+          Effect.map((items) =>
+            Object.fromEntries(
+              items.map(({ kind, confirmed }) => [kind, confirmed]),
+            ),
+          ),
+        );
+        const ids = Object.fromEntries(
+          (yield* panel["admin.feedback.list"]({})).map(({ kind, id }) => [
+            kind,
+            id,
+          ]),
+        );
+        const set = (id: string | undefined, confirmed: boolean) =>
+          panel["admin.feedback.setConfirmed"]({ id: id ?? "", confirmed });
+        return {
+          before: yield* marks,
+          bug: yield* set(ids["bug"], true),
+          again: yield* set(ids["bug"], true),
+          survey: yield* set(ids["survey"], true),
+          unknown: yield* set("нет такого", true),
+          confirmed: yield* marks,
+          undo: yield* set(ids["bug"], false),
+          after: yield* marks,
+        };
+      }),
+    );
+    expect(result).toEqual({
+      before: { bug: false, survey: false },
+      bug: true,
+      again: true,
+      survey: false,
+      unknown: false,
+      confirmed: { bug: true, survey: false },
+      undo: true,
+      after: { bug: false, survey: false },
+    });
+  });
+
+  it("игроку не доступно", async () => {
+    const error = await run(
+      Effect.gen(function* () {
+        yield* seed;
+        const panel = yield* adminClient;
+        return yield* panel["admin.feedback.setConfirmed"]({
+          id: "x",
+          confirmed: true,
+        }).pipe(Effect.flip);
+      }),
+    );
+    expect(error._tag).toBe("Forbidden");
   });
 });

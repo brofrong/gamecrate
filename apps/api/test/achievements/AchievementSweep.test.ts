@@ -15,6 +15,7 @@ import * as AchievementRepo from "../../src/achievements/AchievementRepo";
 import { AchievementSweep } from "../../src/achievements/AchievementSweep";
 import { Achievements } from "../../src/achievements/Achievements";
 import { SteamApi } from "../../src/steam/SteamApi";
+import { SteamOpenData } from "../../src/steam/SteamOpenData";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
 import { seedSession, seedUser, START } from "./seed";
 
@@ -44,6 +45,10 @@ const Steam = Layer.mergeAll(
               unlocked: [{ apiName: "A", unlockedAt: "2026-12-26T12:30:00Z" }],
             } as const);
       }),
+  }),
+  Layer.succeed(SteamOpenData, {
+    rarities: () => Effect.succeed(new Map([["A", 0.5]])),
+    isHorror: () => Effect.succeed(true),
   }),
   Layer.succeed(SteamStoreApi, {
     fetchDetails: () => Effect.succeed({ _tag: "NotFound" } as const),
@@ -100,6 +105,7 @@ describe("проход", () => {
     );
     expect(result.ids).toContain("first-launch");
     expect(result.ids).toContain("got-one");
+    expect(result.ids).toContain("rare-gem");
     expect(result).toMatchObject({
       polls: 1,
       pollsAfter: 1,
@@ -165,6 +171,31 @@ describe("проход", () => {
     );
     // Единственная игра за неделю — она же и топ.
     expect(kinds).toEqual(["guest-minute", "trending"]);
+  });
+
+  it("на Хэллоуин отмечает хорроры, даже без привязанного Steam", async () => {
+    const kinds = await run(
+      Effect.gen(function* () {
+        const sweep = yield* AchievementSweep;
+        yield* seedUser("u1");
+        yield* seedSession(
+          {
+            id: "s",
+            userId: "u1",
+            appId: 1,
+            state: "playing",
+            createdAt: new Date("2027-10-31T12:00:00Z"),
+          },
+          { play: ["2027-10-31T12:05:00Z", "2027-10-31T12:10:00Z"] },
+        );
+        yield* sweep.pass(new Date("2027-10-31T12:10:05Z"));
+        const db = yield* Db;
+        return (yield* db.select().from(achievementFacts)).map(
+          ({ kind }) => kind,
+        );
+      }),
+    );
+    expect(kinds).toContain("horror");
   });
 
   it("ошибка на одном игроке не мешает остальным, а его проверят ещё раз", async () => {
