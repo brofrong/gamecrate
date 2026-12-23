@@ -305,13 +305,16 @@ pub fn run() {
             handle.add_capability(commands::site_capability(nav::public_base()))?;
             #[cfg(desktop)]
             platform_setup(&handle)?;
-            // запуск ссылкой (Windows/Linux: ссылка в argv) — сразу на её страницу
+            // запуск ссылкой (Windows/Linux: ссылка в argv, Android: в intent) — сразу на её страницу
+            #[cfg(desktop)]
             let launched = handle
                 .deep_link()
                 .get_current()
                 .ok()
                 .flatten()
                 .unwrap_or_default();
+            #[cfg(mobile)]
+            let launched: Vec<Url> = mobile::launch_link(&handle).into_iter().collect();
             let start =
                 link_target(&launched).unwrap_or_else(|| nav::start_url(nav::public_base()));
             build_main(&handle, start)?;

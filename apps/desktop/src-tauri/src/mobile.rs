@@ -2,15 +2,20 @@
 //! гаснет. Делает это `ScreenPlugin.kt` (`gen/android`). Страницам сайта плагин не виден: зовёт его
 //! только Rust из команд моста.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Manager, Runtime, Url};
 
 struct Screen<R: Runtime>(PluginHandle<R>);
 
 #[derive(Serialize)]
 struct Toggle {
     on: bool,
+}
+
+#[derive(Deserialize)]
+struct Launch {
+    url: Option<Url>,
 }
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
@@ -36,6 +41,21 @@ fn call<R: Runtime>(app: &AppHandle<R>, command: &'static str, on: bool) {
             eprintln!("gamecrate: {command}: {err}");
         }
     });
+}
+
+/// Ссылка `gamecrate://`, которой запустили приложение (`MainActivity.takeLaunchLink`).
+pub fn launch_link<R: Runtime>(app: &AppHandle<R>) -> Option<Url> {
+    match app
+        .state::<Screen<R>>()
+        .0
+        .run_mobile_plugin::<Launch>("launchLink", ())
+    {
+        Ok(launch) => launch.url,
+        Err(err) => {
+            eprintln!("gamecrate: ссылка запуска: {err}");
+            None
+        }
+    }
 }
 
 /// Спрятать системные полосы и повернуть горизонтально / вернуть как было.
