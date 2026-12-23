@@ -1,22 +1,20 @@
 // Правки применяются сразу через `onChange`, ползунок — по отпусканию; разрешение только
 // сохраняется и применится со следующего запуска. Шаг обхода меню ведёт `SessionControls`.
-import {
-  capResolution,
-  type DebugMode,
-  maxBitrateMbps as globalMaxBitrateMbps,
-  minBitrateMbps,
-  type StreamResolution,
-  type StreamSettings,
-} from "@cg/rpc";
-import { Lock, LogOut } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import type { DebugMode, StreamSettings } from "@cg/rpc";
+import { LogOut } from "lucide-react";
+import { useId } from "react";
 import { Button } from "@/shared/ui/button";
-import { Slider } from "@/shared/ui/slider";
 import { Switch } from "@/shared/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
-import { formatClock } from "@/shared/lib/formatTime";
 import { cn } from "@/shared/lib/utils";
 import { SharePanel, type ShareController } from "@/features/share";
+import { type PlayedClock, PlayedTime } from "./PlayedTime";
+import {
+  noQualityLimits,
+  pick,
+  QualityControls,
+  type QualityLimits,
+} from "./QualityControls";
 import type { WindowsController } from "./useSessionWindows";
 import { WindowsPanel } from "./WindowsPanel";
 
@@ -27,19 +25,6 @@ export type GamepadMenu = {
   readonly landscape: boolean;
   readonly toggle: () => void;
   readonly edit: () => void;
-};
-
-const resolutions: ReadonlyArray<StreamResolution> = ["720p", "1080p", "1440p"];
-
-/** Потолок качества тарифа. Плана ещё нет — `Player` подставляет `noQualityLimits`. */
-export type QualityLimits = {
-  readonly maxResolution: StreamResolution;
-  readonly maxBitrateMbps: number;
-};
-
-export const noQualityLimits: QualityLimits = {
-  maxResolution: "1440p",
-  maxBitrateMbps: globalMaxBitrateMbps,
 };
 
 const debugModes: ReadonlyArray<{ value: DebugMode; label: string }> = [
@@ -113,41 +98,6 @@ function TourCallout({
   );
 }
 
-/** Значение `ToggleGroup` как один из `options`; пустой выбор (снятие нажатого) — `undefined`. */
-const pick = <T extends string>(
-  options: ReadonlyArray<T>,
-  value: string,
-): T | undefined => options.find((option) => option === value);
-
-/**
- * `seconds` с сервера (`SessionView.playedSeconds`), пришедшее в момент `at` (`Date.now()`);
- * при `running` между обновлениями досчитываем сами.
- */
-export type PlayedClock = { seconds: number; at: number; running: boolean };
-
-const CLOCK_TICK_MS = 1_000;
-
-function PlayedTime({ played }: { played: PlayedClock }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!played.running) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
-    return () => clearInterval(timer);
-  }, [played.running]);
-  const extra = played.running
-    ? Math.max(0, Math.floor((now - played.at) / 1000))
-    : 0;
-  return (
-    <span
-      className="shrink-0 font-mono text-muted-foreground tabular-nums"
-      title="Игровое время"
-    >
-      {formatClock(played.seconds + extra)}
-    </span>
-  );
-}
-
 const sectionTitle =
   "text-xs font-medium tracking-wide text-muted-foreground uppercase";
 const note = "text-xs text-muted-foreground";
@@ -187,13 +137,6 @@ export function SessionMenu({
   gamepad?: GamepadMenu;
 }) {
   const ids = useId();
-  // Значение под пальцем, пока ползунок тянут; отпустили — `null`, на экране снова `settings`.
-  const [dragMbps, setDragMbps] = useState<number | null>(null);
-  const manual = settings.quality === "manual";
-  const sliderMaxMbps = Math.min(globalMaxBitrateMbps, limits.maxBitrateMbps);
-  const lockedResolution = (resolution: StreamResolution) =>
-    capResolution(resolution, limits.maxResolution) !== resolution;
-  const anyLocked = resolutions.some(lockedResolution);
   const debugOptions = debugModes.map((mode) => mode.value);
   const touring =
     tourStep === null ? null : (menuTour[tourStep]?.section ?? null);
@@ -226,7 +169,10 @@ export function SessionMenu({
         <span className="min-w-0 truncate font-medium" title={gameName}>
           {gameName}
         </span>
-        <PlayedTime played={played} />
+        <PlayedTime
+          played={played}
+          className="shrink-0 font-mono text-muted-foreground"
+        />
       </div>
       {windows !== undefined && (
         <section
@@ -276,79 +222,11 @@ export function SessionMenu({
         <h3 id={`${ids}-quality`} className={sectionTitle}>
           Качество
         </h3>
-        <div className="flex items-center justify-between gap-3">
-          <label htmlFor={`${ids}-auto`}>Авто — под вашу сеть</label>
-          <Switch
-            id={`${ids}-auto`}
-            checked={!manual}
-            onCheckedChange={(checked) =>
-              onChange({ quality: checked ? "auto" : "manual" })
-            }
-          />
-        </div>
-        {manual && (
-          <>
-            <div className="grid gap-2">
-              <div className="flex items-baseline justify-between">
-                <span>Битрейт</span>
-                <span className="font-mono tabular-nums">
-                  {Math.min(dragMbps ?? settings.bitrateMbps, sliderMaxMbps)}{" "}
-                  Мбит/с
-                </span>
-              </div>
-              <Slider
-                thumbLabel="Битрейт"
-                min={minBitrateMbps}
-                max={sliderMaxMbps}
-                step={1}
-                value={[
-                  Math.min(dragMbps ?? settings.bitrateMbps, sliderMaxMbps),
-                ]}
-                onValueChange={([value]) => {
-                  if (value !== undefined) setDragMbps(value);
-                }}
-                onValueCommit={([value]) => {
-                  setDragMbps(null);
-                  if (value !== undefined) onChange({ bitrateMbps: value });
-                }}
-              />
-              <p className={note}>максимум; при плохой сети будет ниже</p>
-            </div>
-            <div className="grid gap-2">
-              <span id={`${ids}-resolution`}>Разрешение</span>
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                size="sm"
-                className="w-full"
-                aria-labelledby={`${ids}-resolution`}
-                value={settings.resolution}
-                onValueChange={(value) => {
-                  const resolution = pick(resolutions, value);
-                  if (resolution !== undefined && !lockedResolution(resolution))
-                    onChange({ resolution });
-                }}
-              >
-                {resolutions.map((resolution) => {
-                  const locked = lockedResolution(resolution);
-                  return (
-                    <ToggleGroupItem
-                      key={resolution}
-                      value={resolution}
-                      disabled={locked}
-                      aria-disabled={locked}
-                    >
-                      {locked && <Lock className="size-3" />}
-                      {resolution}
-                    </ToggleGroupItem>
-                  );
-                })}
-              </ToggleGroup>
-              <p className={note}>со следующего запуска</p>
-              {anyLocked && <p className={note}>Доступно в тарифе выше</p>}
-            </div>
-          </>
-        )}
+        <QualityControls
+          settings={settings}
+          onChange={onChange}
+          limits={limits}
+        />
         {callout("quality")}
       </section>
 

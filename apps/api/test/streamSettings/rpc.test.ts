@@ -115,6 +115,7 @@ describe("streamSettings.save", () => {
           localLayout: true,
           fullscreenTutorialSeen: true,
           browserCursor: false,
+          windowMouseCapture: false,
         });
         const second = yield* rpc["streamSettings.save"]({
           quality: "auto",
@@ -125,6 +126,7 @@ describe("streamSettings.save", () => {
           localLayout: false,
           fullscreenTutorialSeen: false,
           browserCursor: true,
+          windowMouseCapture: true,
         });
         const got = yield* rpc["streamSettings.get"]();
         const rows = yield* db
@@ -145,6 +147,7 @@ describe("streamSettings.save", () => {
       localLayout: true,
       fullscreenTutorialSeen: true,
       browserCursor: false,
+      windowMouseCapture: false,
     });
     expect(result.second).toEqual({
       quality: "auto",
@@ -155,6 +158,7 @@ describe("streamSettings.save", () => {
       localLayout: false,
       fullscreenTutorialSeen: false,
       browserCursor: true,
+      windowMouseCapture: true,
     });
     expect(result.got).toEqual(result.second);
     expect(result.rowCount).toBe(1);

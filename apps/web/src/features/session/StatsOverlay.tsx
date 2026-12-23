@@ -149,19 +149,22 @@ export function StatsOverlay({
   snapshot,
   causes = null,
   wideControls = false,
+  corner = false,
 }: {
   mode: "short" | "detailed";
   snapshot: StatsSnapshot | null;
   causes?: ReadonlyArray<LagCause> | null;
   /** На сенсорном экране в ряду справа три значка, а не один. */
   wideControls?: boolean;
+  /** Кнопок справа нет — статистика в самом углу. */
+  corner?: boolean;
 }) {
   const latest = snapshot?.latest ?? null;
   return (
     <div
       className={cn(
         "pointer-events-none absolute top-3 z-20 rounded-md bg-black/65 px-2.5 py-1.5 font-mono text-[11px] leading-4 text-brand-text tabular-nums",
-        wideControls ? "right-36" : "right-24",
+        corner ? "right-3" : wideControls ? "right-36" : "right-24",
       )}
     >
       <Verdict causes={causes} />

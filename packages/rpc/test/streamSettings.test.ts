@@ -48,8 +48,12 @@ describe("StreamSettings schema", () => {
 });
 
 describe("decodeStreamSettings", () => {
-  it("a tab without browserCursor still saves", () => {
-    const { browserCursor: _, ...old } = defaultStreamSettings;
+  it("a tab without browserCursor and windowMouseCapture still saves", () => {
+    const {
+      browserCursor: _,
+      windowMouseCapture: __,
+      ...old
+    } = defaultStreamSettings;
     expect(Schema.decodeUnknownSync(StreamSettings)(old)).toEqual(
       defaultStreamSettings,
     );
@@ -66,6 +70,7 @@ describe("decodeStreamSettings", () => {
         localLayout: "yes",
         fullscreenTutorialSeen: 1,
         browserCursor: "no",
+        windowMouseCapture: 0,
         extra: 1,
       }),
     ).toEqual({

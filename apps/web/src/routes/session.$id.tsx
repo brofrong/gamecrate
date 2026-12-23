@@ -17,6 +17,7 @@ import {
   useInputActivity,
   useSessionWindows,
   useStreamReport,
+  earlierTodaySeconds,
   reportStartError,
   useStreamSettings,
 } from "@/features/session";
@@ -27,7 +28,10 @@ import { homePath } from "@/shared/lib/desktop";
 import { showHigherTariffHint } from "@/features/plans";
 import { useStalled } from "@/shared/lib/useStalled";
 import { authGuard, isUnauthorized } from "@/features/auth";
+import { meAtom } from "@/features/auth/rpc";
 import { accountPlanAtom } from "@/features/plans/rpc";
+import { timeSummaryAtom } from "@/features/time/rpc";
+import { currentMonth } from "@/shared/lib/formatTime";
 import {
   heartbeatAtom,
   sessionWatchAtom,
@@ -131,6 +135,9 @@ function SessionPage() {
   const windows = useSessionWindows(id);
   const reportStream = useStreamReport(id);
   const plan = useAtomValue(accountPlanAtom);
+  const me = useAtomValue(meAtom);
+  const [openedAt] = useState(() => new Date());
+  const month = useAtomValue(timeSummaryAtom(currentMonth(openedAt)));
   const { monetization } = useBrand();
   const qualityLimits = AsyncResult.isSuccess(plan)
     ? {
@@ -230,6 +237,16 @@ function SessionPage() {
         share={share}
         windows={windows}
         reportStream={reportStream}
+        {...(AsyncResult.isSuccess(me) ? { owner: me.value } : {})}
+        {...(AsyncResult.isSuccess(month)
+          ? {
+              earlierTodaySeconds: earlierTodaySeconds(
+                month.value.sessions,
+                { appId: view.appId, sessionId: id },
+                openedAt,
+              ),
+            }
+          : {})}
         {...(qualityLimits !== undefined ? { qualityLimits } : {})}
       />
       {stalled && (

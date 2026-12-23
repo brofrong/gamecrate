@@ -27,8 +27,9 @@ export const autoBitrateMbps = 20;
  * - `localLayout` — клавиши символами раскладки игрока (чаты на русском); по умолчанию —
  *   по физическому месту, игры ждут WASD на любой раскладке.
  * - `browserCursor` — курсор игры в полном экране рисует браузер, а не видео.
- * - `browserCursor`/`menuTourSeen`/`fullscreenTutorialSeen` необязательны на входе: вкладки со старым
- *   сайтом сохраняют без них, и `save` не должен им отказывать.
+ * - `windowMouseCapture` — не в полном экране клик по игре захватывает мышь, пока игра прячет курсор.
+ * - `browserCursor`/`windowMouseCapture`/`menuTourSeen`/`fullscreenTutorialSeen` необязательны на
+ *   входе: вкладки со старым сайтом сохраняют без них, и `save` не должен им отказывать.
  */
 export const StreamSettings = Schema.Struct({
   quality: StreamQuality,
@@ -47,6 +48,9 @@ export const StreamSettings = Schema.Struct({
   browserCursor: Schema.Boolean.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(true)),
   ),
+  windowMouseCapture: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(true)),
+  ),
 });
 export type StreamSettings = typeof StreamSettings.Type;
 
@@ -59,6 +63,7 @@ export const defaultStreamSettings: StreamSettings = {
   localLayout: false,
   fullscreenTutorialSeen: false,
   browserCursor: true,
+  windowMouseCapture: true,
 };
 
 const decodeField = <S extends Schema.ConstraintDecoder<unknown>>(
@@ -114,6 +119,11 @@ export const decodeStreamSettings = (value: unknown): StreamSettings => {
       Schema.Boolean,
       record["browserCursor"],
       defaultStreamSettings.browserCursor,
+    ),
+    windowMouseCapture: decodeField(
+      Schema.Boolean,
+      record["windowMouseCapture"],
+      defaultStreamSettings.windowMouseCapture,
     ),
   };
 };

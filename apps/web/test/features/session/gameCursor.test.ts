@@ -246,3 +246,116 @@ describe("followGameCursor", () => {
     expect(stream.requestPointerLock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("followGameCursor в окне: захват по клику", () => {
+  /** Документ с меткой образа, фокусом и телом, до которого доходят клавиши. */
+  const windowed = (cursor: string, { meta = true, focused = true } = {}) => {
+    const stream = fakeStream(cursor);
+    const sent: string[] = [];
+    const body = new EventTarget();
+    for (const type of ["keydown", "keyup"])
+      body.addEventListener(type, (event) =>
+        sent.push(`${type} ${(event as KeyboardEvent).code}`),
+      );
+    Object.assign(stream.doc, {
+      body,
+      hasFocus: () => focused,
+      querySelector: () => (meta ? {} : null),
+    });
+    const win = Object.assign(new EventTarget(), stream.win, {
+      document: stream.doc,
+      KeyboardEvent,
+    });
+    stream.win = win as unknown as Record<string, unknown>;
+    stop = followGameCursor(fakeFrame(stream), { afterClick: true });
+    const click = () => {
+      stream.doc.dispatchEvent(new Event("mousedown"));
+      stream.settle();
+    };
+    /** Мышь отпустил браузер. */
+    const release = () => {
+      stream.doc.exitPointerLock();
+      stream.settle();
+    };
+    const pressEscape = () =>
+      win.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape" }));
+    return { ...stream, sent, click, release, pressEscape };
+  };
+  const wait = (ms: number) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("до клика не захватывает, хотя курсор спрятан; клик захватывает", async () => {
+    const stream = windowed("none");
+    await stream.setCursor("none");
+    expect(stream.requestPointerLock).not.toHaveBeenCalled();
+    stream.click();
+    expect(stream.doc.pointerLockElement).not.toBeNull();
+  });
+
+  it("клик при видимом курсоре мышь не забирает", () => {
+    const stream = windowed(arrow);
+    stream.click();
+    expect(stream.requestPointerLock).not.toHaveBeenCalled();
+  });
+
+  it("меню игры отпускает мышь, продолжение — захватывает само; ушёл с игры — нет", async () => {
+    const stream = windowed("none");
+    stream.click();
+    await stream.setCursor(arrow);
+    stream.settle();
+    await tick();
+    expect(stream.doc.pointerLockElement).toBeNull();
+    await stream.setCursor("none");
+    stream.settle();
+    expect(stream.doc.pointerLockElement).not.toBeNull();
+
+    await stream.setCursor(arrow);
+    stream.settle();
+    await tick();
+    stream.doc.dispatchEvent(new Event("mouseleave"));
+    await stream.setCursor("none");
+    stream.settle();
+    expect(stream.doc.pointerLockElement).toBeNull();
+    // Мышь отпускали мы — Esc игре не шлём.
+    await wait(200);
+    expect(stream.sent).toEqual([]);
+  });
+
+  it("Esc забрал браузер — передаём его игре, а мышь ждёт нового клика", async () => {
+    const stream = windowed("none");
+    stream.click();
+    stream.release();
+    await wait(200);
+    expect(stream.sent).toEqual(["keydown Escape", "keyup Escape"]);
+    await stream.setCursor("none");
+    stream.settle();
+    expect(stream.doc.pointerLockElement).toBeNull();
+    stream.click();
+    expect(stream.doc.pointerLockElement).not.toBeNull();
+  });
+
+  it("Esc дошёл до страницы — мышь отпускаем сами, второй Esc не шлём", async () => {
+    const stream = windowed("none");
+    stream.click();
+    stream.pressEscape();
+    await wait(120);
+    stream.settle();
+    expect(stream.doc.pointerLockElement).toBeNull();
+    await wait(200);
+    expect(stream.sent).toEqual([]);
+  });
+
+  it("переключились на другое окно — это не Esc", async () => {
+    const stream = windowed("none", { focused: false });
+    stream.click();
+    stream.release();
+    await wait(200);
+    expect(stream.sent).toEqual([]);
+  });
+
+  it("образ не сообщает о спрятанном курсоре — не захватываем", () => {
+    const stream = windowed("none", { meta: false });
+    stream.click();
+    expect(stream.requestPointerLock).not.toHaveBeenCalled();
+  });
+});

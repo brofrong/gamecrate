@@ -173,6 +173,17 @@
   background: var(--stage-gradient);
 }
 
+/* Экран игры с панелями: игра 16:9 справа сверху, слева колонка от 288 px, снизу полоса от 123 px,
+   зазоры 12 px. Лишнее место делится поровну по краям. */
+.play-desk {
+  --game-w: min(100vw - 300px, (100dvh - 159px) * 16 / 9);
+  --game-h: calc(var(--game-w) * 9 / 16);
+  --side-w: clamp(288px, 100vw - 12px - var(--game-w), 360px);
+  --foot-h: clamp(123px, 100dvh - 36px - var(--game-h), 160px);
+  --desk-x: calc((100vw - 12px - var(--side-w) - var(--game-w)) / 2);
+  --desk-y: calc((100dvh - 12px - var(--foot-h) - var(--game-h)) / 2);
+}
+
 /* Лендинг: градиентный текст и фон бренда. */
 @utility text-gradient {
   background: var(--brand-gradient);
