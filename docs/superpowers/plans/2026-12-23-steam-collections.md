@@ -18,7 +18,7 @@
   сводный `lastPlayedAt`, `collections` в `libraryView`. Тесты в `test/library/rpc.test.ts`.
 - [x] **5. Web**: `collection` в `Filters`; `CollectionChips.tsx`; группа в `FilterPanel` и
   `FilterSheet`; подпись сортировки. Тесты фильтров, ряда, страницы.
-- [ ] **6. Проверки**: `check`, `lint`, `fmt:check`, тесты пяти пакетов, вид в браузере на заглушках,
+- [x] **6. Проверки**: `check`, `lint`, `fmt:check`, тесты пяти пакетов, вид в браузере на заглушках,
   независимое ревью.
 
 ## На что смотреть в ревью

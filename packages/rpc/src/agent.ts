@@ -611,8 +611,11 @@ export class AgentNotConnected extends Schema.TaggedError<AgentNotConnected>()(
 
 /** Пределы `SteamLibrary`: файлы пишет чужой клиент, раздуть сообщение и базу они не должны. */
 export const steamLibraryLimits = {
+  accounts: 5,
   collections: 200,
+  idLength: 200,
   nameLength: 100,
+  /** Дат на аккаунт и игр на все его коллекции вместе. */
   apps: 20_000,
 } as const;
 

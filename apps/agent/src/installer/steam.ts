@@ -497,7 +497,6 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         appId: job.appId,
         profile: from,
         steamLoginSeeded: job.seeded,
-        steamLibraries: readSteamLibraries(job.name),
         steamLoginCleared: job.loginResetAt !== undefined,
       });
       job.tails = yield* startTails({
@@ -539,6 +538,7 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         userId: job.userId,
         baseVersion: job.profile?.version ?? null,
         steamLoginSeeded: job.seeded,
+        steamLibraries: readSteamLibraries(job.name),
         ...(job.seedPutAt !== undefined
           ? { steamLoginPutAt: job.seedPutAt }
           : {}),

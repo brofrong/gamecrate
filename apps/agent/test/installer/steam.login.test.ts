@@ -329,6 +329,38 @@ describe("Installer", () => {
       }),
     ));
 
+  it("the install commit carries Steam collections", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        const steam = "/home/ubuntu/.local/share/Steam";
+        h.fake.state.home = {
+          [`${steam}/config/loginusers.vdf`]:
+            '"users" { "76561197960265729" { "AccountName" "a" } }',
+          [`${steam}/userdata/1/config/cloudstorage/cloud-storage-namespace-1.json`]:
+            JSON.stringify([
+              [
+                "user-collections.uc-1",
+                {
+                  value: JSON.stringify({ id: "uc-1", name: "A", added: [10] }),
+                },
+              ],
+            ]),
+        };
+        yield* h.installer.install(install);
+        yield* h.tick("0 seconds");
+        steamInstalls(h.fake);
+        yield* h.tick("2 seconds");
+        expect(h.fake.state.commits.map((c) => c.steamLibraries)).toEqual([
+          [
+            {
+              steamId: "76561197960265729",
+              collections: [{ id: "uc-1", name: "A", appIds: [10] }],
+            },
+          ],
+        ]);
+      }),
+    ));
+
   it("InstallGame with steamLoginResetAt clears login before seeding and echoes it", () =>
     run((h) =>
       Effect.gen(function* () {

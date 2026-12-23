@@ -47,8 +47,11 @@ const StoredCollection = Schema.fromJsonString(
   }),
 );
 
+/** Нулевой символ и половинки суррогатных пар Postgres в jsonb не принимает. */
+const cleanText = (text: string) => text.replaceAll("\0", "").toWellFormed();
+
 /**
- * `undefined` — файл не разобран. Удалённые, скрытые и динамические (`filterSpec`: состав
+ * `undefined` — файл не разобран или пуст (до первой синхронизации Steam пишет `[]`). Удалённые, скрытые и динамические (`filterSpec`: состав
  * считает сам клиент) коллекции пропускаются, как и отдельные нечитаемые.
  */
 export const parseCollections = (
@@ -57,7 +60,8 @@ export const parseCollections = (
   const entries = Option.getOrUndefined(
     Schema.decodeUnknownOption(StoredEntries)(text),
   );
-  if (entries === undefined) return undefined;
+  if (entries === undefined || entries.length === 0) return undefined;
+  let appsLeft: number = steamLibraryLimits.apps;
   const collections: Array<SteamCollection> = [];
   for (const [key, raw] of entries) {
     if (collections.length === steamLibraryLimits.collections) break;
@@ -70,8 +74,14 @@ export const parseCollections = (
       Schema.decodeUnknownOption(StoredCollection)(entry.value),
     );
     if (stored === undefined || stored.filterSpec !== undefined) continue;
-    if (stored.id === HIDDEN_ID) continue;
-    const name = [...stored.name.trim()]
+    const id = cleanText(stored.id);
+    if (
+      id === HIDDEN_ID ||
+      id === "" ||
+      id.length > steamLibraryLimits.idLength
+    )
+      continue;
+    const name = [...cleanText(stored.name).trim()]
       .slice(0, steamLibraryLimits.nameLength)
       .join("");
     if (name === "") continue;
@@ -79,8 +89,9 @@ export const parseCollections = (
     const appIds = [...new Set(stored.added)]
       .filter(isAppId)
       .filter((appId) => !removed.has(appId))
-      .slice(0, steamLibraryLimits.apps);
-    collections.push({ id: stored.id, name, appIds });
+      .slice(0, appsLeft);
+    appsLeft -= appIds.length;
+    collections.push({ id, name, appIds });
   }
   return collections;
 };
@@ -110,15 +121,32 @@ export const parseLastPlayed = (
   return lastPlayed;
 };
 
+const logReadFailure =
+  (container: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("Reading Steam collections failed", {
+              container,
+              error: Cause.pretty(cause),
+            }).pipe(Effect.as(undefined)),
+      ),
+    );
+
 /** Не падает: без коллекций профиль всё равно должен сохраниться. */
 export const readSteamLibraries = (
   container: string,
 ): Effect.Effect<ReadonlyArray<SteamLibrary>, never, DockerClient> =>
   Effect.gen(function* () {
     const libraries: Array<SteamLibrary> = [];
-    for (const accountId of yield* accountIds(container)) {
-      const stored = yield* readHomeFile(container, collectionsPath(accountId));
-      const config = yield* readHomeFile(container, localConfigPath(accountId));
+    const read = (path: string) =>
+      readHomeFile(container, path).pipe(logReadFailure(container));
+    const accounts = yield* accountIds(container);
+    for (const accountId of accounts.slice(0, steamLibraryLimits.accounts)) {
+      const stored = yield* read(collectionsPath(accountId));
+      const config = yield* read(localConfigPath(accountId));
       const collections =
         stored === undefined ? undefined : parseCollections(stored);
       const lastPlayed =
@@ -133,12 +161,6 @@ export const readSteamLibraries = (
     return libraries;
   }).pipe(
     Effect.timeout(READ_TIMEOUT),
-    Effect.catchCause((cause) =>
-      Cause.hasInterruptsOnly(cause)
-        ? Effect.interrupt
-        : Effect.logWarning("Reading Steam collections failed", {
-            container,
-            error: Cause.pretty(cause),
-          }).pipe(Effect.as([])),
-    ),
+    logReadFailure(container),
+    Effect.map((libraries) => libraries ?? []),
   );

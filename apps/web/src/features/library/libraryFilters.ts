@@ -153,6 +153,30 @@ export function dropUnknownCollection(
     : { ...filters, collection: "" };
 }
 
+const collectionsByName = (
+  collections: ReadonlyArray<SteamCollection>,
+  query: string,
+) => {
+  const q = query.trim().toLowerCase();
+  return q === ""
+    ? []
+    : collections.filter(({ name }) => name.toLowerCase().includes(q));
+};
+
+/**
+ * Пустой `id` снимает выбор. Запрос, по которому искали саму коллекцию, при выборе очищается:
+ * названия игр он не описывает, и сетка осталась бы пустой.
+ */
+export function selectCollection(
+  filters: Filters,
+  id: string,
+  collections: ReadonlyArray<SteamCollection>,
+): Filters {
+  const searched =
+    id !== "" && collectionsByName(collections, filters.q).length > 0;
+  return { ...filters, collection: id, q: searched ? "" : filters.q };
+}
+
 /** Сколько коллекций помещается в ряд под поиском. */
 const COLLECTIONS_SHOWN = 6;
 
@@ -169,11 +193,7 @@ export function visibleCollections(
   readonly hidden: number;
   readonly found: boolean;
 } {
-  const q = query.trim().toLowerCase();
-  const matching =
-    q === ""
-      ? []
-      : collections.filter(({ name }) => name.toLowerCase().includes(q));
+  const matching = collectionsByName(collections, query);
   const found = matching.length > 0;
   const list = found ? matching : collections;
   const first = list.slice(0, COLLECTIONS_SHOWN);

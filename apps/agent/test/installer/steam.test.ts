@@ -216,6 +216,8 @@ describe("Installer", () => {
           ),
         ).toEqual([
           "exec cg-install-j1 /usr/local/bin/cg-steam-shutdown",
+          // Коллекции Steam.
+          "getArchive cg-install-j1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           "exec cg-install-j1 /usr/local/bin/cg-profile-pack",
           "archiveSize cg-install-j1 /tmp/cg-profile.tar",
           "getArchive cg-install-j1 /tmp/cg-profile.tar",

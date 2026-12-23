@@ -11,6 +11,7 @@ import {
   type Chip,
   DEFAULT_FILTERS,
   type Filters,
+  selectCollection,
   type SortKey,
   type StatusFilter,
 } from "@/features/library/libraryFilters";
@@ -169,8 +170,8 @@ function FilterSheetContent({
             <CollectionList
               collections={collections}
               selected={draft.collection}
-              onSelect={(collection) =>
-                setDraft((prev) => ({ ...prev, collection }))
+              onSelect={(id) =>
+                setDraft((prev) => selectCollection(prev, id, collections))
               }
             />
           )

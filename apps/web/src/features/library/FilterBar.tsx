@@ -16,6 +16,7 @@ import {
   DEFAULT_FILTERS,
   type Filters,
   type ProtonFilter,
+  selectCollection,
   type SortKey,
   type StatusFilter,
 } from "@/features/library/libraryFilters";
@@ -121,12 +122,14 @@ function FilterPanel({
   filters,
   storeVisible,
   collections,
+  onCollectionSelect,
   onChange,
   onClose,
 }: {
   filters: Filters;
   storeVisible: boolean;
   collections: ReadonlyArray<SteamCollection> | undefined;
+  onCollectionSelect: (id: string) => void;
   onChange: (next: Filters) => void;
   onClose: () => void;
 }) {
@@ -184,7 +187,7 @@ function FilterPanel({
             <CollectionList
               collections={collections}
               selected={filters.collection}
-              onSelect={(collection) => onChange({ ...filters, collection })}
+              onSelect={onCollectionSelect}
             />
           </>
         )
@@ -311,12 +314,16 @@ export function FilterBar({
     }, 150);
   }
 
-  function selectCollection(collection: string, found: boolean) {
+  function onCollectionSelect(id: string) {
     // Отложенный поиск со старыми фильтрами отменил бы выбор.
     if (timerRef.current !== null) clearTimeout(timerRef.current);
-    const q = found ? "" : query;
-    setQuery(q);
-    onChange({ ...filters, collection, q });
+    const next = selectCollection(
+      { ...filters, q: query },
+      id,
+      collections ?? [],
+    );
+    setQuery(next.q);
+    onChange(next);
   }
 
   function toggleStatusChip(value: StatusFilter) {
@@ -383,6 +390,7 @@ export function FilterBar({
               filters={filters}
               storeVisible={storeVisible}
               collections={collections}
+              onCollectionSelect={onCollectionSelect}
               onChange={onChange}
               onClose={() => setPanelOpen(false)}
             />
@@ -450,7 +458,7 @@ export function FilterBar({
           collections={collections}
           selected={filters.collection}
           query={filters.q}
-          onSelect={selectCollection}
+          onSelect={onCollectionSelect}
           onMore={() => openFilters(false)}
         />
       )}

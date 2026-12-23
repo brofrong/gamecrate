@@ -75,6 +75,35 @@ describe("parseCollections", () => {
     expect(collections?.[0]?.name).toHaveLength(100);
   });
 
+  it("limits app ids over all collections and skips overlong ids", () => {
+    const added = Array.from({ length: 15_000 }, (_, i) => i + 1);
+    const collections = parseCollections(
+      JSON.stringify([
+        collection("x".repeat(201), { name: "Длинный", added: [1] }),
+        collection("uc-1", { name: "A", added }),
+        collection("uc-2", { name: "B", added }),
+        collection("uc-3", { name: "C", added }),
+      ]),
+    );
+    expect(collections?.map(({ id, appIds }) => [id, appIds.length])).toEqual([
+      ["uc-1", 15_000],
+      ["uc-2", 5_000],
+      ["uc-3", 0],
+    ]);
+  });
+
+  it("drops characters Postgres rejects in jsonb", () => {
+    const text = JSON.stringify([
+      collection("uc-1", { name: "A\0B\ud800", added: [1] }),
+    ]);
+    expect(parseCollections(text)?.[0]?.name).toBe("AB\ufffd");
+  });
+
+  it("treats a file before the first sync as not read", () => {
+    expect(parseCollections("[]")).toBeUndefined();
+    expect(parseCollections('[["showcase.1",{"value":"{}"}]]')).toEqual([]);
+  });
+
   it("is undefined for a file that is not the expected JSON", () => {
     expect(parseCollections("[[")).toBeUndefined();
     expect(parseCollections('{"a":1}')).toBeUndefined();
@@ -160,6 +189,27 @@ describe("readSteamLibraries", () => {
         lastPlayed: { "10": 1700000000 },
       },
       { steamId: "76561197960265730", lastPlayed: {} },
+    ]);
+  });
+
+  it("keeps the other accounts when one file is unreadable", async () => {
+    expect(
+      await read({
+        [LOGIN_FILES.loginUsers]: loginUsers(
+          "76561197960265729",
+          "76561197960265730",
+        ),
+        [`${USERDATA}/1/config/localconfig.vdf`]: localConfig(
+          '"10" { "LastPlayed" "1700000000" }',
+        ),
+        [`${USERDATA}/2/config/localconfig.vdf`]: new DockerError({
+          operation: "getArchive",
+          status: 500,
+          message: "boom",
+        }),
+      }),
+    ).toEqual([
+      { steamId: "76561197960265729", lastPlayed: { "10": 1700000000 } },
     ]);
   });
 

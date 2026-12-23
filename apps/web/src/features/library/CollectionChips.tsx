@@ -33,7 +33,10 @@ function CollectionButton({
   );
 }
 
-/** Одна строка: на телефоне прокручивается вбок, от края до края экрана. */
+/**
+ * Всегда одна строка, иначе сетка прыгала бы при наборе в поиске: до `lg` прокручивается вбок от
+ * края до края, шире — длинные названия сжимаются.
+ */
 export function CollectionChips({
   collections,
   selected,
@@ -44,8 +47,7 @@ export function CollectionChips({
   collections: ReadonlyArray<SteamCollection>;
   selected: string;
   query: string;
-  /** `found` — кнопка нашлась по поиску: запрос больше не нужен. */
-  onSelect: (id: string, found: boolean) => void;
+  onSelect: (id: string) => void;
   onMore: () => void;
 }) {
   const { shown, hidden, found } = visibleCollections(
@@ -57,7 +59,7 @@ export function CollectionChips({
     <div
       role="group"
       aria-label="Коллекции Steam"
-      className="-mx-4 -mt-3 flex items-center gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
+      className="-mx-4 -mt-3 flex items-center gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:-mx-6 md:px-6 lg:mx-0 lg:overflow-visible lg:px-0"
     >
       <span className="shrink-0 text-xs text-[#a9afc6]">
         {found ? "Нашлись коллекции" : "Коллекции"}
@@ -69,8 +71,8 @@ export function CollectionChips({
             key={collection.id}
             collection={collection}
             active={active}
-            onClick={() => onSelect(active ? "" : collection.id, found)}
-            className="bg-[#13161d]"
+            onClick={() => onSelect(active ? "" : collection.id)}
+            className="bg-[#13161d] lg:min-w-0 lg:shrink"
           />
         );
       })}

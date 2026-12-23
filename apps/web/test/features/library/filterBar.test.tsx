@@ -3,7 +3,13 @@
 // адрес хранит родитель (`MyGamesPage`).
 import type { SteamCollection } from "@cg/rpc";
 import { describe, expect, it, jest, mock } from "bun:test";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { FilterBar } from "../../../src/features/library/FilterBar";
 import { FilterSheet } from "../../../src/features/library/FilterSheet";
@@ -576,6 +582,45 @@ describe("коллекции Steam", () => {
     expect(onChange).toHaveBeenLastCalledWith({
       ...DEFAULT_FILTERS,
       collection: "uc-horror",
+    });
+  });
+
+  it("выбор найденной коллекции из панели и шторки тоже очищает запрос", async () => {
+    const filters = { ...DEFAULT_FILTERS, q: "хорр" };
+    const picked = { ...DEFAULT_FILTERS, collection: "uc-horror" };
+    const { onChange } = renderBar({ collections: many, filters });
+    fireEvent.click(
+      within(await openPanel()).getByRole("button", { name: /Хорроры/ }),
+    );
+    expect(onChange).toHaveBeenLastCalledWith(picked);
+    cleanup();
+
+    const onApply = mock(() => {});
+    render(
+      <FilterSheet
+        open
+        storeVisible={false}
+        collections={many}
+        filters={filters}
+        onApply={onApply}
+        onClose={() => {}}
+        countFor={() => 12}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Хорроры/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Показать 12 игр" }));
+    expect(onApply).toHaveBeenCalledWith(picked);
+  });
+
+  it("снятие выбора оставляет запрос", async () => {
+    const { onChange } = renderBar({
+      collections: many,
+      filters: { ...DEFAULT_FILTERS, q: "хорр", collection: "favorite" },
+    });
+    fireEvent.click(within(await row()).getByRole("button", { name: /Избр/ }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_FILTERS,
+      q: "хорр",
     });
   });
 
