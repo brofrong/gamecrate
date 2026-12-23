@@ -135,7 +135,7 @@ describe("SteamButton", () => {
       card
         .getByRole("link", { name: "Управлять в профиле" })
         .getAttribute("href"),
-    ).toBe("/profile");
+    ).toBe("/app/profile");
   });
 
   it("игры закрыты настройками Steam — видно по кнопке, в карточке без нулей", async () => {

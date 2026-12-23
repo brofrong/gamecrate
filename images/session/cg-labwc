@@ -1,0 +1,14 @@
+#!/bin/bash
+# Композитор сессии: служба `wayland` базы запускает команду из SELKIES_WAYLAND_COMPOSITOR как есть.
+# exec обязателен: cg-session-exec ищет процесс по имени labwc.
+
+# База даёт интерпозеры ввода 64-битными путями, и 32-битный клиент Steam остался бы без геймпада.
+# `$LIB` раскрывает загрузчик, не оболочка.
+# shellcheck disable=SC2016
+export LD_PRELOAD='/usr/$LIB/selkies_input_interposer.so:/usr/$LIB/libudev.so.1.0.0-fake:/usr/$LIB/selkies_v4l2_interposer.so'
+
+export WLR_BACKENDS=wayland
+# Entrypoint просит программную отрисовку, когда композитор не достал GPU.
+[ -n "${SELKIES_WAYLAND_RENDERER:-}" ] && export WLR_RENDERER="${SELKIES_WAYLAND_RENDERER}"
+
+exec labwc

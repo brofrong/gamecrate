@@ -1,3 +1,4 @@
+export * from "./achievements";
 export * from "./auth";
 export * from "./egs";
 export * from "./feedback";

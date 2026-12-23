@@ -11,6 +11,7 @@ import {
   AgentRpcs,
   AgentUnauthorized,
   LOG_BATCH_MAX_LINES,
+  FORGET_PROFILE_CAPABILITY,
   LOGS_CAPABILITY,
   type LogLine,
   OWN_GAMES_CAPABILITY,
@@ -504,6 +505,7 @@ describe("OrchestratorLink", () => {
             STREAM_ACCESS_CAPABILITY,
             OWN_GAMES_CAPABILITY,
             WINDOWS_CAPABILITY,
+            FORGET_PROFILE_CAPABILITY,
           ],
         });
         // Без SHARED_LIBRARY_DIR поля нет вовсе: старый оркестратор его не знает.

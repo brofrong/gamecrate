@@ -1,5 +1,5 @@
 // Магазины игрока в шапке «Моих игр»: что с аккаунтом, видно по самой кнопке, подробности — в
-// карточке под ней. Привязка Epic — на `/profile`.
+// карточке под ней. Привязка Epic — на `/app/profile`.
 import type { CurrentUserShape, EpicStatus, LibraryEntry } from "@cg/rpc";
 import { useAtomSet } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
@@ -102,7 +102,7 @@ function StoreCard({
         Обновить библиотеку
       </Button>
       <Link
-        to="/profile"
+        to="/app/profile"
         className="self-center text-sm text-[#a9afc6] hover:text-white"
       >
         Управлять в профиле
@@ -223,7 +223,7 @@ export function EpicButton({
 
   if (account === null) {
     return (
-      <Link to="/profile" className={connectClassName}>
+      <Link to="/app/profile" className={connectClassName}>
         Подключить Epic
       </Link>
     );
@@ -231,7 +231,7 @@ export function EpicButton({
   if (account.state === "relink") {
     return (
       <Link
-        to="/profile"
+        to="/app/profile"
         className={cn(headerPillClassName, headerPillWarnClassName)}
       >
         Переподключить Epic

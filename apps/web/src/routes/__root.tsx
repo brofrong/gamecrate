@@ -1,5 +1,5 @@
 import { createRootRoute, Link, Outlet } from "@tanstack/react-router";
-import { FeedbackBanner } from "@/features/feedback";
+import { FeedbackPopup } from "@/features/feedback";
 import { QueueWatcher } from "@/features/session";
 import { Button } from "@/shared/ui/button";
 import { Toaster } from "@/shared/ui/sonner";
@@ -11,7 +11,7 @@ function RootLayout() {
       {/* Heartbeat очереди и «сервер готов» — с любой страницы, не только `/session/$id`.
           Гостю и без активной сессии ничего не делает. */}
       <QueueWatcher />
-      <FeedbackBanner />
+      <FeedbackPopup />
       <Outlet />
       <Toaster position="bottom-right" richColors />
     </>

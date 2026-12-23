@@ -1,16 +1,24 @@
 // Высота — экран минус отступы сетки (`h-[calc(100dvh-3rem)]`): логотип всегда у верха,
 // аватар у низа, при прокрутке не уезжает.
 import { Link } from "@tanstack/react-router";
-import { BarChart3, Bug, Clock, LayoutGrid, Search } from "lucide-react";
+import {
+  BarChart3,
+  Bug,
+  Clock,
+  LayoutGrid,
+  Search,
+  Trophy,
+} from "lucide-react";
 import type { ComponentType } from "react";
 import type { CurrentUserShape } from "@cg/rpc";
+import { NewDot, sectionLabel } from "@/shared/shell/NewDot";
 import { UserAvatar } from "@/shared/shell/UserAvatar";
 import { useBrand } from "@/brands";
 import { BrandLogo } from "@/shared/brand/BrandLogo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
 type SectionLink = {
-  readonly to: "/app" | "/app/trending" | "/app/time";
+  readonly to: "/app" | "/app/trending" | "/app/time" | "/app/achievements";
   readonly label: string;
   readonly icon: ComponentType<{ className?: string }>;
 };
@@ -19,6 +27,7 @@ const SECTIONS: ReadonlyArray<SectionLink> = [
   { to: "/app", label: "Мои игры", icon: LayoutGrid },
   { to: "/app/trending", label: "В тренде", icon: BarChart3 },
   { to: "/app/time", label: "Время", icon: Clock },
+  { to: "/app/achievements", label: "Ачивки", icon: Trophy },
 ];
 
 // Имя ссылки для скринридера берётся из `aria-label` на `Link`, поэтому иконке
@@ -44,9 +53,12 @@ const linkClassName =
 export function Rail({
   user,
   onReportBug,
+  newAchievements = false,
 }: {
   user: CurrentUserShape;
   onReportBug?: (() => void) | undefined;
+  /** Есть нераспечатанные ачивки — точка у раздела. */
+  newAchievements?: boolean | undefined;
 }) {
   const brand = useBrand();
   return (
@@ -66,7 +78,7 @@ export function Rail({
           <TooltipTrigger asChild>
             <Link
               to={to}
-              aria-label={label}
+              aria-label={sectionLabel(to, label, newAchievements)}
               activeOptions={{ exact: true, includeSearch: false }}
               activeProps={{
                 "aria-current": "page",
@@ -74,7 +86,11 @@ export function Rail({
               }}
               className={linkClassName}
             >
-              <RailIcon icon={icon} />
+              <RailIcon icon={icon}>
+                {newAchievements && to === "/app/achievements" && (
+                  <NewDot className="top-2 right-2 border-[#13161d]" />
+                )}
+              </RailIcon>
             </Link>
           </TooltipTrigger>
           <TooltipContent side="right">{label}</TooltipContent>
@@ -109,7 +125,16 @@ export function Rail({
           <TooltipContent side="right">Сообщить о проблеме</TooltipContent>
         </Tooltip>
       )}
-      <Link to="/profile" aria-label="Профиль" className="mt-1">
+      <Link
+        to="/app/profile"
+        aria-label="Профиль"
+        activeOptions={{ includeSearch: false }}
+        activeProps={{
+          "aria-current": "page",
+          className: "ring-2 ring-[#eef1ff]",
+        }}
+        className="mt-1 rounded-full"
+      >
         <UserAvatar user={user} className="size-10" />
       </Link>
     </nav>

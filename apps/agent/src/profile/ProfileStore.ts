@@ -38,6 +38,8 @@ export interface ProfileStoreShape {
   readonly remove: (
     objectKey: string,
   ) => Effect.Effect<void, ProfileStoreError>;
+  /** Только копии на этом сервере: объекты в хранилище стирает оркестратор. */
+  readonly forget: (userId: string) => Effect.Effect<void>;
 }
 
 export interface ProfileStoreOptions {
@@ -163,6 +165,8 @@ export const make = (options: ProfileStoreOptions): ProfileStoreShape => {
         withTimeout("remove", REMOVE_TIMEOUT),
         Effect.ensuring(cache?.drop(objectKey) ?? Effect.void),
       ),
+
+    forget: (userId) => cache?.forget(userId) ?? Effect.void,
   };
 };
 

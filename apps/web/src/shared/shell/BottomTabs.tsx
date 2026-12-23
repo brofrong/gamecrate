@@ -1,11 +1,17 @@
 import type { CurrentUserShape } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
-import { BarChart3, Bug, Clock, LayoutGrid } from "lucide-react";
+import { BarChart3, Bug, Clock, LayoutGrid, Trophy } from "lucide-react";
 import { Fragment, type ComponentType } from "react";
+import { NewDot, sectionLabel } from "@/shared/shell/NewDot";
 import { UserAvatar } from "@/shared/shell/UserAvatar";
 
 type Tab = {
-  readonly to: "/app" | "/app/trending" | "/app/time" | "/profile";
+  readonly to:
+    | "/app"
+    | "/app/trending"
+    | "/app/time"
+    | "/app/achievements"
+    | "/app/profile";
   readonly label: string;
   readonly icon: ComponentType<{ className?: string }> | null;
 };
@@ -14,7 +20,8 @@ const TABS: ReadonlyArray<Tab> = [
   { to: "/app", label: "Мои игры", icon: LayoutGrid },
   { to: "/app/trending", label: "В тренде", icon: BarChart3 },
   { to: "/app/time", label: "Время", icon: Clock },
-  { to: "/profile", label: "Профиль", icon: null },
+  { to: "/app/achievements", label: "Ачивки", icon: Trophy },
+  { to: "/app/profile", label: "Профиль", icon: null },
 ];
 
 const tabClassName =
@@ -23,9 +30,12 @@ const tabClassName =
 export function BottomTabs({
   user,
   onReportBug,
+  newAchievements = false,
 }: {
   user: CurrentUserShape;
   onReportBug?: (() => void) | undefined;
+  /** Есть нераспечатанные ачивки — точка у раздела. */
+  newAchievements?: boolean | undefined;
 }) {
   return (
     <nav
@@ -47,7 +57,12 @@ export function BottomTabs({
           )}
           <Link
             to={to}
-            activeOptions={{ exact: true, includeSearch: false }}
+            aria-label={sectionLabel(to, label, newAchievements)}
+            activeOptions={{
+              // У профиля есть вложенные разделы, а `/app` — начало всех адресов.
+              exact: to !== "/app/profile",
+              includeSearch: false,
+            }}
             activeProps={{
               "aria-current": "page",
               className: "text-[#eef1ff]",
@@ -57,7 +72,12 @@ export function BottomTabs({
             {Icon === null ? (
               <UserAvatar user={user} className="size-6 text-[11px]" />
             ) : (
-              <Icon className="size-6" />
+              <span className="relative">
+                <Icon className="size-6" />
+                {newAchievements && to === "/app/achievements" && (
+                  <NewDot className="-top-0.5 -right-1 border-[#0d0f14]" />
+                )}
+              </span>
             )}
             {label}
           </Link>

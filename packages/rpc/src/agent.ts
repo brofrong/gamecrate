@@ -173,6 +173,9 @@ export const OWN_GAMES_CAPABILITY = "own-games-place";
 /** Агент отвечает на `SessionWindows`; другим команда не уходит. */
 export const WINDOWS_CAPABILITY = "session-windows";
 
+/** Агент принимает `ForgetProfile`; другим команда не уходит. */
+export const FORGET_PROFILE_CAPABILITY = "forget-profile";
+
 /**
  * Подключение агента. Слот `i` — UDP-порт `udpPortBase + i`. `installs` — id задач
  * установки с живыми контейнерами (как `running` для сессий).
@@ -323,6 +326,8 @@ const Sha256Hex = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
  * под копию выделено. Итоги — отчёты `OwnGame*` по `copyId`.
  * `SessionWindows` — список окон сессии, с `focus` — сначала вывести это окно вперёд; ответ —
  * одноимённый отчёт с тем же `requestId`.
+ * `ForgetProfile` — игрок удалил аккаунт: стереть копии его профиля с диска. Без отчёта,
+ * повтор безвреден.
  */
 export const AgentCommand = Schema.Union([
   Schema.TaggedStruct("StartSession", {
@@ -402,6 +407,7 @@ export const AgentCommand = Schema.Union([
     sessionId: Schema.String,
     focus: Schema.optional(SessionWindowId),
   }),
+  Schema.TaggedStruct("ForgetProfile", { userId: Schema.String }),
 ]);
 export type AgentCommand = typeof AgentCommand.Type;
 

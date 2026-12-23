@@ -9,6 +9,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 import { AppShell } from "@/shared/shell/AppShell";
+import { AchievementsPage, useNewAchievements } from "@/features/achievements";
 import {
   CratePage,
   GamePage,
@@ -19,6 +20,14 @@ import {
   toSearch,
 } from "@/features/library";
 import { PlansRouteView } from "@/features/plans";
+import {
+  AccountSection,
+  DataSection,
+  DevicesSection,
+  GameSection,
+  PlanSection,
+  ProfileLayout,
+} from "@/features/profile";
 import { TimePage } from "@/features/time";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { useStalled } from "@/shared/lib/useStalled";
@@ -35,6 +44,7 @@ function AppLayout() {
     select: (matches) => matches.at(-1)?.pathname ?? "/app",
   });
   const [bugOpen, setBugOpen] = useState(false);
+  const newAchievements = useNewAchievements();
 
   const guard = authGuard(me, { login: window.location.pathname });
   if (guard) return guard;
@@ -50,6 +60,7 @@ function AppLayout() {
       user={me.value}
       stage={<GameStage page={page} />}
       onReportBug={() => setBugOpen(true)}
+      newAchievements={newAchievements}
     >
       <Outlet />
       <BugReportDialog open={bugOpen} onOpenChange={setBugOpen} />
@@ -119,11 +130,65 @@ export const appTimeRoute = createRoute({
   component: TimePage,
 });
 
+export const appAchievementsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/achievements",
+  component: AchievementsPage,
+});
+
 /** Заглушка; у партнёрской витрины — подписка у партнёра (`PlansRouteView` выбирает по витрине). */
 export const appPlansRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/plans",
   component: PlansRouteView,
+});
+
+function ProfileRouteView() {
+  const { error } = appProfileRoute.useSearch();
+  return (
+    <ProfileLayout error={error}>
+      <Outlet />
+    </ProfileLayout>
+  );
+}
+
+/** `error` — ошибка привязки входа из `errorCallbackURL` у `linkProvider`. */
+export const appProfileRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/profile",
+  validateSearch: (search: Record<string, unknown>): { error?: string } =>
+    typeof search.error === "string" ? { error: search.error } : {},
+  component: ProfileRouteView,
+});
+
+export const appProfileAccountRoute = createRoute({
+  getParentRoute: () => appProfileRoute,
+  path: "/",
+  component: AccountSection,
+});
+
+export const appProfilePlanRoute = createRoute({
+  getParentRoute: () => appProfileRoute,
+  path: "/plan",
+  component: PlanSection,
+});
+
+export const appProfileGameRoute = createRoute({
+  getParentRoute: () => appProfileRoute,
+  path: "/game",
+  component: GameSection,
+});
+
+export const appProfileDevicesRoute = createRoute({
+  getParentRoute: () => appProfileRoute,
+  path: "/devices",
+  component: DevicesSection,
+});
+
+export const appProfileDataRoute = createRoute({
+  getParentRoute: () => appProfileRoute,
+  path: "/data",
+  component: DataSection,
 });
 
 /** Нечисловой или не положительный `appId` — редирект на `/app`. */

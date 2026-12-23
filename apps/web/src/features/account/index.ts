@@ -2,6 +2,8 @@
 export { AccountSummary } from "./AccountSummary";
 export { EmailSection } from "./EmailSection";
 export { reportEpicFailure } from "./epicErrors";
+export { GameStores } from "./GameStores";
+export { handleLink, handleUnlink } from "./linking";
 export { LoginMethods, type LinkedAccount } from "./LoginMethods";
 export {
   SteamQrLogin,

@@ -477,6 +477,8 @@ export const makeFake = () => {
       }),
     remove: (objectKey) =>
       Effect.sync(() => void state.calls.push(`store.remove ${objectKey}`)),
+    forget: (userId) =>
+      Effect.sync(() => void state.calls.push(`store.forget ${userId}`)),
   });
   const committer = ProfileCommitter.of({
     commit: (payload) =>
@@ -757,7 +759,10 @@ export const removedWithScratch = [
 /** Та же установка в общем режиме: оркестратор прислал рантаймы хранилища. */
 export const sharedInstall = (
   runtimes: ReadonlyArray<string> = [],
-): InstallGame => ({ ...install, shared: { runtimes: [...runtimes] } });
+): InstallGame => ({
+  ...install,
+  shared: { runtimes: [...runtimes] },
+});
 
 /** Сумма длин содержимого (тестовые файлы — ASCII, байт на символ). */
 export const bytesOf = (...contents: ReadonlyArray<string>) =>

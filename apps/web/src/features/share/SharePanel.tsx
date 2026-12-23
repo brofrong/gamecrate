@@ -2,30 +2,13 @@
 // клавиатуру; «Вернуть себе» забирает только мышь. Раздел в RPC не ходит — всё через
 // `ShareController` (`useShare`).
 import { type ShareGuestRow, type ShareOwnerView } from "@cg/rpc";
-import {
-  Check,
-  Eye,
-  Gamepad2,
-  Keyboard,
-  Link2,
-  LoaderCircle,
-  Mouse,
-  X,
-} from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Check, Link2, LoaderCircle, X } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/utils";
+import { GAMEPAD_SLOTS, guestRights, unavailableText } from "./guestRights";
+import { linkOf, useCopyLink } from "./useCopyLink";
 import type { ShareController } from "./useShare";
-
-/** Мест на геймпаде у гостей: 2–4 (первое — владельца). */
-const GAMEPAD_SLOTS = 3;
-
-const COPIED_MS = 2_000;
-
-const unavailableText = {
-  old_session: "Для этой сессии недоступно: запустите игру заново",
-  old_server: "Сервер ещё не обновлён",
-} as const;
 
 const note = "text-xs text-muted-foreground";
 
@@ -99,20 +82,6 @@ function GuestRow({
   ) => void;
   onKick: () => void;
 }) {
-  const gamepad = guest.slot !== null;
-  const watching = !gamepad && !guest.keyboard && !guest.mouse;
-  const padLocked = !gamepad && padsFull;
-  // Мышь всегда даёт клавиатуру; на старом сервере клавиатура выдаётся только так, поэтому
-  // там кнопка мыши подписана явно.
-  const mouseLabel =
-    keyboardShare === "old_server" ? "Клавиатура и мышь" : "Мышь";
-  const kbDisabled = keyboardShare !== "ok" || guest.mouse;
-  const kbTitle =
-    keyboardShare === "old_server"
-      ? unavailableText.old_server
-      : guest.mouse && keyboardShare === "ok"
-        ? "С мышью клавиатура включена всегда"
-        : undefined;
   return (
     <li
       aria-label={guest.name}
@@ -130,49 +99,26 @@ function GuestRow({
       <span className="min-w-0 flex-1 truncate" title={guest.name}>
         {guest.name}
       </span>
-      <RightButton
-        label="Только смотреть"
-        pressed={watching}
-        spinning={spinning === "watch"}
-        onClick={() => {
-          if (!watching) onRight("watch", false, false, false);
-        }}
-      >
-        <Eye />
-      </RightButton>
-      <RightButton
-        label="Геймпад"
-        pressed={gamepad}
-        disabled={padLocked}
-        {...(padLocked ? { title: "Все геймпады заняты" } : {})}
-        spinning={spinning === "gamepad"}
-        onClick={() =>
-          onRight("gamepad", !gamepad, guest.keyboard, guest.mouse)
-        }
-      >
-        <Gamepad2 />
-        {guest.slot !== null && <span>{guest.slot}</span>}
-      </RightButton>
-      <RightButton
-        label="Клавиатура"
-        pressed={guest.keyboard || guest.mouse}
-        disabled={kbDisabled}
-        {...(kbTitle !== undefined ? { title: kbTitle } : {})}
-        spinning={spinning === "keyboard"}
-        onClick={() =>
-          onRight("keyboard", gamepad, !guest.keyboard, guest.mouse)
-        }
-      >
-        <Keyboard />
-      </RightButton>
-      <RightButton
-        label={mouseLabel}
-        pressed={guest.mouse}
-        spinning={spinning === "mouse"}
-        onClick={() => onRight("mouse", gamepad, guest.keyboard, !guest.mouse)}
-      >
-        <Mouse />
-      </RightButton>
+      {guestRights(guest, padsFull, keyboardShare).map(
+        ({ kind, label, icon: Icon, pressed, disabled, reason, next }) => (
+          <RightButton
+            key={kind}
+            label={label}
+            pressed={pressed}
+            disabled={disabled}
+            {...(reason !== undefined ? { title: reason } : {})}
+            spinning={spinning === kind}
+            onClick={() => {
+              if (kind !== "watch" || !pressed) onRight(kind, ...next);
+            }}
+          >
+            <Icon />
+            {kind === "gamepad" && guest.slot !== null && (
+              <span>{guest.slot}</span>
+            )}
+          </RightButton>
+        ),
+      )}
       <button
         type="button"
         aria-label={`Отключить ${guest.name}`}
@@ -186,16 +132,6 @@ function GuestRow({
   );
 }
 
-const linkOf = (code: string) => `${window.location.origin}/w/${code}`;
-
-/** Создание ссылки не удалось — тост уже показал `create`, поле с адресом не нужно. */
-class CreateFailed extends Error {}
-
-/**
- * Адрес на экране не показываем, только копируем. Первый клик заводит ссылку и пишет в буфер
- * в том же жесте: обещание адреса уходит в `ClipboardItem`, иначе Safari откажет в записи после
- * ответа сервера. Буфер отказал или его нет — адрес в поле, выделен.
- */
 function CopyLinkButton({
   code,
   create,
@@ -203,58 +139,7 @@ function CopyLinkButton({
   code: string | null;
   create: ShareController["create"];
 }) {
-  const [copied, setCopied] = useState(false);
-  const [busy, setBusy] = useState(false);
-  // Растёт с каждым отказом буфера: поле показано и выделяется заново на каждый клик.
-  const [manual, setManual] = useState(0);
-  const field = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [copied]);
-
-  useEffect(() => {
-    if (manual > 0) field.current?.select();
-  }, [manual]);
-
-  /** Записать адрес в буфер; `code === null` — сначала завести ссылку. */
-  const write = async () => {
-    // Нет `navigator.clipboard` (страница не по HTTPS) — TypeError, как и отказ.
-    if (code !== null) return navigator.clipboard.writeText(linkOf(code));
-    const link = create().then((created) => {
-      if (created === null) throw new CreateFailed();
-      return linkOf(created);
-    });
-    if (typeof ClipboardItem !== "undefined") {
-      try {
-        const blob = link.then(
-          (text) => new Blob([text], { type: "text/plain" }),
-        );
-        return await navigator.clipboard.write([
-          new ClipboardItem({ "text/plain": blob }),
-        ]);
-      } catch (error) {
-        if (error instanceof CreateFailed) throw error;
-        // Браузер без обещаний в `ClipboardItem` — пробуем обычной записью ниже.
-      }
-    }
-    return navigator.clipboard.writeText(await link);
-  };
-
-  const copy = async () => {
-    setBusy(true);
-    try {
-      await write();
-      setCopied(true);
-    } catch (error) {
-      if (!(error instanceof CreateFailed)) setManual((n) => n + 1);
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  const { copied, busy, manual, field, copy } = useCopyLink(code, create);
   return (
     <div className="grid gap-2">
       <Button

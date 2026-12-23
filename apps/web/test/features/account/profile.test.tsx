@@ -2,26 +2,25 @@
 // на весь прогон `bun test` и ломает другие файлы (см. `login.test.tsx`).
 import { describe, expect, it, mock, spyOn } from "bun:test";
 import type { AuthProviders, CurrentUserShape } from "@cg/rpc";
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { Exit } from "effect";
+import type * as React from "react";
 import { toast } from "sonner";
 import * as auth from "../../../src/features/auth/client";
 import { AppHeader } from "../../../src/features/auth/AppHeader";
 import { AccountSummary } from "../../../src/features/account/AccountSummary";
+import { GameStores } from "../../../src/features/account/GameStores";
 import { EmailSection } from "../../../src/features/account/EmailSection";
 import {
   type LinkedAccount,
   LoginMethods,
 } from "../../../src/features/account/LoginMethods";
 import { reportEpicFailure } from "../../../src/features/account/epicErrors";
-import { handleLink, handleUnlink } from "../../../src/routes/profile";
+import {
+  handleLink,
+  handleUnlink,
+} from "../../../src/features/account/linking";
 import { testRouter } from "../../router";
 
 const providers: AuthProviders = {
@@ -47,122 +46,106 @@ const accounts: ReadonlyArray<LinkedAccount> = [
 ];
 
 const noop = () => {};
-const noopUnlink = (_a: LinkedAccount) => {};
+
+const renderMethods = (
+  patch: Partial<React.ComponentProps<typeof LoginMethods>> = {},
+) =>
+  render(
+    <LoginMethods
+      user={user}
+      accounts={accounts}
+      providers={providers}
+      onLink={noop}
+      onUnlink={noop}
+      busy={null}
+      {...patch}
+    />,
+  );
+
+const renderStores = (
+  patch: Partial<React.ComponentProps<typeof GameStores>> = {},
+) =>
+  render(
+    <GameStores
+      user={user}
+      accounts={accounts}
+      busy={null}
+      onSteamUnlink={noop}
+      onSteamDone={noop}
+      onEpicUnlink={noop}
+      onEpicRefresh={noop}
+      EpicLogin={() => null}
+      {...patch}
+    />,
+  );
+
+const button = (name: string) =>
+  screen.getByRole<HTMLButtonElement>("button", { name });
 
 describe("LoginMethods", () => {
-  it("lists methods with statuses", () => {
-    render(
-      <LoginMethods
-        user={user}
-        accounts={accounts}
-        providers={providers}
-        onLink={noop}
-        onUnlink={noopUnlink}
-        onSteamDone={noop}
-        busy={null}
-      />,
-    );
-    expect(screen.getByText("Google — привязан")).toBeTruthy();
-    expect(screen.getByText("Steam — привязан · SteamID 7656")).toBeTruthy();
-    expect(screen.getByText("Яндекс — не привязан")).toBeTruthy();
-    expect(screen.getByText("Telegram — не привязан")).toBeTruthy();
+  it("lists login methods without Steam", () => {
+    renderMethods();
+    expect(button("Отвязать Google")).toBeTruthy();
+    expect(button("Привязать Яндекс")).toBeTruthy();
+    expect(button("Привязать Telegram")).toBeTruthy();
+    expect(screen.getAllByText("привязан")).toHaveLength(1);
+    expect(screen.queryByText("Steam")).toBeNull();
   });
 
   it("hides providers not configured on the server", () => {
-    render(
-      <LoginMethods
-        user={user}
-        accounts={[]}
-        providers={{ ...providers, yandex: false }}
-        onLink={noop}
-        onUnlink={noopUnlink}
-        onSteamDone={noop}
-        busy={null}
-      />,
-    );
-    expect(screen.queryByText(/Яндекс/)).toBeNull();
-    expect(screen.getByText("Google — не привязан")).toBeTruthy();
-    expect(screen.getByText("Pocket ID — не привязан")).toBeTruthy();
-    expect(screen.getByText("Steam — не привязан")).toBeTruthy();
+    renderMethods({ accounts: [], providers: { ...providers, yandex: false } });
+    expect(screen.queryByText("Яндекс")).toBeNull();
+    expect(button("Привязать Google")).toBeTruthy();
+    expect(button("Привязать Pocket ID")).toBeTruthy();
   });
 
   it("keeps a linked provider that is off on this domain, with unlink only", () => {
     const onUnlink = mock((_a: LinkedAccount) => {});
-    render(
-      <LoginMethods
-        user={user}
-        accounts={[
-          { id: "acc-tg", providerId: "telegram", accountId: "t1" },
-          ...accounts,
-        ]}
-        providers={{ ...providers, telegram: false }}
-        onLink={noop}
-        onUnlink={onUnlink}
-        onSteamDone={noop}
-        busy={null}
-      />,
-    );
-    const row = screen.getByText("Telegram — привязан").parentElement;
-    if (row === null) throw new Error("no row");
-    expect(within(row).queryByRole("button", { name: "Привязать" })).toBeNull();
-    fireEvent.click(within(row).getByRole("button", { name: "Отвязать" }));
+    renderMethods({
+      accounts: [
+        { id: "acc-tg", providerId: "telegram", accountId: "t1" },
+        ...accounts,
+      ],
+      providers: { ...providers, telegram: false },
+      onUnlink,
+    });
+    expect(
+      screen.queryByRole("button", { name: "Привязать Telegram" }),
+    ).toBeNull();
+    fireEvent.click(button("Отвязать Telegram"));
     expect(onUnlink).toHaveBeenCalledWith(
       expect.objectContaining({ id: "acc-tg" }),
     );
   });
 
   it("last login method cannot be unlinked", () => {
-    render(
-      <LoginMethods
-        user={user}
-        accounts={accounts}
-        providers={providers}
-        onLink={noop}
-        onUnlink={noopUnlink}
-        onSteamDone={noop}
-        busy={null}
-      />,
-    );
-    const googleRow = screen
-      .getByText("Google — привязан")
-      .closest("div") as HTMLElement;
-    const googleButton = within(googleRow).getByRole("button", {
-      name: "Отвязать",
-    }) as HTMLButtonElement;
-    expect(googleButton.disabled).toBe(true);
-    expect(googleButton.title).toBe("Это единственный способ входа");
-
-    const steamRow = screen
-      .getByText(/^Steam — привязан/)
-      .closest("div") as HTMLElement;
-    const steamButton = within(steamRow).getByRole("button", {
-      name: "Отвязать",
-    }) as HTMLButtonElement;
-    expect(steamButton.disabled).toBe(false);
-    expect(steamButton.title).toBe("");
+    renderMethods();
+    expect(button("Отвязать Google").disabled).toBe(true);
+    expect(screen.getByText("Это единственный способ входа")).toBeTruthy();
   });
 
+  it("telegram link goes through linkSocial like other OAuth providers", async () => {
+    const linkProvider = spyOn(auth, "linkProvider").mockImplementation(
+      () => Promise.resolve() as never,
+    );
+    await handleLink("telegram");
+    expect(linkProvider).toHaveBeenCalledWith("telegram");
+    linkProvider.mockRestore();
+  });
+});
+
+describe("GameStores", () => {
   it("unlink calls the client and reloads", async () => {
     const unlinkProvider = spyOn(auth, "unlinkProvider").mockResolvedValue({
       error: null,
     });
     const reloadAccounts = mock(() => {});
     const reloadMe = mock(() => {});
-    render(
-      <LoginMethods
-        user={user}
-        accounts={accounts}
-        providers={providers}
-        onLink={noop}
-        onUnlink={(a) => void handleUnlink(a, { reloadAccounts, reloadMe })}
-        onSteamDone={noop}
-        busy={null}
-      />,
-    );
-    const steamRow = screen
-      .getByText(/^Steam — привязан/)
-      .closest("div") as HTMLElement;
-    fireEvent.click(within(steamRow).getByRole("button", { name: "Отвязать" }));
+    renderStores({
+      onSteamUnlink: (a) => void handleUnlink(a, { reloadAccounts, reloadMe }),
+    });
+    expect(screen.getByText("SteamID 7656")).toBeTruthy();
+    fireEvent.click(button("Отключить Steam"));
     await waitFor(() =>
       // Better Auth `/unlink-account` ищет ряд по `account.id`, не по id у провайдера.
       expect(unlinkProvider).toHaveBeenCalledWith("acc-steam"),
@@ -189,43 +172,14 @@ describe("LoginMethods", () => {
         <button onClick={onDone}>готово (фейк)</button>
       </div>
     );
-    render(
-      <LoginMethods
-        user={user}
-        accounts={[]}
-        providers={providers}
-        onLink={noop}
-        onUnlink={noopUnlink}
-        onSteamDone={onSteamDone}
-        busy={null}
-        QrLogin={QrLogin}
-      />,
-    );
-    const steamRow = screen
-      .getByText("Steam — не привязан")
-      .closest("div") as HTMLElement;
-    // Steam не идёт через общий `onLink` — своя подпись и свой экран с QR.
-    expect(
-      within(steamRow).queryByRole("button", { name: "Привязать" }),
-    ).toBeNull();
-    fireEvent.click(
-      within(steamRow).getByRole("button", { name: "Подключить" }),
-    );
+    renderStores({ accounts: [], onSteamDone, QrLogin });
+    fireEvent.click(button("Подключить Steam"));
     expect(screen.getByText("Подключите Steam")).toBeTruthy();
     expect(linkSteam).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "готово (фейк)" }));
+    fireEvent.click(button("готово (фейк)"));
     expect(onSteamDone).toHaveBeenCalledTimes(1);
     linkSteam.mockRestore();
-  });
-
-  it("telegram link goes through linkSocial like other OAuth providers", async () => {
-    const linkProvider = spyOn(auth, "linkProvider").mockImplementation(
-      () => Promise.resolve() as never,
-    );
-    await handleLink("telegram");
-    expect(linkProvider).toHaveBeenCalledWith("telegram");
-    linkProvider.mockRestore();
   });
 });
 
@@ -313,10 +267,10 @@ describe("EmailSection", () => {
 });
 
 describe("AppHeader", () => {
-  it("header links the avatar to /profile with an accessible name", async () => {
+  it("header links the avatar to /app/profile with an accessible name", async () => {
     render(<RouterProvider router={testRouter(<AppHeader user={user} />)} />);
     const link = await screen.findByRole("link", { name: "Профиль" });
-    expect(link.getAttribute("href")).toBe("/profile");
+    expect(link.getAttribute("href")).toBe("/app/profile");
   });
 
   it("falls back to the email initial when name is empty", async () => {
@@ -343,23 +297,56 @@ describe("AppHeader", () => {
 });
 
 describe("AccountSummary", () => {
-  it("shows the avatar initial and name", () => {
-    render(<AccountSummary user={user} />);
-    expect(screen.getByText("Gamer")).toBeTruthy();
-    expect(screen.getByText("G")).toBeTruthy();
-  });
-
-  it("falls back to the email local part when name is empty", () => {
+  it("shows the avatar initial, name and the month of joining", () => {
     render(
       <AccountSummary
+        user={user}
+        memberSince="2026-10-15T12:00:00.000Z"
+        onChanged={noop}
+      />,
+    );
+    expect(screen.getByText("Gamer")).toBeTruthy();
+    expect(screen.getByText("G")).toBeTruthy();
+    expect(screen.getByText("с нами с октября 2026")).toBeTruthy();
+  });
+
+  it("falls back to the email local part, then to ?", () => {
+    const { rerender } = render(
+      <AccountSummary
         user={{ ...user, name: "", email: "ivan@example.com" }}
+        onChanged={noop}
       />,
     );
     expect(screen.getByText("ivan")).toBeTruthy();
+    rerender(
+      <AccountSummary
+        user={{ ...user, name: "", email: null }}
+        onChanged={noop}
+      />,
+    );
+    expect(screen.getAllByText("?")).toHaveLength(2);
   });
 
-  it("falls back to ? when both name and email are empty", () => {
-    render(<AccountSummary user={{ ...user, name: "", email: null }} />);
-    expect(screen.getAllByText("?")).toHaveLength(2);
+  it("renames; a refusal keeps the form with the reason", async () => {
+    const updateName = spyOn(auth, "updateName")
+      .mockResolvedValueOnce({ error: "INVALID_NAME" })
+      .mockResolvedValueOnce({ error: null });
+    const onChanged = mock(() => {});
+    render(<AccountSummary user={user} onChanged={onChanged} />);
+    fireEvent.click(button("Изменить имя"));
+    fireEvent.change(screen.getByLabelText("Имя"), {
+      target: { value: " Новый " },
+    });
+    fireEvent.click(button("Сохранить"));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Имя — от 1 до 40 символов",
+    );
+    expect(onChanged).not.toHaveBeenCalled();
+
+    fireEvent.click(button("Сохранить"));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(updateName).toHaveBeenLastCalledWith("Новый");
+    expect(screen.queryByLabelText("Имя")).toBeNull();
+    updateName.mockRestore();
   });
 });

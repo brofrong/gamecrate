@@ -1,6 +1,6 @@
 # Образ сессии `cg-session:<версия драйвера>`
 
-Образ-киоск: Selkies 2.0 `base` (`ghcr.io/selkies-project/selkies/base:2.0.0-ubuntu26.04`,
+Образ-киоск: Selkies 2.3 `base` (`ghcr.io/selkies-project/selkies/base:2.3.1-ubuntu26.04`,
 закреплён по digest; без рабочего стола) + вложенный композитор labwc + Steam. Видео — WebRTC по
 одному UDP-порту, NVENC H.264, захват Wayland zero-copy. В трансляции — только окна Steam и игры:
 нет рабочего стола, панели, меню, терминала, файлового менеджера, браузера; горячие клавиши
@@ -98,33 +98,20 @@
   - `steam` → `/usr/bin/steam` (оригинал уведён `dpkg-divert` в `steam.distrib`) — `BWRAP=/usr/local/bin/proot-bwrap`
     и `exec /usr/lib/steam/steam`; `steamdeps` → `/usr/bin/steamdeps` — `exit 0` (зависимости уже
     стоят, ставить их нечем: нет root и терминала).
-- `selkies/` — **наш патч Selkies 2.0.0** (спека `docs/superpowers/specs/2026-12-09-shared-keyboard-design.md`,
-  «Общая клавиатура»): `shared-keyboard.patch` (diff против тега `2.0.0`, файлы
-  `sessions.py`, `webrtc_engine.py`, `websockets_mode.py`) и его тест `test_shared_keyboard.py`
-  (unittest). В таблице токенов `/api/tokens` появляется `kb_control`: клавиатуру держат все токены с
-  `kb_control: true` (плюс держатель мыши и, пока его нет, `controller`), мышь, `cmd` и буфер — по-прежнему
-  один `mk_control`. Мышь от держателя одной клавиатуры и `kr` (сброс клавиш при потере фокуса)
-  при нескольких держателях отбрасываются молча; `mk_access,1` получает и держатель одной клавиатуры.
-  Таблица без `kb_control` (старый оркестратор) — поведение как у upstream. Патч правит только путь
-  WebRTC (`SELKIES_MODE=webrtc`). `Dockerfile` накладывает его на установленный пакет `selkies`
-  (`git apply -p3`: `patch` в базе нет; без fuzz, атомарно, повторно не накладывается) и сразу
-  гоняет тест; не наложился или тест упал — сборка падает.
-  Образ с патчем помечен `LABEL ru.gamecrate.selkies.shared-keyboard="1"` (агент по метке сообщает,
-  что сервер умеет общую клавиатуру). **При смене base** (новый digest или версия Selkies) патч надо
-  перенести: склонировать Selkies на нужном теге, применить, поправить, снова `git diff > shared-keyboard.patch`,
-  тест — `SELKIES_PATH=<каталог с пакетом selkies> python3 -I test_shared_keyboard.py`.
-  Второй патч — «игра спрятала курсор» (спека `2026-12-22-browser-cursor-and-launch-risk-design.md`):
-  `hidden_cursor.py` кладётся в пакет, `hidden-cursor.patch` (поверх первого, файл `webrtc_mode.py`)
-  его подключает, тест — `test_hidden_cursor.py`. Wine прячет курсор прозрачной картинкой 1x1, и
-  pixelflux 2.1.0 о ней клиенту не сообщает; патч следит за XFixes на Xwayland и шлёт штатное
-  сообщение с `handle: 0`. Сайт узнаёт образ с патчем по `<meta name="cg-hidden-cursor">` в
-  `selkies_web/index.html`; на старом образе мышь в полном экране захвачена всегда, как раньше.
-  `XFixesHideCursor` так не виден — там игроку остаётся Ctrl+Shift+клик.
+- сервер Selkies с нашими патчами (общая клавиатура, «игра спрятала курсор») — готовым файлом из образа
+  `selkies-server` (`images/selkies-server/README.md`). Его версия должна совпадать с базой, это
+  проверяет сборка. `LABEL ru.gamecrate.selkies.shared-keyboard="1"` — по метке агент сообщает, что
+  сервер умеет общую клавиатуру.
+- `cg-labwc` → `/usr/local/bin/` — композитор сессии. В базе 2.3 композитора нет: labwc 0.9.7 и его
+  wlroots берутся из базы 2.0.0. Скрипт включает вложенный режим wlroots и ставит `LD_PRELOAD` с `$LIB`:
+  база 2.3 даёт интерпозеры только 64-битными путями, и 32-битный Steam не увидел бы геймпад.
+- 32-битная графика (Mesa, Vulkan, VA-API) ставится в `Dockerfile`: из базы 2.3 её убрали.
 - `steamrt/_v2-entry-point` → `/opt/cg-steamrt/` — подмена рантайма для `steamwebhelper` (окно входа и
   весь интерфейс Steam): штатный собирает контейнер pressure-vessel ~4 с на каждый старт. Библиотеки —
   из образа; если обновлённому клиенту их не хватает (`ldd` → `not found`), сам уходит на штатный
   рантайм: старт станет медленнее, но не сломается. Тогда недостающий пакет добавляют в `Dockerfile`.
-- `selkies-gpu-probe` → `/usr/local/sbin/` — обёртка пробы GPU базового образа (~2 с). Первая сессия
+- `selkies-gpu-probe` → `/usr/local/bin/` — обёртка пробы GPU базы (`selkies gpu-probe`, ~2 с);
+  `Dockerfile` подставляет её в entrypoint. Первая сессия
   на воркере пробует по-настоящему, агент запоминает ответ и отдаёт следующим в `CG_GPU_FACTS`; тогда
   проба идёт в фоне и только сверяет его. В логе контейнера — `GPU: facts verified|changed|…`.
 - кэш шрифтов Steam (стадия сборки в `Dockerfile`): 32-битный клиент берёт fontconfig 2.8 из своего
@@ -280,11 +267,12 @@ Lower overlay `~/.local/share/Steam` сессий и установщиков �
 
 Зашито в образ: `SELKIES_MODE=webrtc`, `SELKIES_WAYLAND=true`, `SELKIES_ENCODER=h264enc`,
 `SELKIES_RATE_CONTROL_MODE=cbr`, `SELKIES_VIDEO_BITRATE=10000,2000-40000`,
-`SELKIES_FRAMERATE=60,30-120`, `SELKIES_KEYFRAME_INTERVAL=2`, `SELKIES_WEBRTC_ICE_LITE=true`,
+`SELKIES_FRAMERATE=60,30-120`, `SELKIES_KEYFRAME_INTERVAL=2`,
+`SELKIES_VIDEO_STREAMING_MODE=true` (кадры идут и на неподвижной картинке), `SELKIES_WEBRTC_ICE_LITE=true`,
 `SELKIES_ENABLE_HTTPS=false`, `SELKIES_ENABLE_BASIC_AUTH=false`, `SELKIES_UI_SHOW_SIDEBAR=false`,
 `SELKIES_ENABLE_DUAL_MODE=false` (клиент не может переключить медиа на websockets/TCP),
 `SELKIES_WAYLAND_X11_FALLBACK=false`, `SELKIES_MANUAL_WIDTH=1920`, `SELKIES_MANUAL_HEIGHT=1080`,
-`SELKIES_WAYLAND_COMPOSITOR=labwc` (в `base` пусто → автоопределение, тоже labwc),
+`SELKIES_WAYLAND_COMPOSITOR=cg-labwc`,
 `SELKIES_ENABLE_CLIPBOARD=false`, `SELKIES_FILE_TRANSFERS=none`, `SELKIES_PRINTING_ENABLED=false`
 (в `base` все три включены по умолчанию), `TZ=Europe/Moscow`, `PATH` с `/usr/local/games:/usr/games`.
 

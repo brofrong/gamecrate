@@ -35,10 +35,12 @@ import { HttpRouter, HttpServer } from "effect/http";
 import { BetterAuth } from "../../src/auth/auth";
 import { AppConfig } from "../../src/config";
 import { HttpApp } from "../../src/http";
+import { Mailer } from "../../src/mail/Mailer";
 import { PackageStore } from "../../src/ownGames/PackageStore";
 import { StreamUpstream } from "../../src/session/streamProxy";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noAchievements } from "../achievements/noAchievements";
 import { noSteamCharts } from "../library/steamCharts";
 import { SteamApi } from "../../src/steam/SteamApi";
 
@@ -112,8 +114,10 @@ const appDeps = (
     Layer.mock(SteamApi)({}),
     Layer.mock(ProtonDb)({}),
     Layer.mock(SteamStoreApi)({}),
+    noAchievements,
     noSteamCharts,
     PackageStore.none,
+    Layer.succeed(Mailer, { send: () => Effect.void }),
     Layer.succeed(AppConfig, {
       port: 0,
       publicUrl: `${publicOrigin}/app`,
@@ -1285,8 +1289,10 @@ describe("stream proxy default upstream", () => {
       Layer.mock(SteamApi)({}),
       Layer.mock(ProtonDb)({}),
       Layer.mock(SteamStoreApi)({}),
+      noAchievements,
       noSteamCharts,
       PackageStore.none,
+      Layer.succeed(Mailer, { send: () => Effect.void }),
       Layer.succeed(AppConfig, {
         port: 0,
         publicUrl: `${publicOrigin}/app`,

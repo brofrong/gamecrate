@@ -362,6 +362,7 @@ describe("library.game", () => {
     ];
     state.player = {
       _tag: "Ready",
+      total: 3,
       unlocked: [
         { apiName: "A", unlockedAt: "2026-01-01T00:00:00.000Z" },
         { apiName: "C", unlockedAt: "2026-02-01T00:00:00.000Z" },
@@ -411,6 +412,7 @@ describe("library.game", () => {
     state.schema = null;
     state.player = {
       _tag: "Ready",
+      total: 3,
       unlocked: [{ apiName: "A", unlockedAt: "2026-01-01T00:00:00.000Z" }],
     };
     const view = await run(
@@ -444,7 +446,7 @@ describe("library.game", () => {
         hidden: false,
       },
     ];
-    state.player = { _tag: "Ready", unlocked: [] };
+    state.player = { _tag: "Ready", total: 3, unlocked: [] };
     const rows = await run(
       Effect.gen(function* () {
         const db = yield* Db;
@@ -492,7 +494,7 @@ describe("library.game", () => {
       _tag: "Found",
       details: { ...found("x").details, achievementsTotal: 0 },
     };
-    state.player = { _tag: "Ready", unlocked: [] };
+    state.player = { _tag: "Ready", total: 3, unlocked: [] };
     const view = await run(
       Effect.gen(function* () {
         yield* seedGame(yield* Db);

@@ -1,58 +1,56 @@
-import { useBrand } from "@/brands";
-import { cn } from "@/shared/lib/utils";
+import { useEffect, useRef, useState } from "react";
+import { Badge } from "@/features/achievements";
 import { achievements } from "./data";
 import { SectionHead } from "./SectionHead";
 
+/** Рисунки весят как половина страницы: грузим их, только когда до блока остался экран. */
+function useNear() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+  useEffect(() => {
+    const el = ref.current;
+    if (el === null || near) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { rootMargin: "100% 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+  return [ref, near] as const;
+}
+
 export function Achievements() {
-  const brand = useBrand();
+  const [ref, near] = useNear();
   return (
     <section id="ach" className="relative py-[110px]">
       <div className="mx-auto max-w-[1180px] px-7">
-        <SectionHead
-          label="Ачивки"
-          title="Играй и собирай"
-          badge={
-            <span className="rounded-full border border-brand-warn/40 bg-brand-warn/10 px-2 py-0.5 text-[10px] tracking-[0.06em] text-brand-warn normal-case">
-              скоро
-            </span>
-          }
-        >
-          Готовим свои достижения за то, как ты играешь на {brand.name}. Часть
-          откроется только в праздники.
+        <SectionHead label="Ачивки" title="Играй и собирай">
+          Больше сотни наград за то, как ты играешь. Одни выпадают только в
+          праздники, другие секретные: узнаешь, когда получишь.
         </SectionHead>
-        <div className="grid grid-cols-2 gap-3.5 min-[960px]:grid-cols-4">
-          {achievements.map((a) => (
-            <div
-              key={a.title}
-              className={cn(
-                "flex items-center gap-4 rounded-[18px] border border-brand-line bg-brand-card p-5 transition-[transform,border-color] duration-200 hover:-translate-y-[3px] hover:border-brand-cyan/35",
-                a.season && "opacity-70",
-              )}
-            >
-              <div
-                aria-hidden="true"
-                className={cn(
-                  "flex size-14 shrink-0 items-center justify-center text-2xl [clip-path:polygon(50%_0,93%_25%,93%_75%,50%_100%,7%_75%,7%_25%)]",
-                  a.season
-                    ? "bg-[#1a1e3a] opacity-60 grayscale"
-                    : "bg-brand-gradient",
-                )}
-              >
-                {a.emoji}
+        <div
+          ref={ref}
+          className="grid grid-cols-2 gap-x-4 gap-y-9 min-[960px]:grid-cols-4"
+        >
+          {achievements.map(({ id, rarity, title, text, day }) => (
+            <div key={id} className="flex flex-col items-center text-center">
+              <div className="aspect-[144/164] w-[min(150px,100%)] transition-transform duration-200 motion-safe:hover:-translate-y-1">
+                {near && <Badge id={id} rarity={rarity} state="open" />}
               </div>
-              <div>
-                <b className="mb-[3px] block text-[15px] tracking-[-0.01em]">
-                  {a.title}
-                </b>
-                <span className="block text-[12.5px] leading-[1.4] text-brand-muted">
-                  {a.text}
+              <b className="mt-3 text-[16px] tracking-[-0.01em]">{title}</b>
+              <span className="mt-0.5 max-w-[22ch] text-[14px] leading-[1.4] text-brand-muted">
+                {text}
+              </span>
+              {day && (
+                <span className="mt-1.5 text-[13px] font-semibold text-brand-warn">
+                  {day}
                 </span>
-                {a.season && (
-                  <em className="mt-1.5 inline-block text-[10px] font-bold tracking-[0.08em] text-brand-warn uppercase not-italic">
-                    {a.season}
-                  </em>
-                )}
-              </div>
+              )}
             </div>
           ))}
         </div>

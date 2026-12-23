@@ -1,4 +1,4 @@
-// Живая картинка на экране загрузки — тот же iframe трансляции, уменьшенный через `transform`.
+// Игра в блоке — на экране загрузки и между панелями: тот же iframe, уменьшенный через `transform`.
 // Настоящий размер iframe менять нельзя: Selkies примет это за смену окна браузера.
 import { type RefObject, useLayoutEffect } from "react";
 
@@ -6,10 +6,14 @@ type Box = Pick<DOMRect, "left" | "top" | "width" | "height">;
 
 /** Все разрешения сессии (`displaySizeOf`) — 16:9; Selkies ставит кадр по центру окна. */
 const VIDEO_RATIO = 16 / 9;
-const RADIUS_PX = 8;
+
+type Look = { readonly radiusPx: number; readonly zIndex: string };
+
+/** Превью — выше экрана загрузки (`z-20`). */
+const previewLook: Look = { radiusPx: 8, zIndex: "30" };
 
 /** Стили для iframe во весь `stage`; `null` — раскладки ещё нет. Поля вокруг кадра срезаны. */
-export function previewStyle(stage: Box, slot: Box) {
+export function previewStyle(stage: Box, slot: Box, look = previewLook) {
   const videoWidth = Math.min(stage.width, stage.height * VIDEO_RATIO);
   if (videoWidth <= 0 || slot.width <= 0) return null;
   const barX = (stage.width - videoWidth) / 2;
@@ -20,9 +24,8 @@ export function previewStyle(stage: Box, slot: Box) {
   return {
     transform: `translate(${x}px, ${y}px) scale(${scale})`,
     transformOrigin: "0 0",
-    clipPath: `inset(${barY}px ${barX}px round ${RADIUS_PX / scale}px)`,
-    // Выше экрана загрузки (`z-20`).
-    zIndex: "30",
+    clipPath: `inset(${barY}px ${barX}px round ${look.radiusPx / scale}px)`,
+    zIndex: look.zIndex,
   };
 }
 
@@ -34,18 +37,25 @@ const noPreview = {
 };
 
 /**
- * Держит iframe поверх места `slotRef`, пока оно есть на экране. Эффект — на каждый рендер:
+ * Держит iframe поверх места `previewRef` или `gameRef` — того, что есть на экране. Эффект — на каждый рендер:
  * подсказки над картинкой появляются и сдвигают место, не меняя его размера.
  */
 export function useStreamPreview(
   rootRef: RefObject<HTMLElement | null>,
   frameRef: RefObject<HTMLIFrameElement | null>,
-  slotRef: RefObject<HTMLElement | null>,
+  previewRef: RefObject<HTMLElement | null>,
+  gameRef: RefObject<HTMLElement | null>,
+  gameRadiusPx: number,
 ): void {
   useLayoutEffect(() => {
     const root = rootRef.current;
     const frame = frameRef.current;
-    const slot = slotRef.current;
+    const slot = previewRef.current ?? gameRef.current;
+    // Игра — ниже статистики и плашек поверх неё.
+    const look =
+      previewRef.current === null
+        ? { radiusPx: gameRadiusPx, zIndex: "" }
+        : previewLook;
     if (root === null || frame === null || slot === null) return;
     const place = () => {
       Object.assign(
@@ -53,6 +63,7 @@ export function useStreamPreview(
         previewStyle(
           root.getBoundingClientRect(),
           slot.getBoundingClientRect(),
+          look,
         ) ?? noPreview,
       );
     };

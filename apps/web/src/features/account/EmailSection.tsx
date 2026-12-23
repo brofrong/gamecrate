@@ -5,7 +5,9 @@ import {
   requestEmailChange,
   authErrorMessage,
 } from "@/features/auth";
+import { PanelRow } from "@/shared/shell/Panel";
 import { Button } from "@/shared/ui/button";
+import { fieldClassName } from "./field";
 
 type Step =
   | { kind: "view" }
@@ -56,30 +58,46 @@ export function EmailSection({
   };
 
   if (step.kind === "view") {
+    const missing = user.email === null;
     return (
-      <section className="grid gap-2">
-        <h2 className="text-lg font-semibold">Почта</h2>
-        <p className="text-sm text-muted-foreground">
-          {user.email ?? "Почта не добавлена"}
-        </p>
+      <PanelRow title="Почта" hint={user.email ?? "Почта не добавлена"}>
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
-          className="justify-self-start"
+          aria-label={missing ? "Добавить почту" : "Сменить почту"}
           onClick={() => setStep({ kind: "email", value: "" })}
         >
-          {user.email === null ? "Добавить почту" : "Сменить почту"}
+          {missing ? "Добавить" : "Сменить"}
         </Button>
-      </section>
+      </PanelRow>
     );
   }
 
+  const cancel = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="h-9"
+      onClick={() => {
+        setError(null);
+        setStep({ kind: "view" });
+      }}
+    >
+      Отмена
+    </Button>
+  );
+  const failure = error !== null && (
+    <p role="alert" className="basis-full text-[13px] text-destructive">
+      {error}
+    </p>
+  );
+
   if (step.kind === "email") {
     return (
-      <section className="grid gap-2">
-        <h2 className="text-lg font-semibold">Почта</h2>
+      <PanelRow title="Почта" hint="Пришлём код на новый адрес">
         <form
-          className="grid max-w-sm gap-2"
+          className="flex basis-full flex-wrap gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             void requestCode(step.value);
@@ -89,46 +107,48 @@ export function EmailSection({
             type="email"
             placeholder="новая почта"
             aria-label="Новая почта"
+            autoFocus
             value={step.value}
             disabled={pending}
             onChange={(e) => {
               setError(null);
               setStep({ kind: "email", value: e.target.value });
             }}
-            className="h-10 rounded-md border bg-background px-3 text-sm outline-none focus-visible:border-ring"
+            className={fieldClassName}
           />
-          {error && <p className="text-sm text-destructive">{error}</p>}
           <Button
             type="submit"
             size="sm"
+            className="h-9"
             disabled={pending || step.value.trim().length === 0}
-            className="justify-self-start"
           >
             Отправить код
           </Button>
+          {cancel}
+          {failure}
         </form>
-      </section>
+      </PanelRow>
     );
   }
 
   return (
-    <section className="grid gap-2">
-      <h2 className="text-lg font-semibold">Почта</h2>
-      <p className="text-sm text-muted-foreground">
-        Код отправлен на {step.email}
-      </p>
-      <input
-        type="text"
-        inputMode="numeric"
-        maxLength={6}
-        autoComplete="one-time-code"
-        aria-label="Код из письма"
-        disabled={pending}
-        value={step.otp}
-        onChange={(e) => handleCodeChange(step.email, e.target.value)}
-        className="h-10 max-w-40 rounded-md border bg-background px-3 text-center font-mono text-lg tracking-[0.3em] outline-none focus-visible:border-ring"
-      />
-      {error && <p className="text-sm text-destructive">{error}</p>}
-    </section>
+    <PanelRow title="Почта" hint={`Код отправлен на ${step.email}`}>
+      <div className="flex basis-full flex-wrap gap-2">
+        <input
+          type="text"
+          inputMode="numeric"
+          maxLength={6}
+          autoComplete="one-time-code"
+          aria-label="Код из письма"
+          autoFocus
+          disabled={pending}
+          value={step.otp}
+          onChange={(e) => handleCodeChange(step.email, e.target.value)}
+          className="h-10 w-40 rounded-md border bg-background px-3 text-center font-mono text-lg tracking-[0.3em] outline-none focus-visible:border-ring"
+        />
+        {cancel}
+        {failure}
+      </div>
+    </PanelRow>
   );
 }

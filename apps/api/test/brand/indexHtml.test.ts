@@ -13,10 +13,12 @@ import { BetterAuth } from "../../src/auth/auth";
 import { oauthForHost, renderIndexHtml } from "../../src/brand/indexHtml";
 import { AppConfig, type AppConfigValues, appConfig } from "../../src/config";
 import { HttpApp } from "../../src/http";
+import { Mailer } from "../../src/mail/Mailer";
 import { PackageStore } from "../../src/ownGames/PackageStore";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamApi } from "../../src/steam/SteamApi";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noAchievements } from "../achievements/noAchievements";
 import { noSteamCharts } from "../library/steamCharts";
 
 const baseEnv = {
@@ -179,8 +181,10 @@ describe("index.html route", () => {
             Layer.mock(SteamApi)({}),
             Layer.mock(ProtonDb)({}),
             Layer.mock(SteamStoreApi)({}),
+            noAchievements,
             noSteamCharts,
             PackageStore.none,
+            Layer.succeed(Mailer, { send: () => Effect.void }),
             Layer.succeed(AppConfig, config),
           ),
         ),
@@ -323,8 +327,10 @@ describe("index.html route without a built web app", () => {
             Layer.mock(SteamApi)({}),
             Layer.mock(ProtonDb)({}),
             Layer.mock(SteamStoreApi)({}),
+            noAchievements,
             noSteamCharts,
             PackageStore.none,
+            Layer.succeed(Mailer, { send: () => Effect.void }),
             Layer.succeed(AppConfig, config),
           ),
         ),

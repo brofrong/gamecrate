@@ -1,10 +1,12 @@
 // Коды — от Better Auth и наших хуков на `/unlink-account` и `sendEmailCode`.
+import { MAX_NAME_LENGTH } from "@cg/rpc";
 import { currentBrand } from "@/brands";
 
 const messages = (name: string): Record<string, string> => ({
   STEAM_ACCOUNT_ALREADY_LINKED: "Этот Steam уже привязан к другому аккаунту",
   ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER: `Этот аккаунт уже привязан к другому пользователю ${name}`,
   LAST_LOGIN_METHOD: "Нельзя отвязать последний способ входа",
+  INVALID_NAME: `Имя — от 1 до ${MAX_NAME_LENGTH} символов`,
   INVALID_OTP: "Неверный код",
   OTP_EXPIRED: "Код устарел, отправь новый",
   TOO_MANY_ATTEMPTS: "Слишком много попыток, запроси новый код",

@@ -5,7 +5,6 @@ import {
   MAX_SIDE,
   stripDataUrl,
 } from "../../../src/features/feedback/imageCompress";
-import { feedbackBannerHiddenOn } from "../../../src/features/feedback/bannerPages";
 
 describe("сжатие картинок отзыва", () => {
   it("вписывает большую сторону в лимит и не увеличивает мелкие", () => {
@@ -22,16 +21,5 @@ describe("сжатие картинок отзыва", () => {
   it("кодирует Blob в base64 без префикса", async () => {
     const base64 = await blobToBase64(new Blob([new Uint8Array([1, 2, 3])]));
     expect(base64).toBe("AQID");
-  });
-});
-
-describe("плашка отзыва", () => {
-  it("не показывается в плеере, у гостя, в админке и на входе", () => {
-    for (const path of ["/session/abc", "/w/x1y2z3", "/admin", "/login"]) {
-      expect(feedbackBannerHiddenOn(path)).toBe(true);
-    }
-    for (const path of ["/", "/app", "/app/game/10", "/profile"]) {
-      expect(feedbackBannerHiddenOn(path)).toBe(false);
-    }
   });
 });

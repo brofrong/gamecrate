@@ -37,7 +37,6 @@ import {
   exitGameFullscreen,
   focusStream,
   lockPointerOnClick,
-  useIsFullscreen,
   watchEscape,
 } from "@/features/session/fullscreen";
 import {
@@ -49,12 +48,14 @@ import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
 import type { StreamSettingsControl } from "@/features/session/useStreamSettings";
 import { cn } from "@/shared/lib/utils";
 import { EscPrompt, type EscPromptState } from "./EscPrompt";
-import {
-  noQualityLimits,
-  type PlayedClock,
-  type QualityLimits,
-  SessionMenu,
-} from "./SessionMenu";
+import type { DeskGame } from "./desk/parts";
+import { PhoneDesk } from "./desk/PhoneDesk";
+import { PhoneMenu } from "./desk/PhoneMenu";
+import { type DeskStream, PlayDesk } from "./desk/PlayDesk";
+import { type DeskMode, usePhoneLandscape } from "./desk/useDesk";
+import type { PlayedClock } from "./PlayedTime";
+import { noQualityLimits, type QualityLimits } from "./QualityControls";
+import { SessionMenu } from "./SessionMenu";
 import type { ShareController } from "@/features/share";
 import type { WindowsController } from "./useSessionWindows";
 
@@ -96,6 +97,10 @@ export function SessionControls({
   share,
   windows,
   gamepad,
+  fullscreen,
+  game,
+  desk,
+  stream,
 }: {
   control: StreamSettingsControl;
   gameName: string;
@@ -114,11 +119,17 @@ export function SessionControls({
   windows?: WindowsController;
   /** Нет или недоступен (не сенсорный экран) — ни кнопки, ни раздела меню. */
   gamepad?: ScreenGamepadController;
+  /** Из `useIsFullscreen` экрана: второй такой хук выходил бы из полного экрана дважды. */
+  fullscreen: boolean;
+  /** Панели вокруг игры вместо кнопок поверх неё; `null` — не помещаются или полный экран. */
+  desk: DeskMode | null;
+  game: DeskGame;
+  stream: DeskStream;
 }) {
   const { settings, loaded, update } = control;
   const touch = gamepad?.available ?? false;
-  const fullscreen = useIsFullscreen();
   const reducedMotion = usePrefersReducedMotion();
+  const phoneLandscape = usePhoneLandscape();
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   // Панель закрылась ради диалога выхода — фокус берёт диалог, не стрим. Ref, а не состояние:
@@ -147,7 +158,9 @@ export function SessionControls({
   const gamepadVisible = gamepad?.visible ?? false;
   const editingGamepad = gamepad?.editing ?? false;
   const menuHidden =
-    editingGamepad || (fullscreen && !primaryTouch() && !gamepadVisible);
+    desk !== null ||
+    editingGamepad ||
+    (fullscreen && !primaryTouch() && !gamepadVisible);
   const holdable = escHoldExits();
   const [tutorialStep2, setTutorialStep2] = useState(false);
   const [esc, setEsc] = useState<EscPromptState | null>(null);
@@ -232,7 +245,7 @@ export function SessionControls({
     if (root === null) return;
     // Отказ браузера (нет жеста, политика) — остаёмся в окне.
     enterFullscreen(root, frameRef.current, {
-      lockMouse: !gamepadVisible,
+      lockMouse: !gamepadVisible && desk !== "phone",
     }).catch(() => {});
   };
 
@@ -240,14 +253,24 @@ export function SessionControls({
     ? null
     : (esc ?? (tutorialStep2 ? { mode: "tutorial" } : null));
 
-  // Вышли из полного экрана или показали экранный геймпад — мышь отпускаем.
+  // Сменился режим или показали экранный геймпад — мышь отпускаем.
   useEffect(() => {
     const frame = frameRef.current;
-    if (!fullscreen || gamepadVisible || frame === null) return;
+    if (gamepadVisible || frame === null) return;
+    if (!fullscreen) {
+      if (!settings.windowMouseCapture || primaryTouch()) return;
+      return followGameCursor(frame, { afterClick: true });
+    }
     return settings.browserCursor && reportsHiddenCursor(frame)
       ? followGameCursor(frame)
       : lockPointerOnClick(frame);
-  }, [fullscreen, gamepadVisible, frameRef, settings.browserCursor]);
+  }, [
+    fullscreen,
+    gamepadVisible,
+    frameRef,
+    settings.browserCursor,
+    settings.windowMouseCapture,
+  ]);
 
   // Переключатель читается на каждое нажатие — переподписываться на его смену не нужно.
   const localLayoutRef = useRef(settings.localLayout);
@@ -297,6 +320,19 @@ export function SessionControls({
     </div>
   );
 
+  const panels = {
+    game,
+    gameName,
+    played,
+    settings,
+    onChange: update,
+    limits,
+    share,
+    windows,
+    gamepad,
+    rootRef,
+  };
+
   return (
     <>
       {/* Сквозной контейнер: щели между кнопками и плашки подсказок не перехватывают клики по
@@ -343,7 +379,10 @@ export function SessionControls({
             </>
           )}
           {!menuHidden && (
-            <Popover open={menuOpen} onOpenChange={onMenuOpenChange}>
+            <Popover
+              open={menuOpen && !phoneLandscape}
+              onOpenChange={onMenuOpenChange}
+            >
               <div className="relative">
                 {hint && (
                   <span
@@ -417,7 +456,7 @@ export function SessionControls({
             </Popover>
           )}
         </div>
-        {!fullscreen && !touch && (
+        {!fullscreen && !touch && desk === null && (
           <div data-testid="fullscreen-row" className="flex items-center gap-2">
             {tutorialChip}
             <Button
@@ -466,6 +505,41 @@ export function SessionControls({
           </AlertDialogContent>
         </AlertDialog>
       </div>
+      {phoneLandscape && menuOpen && !menuHidden && (
+        <PhoneMenu
+          {...panels}
+          escapeCloses={!fullscreen}
+          onClose={() => {
+            setMenuOpen(false);
+            focusStream(frameRef.current);
+          }}
+          onEditGamepad={() => {
+            setMenuOpen(false);
+            gamepad?.edit();
+          }}
+          onEndGame={() => {
+            setMenuOpen(false);
+            setConfirmOpen(true);
+          }}
+        />
+      )}
+      {desk === "phone" && (
+        <PhoneDesk
+          {...panels}
+          frameRef={frameRef}
+          onFullscreen={canFullscreen() ? goFullscreen : undefined}
+          onEndGame={() => setConfirmOpen(true)}
+        />
+      )}
+      {desk === "wide" && (
+        <PlayDesk
+          {...panels}
+          stream={stream}
+          frameRef={frameRef}
+          onFullscreen={goFullscreen}
+          onEndGame={() => setConfirmOpen(true)}
+        />
+      )}
       {escPrompt !== null && (
         <EscPrompt
           state={escPrompt}

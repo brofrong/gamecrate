@@ -32,13 +32,14 @@ drizzle-kit грузит их без резолва TS-пакетов монор
   только через её `index.ts` или `rpc.ts`; `shared/` фичи не импортирует. Правила и слои —
   `apps/web/src/features/README.md`, проверяет `apps/web/test/features/importRules.test.ts`.
 - **orchestrator**: папки фич в `apps/orchestrator/src/`, общее (`config.ts`, `lifecycle.ts`,
-  `Sealed.ts`, `logFailure.ts`) — в корне `src/`, сборка слоёв — `main.ts` и `http.ts`. Слои
+  `Sealed.ts`, `logFailure.ts`, `s3.ts`) — в корне `src/`, сборка слоёв — `main.ts` и `http.ts`. Слои
   (папка → кого импортирует):
   - `agents`, `steamLogin`, `epic`, `logs` → корень
   - `sessions` → корень, `agents`
   - `installs` → корень, `agents`, `epic`, `steamLogin`, `sessions`
   - `cloud` → корень, `agents`, `sessions`
   - `ownGames` → корень, `agents`
+  - `profiles` → корень, `agents`
   - `scheduler` → `agents`, `cloud`, `epic`, `installs`, `sessions`, `steamLogin`
 
   Обратных рёбер нет; исключение — `import type` из `cloud/Selectel` в `config.ts`.

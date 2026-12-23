@@ -1,4 +1,4 @@
-// Защищённый режим Selkies 2.0.0: главный ключ (`SELKIES_MASTER_TOKEN`) агент
+// Защищённый режим Selkies: главный ключ (`SELKIES_MASTER_TOKEN`) агент
 // заводит сам и оркестратору не отдаёт; таблицу токенов гостей отдаёт Selkies
 // этим ключом. `base` — адрес Selkies контейнера (`TunnelUpstream`), не прокси api.
 import { randomBytes } from "node:crypto";

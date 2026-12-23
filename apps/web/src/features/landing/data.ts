@@ -1,3 +1,4 @@
+import type { AchievementId, AchievementRarity } from "@cg/rpc";
 import {
   CloudUpload,
   Gamepad2,
@@ -216,38 +217,63 @@ export const plans: ReadonlyArray<Plan> = [
   },
 ];
 
-/** Ачивки; `season` — открывается только в сезонный ивент. */
+/** Настоящие ачивки раздела; названия — как в `catalog/` у api. `day` — только в этот день. */
 export const achievements: ReadonlyArray<{
-  emoji: string;
+  id: AchievementId;
+  rarity: AchievementRarity;
   title: string;
   text: string;
-  season?: string;
+  day?: string;
 }> = [
   {
-    emoji: "🚀",
+    id: "first-launch",
+    rarity: "common",
     title: "Первый запуск",
-    text: "Запустил первую игру в облаке",
+    text: "Запусти первую игру в облаке",
   },
-  { emoji: "🏃", title: "Марафонец", text: "5 часов подряд, не выходя" },
-  { emoji: "🦉", title: "Ночная смена", text: "Играл после трёх ночи" },
   {
-    emoji: "🔥",
+    id: "marathon",
+    rarity: "rare",
+    title: "Марафонец",
+    text: "Играй 5 часов подряд, не выходя",
+  },
+  {
+    id: "night-shift",
+    rarity: "common",
+    title: "Ночная смена",
+    text: "Играй после трёх ночи",
+  },
+  {
+    id: "phoenix",
+    rarity: "rare",
     title: "Феникс",
-    text: "Вернулся в сессию после обрыва связи",
+    text: "Вернись в игру после обрыва связи",
   },
-  { emoji: "📚", title: "Коллекционер", text: "Запустил 25 разных игр" },
-  { emoji: "💯", title: "Сотня", text: "100 часов на платформе" },
   {
-    emoji: "💘",
+    id: "collector",
+    rarity: "rare",
+    title: "Коллекционер",
+    text: "Запусти 25 разных игр",
+  },
+  {
+    id: "h100",
+    rarity: "epic",
+    title: "Сотня",
+    text: "Наиграй 100 часов",
+  },
+  {
+    id: "true-love",
+    rarity: "rare",
     title: "Настоящая любовь",
-    text: "14 февраля провёл с нами",
-    season: "Сезонная · февраль",
+    text: "Проведи этот день с нами",
+    day: "14 февраля",
   },
   {
-    emoji: "🎃",
-    title: "Тыквенный час",
-    text: "Хоррор-марафон на Хэллоуин",
-    season: "Сезонная · октябрь",
+    id: "gagarin",
+    rarity: "rare",
+    title: "Поехали!",
+    text: "Сыграй в День космонавтики",
+    day: "12 апреля",
   },
 ];
 

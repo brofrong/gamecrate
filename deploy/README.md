@@ -114,7 +114,9 @@ GameCrate. `X-Forwarded-Host` прокси перезаписывает, а не
   `TELEGRAM_CLIENT_ID`/`_SECRET`; `ALLOWED_ORIGINS`.
 - `ORCHESTRATOR_PUBLIC_URL=https://<домен>` — из него адрес агентов `wss://<домен>/agent` и адрес
   в скрипте установки. Только origin (схема, хост, порт), без пути: иначе оркестратор не стартует.
-- `S3_PUBLIC_ENDPOINT=https://<хост S3>`, `S3_BUCKET=cg-profiles` (по умолчанию).
+- `S3_PUBLIC_ENDPOINT=https://<хост S3>`, `S3_BUCKET=cg-profiles` (по умолчанию). Необязательно:
+  `S3_ENDPOINT` — то же хранилище для самого оркестратора, он стирает профили удалённых аккаунтов
+  (по умолчанию `http://cg-rustfs:9000`).
 - `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` — по `openssl rand -hex 24` (корневые ключи RustFS, они
   же S3-ключи, которые оркестратор выдаёт агентам).
 - Необязательно, раздача десктоп-приложения (страница `/download`, файлы `/download/desktop/*`):

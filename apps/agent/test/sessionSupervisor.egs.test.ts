@@ -426,6 +426,7 @@ const makeFake = () => {
         };
       }),
     remove: () => Effect.void,
+    forget: () => Effect.void,
   });
   const committer = ProfileCommitter.of({
     commit: (payload) =>

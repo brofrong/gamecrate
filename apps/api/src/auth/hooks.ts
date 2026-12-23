@@ -3,14 +3,16 @@
 // на `player` при отвязке.
 import { defineRequestState, hasRequestState } from "@better-auth/core/context";
 import { account, steamLoginSeeds, user } from "@cg/db";
-import { canUnlink } from "@cg/rpc";
+import { canUnlink, MAX_NAME_LENGTH } from "@cg/rpc";
 import {
   APIError,
   createAuthMiddleware,
   getSessionFromCtx,
   isAPIError,
 } from "better-auth/api";
+import { setSessionCookie } from "better-auth/cookies";
 import type { BetterAuthOptions } from "better-auth/minimal";
+import type { User } from "better-auth/types";
 import type { drizzle } from "drizzle-orm/bun-sql";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -37,6 +39,15 @@ const unlinkProviderIdState = defineRequestState<string | null>(() => null);
 /** `providerId`, который пишет `better-auth-steam` (`PROVIDER_ID`) — не путать
  * с id плагина `"steam-openid"`. */
 const STEAM_PROVIDER_ID = "steam";
+
+/** Метка приложения в User-Agent — та же, что `ua_suffix` в `apps/desktop`. */
+const DESKTOP_MARK = "GameCrateDesktop";
+
+/** На Windows и Linux приложение шлёт UA обычного браузера — в списке устройств его не узнать. */
+const desktopUserAgent = (userAgent: string): string =>
+  userAgent.includes(DESKTOP_MARK)
+    ? userAgent
+    : `${userAgent} ${DESKTOP_MARK}`.trim();
 
 /**
  * Основная мутация Better Auth уже закоммичена: провал этой записи не должен
@@ -87,6 +98,21 @@ export const authHooks = (deps: {
         code: "STEAM_LOGIN_DISABLED",
       });
     }
+    if (ctx.path === "/update-user") {
+      // Имя видят гости и админка, а Better Auth длину не проверяет.
+      const name = (ctx.body as { readonly name?: unknown } | undefined)?.name;
+      if (
+        name !== undefined &&
+        (typeof name !== "string" ||
+          name.trim().length === 0 ||
+          name.length > MAX_NAME_LENGTH)
+      )
+        throw APIError.from("BAD_REQUEST", {
+          code: "INVALID_NAME",
+          message: `Имя — от 1 до ${MAX_NAME_LENGTH} символов`,
+        });
+      return;
+    }
     if (ctx.path === "/unlink-account") {
       // Сессия ещё не разрешена (наш хук выполняется раньше `use` эндпоинта,
       // в т. ч. `freshSessionMiddleware`) — без неё Better Auth сам ответит 401.
@@ -116,6 +142,25 @@ export const authHooks = (deps: {
     }
   }),
   after: createAuthMiddleware(async (ctx) => {
+    if (ctx.path === "/one-time-token/verify") {
+      if (isAPIError(ctx.context.returned)) return;
+      const { user: owner } = ctx.context.returned as {
+        readonly user: User;
+      };
+      const created = await ctx.context.internalAdapter.createSession(
+        owner.id,
+        false,
+        { userAgent: desktopUserAgent(ctx.headers?.get("user-agent") ?? "") },
+      );
+      if (!created)
+        throw APIError.from("INTERNAL_SERVER_ERROR", {
+          code: "FAILED_TO_CREATE_SESSION",
+          message: "Не удалось создать сессию приложения",
+        });
+      const desktop = { session: created, user: owner };
+      await setSessionCookie(ctx, desktop);
+      return ctx.json(desktop);
+    }
     if (ctx.path === "/unlink-account") {
       // Ошибку (в т. ч. из нашего before-хука) `after` не трогает — удаления не было.
       if (isAPIError(ctx.context.returned)) return;

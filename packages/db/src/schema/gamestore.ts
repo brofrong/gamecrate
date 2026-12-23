@@ -150,6 +150,19 @@ export const profiles = pgTable("profiles", {
     .$onUpdate(() => new Date()),
 });
 
+/**
+ * Профили удалённых аккаунтов: api ставит строку в транзакции удаления, стирает объекты
+ * оркестратор — ключи S3 есть только у него. `userId` без FK: пользователя уже нет. Строка
+ * живёт и после `objectsDeletedAt`, пока копии на дисках серверов не устареют сами: сервер,
+ * который был выключен, узнает об удалении при подключении.
+ */
+export const profileDeletions = pgTable("profile_deletions", {
+  userId: text("user_id").primaryKey(),
+  createdAt: timestamptz("created_at").notNull().defaultNow(),
+  retryAt: timestamptz("retry_at"),
+  objectsDeletedAt: timestamptz("objects_deleted_at"),
+});
+
 export const steamLoginStates = [
   "pending",
   "waiting",

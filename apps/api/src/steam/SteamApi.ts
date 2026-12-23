@@ -99,6 +99,8 @@ export type PlayerAchievements =
   | { readonly _tag: "None" }
   | {
       readonly _tag: "Ready";
+      /** Сколько их в игре всего, вместе с закрытыми. */
+      readonly total: number;
       readonly unlocked: ReadonlyArray<{
         readonly apiName: string;
         readonly unlockedAt: string;
@@ -259,6 +261,7 @@ export class SteamApi extends Context.Service<
                 return { _tag: "None" };
               return {
                 _tag: "Ready",
+                total: playerstats.achievements.length,
                 unlocked: playerstats.achievements
                   .filter((entry) => entry.achieved === 1)
                   .map((entry) => ({

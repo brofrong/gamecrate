@@ -109,6 +109,21 @@ Effect; в проде это один исполняемый файл `cg-app` (
 4. `InstallRepo.finish`: игра записывается в библиотеку сервера (`gamestore_apps`), задача —
    `done`, ждавшие её сессии снова `queued`, и планировщик размещает их как в шаге 3 запуска.
 
+## Ачивки
+
+Правила 114 ачивок — чистые функции от `Facts` в `apps/api/src/achievements/catalog/`; список id и
+порядок — `achievementIds` в `packages/rpc/src/literals.ts`, рисунки —
+`apps/web/src/features/achievements/art/`. Все начинают с нуля: игра до `achievementsStartedAt`
+(`settings`) не считается.
+
+1. `AchievementSweep.ts` раз в минуту берёт играющих и доигравших с прошлой проверки, собирает
+   факты, которых в базе нет (гости онлайн, топ «В тренде», достижения Steam), и вызывает
+   `Achievements.check`. Библиотеку Steam до запуска он смотрит раз в 10 с: через несколько минут
+   Steam досчитает в неё эту сессию.
+2. `Achievements.check` грузит факты (`FactsRepo.ts`), проверяет правила и записывает новые.
+3. Сайт держит поток `achievements.watchUnopened`: точка в меню и плашка во время игры. Название
+   секретной или запечатанной ачивки клиент узнаёт только из `achievements.open`.
+
 ## Игры «Из ящика»
 
 Свои сборки вне Steam и Epic ведёт админка («Игры» → «Свои сборки»).
@@ -147,7 +162,7 @@ Effect; в проде это один исполняемый файл `cg-app` (
 
 ### `apps/web/src`
 
-- `features/` — `account`, `admin`, `auth`, `download`, `guest`, `landing`, `library`,
+- `features/` — `account`, `achievements`, `admin`, `auth`, `download`, `guest`, `landing`, `library`,
   `plans`, `session`, `share`. Что в какой фиче и правила импортов —
   `apps/web/src/features/README.md`.
 - `shared/` — `ui/` (примитивы), `shell/` (оболочка `/app`), `brand/` (логотип, слоты витрин),
@@ -157,12 +172,13 @@ Effect; в проде это один исполняемый файл `cg-app` (
 
 ### `apps/api/src`
 
-- `account/`, `antiCheat/` (список игр, чей античит не пускает с Linux: раз в сутки из
+- `account/`, `achievements/` (правила, выдача и фоновый проход ачивок), `antiCheat/` (список игр, чей античит не пускает с Linux: раз в сутки из
   AreWeAntiCheatYet), `auth/` (Better Auth, провайдеры входа), `brand/` (витрина по домену, SPA),
   `download/` (релизы десктопа), `epic/`, `feedback/` (опрос после сессии, баг-репорты, скриншоты
   для админки), `library/` (библиотека, свои игры, Epic, облачная
   доступность, «В тренде»: топ GameCrate из сессий и списки Steam, которые раз в час собирает в
-  память `SteamCharts.ts`), `mail/`, `session/` (команды, представления, события, прокси стрима),
+  память `SteamCharts.ts`), `mail/`, `profile/` (входы на устройствах, код подтверждения и
+  удаление аккаунта), `session/` (команды, представления, события, прокси стрима),
   `share/` (ссылка на сессию, гости), `steam/` (клиенты Steam API, Store, списков магазина, ProtonDB),
   `steamLogin/`, `streamSettings/`, `time/` (сводка месяца и достижения
   Steam за месяц), `admin/` (обработчики всех вкладок админки),
@@ -185,8 +201,10 @@ Effect; в проде это один исполняемый файл `cg-app` (
 - `steamLogin/` — вход Steam по QR и посеянные входы.
 - `logs/` — приём логов агентов, запись в БД, очистка.
 - `ownGames/` — раскладка пакетов «Из ящика» по местам, ссылки на объекты S3, удаление версий.
+- `profiles/` — профили удалённых аккаунтов: стирает объекты в S3 и рассылает агентам
+  `ForgetProfile` (очередь — таблица `profile_deletions`).
 - Корень: `main.ts`, `http.ts`, `config.ts`, `lifecycle.ts` (автомат сессии), `Sealed.ts`,
-  `logFailure.ts`. Слои между папками — в `CLAUDE.md`.
+  `logFailure.ts`, `s3.ts`. Слои между папками — в `CLAUDE.md`.
 
 ### `apps/agent/src`
 
@@ -199,7 +217,7 @@ Effect; в проде это один исполняемый файл `cg-app` (
 - `supervisor/` — запуск, подхват, наблюдение и уборка контейнеров сессий.
 - `installer/` — конвейер установки, Steam, Epic, диск, удаление, уборка установок прошлого запуска.
 - `profile/` — профиль игрока: упаковка, шифрование, хранение в S3, зашифрованная копия
-  последней версии в `SCRATCH_DIR/.profiles`.
+  последней версии в `SCRATCH_DIR/.profiles`; `ForgetProfile` стирает копию удалённого игрока.
 - `steam/` — посев входа Steam, VDF, лог соединения.
 - `egs/` — игры Epic на сервере.
 - `ownGames/` — скачивание, распаковка и учёт копий пакетов «Из ящика».

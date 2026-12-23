@@ -1,4 +1,4 @@
-// Раздел меню «Окна»: игра бывает из нескольких окон, а Steam иногда оставляет впереди не то.
+// Список окон игры в меню и на панели экрана игры: игра бывает из нескольких окон, а Steam иногда оставляет впереди не то.
 // В RPC не ходит — всё через `WindowsController` (`useSessionWindows`).
 import type { SessionWindow } from "@cg/rpc";
 import { AppWindow, Check } from "lucide-react";
@@ -11,7 +11,20 @@ const REFRESH_MS = 3_000;
 
 const note = "text-xs text-muted-foreground";
 
-export function WindowsPanel({ windows }: { windows: WindowsController }) {
+export function WindowsPanel({
+  windows,
+  refreshMs = REFRESH_MS,
+  paused = false,
+  listClassName,
+  itemClassName,
+}: {
+  windows: WindowsController;
+  refreshMs?: number;
+  /** На список не смотрят: не опрашиваем, а как посмотрели снова — сразу перечитываем. */
+  paused?: boolean;
+  listClassName?: string;
+  itemClassName?: string;
+}) {
   const { list, focus } = windows;
   /** `undefined` — ещё не пришёл, `null` — сервер не ответил. */
   const [items, setItems] = useState<
@@ -33,16 +46,17 @@ export function WindowsPanel({ windows }: { windows: WindowsController }) {
   );
 
   useEffect(() => {
+    if (paused) return;
     const requests = latest;
-    void load(list);
+    if (!switching.current) void load(list);
     const timer = setInterval(() => {
-      if (!switching.current) void load(list);
-    }, REFRESH_MS);
+      if (!switching.current && !document.hidden) void load(list);
+    }, refreshMs);
     return () => {
       clearInterval(timer);
       requests.current++;
     };
-  }, [load, list]);
+  }, [load, list, refreshMs, paused]);
 
   const onPick = async (id: string) => {
     if (switching.current) return;
@@ -58,7 +72,12 @@ export function WindowsPanel({ windows }: { windows: WindowsController }) {
     return <p className={note}>Не удалось получить список окон</p>;
   if (items.length === 0) return <p className={note}>Открытых окон нет</p>;
   return (
-    <ul className="grid max-h-40 grid-cols-1 gap-1 overflow-y-auto">
+    <ul
+      className={cn(
+        "grid max-h-40 grid-cols-1 gap-1 overflow-y-auto",
+        listClassName,
+      )}
+    >
       {items.map((item) => {
         const title = item.title === "" ? "Окно без названия" : item.title;
         return (
@@ -71,6 +90,7 @@ export function WindowsPanel({ windows }: { windows: WindowsController }) {
               onClick={() => void onPick(item.id)}
               className={cn(
                 "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors [&_svg]:size-3.5 [&_svg]:shrink-0",
+                itemClassName,
                 item.active
                   ? "bg-brand-cyan/20 text-brand-cyan"
                   : "hover:bg-white/5",

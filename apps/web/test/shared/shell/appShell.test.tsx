@@ -40,6 +40,25 @@ describe("Rail", () => {
     expect(
       screen.getByRole("link", { name: "Время" }).getAttribute("href"),
     ).toBe("/app/time");
+    expect(
+      screen.getByRole("link", { name: "Ачивки" }).getAttribute("href"),
+    ).toBe("/app/achievements");
+  });
+
+  it("новые ачивки — точка, о которой знает и скринридер", async () => {
+    render(
+      <RouterProvider
+        router={testRouter(
+          <>
+            <Rail user={gamer} newAchievements />
+            <BottomTabs user={gamer} newAchievements />
+          </>,
+        )}
+      />,
+    );
+    expect(
+      await screen.findAllByRole("link", { name: "Ачивки, есть новые" }),
+    ).toHaveLength(2);
   });
 
   it("marks the active section with aria-current", async () => {
@@ -64,10 +83,10 @@ describe("Rail", () => {
     expect(home.querySelector('svg[role="img"]')).not.toBeNull();
   });
 
-  it("внизу — фото пользователя ссылкой на /profile", async () => {
+  it("внизу — фото пользователя ссылкой на /app/profile", async () => {
     render(<RouterProvider router={testRouter(<Rail user={gamer} />)} />);
     const profile = await screen.findByRole("link", { name: "Профиль" });
-    expect(profile.getAttribute("href")).toBe("/profile");
+    expect(profile.getAttribute("href")).toBe("/app/profile");
     expect(profile.querySelector("img")?.getAttribute("src")).toBe(
       "https://cdn.example/avatar.jpg",
     );
@@ -96,13 +115,13 @@ describe("Rail", () => {
     expect(nav.className).toContain("h-[calc(100dvh-3rem)]");
   });
 
-  it("links the profile avatar to /profile", async () => {
+  it("links the profile avatar to /app/profile", async () => {
     render(<RouterProvider router={testRouter(<Rail user={gamer} />)} />);
     expect(
       (await screen.findByRole("link", { name: "Профиль" })).getAttribute(
         "href",
       ),
-    ).toBe("/profile");
+    ).toBe("/app/profile");
   });
 });
 

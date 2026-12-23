@@ -6,6 +6,7 @@
 # контекст ~165 МБ = только nv/x/32, без .run и 64-битной распаковки).
 *
 !cg-launch
+!cg-labwc
 !cg-profile-pack
 !cg-steam-shutdown
 !cg-session-exec
@@ -29,6 +30,5 @@
 !labwc/
 !wallpaper/
 !vendor/
-!selkies/
 !overlay-guard/
 !nv/x/32/

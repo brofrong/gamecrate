@@ -184,6 +184,7 @@ const makeFake = () => {
     get: () => Effect.die(new Error("unexpected ProfileStore.get")),
     put: () => Effect.die(new Error("unexpected ProfileStore.put")),
     remove: () => Effect.die(new Error("unexpected ProfileStore.remove")),
+    forget: () => Effect.die(new Error("unexpected ProfileStore.forget")),
   });
   const committer = ProfileCommitter.of({
     commit: () => Effect.die(new Error("unexpected ProfileCommitter.commit")),

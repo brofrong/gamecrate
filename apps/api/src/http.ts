@@ -8,6 +8,7 @@ import {
 } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import { AccountRpcHandlers } from "./account/rpc";
+import { AchievementsRpcHandlers } from "./achievements/rpc";
 import { AdminRpcHandlers } from "./admin/rpc";
 import { BetterAuth } from "./auth/auth";
 import { RpcMiddlewares } from "./auth/currentUser";
@@ -23,6 +24,7 @@ import { FeedbackRpcHandlers } from "./feedback/rpc";
 import { LibraryRpcHandlers } from "./library/rpc";
 import { OwnGameImagesRoute } from "./ownGames/imagesRoute";
 import { OwnGameUploadRoute } from "./ownGames/uploadRoute";
+import { ProfileRpcHandlers } from "./profile/rpc";
 import { SessionEvents } from "./session/SessionEvents";
 import { SessionRpcHandlers } from "./session/rpc";
 import { SessionWindows } from "./session/SessionWindows";
@@ -58,10 +60,12 @@ export const RpcHandlers = Layer.mergeAll(
   AuthRpcHandlers,
   PublicAuthRpcHandlers,
   AccountRpcHandlers,
+  AchievementsRpcHandlers,
   AdminRpcHandlers,
   EpicRpcHandlers,
   FeedbackRpcHandlers,
   LibraryRpcHandlers,
+  ProfileRpcHandlers,
   SessionRpcHandlers.pipe(
     Layer.provide(SessionEvents.layer),
     Layer.provide(SessionWindows.layer),
