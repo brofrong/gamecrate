@@ -96,6 +96,24 @@ const setGeometry = (winId: string, width: number, height: number) =>
 const setWindowName = (winId: string, name: string) =>
   writeFileSync(join(xdotoolDir, `getwindowname-${winId}`), name);
 
+/** Окна в списке композитора: `pid` нет — игра его окну не проставила. */
+const setClientList = (
+  windows: ReadonlyArray<{ id: number; pid?: string; wmClass: string }>,
+) => {
+  writeFileSync(
+    join(xdotoolDir, "xprop-root"),
+    `_NET_CLIENT_LIST(WINDOW): window id # ${windows
+      .map(({ id }) => `0x${id.toString(16)}`)
+      .join(", ")}\n`,
+  );
+  for (const { id, pid, wmClass } of windows)
+    writeFileSync(
+      join(xdotoolDir, `xprop-0x${id.toString(16)}`),
+      `${pid === undefined ? "_NET_WM_PID:  not found." : `_NET_WM_PID(CARDINAL) = ${pid}`}\n` +
+        `WM_CLASS(STRING) = "${wmClass}", "${wmClass}"\n`,
+    );
+};
+
 const setLoginLog = (hasEntry: boolean) => {
   const logDir = join(home, ".local/share/Steam/logs");
   mkdirSync(logDir, { recursive: true });
@@ -104,6 +122,26 @@ const setLoginLog = (hasEntry: boolean) => {
     hasEntry
       ? "[2026-10-27 09:04:32] [ None ] SetLoginState: WaitingForNetwork - OK\n"
       : "[2026-10-27 09:04:00] [ None ] SomethingElse\n",
+  );
+};
+
+/** Действия запуска в журнале клиента; строки — как пишет Steam, время — `ageSeconds` назад. */
+const setGameActions = (
+  actions: ReadonlyArray<[appId: string, text: string]>,
+  ageSeconds = 30,
+) => {
+  const at = new Date(Date.now() - ageSeconds * 1000)
+    .toISOString()
+    .slice(0, 19)
+    .replace("T", " ");
+  writeFileSync(
+    join(home, ".local/share/Steam/logs/console_log.txt"),
+    actions
+      .map(
+        ([appId, text]) =>
+          `[${at}] GameAction [AppID ${appId}, ActionID 1] : LaunchApp ${text}\n`,
+      )
+      .join(""),
   );
 };
 
@@ -161,6 +199,7 @@ const stage = (
       CG_STAGE_PROC: procDir,
       CG_EGS_STAGE_FILE: egsStageFile,
       HOME: home,
+      TZ: "UTC",
       ...extraEnv,
     },
   });
@@ -281,6 +320,16 @@ if [ -s "\${f}" ]; then
   exit 0
 fi
 exit 1
+`,
+  );
+
+  writeExecutable(
+    join(bin, "xprop"),
+    `#!/bin/bash
+set -u
+[ -n "\${DISPLAY:-}" ] || exit 1
+case "$1" in -root) f=root ;; -id) f="$2" ;; esac
+cat "\${FAKE_XDOTOOL_DIR:?}/xprop-\${f}" 2>/dev/null
 `,
   );
 
@@ -418,6 +467,33 @@ describe("cg-session-stage", () => {
     expect(elapsedMs).toBeLessThan(5000);
   });
 
+  it("visible when the game window does not name its process (Java games)", () => {
+    setLoginLog(true);
+    addClient();
+    setClientEnviron(CLIENT_PID);
+    setClientList([{ id: 0x3600002, wmClass: "Slay the Spire" }]);
+    setGeometry("0x3600002", 1920, 1080);
+    // Игра ещё не запущена — чужое окно не её.
+    expect(stage().stdout).toBe("login");
+    addReaper();
+    expect(stage().stdout).toBe("visible");
+    setGeometry("0x3600002", 6, 26);
+    expect(stage().stdout).toBe("prepare");
+  });
+
+  it("Steam windows and windows of other processes are not the game's", () => {
+    addClient();
+    addReaper();
+    setClientEnviron(CLIENT_PID);
+    setClientList([
+      { id: 0x10, wmClass: "steam" },
+      { id: 0x20, wmClass: "steamwebhelper" },
+      { id: 0x30, pid: "4242", wmClass: "helper" },
+    ]);
+    for (const id of ["0x10", "0x20", "0x30"]) setGeometry(id, 800, 600);
+    expect(stage().stdout).toBe("prepare");
+  });
+
   it("own stage without wrapper prints computer", () => {
     expect(stage("--own")).toEqual({ stdout: "computer", exitCode: 0 });
   });
@@ -546,6 +622,53 @@ describe("cg-session-stage", () => {
         stdout: "steam\ndialog Error - Steam",
         exitCode: 0,
       });
+    });
+
+    it("a question inside the main Steam window is reported from the client log", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setGameActions([
+        [APP_ID, 'changed task to ShowEula with ""'],
+        [APP_ID, 'waiting for user response to ShowEula ""'],
+        ["1", 'changed task to Completed with ""'],
+      ]);
+      expect(stage().stdout).toBe("login\ndialog Лицензионное соглашение");
+      setGameActions([[APP_ID, 'waiting for user response to NewTask ""']]);
+      expect(stage().stdout).toBe("login\ndialog Steam: NewTask");
+    });
+
+    it("an answered question and another game's question are not reported", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setGameActions([
+        [APP_ID, 'waiting for user response to ShowEula ""'],
+        [APP_ID, 'changed task to SynchronizingCloud with ""'],
+        [`${APP_ID}0`, 'waiting for user response to ShowEula ""'],
+      ]);
+      expect(stage().stdout).toBe("login");
+    });
+
+    it("a question Steam answers itself within a second is not reported", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setGameActions(
+        [[APP_ID, 'waiting for user response to ShowInterstitials ""']],
+        1,
+      );
+      expect(stage().stdout).toBe("login");
+    });
+
+    it("Steam notifications are not questions", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByPid(CLIENT_PID, ["7001"]);
+      setGeometry("7001", 300, 150);
+      setWindowName("7001", "notificationtoasts_202171002252_desktop");
+      expect(stage().stdout).toBe("login");
     });
 
     it("prints nothing extra when only Steam and Friends List windows exist", () => {

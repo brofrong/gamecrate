@@ -851,7 +851,7 @@ describe("EGS session lifecycle", () => {
             "commit profiles/ua/new.cgp",
             ...removedWithLayers("a"),
           ]);
-          // Облака у EGS нет вовсе: подхват не считал базовый cloudCount, а
+          // Облака у EGS нет вовсе: подхват не считал базовый countCloudEvents, а
           // остановка не грепала журнал Steam.
           expect(h.fake.state.cloudChecks).toBe(0);
         }),

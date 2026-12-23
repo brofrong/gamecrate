@@ -79,12 +79,70 @@ describe("SessionSupervisor", () => {
       }),
     ));
 
+  const stopped = (cloudSynced: boolean) => ({
+    _tag: "Stopped" as const,
+    sessionId: "s1",
+    cloudSynced,
+    profileSaved: true,
+  });
+
+  it("nothing to upload is a finished sync, not a minute of waiting", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        h.fake.state.cloudResult = "Upload complete in build list";
+        yield* startReady(h);
+        h.fake.state.game = true;
+        yield* h.tick("5 seconds");
+        h.fake.state.game = false;
+        h.fake.state.cloud = 1;
+        yield* h.tick("5 seconds");
+        yield* h.tick("2 seconds");
+        expect((yield* h.drain).at(-1)).toEqual(stopped(true));
+      }),
+    ));
+
+  it("a failed upload is waited for until Steam repeats it", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        h.fake.state.cloudResult = "Upload complete, result Timeout";
+        yield* startReady(h);
+        h.fake.state.game = true;
+        yield* h.tick("5 seconds");
+        h.fake.state.game = false;
+        h.fake.state.cloud = 1;
+        yield* h.tick("5 seconds");
+        yield* h.drain;
+        yield* h.tick("30 seconds");
+        expect((yield* h.drain).map((r) => r._tag)).not.toContain("Stopped");
+        h.fake.state.cloudResult = "Upload complete, result OK";
+        yield* h.tick("2 seconds");
+        expect((yield* h.drain).at(-1)).toEqual(stopped(true));
+      }),
+    ));
+
+  it("Steam that never starts the final sync is not waited for a minute", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* startReady(h);
+        h.fake.state.game = true;
+        yield* h.tick("5 seconds");
+        h.fake.state.game = false;
+        yield* h.tick("5 seconds");
+        yield* h.drain;
+        yield* h.tick("10 seconds");
+        expect((yield* h.drain).map((r) => r._tag)).not.toContain("Stopped");
+        yield* h.tick("8 seconds");
+        expect((yield* h.drain).at(-1)).toEqual(stopped(false));
+      }),
+    ));
+
   it("cloud marker timeout still stops with cloudSynced false", () =>
     run((h) =>
       Effect.gen(function* () {
         yield* startReady(h);
         h.fake.state.game = true;
         yield* h.tick("5 seconds");
+        h.fake.state.cloudUploading = true;
         h.fake.state.game = false;
         yield* h.tick("5 seconds");
         yield* h.drain;
@@ -137,7 +195,7 @@ describe("SessionSupervisor", () => {
         yield* Deferred.succeed(gate, undefined);
         yield* h.tick("0 seconds");
         expect(h.fake.state.calls).toContain(
-          "exec cg-session-s1 pkill -TERM -f AppId=1794680( |$)",
+          "exec cg-session-s1 /usr/local/bin/cg-game-close 1794680",
         );
         expect(h.fake.state.calls).not.toContain("remove cg-session-s1");
         h.fake.state.cloud = 1;
@@ -186,10 +244,8 @@ describe("SessionSupervisor", () => {
   it("game process pattern is anchored after the appId", () => {
     expect(commands.game(10)).toEqual(["pgrep", "-f", "AppId=10( [^I]|$)"]);
     expect(commands.closeGame(10)).toEqual([
-      "pkill",
-      "-TERM",
-      "-f",
-      "AppId=10( |$)",
+      "/usr/local/bin/cg-game-close",
+      "10",
     ]);
     // Тот же шаблон в ERE (procps) и в JS RegExp: проверяем на типичных строках.
     const pattern = new RegExp(commands.game(10)[2] ?? "");

@@ -26,7 +26,12 @@ const script = (path: string, body: string) => {
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "cg-proton-"));
   proton = join(dir, "Proton - Experimental");
-  mkdirSync(proton);
+  for (const arch of ["x86_64", "i386"]) {
+    const unix = join(proton, `files/lib/wine/${arch}-unix`);
+    mkdirSync(unix, { recursive: true });
+    writeFileSync(join(unix, "win32u.so"), "\0libfreetype.so.6\0");
+    writeFileSync(join(unix, "winepulse.so"), "\0libpulse.so.0\0");
+  }
   script(join(dir, "stock"), 'echo "stock $*"');
   script(join(dir, "ready"), 'echo "check $*"; exit "${READY:-1}"');
   script(
@@ -36,12 +41,20 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+/** Вывод `ldconfig -p`. */
+const LIBRARIES = ["libfreetype.so.6", "libpulse.so.0"].flatMap((name) => [
+  `\t${name} (libc6,x86-64) => /lib/x86_64-linux-gnu/${name}`,
+  `\t${name} (libc6) => /lib/i386-linux-gnu/${name}`,
+]);
+
 const run = (
   ldd: string,
   command: ReadonlyArray<string>,
   env: Record<string, string> = {},
+  cache = LIBRARIES.join("\n"),
 ) => {
   script(join(dir, "ldd"), ldd);
+  script(join(dir, "ldconfig"), `cat <<'EOF'\n${cache}\nEOF`);
   const path = `${dir}:${process.env.PATH ?? "/usr/bin:/bin"}`;
   const result = Bun.spawnSync(
     ["bash", entry, "--verb=run", "--", ...command],
@@ -74,6 +87,28 @@ describe("cg-proton-entry", () => {
     const stock = `stock --verb=run -- ${game().join(" ")}`;
     expect(run("echo 'libnew.so.1 => not found'", game()).out).toBe(stock);
     expect(run("exit 1", game()).out).toBe(stock);
+  });
+
+  it("falls back when a library Wine opens by name is missing for one arch", () => {
+    for (const lost of LIBRARIES)
+      expect(
+        run(
+          FOUND,
+          game(),
+          {},
+          LIBRARIES.filter((line) => line !== lost).join("\n"),
+        ).out,
+      ).toBe(`stock --verb=run -- ${game().join(" ")}`);
+  });
+
+  it("libraries bundled with Proton need not be in the image", () => {
+    const own = join(proton, "files/lib/i386-linux-gnu");
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, "libpulse.so.0"), "");
+    const cache = LIBRARIES.filter(
+      (line) => !line.includes("i386-linux-gnu/libpulse"),
+    ).join("\n");
+    expect(run(FOUND, game(), {}, cache).code).toBe(7);
   });
 
   it("keeps other commands in the stock runtime", () => {

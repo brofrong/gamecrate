@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { isGone } from "../DockerClient";
 import { commands, gameCommands } from "./commands";
 import {
+  CLOUD_DONE,
   failReasons,
   GAME_EXIT_POLL,
   GAME_EXIT_TIMEOUT,
@@ -16,7 +17,8 @@ import type { GpuFacts } from "./gpuFacts";
 import {
   Abort,
   CheckFailed,
-  type CloudCount,
+  type CloudBaseline,
+  type CloudEvents,
   type Session,
   type Target,
 } from "./session";
@@ -36,19 +38,29 @@ export const makeChecks = ({
       ),
     );
 
-  /** grep -c: 0 — есть совпадения, 1 — нет (stdout «0»); другое — ошибка (нет файла и т.п.). */
-  const cloudCount = (target: Target): Effect.Effect<CloudCount> =>
-    exec(target, commands.cloud).pipe(
-      Effect.map(({ exitCode, stdout }): CloudCount => {
-        const count = Number(stdout.trim());
-        return (exitCode === 0 || exitCode === 1) &&
-          stdout.trim() !== "" &&
-          Number.isInteger(count) &&
-          count >= 0
-          ? count
-          : "unknown";
-      }),
-      Effect.orElseSucceed((): CloudCount => "unknown"),
+  /** grep: 0 — есть строки, 1 — нет; другое — ошибка (нет файла и т.п.). */
+  const cloudEvents = (target: Target): Effect.Effect<CloudEvents> =>
+    exec(target, commands.cloud(target.appId)).pipe(
+      Effect.map(({ exitCode, stdout }): CloudEvents =>
+        exitCode === 0 || exitCode === 1
+          ? stdout
+              .split("\n")
+              .filter((line) => line !== "")
+              .map((line) =>
+                line.includes("Starting sync")
+                  ? "started"
+                  : CLOUD_DONE.some((done) => line.includes(done))
+                    ? "done"
+                    : "failed",
+              )
+          : "unknown",
+      ),
+      Effect.orElseSucceed((): CloudEvents => "unknown"),
+    );
+
+  const countCloudEvents = (target: Target): Effect.Effect<CloudBaseline> =>
+    Effect.map(cloudEvents(target), (events) =>
+      events === "unknown" ? events : events.length,
     );
 
   /** pgrep: 0 — игра идёт, 1 — нет; любой другой код — проверка не удалась. */
@@ -137,7 +149,15 @@ export const makeChecks = ({
       }),
     );
 
-  return { exec, execAlive, cloudCount, gameAlive, awaitGameExit, waitReady };
+  return {
+    exec,
+    execAlive,
+    cloudEvents,
+    countCloudEvents,
+    gameAlive,
+    awaitGameExit,
+    waitReady,
+  };
 };
 
 export type Checks = ReturnType<typeof makeChecks>;

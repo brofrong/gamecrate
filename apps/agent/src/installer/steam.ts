@@ -11,6 +11,7 @@ import {
   Effect,
   Exit,
   Option,
+  Redacted,
   Result,
   Scope,
 } from "effect";
@@ -42,7 +43,11 @@ import {
   connectionLogTail,
 } from "../steam/connectionLog";
 import { readSteamLibraries } from "../steam/library";
-import { clearSteamLogin, seedSteamLogin } from "../steam/seedContainer";
+import {
+  clearSteamLogin,
+  readSteamLogin,
+  seedSteamLogin,
+} from "../steam/seedContainer";
 import { slotToolIds } from "../SteamTools";
 import { parseAppManifest } from "../steam/vdf";
 import { activeTools } from "../toolsSlots";
@@ -108,6 +113,8 @@ export interface Job extends InstallJob {
    * (`ProfileCommit.steamLoginResetAt`); `undefined` — стирания в этом запуске не было.
    */
   loginResetAt: string | undefined;
+  /** Вход Steam до старта; `undefined` — не прочитан или вписан этим запуском. */
+  loginBefore: Redacted.Redacted<string> | undefined;
   /** Хвосты журналов Steam контейнера; `undefined` — ещё не начаты. */
   tails: TailHandle | undefined;
   /**
@@ -468,6 +475,12 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
             job.seeded = true;
             job.seedPutAt = job.steamLogin.putAt;
           }
+          if (
+            from === "profile" &&
+            !job.seeded &&
+            job.loginResetAt === undefined
+          )
+            job.loginBefore = yield* steamLoginOf(job);
           const mtime = Math.floor((yield* Clock.currentTimeMillis) / 1000);
           yield* docker
             .putArchive(
@@ -523,6 +536,33 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
       );
     });
 
+  const steamLoginOf = (job: Job) =>
+    readSteamLogin(job.name).pipe(
+      withServices,
+      Effect.catchTag("SeedError", (error) =>
+        Effect.logWarning("Reading the Steam login failed", {
+          jobId: job.jobId,
+          error: error.message,
+        }).pipe(Effect.as(undefined)),
+      ),
+    );
+
+  /**
+   * Установка меняет в профиле только кеши Steam и — изредка — токен входа. Ради кешей
+   * сотни мегабайт сохранений не выгружаем: игрок всё это время ждёт запуска.
+   */
+  const loginUnchanged = (job: Job) =>
+    Effect.suspend(() => {
+      const before = job.loginBefore;
+      if (before === undefined) return Effect.succeed(false);
+      return Effect.map(
+        steamLoginOf(job),
+        (after) =>
+          after !== undefined &&
+          Redacted.value(after) === Redacted.value(before),
+      );
+    });
+
   /**
    * Порядок: профиль → контейнер и тома (overlay размонтирован) → перенос → шаблон
    * префикса → `InstallFinished` → scratch. Профиль не сохранён — только лог:
@@ -539,6 +579,7 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         baseVersion: job.profile?.version ?? null,
         steamLoginSeeded: job.seeded,
         steamLibraries: readSteamLibraries(job.name),
+        unchanged: loginUnchanged(job),
         ...(job.seedPutAt !== undefined
           ? { steamLoginPutAt: job.seedPutAt }
           : {}),
@@ -718,6 +759,7 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         seeded: false,
         seedPutAt: undefined,
         loginResetAt: undefined,
+        loginBefore: undefined,
         tails: undefined,
         scope: yield* Scope.make(),
       };

@@ -226,6 +226,8 @@ export const saveProfile = (options: {
   >;
   /** `false` — сессия своей игры: Steam в ней не запускался. */
   readonly shutdownSteam?: boolean;
+  /** Спрашивается после закрытия Steam; `true` — профиль не менялся, сохранять нечего. */
+  readonly unchanged?: Effect.Effect<boolean, never, DockerClient>;
 }): Effect.Effect<
   void,
   ProfileError,
@@ -254,6 +256,9 @@ export const saveProfile = (options: {
           }),
         ),
       );
+
+    if (options.unchanged !== undefined && (yield* options.unchanged))
+      return yield* Effect.logInfo("Profile has not changed, not saved", log);
 
     if (options.beforePack !== undefined) yield* options.beforePack;
     const steamLibraries =

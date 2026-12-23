@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { installed, tree, write, run } from "./harness";
+import { installed, tree, updatedOnLaunch, write, run } from "./harness";
 
 describe("Installer", () => {
   it("reconcile removes orphan installs", () =>
@@ -79,6 +79,26 @@ describe("Installer", () => {
           write(fake.state.scratch, { "s-live/client/upper/x": "x" });
           write(fake.state.lower, { "common/Kept/x": "1" });
         },
+      },
+    ));
+
+  it("games already in the library are updated only on launch", () =>
+    run(
+      (h) =>
+        Effect.sync(() => {
+          expect(tree(h.fake.state.lower)).toEqual([
+            `appmanifest_10.acf=${updatedOnLaunch(installed(10, "Ten"))}`,
+            "common/",
+            "common/Ten/",
+            "common/Ten/x=1",
+          ]);
+        }),
+      {
+        setup: (fake) =>
+          write(fake.state.lower, {
+            "appmanifest_10.acf": installed(10, "Ten"),
+            "common/Ten/x": "1",
+          }),
       },
     ));
 });
