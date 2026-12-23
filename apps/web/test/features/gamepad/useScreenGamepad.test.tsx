@@ -143,6 +143,22 @@ describe("видимость экранного геймпада", () => {
     expect(t.frame.virtual()?.buttons[0]?.pressed).toBe(false);
   });
 
+  it("нажатие уходит в Selkies сразу, не дожидаясь его таймера", () => {
+    const t = start("phone");
+    const seen: Array<boolean | undefined> = [];
+    Object.assign(t.frame.win, {
+      webrtcInput: {
+        gamepadManager: {
+          _poll: () => seen.push(t.frame.virtual()?.buttons[0]?.pressed),
+        },
+      },
+    });
+    act(() => t.now().pad.press(0));
+    expect(seen).toEqual([true]);
+    act(() => t.now().toggle());
+    expect(seen.at(-1)).toBe(false);
+  });
+
   it("новый документ iframe — геймпад подключаем снова, кнопки отпущены", () => {
     const t = start("phone");
     act(() => t.now().pad.press(0));

@@ -7,11 +7,23 @@ const AXIS_MOVED = 0.3;
 
 const SLOTS = VIRTUAL_PAD_INDEX + 1;
 
+type SelkiesWindow = {
+  readonly webrtcInput?: {
+    readonly gamepadManager?: { readonly _poll?: () => void } | null;
+  };
+};
+
 export type FrameGamepads = {
   /** Подключить экранный геймпад; повторный вызов ничего не делает. */
   announce(): void;
   /** Проверить обычные геймпады; зовёт и сама подмена на каждый опрос Selkies. */
   inspect(): void;
+  /**
+   * Дать Selkies прочитать геймпад сейчас. Его опрос — таймер, а Chrome после касания держит
+   * таймеры страницы около 100 мс: на столько опаздывало бы каждое нажатие. `_poll` — внутренний
+   * метод Selkies (есть в 2.0 и 2.3); пропадёт — останется таймер.
+   */
+  flush(): void;
   detach(): void;
 };
 
@@ -107,6 +119,14 @@ export function attachFrameGamepads(
     },
     inspect() {
       inspectPads(readReal());
+    },
+    flush() {
+      try {
+        const { webrtcInput } = target as unknown as SelkiesWindow;
+        webrtcInput?.gamepadManager?._poll?.();
+      } catch {
+        // окно iframe выгружается/недоступно.
+      }
     },
     detach() {
       clearTimeout(timer);

@@ -28,6 +28,28 @@ describe("раскладка экранного геймпада", () => {
     expect(lt.top).toBeCloseTo(12 * 3.9);
   });
 
+  it("на экране 16:9 заводские кнопки не накладываются", () => {
+    const stage = { width: 640, height: 360 };
+    const unit = unitPx(stage);
+    const boxes = controls.map((spec) => ({
+      ...spec,
+      ...centerPx(defaultLayout.controls[spec.id], stage),
+    }));
+    const overlaps = boxes.flatMap((a, i) =>
+      boxes.slice(i + 1).flatMap((b) => {
+        const dx = Math.abs(a.left - b.left) / unit;
+        const dy = Math.abs(a.top - b.top) / unit;
+        // Круглые сравниваем по расстоянию между центрами, остальные — по сторонам.
+        const apart =
+          a.shape !== "pill" && b.shape !== "pill"
+            ? Math.hypot(dx, dy) >= (a.w + b.w) / 2
+            : dx >= (a.w + b.w) / 2 || dy >= (a.h + b.h) / 2;
+        return apart ? [] : [`${a.id}-${b.id}`];
+      }),
+    );
+    expect(overlaps).toEqual([]);
+  });
+
   it("единица — сотая высоты, на планшете не больше 4,8 px", () => {
     expect(unitPx(phone)).toBeCloseTo(3.9);
     expect(unitPx({ width: 1024, height: 768 })).toBe(4.8);

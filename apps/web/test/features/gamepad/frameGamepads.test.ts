@@ -145,4 +145,15 @@ describe("подстановка геймпада в iframe", () => {
       t.pad,
     ]);
   });
+
+  it("flush опрашивает Selkies сразу; нет его внутренностей — молча", () => {
+    const t = setup();
+    expect(() => t.link.flush()).not.toThrow();
+    const poll = mock(() => {});
+    Object.assign(t.win, { webrtcInput: { gamepadManager: { _poll: poll } } });
+    t.link.flush();
+    expect(poll).toHaveBeenCalledTimes(1);
+    Object.assign(t.win, { webrtcInput: { gamepadManager: null } });
+    expect(() => t.link.flush()).not.toThrow();
+  });
 });

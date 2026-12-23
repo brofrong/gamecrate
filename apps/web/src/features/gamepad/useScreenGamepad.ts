@@ -99,7 +99,6 @@ export function useScreenGamepad({
 
   useEffect(() => {
     if (!touch || frame === null) return;
-    pad.releaseAll();
     const attached = attachFrameGamepads(frame.win, pad.gamepad, (active) => {
       if (active && visibleRef.current)
         say("Геймпад подключён — экранные кнопки скрыты");
@@ -107,10 +106,14 @@ export function useScreenGamepad({
       setForced(false);
     });
     link.current = attached;
+    const stopListening = pad.listen(attached.flush);
     if (everShown.current) attached.announce();
     const poll = setInterval(() => attached.inspect(), INSPECT_MS);
     return () => {
       clearInterval(poll);
+      // До отсоединения: пропавший геймпад Selkies забывает, не отпуская его кнопок.
+      pad.releaseAll();
+      stopListening();
       attached.detach();
       link.current = null;
       setRealActive(false);

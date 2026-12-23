@@ -135,8 +135,8 @@ export const defaultLayout: Layout = {
     Y: at(25, 55, "rb"),
     L3: at(10, 12, "b"),
     R3: at(10, 12, "rb"),
-    VIEW: at(84, 9, "b"),
-    MENU: at(88, 9, "rb"),
+    VIEW: at(80, 9, "b"),
+    MENU: at(82, 9, "rb"),
   },
 };
 

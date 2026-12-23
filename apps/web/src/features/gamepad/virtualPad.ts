@@ -1,6 +1,4 @@
-// Selkies опрашивает геймпады по таймеру (16 мс в 2.0) и событий не ждёт: касание короче
-// опроса он бы не увидел, поэтому нажатие живёт не меньше `MIN_PRESS_MS`.
-
+/** Игра читает геймпад раз в кадр: касание короче кадра она бы пропустила. */
 export const MIN_PRESS_MS = 40;
 
 /** Последнее место, которое читает Selkies: первые остаются обычным геймпадам. */
@@ -17,6 +15,8 @@ export type VirtualPad = {
   /** `x`, `y` от −1 до 1, вниз — плюс. */
   stick(side: "left" | "right", x: number, y: number): void;
   releaseAll(): void;
+  /** Зовут после каждой перемены. */
+  listen(listener: () => void): () => void;
 };
 
 export function createVirtualPad(): VirtualPad {
@@ -26,6 +26,7 @@ export function createVirtualPad(): VirtualPad {
     value: 0,
   }));
   const axes = [0, 0, 0, 0];
+  const listeners = new Set<() => void>();
   const pressedAt = new Map<number, number>();
   const pending = new Map<number, ReturnType<typeof setTimeout>>();
   const gamepad = {
@@ -48,6 +49,10 @@ export function createVirtualPad(): VirtualPad {
     gamepad.timestamp = performance.now();
   };
 
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
+
   const cancelPending = (button: number) => {
     clearTimeout(pending.get(button));
     pending.delete(button);
@@ -59,12 +64,14 @@ export function createVirtualPad(): VirtualPad {
       cancelPending(button);
       pressedAt.set(button, Date.now());
       set(button, true);
+      changed();
     },
     release(button) {
       cancelPending(button);
       const left = (pressedAt.get(button) ?? 0) + MIN_PRESS_MS - Date.now();
       if (left <= 0) {
         set(button, false);
+        changed();
         return;
       }
       pending.set(
@@ -72,6 +79,7 @@ export function createVirtualPad(): VirtualPad {
         setTimeout(() => {
           pending.delete(button);
           set(button, false);
+          changed();
         }, left),
       );
     },
@@ -80,6 +88,7 @@ export function createVirtualPad(): VirtualPad {
       axes[first] = x;
       axes[first + 1] = y;
       gamepad.timestamp = performance.now();
+      changed();
     },
     releaseAll() {
       for (let button = 0; button < BUTTONS; button++) {
@@ -87,6 +96,11 @@ export function createVirtualPad(): VirtualPad {
         set(button, false);
       }
       axes.fill(0);
+      changed();
+    },
+    listen(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
   };
 }

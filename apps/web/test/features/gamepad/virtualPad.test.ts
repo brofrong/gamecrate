@@ -56,4 +56,23 @@ describe("виртуальный геймпад", () => {
     expect(pad.gamepad.axes).toEqual([0, 0, 0, 0]);
     expect(pad.gamepad.buttons.some((b) => b.pressed)).toBe(false);
   });
+
+  it("о каждой перемене сообщает сразу, об отложенном отпускании — когда случилось", () => {
+    const pad = createVirtualPad();
+    const seen: boolean[] = [];
+    const stop = pad.listen(() =>
+      seen.push(pad.gamepad.buttons[0]?.pressed ?? false),
+    );
+    pad.press(0);
+    pad.release(0);
+    expect(seen).toEqual([true]);
+    jest.advanceTimersByTime(40);
+    expect(seen).toEqual([true, false]);
+    pad.stick("left", 1, 0);
+    pad.releaseAll();
+    expect(seen).toHaveLength(4);
+    stop();
+    pad.press(0);
+    expect(seen).toHaveLength(4);
+  });
 });
