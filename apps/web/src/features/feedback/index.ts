@@ -1,9 +1,5 @@
 // Вход фичи feedback для маршрутов и других фич. Атомы — в `./rpc` (не реэкспортируются).
-export {
-  BUG_REPORT_LABEL,
-  BugReportButton,
-  BugReportDialog,
-} from "./BugReport";
+export { BUG_REPORT_LABEL, BugReportDialog } from "./BugReport";
 export { feedbackPopupHiddenOn } from "./popupPages";
 export { FeedbackPopup } from "./FeedbackPopup";
 export { Stars } from "./formParts";

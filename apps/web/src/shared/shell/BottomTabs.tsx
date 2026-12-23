@@ -7,7 +7,11 @@ import { UserAvatar } from "@/shared/shell/UserAvatar";
 
 type Tab = {
   readonly to:
-    "/app" | "/app/trending" | "/app/time" | "/app/achievements" | "/profile";
+    | "/app"
+    | "/app/trending"
+    | "/app/time"
+    | "/app/achievements"
+    | "/app/profile";
   readonly label: string;
   readonly icon: ComponentType<{ className?: string }> | null;
 };
@@ -17,7 +21,7 @@ const TABS: ReadonlyArray<Tab> = [
   { to: "/app/trending", label: "В тренде", icon: BarChart3 },
   { to: "/app/time", label: "Время", icon: Clock },
   { to: "/app/achievements", label: "Ачивки", icon: Trophy },
-  { to: "/profile", label: "Профиль", icon: null },
+  { to: "/app/profile", label: "Профиль", icon: null },
 ];
 
 const tabClassName =
@@ -54,7 +58,11 @@ export function BottomTabs({
           <Link
             to={to}
             aria-label={sectionLabel(to, label, newAchievements)}
-            activeOptions={{ exact: true, includeSearch: false }}
+            activeOptions={{
+              // У профиля есть вложенные разделы, а `/app` — начало всех адресов.
+              exact: to !== "/app/profile",
+              includeSearch: false,
+            }}
             activeProps={{
               "aria-current": "page",
               className: "text-[#eef1ff]",

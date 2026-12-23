@@ -86,8 +86,8 @@ export const signInWithEmailCode = async (
 export const linkProvider = (provider: SocialProvider) =>
   authClient.linkSocial({
     provider,
-    callbackURL: "/profile",
-    errorCallbackURL: "/profile",
+    callbackURL: "/app/profile",
+    errorCallbackURL: "/app/profile",
   });
 
 /**
@@ -110,6 +110,13 @@ export const listLinkedAccounts = async (): Promise<
 > => {
   const { data } = await authClient.listAccounts();
   return data ?? [];
+};
+
+export const updateName = async (
+  name: string,
+): Promise<{ error: string | null }> => {
+  const { error } = await authClient.updateUser({ name });
+  return { error: error ? (error.code ?? "UNKNOWN") : null };
 };
 
 /** Код уходит на новый адрес, подтверждается `confirmEmailChange`. */

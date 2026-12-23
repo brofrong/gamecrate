@@ -813,7 +813,7 @@ describe("Epic Games на MyGamesPage", () => {
     const link = await screen.findByRole("link", {
       name: "Подключить Epic",
     });
-    expect(link.getAttribute("href")).toBe("/profile");
+    expect(link.getAttribute("href")).toBe("/app/profile");
   });
 
   it("подпись «Загружаем Epic…» идёт от library.epic.syncing, а не от epicStatusAtom", async () => {
@@ -931,7 +931,7 @@ describe("Epic Games на MyGamesPage", () => {
       screen
         .getByRole("link", { name: "Переподключить Epic" })
         .getAttribute("href"),
-    ).toBe("/profile");
+    ).toBe("/app/profile");
   });
 
   it("закрытый Steam-профиль и повторная привязка Epic — EGS-игры в разделе «Нужно переподключить Epic»", async () => {

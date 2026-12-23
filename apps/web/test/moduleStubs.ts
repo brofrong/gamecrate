@@ -20,6 +20,7 @@ const mutation = () => Atom.fn((_arg: unknown) => Effect.succeed(undefined));
 
 const libraryKeys = ["library"] as const;
 const achievementKeys = ["achievements"] as const;
+const profileKeys = ["profile"] as const;
 const epicKeys = ["epic"] as const;
 const sessionKeys = ["session"] as const;
 const settingsKeys = ["settings"] as const;
@@ -50,6 +51,18 @@ export const rpcStubs = {
       payload: undefined,
       reactivityKeys: [...epicKeys, ...libraryKeys],
     },
+  }),
+  profile: () => ({
+    profileAtom: query(),
+    signOutDeviceAtom: mutation(),
+    signOutDeviceArgs: (id: string) => ({
+      payload: { id },
+      reactivityKeys: profileKeys,
+    }),
+    signOutOthersAtom: mutation(),
+    signOutOthersArgs: { payload: undefined, reactivityKeys: profileKeys },
+    requestDeletionAtom: mutation(),
+    deleteAccountAtom: mutation(),
   }),
   library: () => ({
     libraryAtom: query(),
@@ -428,6 +441,7 @@ export const authStub = () => ({
   unlinkProvider: async () => ({ error: null }),
   linkSteam: async () => {},
   listLinkedAccounts: async () => [],
+  updateName: async () => ({ error: null }),
   requestEmailChange: async () => ({ data: null, error: null }),
   confirmEmailChange: async () => ({ data: null, error: null }),
   signOut: async () => {},

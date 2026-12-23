@@ -20,6 +20,14 @@ import {
   toSearch,
 } from "@/features/library";
 import { PlansRouteView } from "@/features/plans";
+import {
+  AccountSection,
+  DataSection,
+  DevicesSection,
+  GameSection,
+  PlanSection,
+  ProfileLayout,
+} from "@/features/profile";
 import { TimePage } from "@/features/time";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { useStalled } from "@/shared/lib/useStalled";
@@ -133,6 +141,54 @@ export const appPlansRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/plans",
   component: PlansRouteView,
+});
+
+function ProfileRouteView() {
+  const { error } = appProfileRoute.useSearch();
+  return (
+    <ProfileLayout error={error}>
+      <Outlet />
+    </ProfileLayout>
+  );
+}
+
+/** `error` — ошибка привязки входа из `errorCallbackURL` у `linkProvider`. */
+export const appProfileRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/profile",
+  validateSearch: (search: Record<string, unknown>): { error?: string } =>
+    typeof search.error === "string" ? { error: search.error } : {},
+  component: ProfileRouteView,
+});
+
+export const appProfileAccountRoute = createRoute({
+  getParentRoute: () => appProfileRoute,
+  path: "/",
+  component: AccountSection,
+});
+
+export const appProfilePlanRoute = createRoute({
+  getParentRoute: () => appProfileRoute,
+  path: "/plan",
+  component: PlanSection,
+});
+
+export const appProfileGameRoute = createRoute({
+  getParentRoute: () => appProfileRoute,
+  path: "/game",
+  component: GameSection,
+});
+
+export const appProfileDevicesRoute = createRoute({
+  getParentRoute: () => appProfileRoute,
+  path: "/devices",
+  component: DevicesSection,
+});
+
+export const appProfileDataRoute = createRoute({
+  getParentRoute: () => appProfileRoute,
+  path: "/data",
+  component: DataSection,
 });
 
 /** Нечисловой или не положительный `appId` — редирект на `/app`. */

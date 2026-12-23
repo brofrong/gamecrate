@@ -1,9 +1,8 @@
 // `EpicLoginScreen` принимает `start`/`status`/`cancel` простыми функциями — тест без сокета.
 // `EpicLoginDialog` (подключает настоящие атомы `src/features/account/rpc.ts`) отдельно не
-// тестируется: в `LoginMethods` его заменяет DI-проп `EpicLogin`.
+// тестируется: в `GameStores` его заменяет DI-проп `EpicLogin`.
 import { describe, expect, it, mock } from "bun:test";
 import {
-  type AuthProviders,
   type CurrentUserShape,
   EPIC_ACCOUNT_URL,
   type EpicLoginView,
@@ -15,10 +14,8 @@ import {
   EpicLoginScreen,
   type EpicLoginStatusResult,
 } from "../../../src/features/account/EpicLogin";
-import {
-  type LinkedAccount,
-  LoginMethods,
-} from "../../../src/features/account/LoginMethods";
+import { GameStores } from "../../../src/features/account/GameStores";
+import type { LinkedAccount } from "../../../src/features/account/LoginMethods";
 
 const view = (patch: Partial<EpicLoginView> = {}): EpicLoginView => ({
   status: "waiting",
@@ -336,13 +333,6 @@ describe("EpicLoginScreen", () => {
   });
 });
 
-const providers: AuthProviders = {
-  google: true,
-  yandex: true,
-  pocketId: true,
-  telegram: true,
-};
-
 const user: CurrentUserShape = {
   id: "u1",
   name: "Gamer",
@@ -358,19 +348,18 @@ const accounts: ReadonlyArray<LinkedAccount> = [
 ];
 
 const noop = () => {};
-const noopUnlink = (_a: LinkedAccount) => {};
 const NoEpicDialog = () => null;
 
-describe("LoginMethods — Epic Games", () => {
+describe("GameStores — Epic Games", () => {
   it("hides Epic when disabled", () => {
     render(
-      <LoginMethods
+      <GameStores
         user={user}
         accounts={accounts}
-        providers={providers}
-        onLink={noop}
-        onUnlink={noopUnlink}
+        onSteamUnlink={noop}
         onSteamDone={noop}
+        onEpicUnlink={noop}
+        onEpicRefresh={noop}
         busy={null}
         epicStatus={{ enabled: false, account: null }}
         EpicLogin={NoEpicDialog}
@@ -381,13 +370,13 @@ describe("LoginMethods — Epic Games", () => {
 
   it("linked shows name, refresh and unlink", () => {
     render(
-      <LoginMethods
+      <GameStores
         user={user}
         accounts={accounts}
-        providers={providers}
-        onLink={noop}
-        onUnlink={noopUnlink}
+        onSteamUnlink={noop}
         onSteamDone={noop}
+        onEpicUnlink={noop}
+        onEpicRefresh={noop}
         busy={null}
         epicStatus={{
           enabled: true,
@@ -403,22 +392,22 @@ describe("LoginMethods — Epic Games", () => {
     );
     expect(screen.getByText(/Epic Games/)).toBeTruthy();
     expect(screen.getByText(/EpicPlayer/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Обновить" })).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Обновить библиотеку" }),
+      screen.getByRole("button", { name: "Отключить Epic Games" }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Отключить" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Переподключить" })).toBeNull();
   });
 
   it("relink shows reconnect", () => {
     render(
-      <LoginMethods
+      <GameStores
         user={user}
         accounts={accounts}
-        providers={providers}
-        onLink={noop}
-        onUnlink={noopUnlink}
+        onSteamUnlink={noop}
         onSteamDone={noop}
+        onEpicUnlink={noop}
+        onEpicRefresh={noop}
         busy={null}
         epicStatus={{
           enabled: true,
@@ -433,8 +422,6 @@ describe("LoginMethods — Epic Games", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Переподключить" })).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: "Обновить библиотеку" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Обновить" })).toBeNull();
   });
 });
