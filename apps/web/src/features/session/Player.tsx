@@ -18,6 +18,7 @@ import {
 import { useStreamStats } from "@/features/session/useStreamStats";
 import type { StreamSettingsControl } from "@/features/session/useStreamSettings";
 import { revealDue, showsLoading } from "@/features/session/loadingSteps";
+import { useStreamPreview } from "@/features/session/streamPreview";
 import { streamFrameSrc } from "@/features/session/streamSrc";
 import { IdlePrompt } from "./IdlePrompt";
 import { LoadingScreen } from "./LoadingScreen";
@@ -265,6 +266,8 @@ export function Player({
   );
   const rootRef = useRef<HTMLElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const previewRef = useRef<HTMLButtonElement>(null);
+  useStreamPreview(rootRef, frameRef, previewRef);
 
   // «Показать экран» — до конца сессии. Хранится id: «Играть снова» уводит на новую сессию в том же `Player`.
   const [revealedId, setRevealedId] = useState<string | null>(null);
@@ -327,6 +330,7 @@ export function Player({
           nowServerMs={nowServerMs}
           onCancel={onExit}
           onReveal={offered ? () => setRevealedId(view.id) : undefined}
+          previewRef={previewRef}
           higherTariffExists={higherTariffExists}
         />
       )}

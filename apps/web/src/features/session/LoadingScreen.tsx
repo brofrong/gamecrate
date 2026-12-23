@@ -2,7 +2,7 @@
 import { isEgsAppId, isOwnAppId, type SessionView } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Bell, Check, ChevronRight, Monitor } from "lucide-react";
-import { useRef, useState } from "react";
+import { type Ref, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -189,6 +189,7 @@ export function LoadingScreen({
   nowServerMs,
   onCancel,
   onReveal,
+  previewRef,
   higherTariffExists = false,
   waitingPrevious = false,
 }: {
@@ -201,6 +202,8 @@ export function LoadingScreen({
   onCancel: () => void;
   /** Нет — трансляции ещё нет или рано предлагать (`revealDue`): кнопки нет. */
   onReveal: (() => void) | undefined;
+  /** Место, поверх которого `Player` кладёт уменьшенную трансляцию; есть вместе с `onReveal`. */
+  previewRef?: Ref<HTMLButtonElement>;
   /** Есть открытый тариф с приоритетом очереди выше (`hasHigherTariff`); подсказка только в `queued`. */
   higherTariffExists?: boolean;
   /** Ждём конца прошлой сессии игрока; `view` тогда синтетическая `queued`. */
@@ -257,12 +260,26 @@ export function LoadingScreen({
             onCancel={onCancel}
           />
           {onReveal && (
-            <div className="flex max-w-64 flex-col items-end gap-2 text-right">
+            // На широком окне колонка не занимает высоту: обложка и этапы остаются по центру.
+            <div className="flex w-44 flex-col items-end gap-2 text-right sm:w-85 min-[1500px]:absolute min-[1500px]:top-4 min-[1500px]:right-4">
               {steamDialog && (
                 <p className="text-sm font-semibold text-brand-cyan">
                   Steam ждёт вашего ответа
                 </p>
               )}
+              {/* Iframe поверх — `inert`: клик по картинке попадает сюда. С клавиатуры то же
+                  делает «Показать экран» ниже. */}
+              <button
+                ref={previewRef}
+                type="button"
+                aria-label="Открыть трансляцию"
+                tabIndex={-1}
+                onClick={onReveal}
+                className={cn(
+                  "aspect-video w-full cursor-pointer rounded-lg bg-black ring-1",
+                  steamDialog ? "ring-2 ring-brand-cyan" : "ring-white/20",
+                )}
+              />
               <Button
                 variant="ghost"
                 size="sm"
