@@ -162,9 +162,9 @@ describe("cg-launch", () => {
     const crash = { CG_APP_ID: "105600", CG_STEAM_STOPPING: "/nonexistent" };
     const run = "-silent -applaunch 105600";
 
-    it("is started again, but only once", () => {
+    it("is started again, but not forever", () => {
       launch(crash);
-      expect(steamRuns()).toEqual([run, run]);
+      expect(steamRuns()).toEqual([run, run, run, run]);
     });
 
     it("is not started again when the session closes it", () => {
@@ -201,6 +201,7 @@ describe("cg-launch", () => {
       },
       steam = "sleep 1",
       client = `echo "again $*" >> "${join(dir, "steam.log")}"`,
+      env: Record<string, string> = {},
     ) => {
       mkdirSync(join(steamDir(), "logs"), { recursive: true });
       mkdirSync(join(steamDir(), "ubuntu12_32"), { recursive: true });
@@ -217,7 +218,7 @@ describe("cg-launch", () => {
         writeFileSync(path, `#!/bin/bash\n${body}\n`);
         chmodSync(path, 0o755);
       }
-      expect(launch({ CG_APP_ID: APP }).exitCode).toBe(0);
+      expect(launch({ CG_APP_ID: APP, ...env }).exitCode).toBe(0);
       return steamRuns();
     };
 
@@ -313,6 +314,48 @@ ${onSecondKey === "Cancel" ? `touch "${closed}"` : started}`,
           [],
         ]);
       }
+    });
+
+    /** Steam, который закрывается по `-shutdown`; `onRun` — что он пишет в журналы. */
+    const restartable = (onRun: string): [string, string] => [
+      `echo $$ > "${join(dir, "steam.pid")}"
+echo "start" >> "${join(dir, "steam.log")}"
+trap 'exit 0' TERM
+${onRun}
+sleep 5 >/dev/null 2>&1 & wait`,
+      `echo "$*" >> "${join(dir, "steam.log")}"
+[ "$1" != "-shutdown" ] || kill "$(cat "${join(dir, "steam.pid")}")"`,
+    ];
+    const alive = { CG_STEAM_STOPPING: "/nonexistent" };
+    const TIMEOUT =
+      SYNCING +
+      cloud("Download complete, result Timeout") +
+      cloud("Starting sync (down,)") +
+      cloud("Download complete, result Timeout");
+    const refuse = () => {
+      const refused = join(dir, "refused");
+      const timeout = join(dir, "timeout");
+      writeFileSync(refused, SYNC_FAILED);
+      writeFileSync(timeout, TIMEOUT);
+      return `cat "${refused}" >> "${join(steamDir(), "logs/console_log.txt")}"
+cat "${timeout}" >> "${join(steamDir(), "logs/cloud_log.txt")}"`;
+    };
+
+    it("restarts Steam to finish a cloud download that timed out", () => {
+      const secondRun = `[ "$(grep -c start "${join(dir, "steam.log")}")" -eq 1 ] || { sleep 0.5; printf '%s' '${action("CreatingProcess")}' >> "${join(steamDir(), "logs/console_log.txt")}"; sleep 0.5; exit; }`;
+      const [steam, client] = restartable(`${secondRun}\n${refuse()}`);
+      expect(watch({ console: "" }, steam, client, alive)).toEqual([
+        "start",
+        "-shutdown",
+        "start",
+      ]);
+    });
+
+    it("gives up restarting for the cloud after three times", () => {
+      const [steam, client] = restartable(refuse());
+      const runs = watch({ console: "" }, steam, client, alive);
+      expect(runs.filter((run) => run === "start")).toHaveLength(4);
+      expect(runs.filter((run) => run === "-shutdown")).toHaveLength(3);
     });
 
     it("is watched until the game process starts", () => {

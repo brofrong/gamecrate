@@ -7,7 +7,7 @@
 # (слой контейнера, не том дома), mkdir атомарен.
 # CG_HOME_GATE — файл, до появления которого игру и Steam запускать нельзя: стол поднимается, пока
 # агент ещё распаковывает профиль игрока. Таймаута нет: не дождавшийся контейнер удаляет агент.
-# CG_STEAM_AGAIN — внутренняя: второй запуск Steam после падения первого.
+# CG_STEAM_AGAIN — внутренняя: который раз Steam перезапущен в этой сессии.
 # CG_GAME_EXIT, CG_LAUNCH_LOCK, CG_STEAMRT, CG_PROTON_ENTRY, CG_WATCH_SEC, CG_STEAM_STOPPING —
 # подмены для тестов.
 set -u
@@ -75,13 +75,28 @@ for entry in "${steam_dir}"/steamapps/common/SteamLinuxRuntime*/_v2-entry-point;
   fi
 done
 
-# Два случая, когда Steam бросает запуск сам, а повторная команда сразу идёт дальше:
+# Когда Steam бросает запуск, а повторная команда идёт дальше:
 # - перед игрой обновлялись её зависимости (Proton, рантайм, redist): всё скачано, а действие
 #   навсегда остаётся в DownloadingDepots;
 # - запуск отменил фоновую сверку облачных сохранений и получил её ошибку («Unable to Sync»), хотя
 #   свои скачал. Пока облако не ответило «Successfully synced», решает игрок: без сохранений нельзя.
+# - файлы сохранений не скачались: у части хостеров соединения с облаком Steam открываются через
+#   раз, а клиент сдаётся после второй попытки. Каждый новый заход докачивает остаток, поэтому Steam
+#   перезапускается: в окне легко попасть в «Play anyway», и игра началась бы без сохранений.
+#
+# Steam дописывает журналы, а не начинает заново: строки прошлого запуска не считаются.
+again="${CG_STEAM_AGAIN:-0}"
+log_lines() {
+  local lines=0
+  [ "${again}" -eq 0 ] || lines=$(wc -l 2>/dev/null <"${steam_dir}/logs/$1") || lines=0
+  echo $((lines + 1))
+}
+console_from=$(log_lines console_log.txt)
+cloud_from=$(log_lines cloud_log.txt)
+content_from=$(log_lines content_log.txt)
 last_action() {
-  grep -F "GameAction [AppID ${app_id}," "${steam_dir}/logs/console_log.txt" 2>/dev/null | tail -n 1
+  tail -n "+${console_from}" "${steam_dir}/logs/console_log.txt" 2>/dev/null |
+    grep -F "GameAction [AppID ${app_id}," | tail -n 1
 }
 sync_refused() {
   case "$(last_action)" in *'waiting for user response to SynchronizingCloud "syncfailed"'*) ;; *) return 1 ;; esac
@@ -93,10 +108,10 @@ ask_again() {
 # Steam изредка падает на входе в аккаунт; без него сессия осталась бы на загрузке навсегда. Метку
 # ставит cg-steam-shutdown: сессию закрывают, поднимать нечего.
 start_again() {
-  [ -z "${CG_STEAM_AGAIN:-}" ] || return
+  [ "${again}" -lt 3 ] || return
   [ ! -e "${CG_STEAM_STOPPING:-/tmp/cg-steam-stopping}" ] || return
-  echo "[cg-launch] Steam died before the game started, starting it again" >&2
-  CG_STEAM_AGAIN=1 CG_LAUNCH_LOCK="${lock}.again" exec bash "${BASH_SOURCE[0]}"
+  echo "[cg-launch] starting Steam again: $1" >&2
+  CG_STEAM_AGAIN=$((again + 1)) CG_LAUNCH_LOCK="${lock}.$((again + 1))" exec bash "${BASH_SOURCE[0]}"
 }
 watch_launch() {
   local step="${CG_WATCH_SEC:-1}" stuck=0 presses=0 try action last
@@ -106,16 +121,18 @@ watch_launch() {
     last=""
     case "${action}" in
       *"changed task to DownloadingDepots"*)
-        last=$(grep -F "AppID ${app_id} scheduler " "${steam_dir}/logs/content_log.txt" 2>/dev/null | tail -n 1)
+        last=$(tail -n "+${content_from}" "${steam_dir}/logs/content_log.txt" 2>/dev/null |
+          grep -F "AppID ${app_id} scheduler " | tail -n 1)
         ;;
       *'SynchronizingCloud "syncfailed"'*)
-        last=$(grep -E "\[AppID ${app_id}\] (Starting sync|Successfully synced)" "${steam_dir}/logs/cloud_log.txt" 2>/dev/null | tail -n 1)
+        last=$(tail -n "+${cloud_from}" "${steam_dir}/logs/cloud_log.txt" 2>/dev/null |
+          grep -E "\[AppID ${app_id}\] (Starting sync|Successfully synced|Download complete, result Timeout)" | tail -n 1)
         ;;
       *CreatingProcess* | *WaitingGameWindow* | *"changed task to Completed"*) return ;;
     esac
     # `$$` — будущий Steam.
     if ! kill -0 $$ 2>/dev/null; then
-      start_again
+      start_again "it exited before the game started"
       return
     fi
     case "${last}" in
@@ -137,6 +154,18 @@ watch_launch() {
         xdotool key --delay 150 Tab space 2>/dev/null
         sleep "${step}"
         if sync_refused; then ask_again "${action}"; fi
+        ;;
+      *"] Download complete, result Timeout"*)
+        # Первую неудачу Steam повторяет сам: в журнале сразу следует «Starting sync».
+        stuck=$((stuck + 1))
+        [ "${stuck}" -ge 4 ] && [ "${again}" -lt 3 ] || continue
+        "${steam_dir}/ubuntu12_32/steam" -shutdown >/dev/null 2>&1
+        for ((try = 0; try < 30; try++)); do
+          kill -0 $$ 2>/dev/null || break
+          sleep "${step}"
+        done
+        kill -0 $$ 2>/dev/null || start_again "cloud saves did not download"
+        return
         ;;
       *) stuck=0 ;;
     esac
