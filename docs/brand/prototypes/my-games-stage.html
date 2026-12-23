@@ -1,0 +1,197 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Мои игры: сцена</title>
+<style>
+.ctl{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:var(--secondary,#23262f)}
+.ctl button{all:unset;cursor:pointer;padding:7px 12px;border-radius:9px;font-size:13px;color:var(--muted-foreground,#a3a8ba)}
+.ctl button:focus-visible{outline:2px solid var(--ring,#3cc2ff)}
+.ctl button[aria-pressed=true]{background:var(--background,#0d0f14);color:var(--foreground,#fff);font-weight:600}
+.ctl .demo{background:var(--foreground,#fff);color:var(--background,#0d0f14);font-weight:600;padding:10px 14px;border-radius:12px}
+.wrap{position:relative;overflow:hidden;border-radius:14px;width:100%}
+.cv{--ac:#3cc2ff;--gr:linear-gradient(100deg,#1687e6 0%,#3a5cff 50%,#6a35ff 100%);
+ position:absolute;left:0;top:0;width:1280px;height:800px;transform-origin:0 0;background:#0d0f14;color:#eef1ff;
+ font:14px/1.35 "Inter Variable",Inter,system-ui,sans-serif;overflow:hidden}
+.cv *{box-sizing:border-box}.cv button,.cv input{font:inherit;color:inherit;border:0;background:none;margin:0}
+.cv button{cursor:pointer}.cv button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.rail{position:absolute;left:24px;top:24px;bottom:24px;width:84px;border-radius:40px;background:#13161d;display:flex;flex-direction:column;align-items:center;gap:8px;padding:22px 0;z-index:9}
+.rail button{width:44px;height:44px;border-radius:16px;display:grid;place-items:center;color:#8a90a8}
+.rail button:hover{background:#ffffff0d;color:#fff}.rail .on{background:#262a36!important;color:#eef1ff}
+.lg{width:29px;height:29px;border-radius:8px;background:linear-gradient(135deg,#3cc2ff,#3a6cff,#5b2fff);margin:4px 0 24px;transform:rotate(45deg)}
+.av{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#ff9d6c,#bb4e9b);margin-top:auto}
+.scr{position:absolute;left:112px;right:0;top:0;bottom:0;overflow-y:auto;padding:0 24px 24px 20px;scrollbar-width:none;overflow-anchor:none}
+.scr::-webkit-scrollbar{display:none}
+.top{display:flex;align-items:center;gap:10px;height:82px;padding-top:6px}
+.top h1{font-size:26px;margin:0;font-weight:750;white-space:nowrap}.top .sub{color:#9aa0b8;margin-right:auto;white-space:nowrap}
+.acc{height:38px;padding:0 14px!important;border-radius:19px;background:#171a23!important;display:flex;align-items:center;gap:8px;font-weight:550!important;color:#cfd3e6!important;white-space:nowrap}
+.acc:hover,.acc[aria-expanded=true]{background:#262b3a!important;color:#fff!important}.acc em{font-style:normal;color:#9aa0b8;font-weight:500}
+.acc.warn{box-shadow:inset 0 0 0 1px #ffd166;color:#ffd166!important}.acc.off{box-shadow:inset 0 0 0 1px #ffffff30;background:none!important}
+.top{position:relative;z-index:9}
+.pop{position:absolute;right:0;top:68px;width:320px;padding:18px;border-radius:22px;background:#1b1f2b;box-shadow:0 0 0 1px #ffffff1c,0 24px 60px #000c;display:none}
+.pop.open{display:block}.who{display:flex;align-items:center;gap:12px;margin-bottom:16px}.who>i{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:700;background:linear-gradient(135deg,#ff9d6c,#bb4e9b);flex:none}
+.who b{display:block;font-size:16px}.who span{color:#a9afc6;font-size:13px}.who button{color:var(--ac)!important;font-size:13px!important;margin-left:6px!important}
+.nums{display:grid;grid-template-columns:1fr 1fr 1.3fr;margin-bottom:16px}.nums b{display:block;font-size:20px}.nums span{font-size:12px;color:#a9afc6}
+.pop .w{width:100%;height:42px;border-radius:14px;background:#2c3244;font-weight:600}.pop .w:hover{background:#39405a}.pop .w.pri{background:#fff;color:#0b0d16}
+.pop .lnk{display:block;margin:12px auto 0;color:#a9afc6;font-size:13px}.pop p{margin:0 0 16px;color:#d5daee}
+.dot{width:8px;height:8px;border-radius:50%;background:#3ddc97;flex:none}
+/* сцена */
+.hs{position:sticky;top:16px;height:0;z-index:8}
+.hero{position:absolute;left:0;top:0;width:1124px;border-radius:26px;overflow:hidden;background:#10131f;isolation:isolate;will-change:height}
+.ring{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 3px var(--ac);z-index:5;pointer-events:none}
+.glow{position:absolute;left:0;top:0;width:1124px;border-radius:26px;box-shadow:0 0 56px #3a6cff90}
+.art{position:absolute;left:0;top:0;width:100%;height:372px;object-fit:cover;object-position:50% 25%;display:block}
+.base{transition:filter .9s}
+.fill{position:absolute;inset:0;z-index:1}
+.fill i{position:absolute;inset:0;background:var(--gr)}
+.edge{position:absolute;top:0;bottom:0;width:3px;margin-left:-3px;background:#fff;box-shadow:0 0 22px 5px #8fc6ff;z-index:2;transition:opacity .4s}
+.scrim{position:absolute;inset:0;z-index:3;background:linear-gradient(90deg,#070912e8 0%,#070912a0 36%,#07091200 70%)}
+.hero .m{position:absolute;left:0;top:0;transform-origin:0 0;white-space:nowrap;z-index:4}
+.live{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;line-height:22px}
+.live::before{content:"";width:11px;height:11px;border-radius:50%;background:#3ddc97;animation:pu 1.6s infinite}
+.s-start .live::before{background:#ffd166;animation-name:pu2}.s-idle .live::before{display:none}.s-idle .live{font-weight:500;color:#d5daf0}
+@keyframes pu{0%{box-shadow:0 0 0 0 #3ddc97aa}80%,100%{box-shadow:0 0 0 12px #3ddc9700}}
+@keyframes pu2{0%{box-shadow:0 0 0 0 #ffd166aa}80%,100%{box-shadow:0 0 0 12px #ffd16600}}
+.ttl{font-size:50px;line-height:56px;font-weight:800;letter-spacing:-.02em}
+.mono{font-family:"JetBrains Mono Variable","JetBrains Mono",ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;font-weight:700}
+.meta{display:flex;gap:20px;align-items:baseline;font-size:16px;color:#e3e7f8}.meta .mono{font-size:30px;line-height:38px;color:#fff}
+.tm2{font-size:22px;line-height:28px}
+.go,.end{display:grid;place-items:center;overflow:hidden}
+.go{background:#fff!important;color:#0b0d16!important;font-weight:750!important}.go:hover{background:#dfe9ff!important}
+.end{background:#ffffff2b!important;font-weight:600!important}.end:hover{background:#ffffff45!important}.end.sure{background:#e5484d!important}
+.pulse{animation:pop .7s}@keyframes pop{40%{box-shadow:0 0 0 12px #ffffff40}}
+/* поиск */
+.tb{position:sticky;z-index:7;display:flex;gap:10px;margin-top:14px;isolation:isolate}
+.tb::before{content:"";position:absolute;left:-20px;right:-24px;top:-120px;bottom:-16px;z-index:-1;background:linear-gradient(#0d0f14 calc(100% - 16px),#0d0f1400);opacity:var(--bk,0);pointer-events:none}
+.find{flex:1;height:50px;border-radius:25px;background:#1b1f2b;box-shadow:inset 0 0 0 1px #ffffff24;display:flex;align-items:center;gap:12px;padding:0 18px;color:#c2c8dd}
+.find:focus-within{box-shadow:inset 0 0 0 2px var(--ac)}
+.find input{flex:1;min-width:0;outline:0;font-size:16px;height:100%;color:#fff}.find input::placeholder{color:#a9afc6}
+.find kbd{font:12px ui-monospace,Menlo,monospace;color:#a9afc6;background:#ffffff12;border-radius:6px;padding:3px 7px}
+.fb{height:50px;border-radius:25px;background:#1b1f2b!important;box-shadow:inset 0 0 0 1px #ffffff24;padding:0 20px!important;display:flex;align-items:center;gap:10px;font-weight:600!important;font-size:15px!important}
+.fb:hover{background:#262b3a!important}.fb b{background:var(--ac);color:#08101c;border-radius:10px;min-width:20px;height:20px;font-size:12px;display:grid;place-items:center;padding:0 6px}.fb b[hidden]{display:none}
+.fp{position:absolute;right:0;top:60px;width:372px;padding:18px;border-radius:22px;background:#1b1f2b;box-shadow:0 0 0 1px #ffffff1c,0 24px 60px #000c;display:none}
+.fp.open{display:block}.fp h4{margin:0 0 8px;font-size:13px;color:#a9afc6;font-weight:600}
+.opts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+.ch{height:34px;padding:0 14px!important;border-radius:17px;background:#1b1f2b!important;color:#d5daee!important;font-size:13px!important;font-weight:550!important;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.fp .ch{background:#0f121a!important}.ch:hover{color:#fff!important;background:#262b3a!important}
+.ch[aria-pressed=true]{background:#17384c!important;box-shadow:inset 0 0 0 1px var(--ac);color:#fff!important}
+.ch u{width:7px;height:7px;border-radius:2px}
+.fp .ft{display:flex;justify-content:space-between}.fp .ft button{font-weight:600;color:var(--ac)}.fp .ft button:first-child{color:#a9afc6}
+.quick{display:flex;gap:8px;margin:12px 0 24px}
+.quick span{width:1px;background:#ffffff1f;margin:6px 4px}
+.sec{font-size:19px;font-weight:700;margin:0 0 12px}.sec small{color:#9aa0b8;font-weight:500;font-size:14px;margin-left:6px}
+.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px 12px;margin-bottom:28px}
+.t .im{aspect-ratio:460/215;border-radius:13px;overflow:hidden;background:#1a1d26;position:relative;transition:box-shadow .15s}
+.t:hover .im{box-shadow:0 0 0 2px #ffffff50}
+.t.now .im{box-shadow:0 0 0 3px var(--ac)}
+.t .im b{position:absolute;left:7px;top:7px;font-size:11px;background:#000a;border-radius:9px;padding:2px 7px}
+.t .im b.l{background:#070912e0;font-size:12px;padding:4px 9px;color:#3ddc97}
+.t img{width:100%;height:100%;object-fit:cover;display:block}
+.t p{margin:7px 2px 0;display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:600}
+.t p span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t p span:last-child{color:#aab0c6;font-weight:500;font-size:12px;white-space:nowrap}
+.none{text-align:center;padding:70px 0;color:#a9afc6;font-size:16px}.none button{color:var(--ac);font-weight:600;display:block;margin:10px auto}
+#list{min-height:660px}
+@media (prefers-reduced-motion:reduce){.cv *,.cv *::before{animation:none!important;transition:none!important}}
+body{margin:0 auto;max-width:1280px;padding:20px;background:#08090d;font-family:Inter,system-ui,sans-serif}</style></head><body>
+<div class="ctl"><div class="seg" id="st" role="group" aria-label="Состояние"><button data-v="idle">Нет игры</button><button data-v="start">Запускается</button><button data-v="play">Игра запущена</button></div><div class="seg" id="ep" role="group" aria-label="Epic"><button data-v="ok" aria-pressed="true">Epic привязан</button><button data-v="relink">Нужен вход</button><button data-v="off">Не подключён</button></div><button class="demo" id="demo">Показать сворачивание</button></div>
+<div class="wrap"><div class="cv" id="cv">
+<nav class="rail"><div class="lg"></div></nav>
+<div class="scr" id="scr"></div></div></div>
+<script>
+const $=(s,r=document)=>r.querySelector(s),U=(a,f)=>`https://cdn.cloudflare.steamstatic.com/steam/apps/${a}/${f}.jpg`,R=1091500;
+const ic=(p,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+// id, имя, часы, статус, магазин, ProtonDB
+const G=[[R,"Cyberpunk 2077",41,"ready","steam","platinum"],[1245620,"ELDEN RING",62,"ready","steam","platinum"],[1145360,"Hades",41,"ready","epic","platinum"],[292030,"The Witcher 3: Wild Hunt",118,"ready","steam","platinum"],[892970,"Valheim",27,"ready","steam","gold"],[1174180,"Red Dead Redemption 2",54,"ready","epic","gold"],[367520,"Hollow Knight",33,"ready","steam","platinum"],[1086940,"Baldur's Gate 3",96,"ready","steam","gold"],[413150,"Stardew Valley",70,"ready","steam","platinum"],[814380,"Sekiro: Shadows Die Twice",19,"ready","steam","platinum"],[620,"Portal 2",12,"ready","steam","platinum"],[374320,"DARK SOULS III",48,"ready","steam","gold"],[105600,"Terraria",85,"ready","steam","platinum"],[588650,"Dead Cells",22,"ready","steam","platinum"],[504230,"Celeste",0,"ready","epic","platinum"],
+[632470,"Disco Elysium",31,"inst","steam","platinum"],[753640,"Outer Wilds",17,"inst","epic","gold"],[268910,"Cuphead",9,"inst","steam","platinum"],[391540,"Undertale",8,"inst","steam","platinum"],[271590,"Grand Theft Auto V",140,"inst","epic","silver"],[220,"Half-Life 2",6,"inst","steam","platinum"],[289070,"Civilization VI",35,"inst","steam","gold"],[264710,"Subnautica",0,"inst","epic","platinum"],[1868140,"DAVE THE DIVER",14,"inst","steam","gold"],[1593500,"God of War",25,"inst","steam","platinum"],[990080,"Hogwarts Legacy",0,"inst","steam","gold"],[1794680,"Vampire Survivors",28,"inst","steam","platinum"],[648800,"Raft",0,"inst","steam","gold"]];
+const D0={q:"",store:"all",status:"all",sort:"recent",proton:"any",never:false,h10:false};
+let F={...D0},st="play",page="home",i=0,prog=1,sec=5047,forced=null,sure=0;
+const RM=matchMedia("(prefers-reduced-motion:reduce)").matches;
+const P=['<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>','<path d="M4 20V10M12 20V4M20 20v-7"/>','<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],L=["Мои игры","В тренде","Время"];
+const rail=$(".rail");L.forEach((l,n)=>{const b=document.createElement("button");b.innerHTML=ic(P[n]);b.title=l;b.setAttribute("aria-label",l);b.onclick=()=>go(n?l:"home");rail.append(b)});rail.insertAdjacentHTML("beforeend",'<div class="av"></div>');
+const scr=$("#scr");
+const heroH=`<div class="hs"><div class="glow"></div><div class="hero"><img class="art base" src="${U(R,"library_hero")}" alt=""><div class="fill"><img class="art" src="${U(R,"library_hero")}" alt=""><i></i></div><div class="edge"></div><div class="scrim"></div><div class="ring"></div>
+<div class="m live"></div><div class="m ttl">Cyberpunk 2077</div><div class="m meta"><span class="mono tm"></span><span class="hint"></span></div><div class="m mono tm tm2"></div><button class="m go"></button><button class="m end">Завершить</button></div></div>`;
+scr.innerHTML=`<div id="hd1"></div>${heroH}<div id="slot"></div><div id="hd2"></div><div id="body"></div>`;
+const hs=$(".hs"),hero=$(".hero"),glow=$(".glow"),slot=$("#slot"),E={live:$(".live"),ttl:$(".ttl"),meta:$(".meta"),tm2:$(".tm2"),go:$(".go"),end:$(".end")};
+let epic="ok",openPop="";
+const accs=()=>`<button class="acc" data-p="steam"><span class="dot"></span>Steam <em>175</em></button>`+(epic==="ok"?`<button class="acc" data-p="epic"><span class="dot"></span>Epic <em>39</em></button>`:epic==="relink"?`<button class="acc warn" data-p="epic">Переподключить Epic</button>`:`<button class="acc off" data-p="epic">Подключить Epic</button>`)+`<button class="acc" data-p="plan">Осталось 12 ч 40 м</button>`;
+const nums=(a,b,c)=>`<div class="nums"><div><b>${a}</b><span>игр</span></div><div><b>${b}</b><span>готовы</span></div><div><b>${c}</b><span>обновлено</span></div></div>`;
+const POP={steam:()=>`<div class="who"><i>Д</i><div><b>player_one</b><span>76561198000000000<button>Копировать</button></span></div></div>${nums(175,29,"2 ч назад")}<button class="w">Обновить библиотеку</button><button class="lnk">Управлять в профиле</button>`,
+epic:()=>epic==="ok"?`<div class="who"><i>P</i><div><b>PlayerOne</b><span>Epic Games</span></div></div>${nums(39,9,"вчера")}<button class="w">Обновить библиотеку</button><button class="lnk">Управлять в профиле</button>`:epic==="relink"?`<p>Epic просит войти заново. Игры на месте, но запустить их пока нельзя.</p><button class="w pri">Переподключить</button>`:`<p>Подключите Epic Games, и ваши игры оттуда появятся здесь.</p><button class="w pri">Подключить Epic Games</button>`,
+plan:()=>`<div class="who" style="margin-bottom:10px"><div><b>Игрок</b><span>до 14 января, пополнение 14 января</span></div></div><p style="font-size:22px;font-weight:700;color:#fff">12 ч 40 м осталось</p><button class="w pri">Докупить</button>`};
+function pops(){const p=$(".pop");if(!p)return;p.classList.toggle("open",!!openPop);if(openPop)p.innerHTML=POP[openPop]();document.querySelectorAll(".acc").forEach(b=>b.setAttribute("aria-expanded",b.dataset.p===openPop))}
+$("#cv").addEventListener("click",e=>{const a=e.target.closest(".acc");if(a){openPop=openPop===a.dataset.p?"":a.dataset.p;return pops()}if(openPop&&!e.target.closest(".pop")){openPop="";pops()}});
+const head=t=>`<div class="top"><h1>${t}</h1><span class="sub">${t===L[0]?"214 игр, 38 готовы":""}</span>${accs()}<div class="pop" role="dialog"></div></div>`;
+const tb=`<div class="tb"><label class="find">${ic('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>')}<input id="q" aria-label="Найти игру" placeholder="Найти среди 214 игр" autocomplete="off"><kbd>⌘K</kbd></label><button class="fb" aria-haspopup="dialog">${ic('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>')}Фильтры<b hidden></b></button><div class="fp" role="dialog" aria-label="Фильтры"></div></div><div class="quick"></div><div id="list"></div>`;
+const chip=(k,v,l,d)=>`<button class="ch" data-k="${k}" data-v="${v}" aria-pressed="${String(F[k])===String(v)}">${d?`<u style="background:${d}"></u>`:""}${l}</button>`;
+const tile=(g,cap)=>{const now=g[0]===R&&st!=="idle";return `<div class="t${now?" now":""}"><div class="im"><img src="${U(g[0],"header")}" alt="" loading="lazy">${now?`<b class="l"${st==="start"?' style="color:#ffd166"':""}>${st==="start"?"Запускается":"Запущена"}</b>`:g[4]==="epic"?"<b>Epic</b>":""}</div><p><span>${g[1]}</span><span>${cap||(g[2]?g[2]+" ч":"")}</span></p></div>`};
+function list(){const f=F,q=f.q.trim().toLowerCase();let r=G.filter(g=>(!q||g[1].toLowerCase().includes(q))&&(f.store==="all"||g[4]===f.store)&&(f.status==="all"||g[3]===f.status)&&(f.proton==="any"||g[5]===f.proton)&&(!f.never||!g[2])&&(!f.h10||g[2]>=10));
+ if(f.sort==="name")r=[...r].sort((a,b)=>a[1].localeCompare(b[1]));if(f.sort==="playtime")r=[...r].sort((a,b)=>b[2]-a[2]);
+ const sct=(t,a,c)=>a.length?`<h2 class="sec">${t}<small>${a.length}</small></h2><div class="grid">${a.map((g,n)=>tile(g,c&&c[n])).join("")}</div>`:"";
+ const plain=JSON.stringify(f)===JSON.stringify(D0);
+ $("#list").innerHTML=r.length?(plain?sct("Запускал недавно",G.slice(0,5),["вчера","вчера","2 дн. назад","5 дн. назад","9 дн. назад"]):"")+sct("Готовы к запуску",r.filter(g=>g[3]==="ready"))+sct("Нужна установка",r.filter(g=>g[3]==="inst")):`<div class="none">Ничего не нашлось<button id="rst">Сбросить поиск и фильтры</button></div>`;
+ const rs=$("#rst");if(rs)rs.onclick=()=>{F={...D0};$("#q").value="";ui()}}
+function ui(){const n=(F.status!=="all")+(F.sort!=="recent")+(F.proton!=="any")+F.never+F.h10+(F.store!=="all"),b=$(".fb b");b.hidden=!n;b.textContent=n;
+ $(".quick").innerHTML=chip("store","all","Все")+chip("store","steam","Steam")+chip("store","epic","Epic Games")+"<span></span>"+chip("status","ready","Готовы к запуску","#3ddc97")+chip("status","inst","Нужна установка","#ffd166");
+ const g=(t,h)=>`<h4>${t}</h4><div class="opts">${h}</div>`;
+ $(".fp").innerHTML=g("Сортировка",chip("sort","recent","недавние")+chip("sort","name","по названию")+chip("sort","playtime","по времени в игре"))+g("Статус",chip("status","all","все")+chip("status","ready","готовы")+chip("status","inst","нужна установка"))+g("Магазин",chip("store","all","все")+chip("store","steam","Steam")+chip("store","epic","Epic Games"))+g("Время в игре",chip("never","true","Не запускались")+chip("h10","true","Больше 10 ч"))+g("ProtonDB",["any","platinum","gold","silver"].map(v=>chip("proton",v,v==="any"?"любой":v)).join(""))+'<div class="ft"><button data-r>Сбросить</button><button data-c>Готово</button></div>';
+ // при фильтрации остаёмся у начала списка, сцена не разворачивается сама
+ const dock=st==="idle"?10000:362;if(scr.scrollTop>dock)scr.scrollTop=dock;list()}
+function build(){const home=page==="home";$("#hd1").innerHTML=home?head(L[0]):'<div style="height:16px"></div>';$("#hd2").innerHTML=home?"":head(page);
+ [...rail.querySelectorAll("button")].forEach((b,n)=>b.classList.toggle("on",(n?L[n]:"home")===page));
+ $("#body").innerHTML=home?tb:`<div class="grid">${[...G].reverse().map(g=>tile(g)).join("")}</div>`;
+ if(!home)return;$("#q").value=F.q;$("#q").oninput=e=>{F.q=e.target.value;ui()};
+ $(".fb").onclick=()=>$(".fp").classList.toggle("open");
+ $("#body").onclick=e=>{const c=e.target.closest(".ch"),fp=$(".fp");if(e.target.closest("[data-c]"))return fp.classList.remove("open");if(e.target.closest("[data-r]")){F={...D0,q:F.q};return ui()}
+  if(!c){if(!e.target.closest(".fp,.fb"))fp.classList.remove("open");return}const{k,v}=c.dataset;
+  F[k]=k==="never"||k==="h10"?!F[k]:(k==="status"&&F[k]===v?"all":v);ui()};ui()}
+const lp=(a,b,t)=>a+(b-a)*t,cl=t=>Math.max(0,Math.min(1,t)),W=1124,H=372,h0=76;
+// x, y, масштаб, ширина, высота, прозрачность
+const K={full:{live:[36,122,1],ttl:[36,152,1],go:[36,272,1,250,64,19],end:[298,272,1,136,64,16]},
+ strip:{live:[24,27,.86],ttl:[176,24,.42],go:[W-12-124-10-196,12,1,196,52,16],end:[W-12-124,12,1,124,52,14]},
+ idle:{live:[36,66,.9],ttl:[36,90,.72],go:[36,150,1,150,50,16],end:[196,150,1,120,50,14]}};
+function geo(){const home=page==="home",stuck=Math.max(0,scr.scrollTop-(home?66:0)),HH=lp(home?H:h0,home?230:0,i);
+ let h=home?Math.max(Math.min(h0,HH),HH-stuck*(1-i)):HH,dy=-stuck*i;if(forced){h=lp(forced.h,h,forced.t);dy=lp(forced.dy,dy,forced.t)}
+ const p=cl((H-h)/(H-h0))*(1-i),q={p,h};slot.style.height=HH+"px";
+ hs.style.visibility=h<2?"hidden":"";hero.style.height=glow.style.height=h+"px";hero.style.transform=glow.style.transform=`translateY(${dy}px)`;
+ glow.style.opacity=1-i;$(".ring").style.opacity=1-i;
+ const rad=lp(26,22,p)+"px";hero.style.borderRadius=glow.style.borderRadius=rad;
+ for(const k of["live","ttl","go","end"]){const a=K.full[k],b=K.strip[k],c=K.idle[k];const tx=k==="ttl"?cl(p*1.65):p,ty=k==="ttl"?Math.pow(p,1.3):p;
+  const v=a.map((_,n)=>lp(lp(a[n],b[n],n===0?tx:n===1?ty:p),c[n],i)),e=E[k];e.style.transform=`translate(${v[0]}px,${v[1]}px) scale(${v[2]})`;
+  if(v.length>3){e.style.width=v[3]+"px";e.style.height=v[4]+"px";e.style.fontSize=v[5]+"px";e.style.borderRadius=lp(18,15,p)+"px"}}
+ E.end.style.opacity=1-i;E.end.style.visibility=i>.95?"hidden":"";
+ E.meta.style.transform=`translate(36px,${lp(214,90,p)}px)`;E.meta.style.opacity=cl(1-p*3)*(1-i);
+ E.tm2.style.transform=`translate(${W-12-124-10-196-24}px,24px) translateX(-100%)`;E.tm2.style.opacity=cl((p-.72)/.28);
+ document.querySelectorAll(".hero .art").forEach(a=>a.style.transform=`translateY(${-lp(lp(0,120,p),70,i)}px)`);
+ const ld=st==="start";$(".fill").style.clipPath=`inset(0 ${100-prog*100}% 0 0)`;$(".edge").style.left=prog*100+"%";$(".edge").style.opacity=ld?1:0;
+ $(".fill i").style.opacity=(ld?lp(.86,.96,p):lp(over,.94,p))*(1-i);$(".scrim").style.opacity=ld?lp(.5,.15,p):lp(1,.2,p);
+ $(".base").style.filter=ld?"grayscale(1) brightness(.42)":"none";
+ const t=$(".tb");if(t){t.style.top=lp(106,16,i)+"px";t.style.setProperty("--bk",i>.5?(scr.scrollTop>300?1:0):cl((p-.6)/.4))}
+ return q}
+let over=0;
+const ez=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+function tw(ms,f,done){if(RM)ms=1;const t0=performance.now();(function s(n){const t=cl((n-t0)/ms);f(ez(t));geo();t<1?requestAnimationFrame(s):done&&done()})(t0)}
+function text(){const ld=st==="start",p=n=>String(n).padStart(2,"0"),left=Math.max(1,Math.ceil((1-prog)*45));
+ const T=ld?`≈ ${left} с`:`${Math.floor(sec/3600)}:${p(Math.floor(sec/60)%60)}:${p(sec%60)}`;
+ document.querySelectorAll(".tm").forEach(e=>e.textContent=T);
+ E.live.textContent=st==="idle"?"Играли вчера, 1 ч 20 м":ld?"Запускается":"Игра запущена";
+ $(".hint").textContent=ld?(prog<.3?"готовим компьютер":prog<.62?"запускаем Steam":"загружается игра"):"осталось 12 ч 40 м по тарифу";
+ E.go.textContent=st==="idle"?"Играть":ld?"Открыть загрузку":"Вернуться в игру";E.end.textContent=sure?"Точно?":"Завершить";E.end.classList.toggle("sure",!!sure);
+ $("#cv").className="cv s-"+st;document.querySelectorAll("#st button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===st))}
+let run=0;
+function set(n){const old=st;st=n;sure=0;const id=++run,a=i,b=n==="idle"?1:0;
+ if(n==="start"){prog=.02;over=0}else prog=1;
+ text();if(page==="home")ui();if(a!==b)tw(650,t=>i=lp(a,b,t));else geo();
+ if(n==="play"&&old==="start"){over=.86;tw(1100,t=>over=.86*(1-t));E.go.classList.add("pulse");setTimeout(()=>E.go.classList.remove("pulse"),800);sec=0}
+ if(n==="start"){const t0=performance.now();(function s(now){if(id!==run)return;const t=cl((now-t0-500)/15000);prog=Math.max(.02,t<.3?t*1.2:t<.6?.36+(t-.3)*.7:.57+(t-.6)*1.075);text();geo();t<1?requestAnimationFrame(s):set("play")})(t0)}}
+function go(p){if(p===page)return;const h=hero.getBoundingClientRect(),k=$("#cv").getBoundingClientRect().width/1280,top0=h.top;const fh=hero.offsetHeight;
+ page=p;scr.scrollTop=0;build();geo();const top1=hero.getBoundingClientRect().top;const dy=(top0-top1)/k;
+ forced={h:fh,dy,t:0};$("#body").animate&&!RM&&$("#body").animate([{opacity:0},{opacity:1}],{duration:400});tw(520,t=>forced.t=t,()=>{forced=null;geo()})}
+E.go.onclick=()=>{if(st==="idle")set("start")};
+E.end.onclick=()=>{if(sure){set("idle");return}sure=1;text();setTimeout(()=>{sure=0;text()},3000)};
+$("#st").onclick=e=>{const b=e.target.closest("button");if(b)set(b.dataset.v)};
+$("#ep").onclick=e=>{const b=e.target.closest("button");if(!b)return;epic=b.dataset.v;$("#ep").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));openPop="epic";if(page!=="home")go("home");scr.scrollTop=0;build();geo();pops()};
+$("#demo").onclick=()=>{if(page!=="home")go("home");if(st==="idle")set("start");const a=scr.scrollTop;tw(300,t=>scr.scrollTop=lp(a,0,t),()=>tw(1700,t=>scr.scrollTop=560*t,()=>setTimeout(()=>tw(1500,t=>scr.scrollTop=560*(1-t)),1100)))};
+scr.onscroll=geo;addEventListener("keydown",e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();if(page!=="home")go("home");$("#q").focus()}if(e.key==="Escape"){openPop="";pops()}if(e.key==="Escape")$(".fp")?.classList.remove("open")});
+setInterval(()=>{if(st==="play"){sec++;text()}},1000);
+function fit(){const w=$(".wrap"),k=w.clientWidth/1280;w.style.height=800*k+"px";$("#cv").style.transform=`scale(${k})`}
+build();text();fit();geo();addEventListener("resize",fit);
+/*TEST*/
+</script></body></html>
