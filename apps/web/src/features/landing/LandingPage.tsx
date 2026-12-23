@@ -11,18 +11,19 @@ import { LandingNav } from "./LandingNav";
 import { LandingAuth } from "./PlayButton";
 import { PartnerSubscription } from "./PartnerSubscription";
 import { Plans } from "./Plans";
-import { TechFlow } from "./TechFlow";
+import { TechScene } from "./tech/TechScene";
 
 export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
   const { monetization } = useBrand();
   return (
     <LandingAuth value={{ signedIn }}>
-      <div className="landing min-h-dvh overflow-x-hidden bg-brand-bg font-sans text-brand-text antialiased">
+      {/* `clip`, а не `hidden`: иначе блок станет контейнером прокрутки и сломает `sticky` сцены. */}
+      <div className="landing min-h-dvh overflow-x-clip bg-brand-bg font-sans text-brand-text antialiased">
         <LandingNav />
         <main>
           <Hero />
           <HowItWorks />
-          <TechFlow />
+          <TechScene />
           <BrandSlot
             name="landingPlans"
             fallback={monetization.kind === "own" ? Plans : PartnerSubscription}

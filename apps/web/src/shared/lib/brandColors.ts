@@ -14,6 +14,8 @@ export type BrandPalette = {
   accent3Rgb: Rgb;
   /** Промежуточные оттенки для кубиков и частиц (между акцентами). */
   mixRgb: [Rgb, Rgb, Rgb];
+  /** Фон карточек — основа для «железа» на canvas. */
+  cardRgb: Rgb;
 };
 
 /** Значения `:root` из `styles.css`. */
@@ -29,6 +31,7 @@ const GAMECRATE: BrandPalette = {
     [140, 90, 255],
     [40, 160, 240],
   ],
+  cardRgb: [15, 19, 38],
 };
 
 const parseRgb = (value: string, fallback: Rgb): Rgb => {
@@ -41,6 +44,13 @@ const parseRgb = (value: string, fallback: Rgb): Rgb => {
     parts.length === 3 &&
     parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255);
   return ok ? [r as number, g as number, b as number] : fallback;
+};
+
+const parseHex = (value: string, fallback: Rgb): Rgb => {
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(value);
+  return hex
+    ? (hex.slice(1).map((part) => Number.parseInt(part, 16)) as Rgb)
+    : fallback;
 };
 
 export const readBrandPalette = (): BrandPalette => {
@@ -61,5 +71,6 @@ export const readBrandPalette = (): BrandPalette => {
       rgb("--brand-mix-2-rgb", GAMECRATE.mixRgb[1]),
       rgb("--brand-mix-3-rgb", GAMECRATE.mixRgb[2]),
     ],
+    cardRgb: parseHex(get("--brand-card"), GAMECRATE.cardRgb),
   };
 };

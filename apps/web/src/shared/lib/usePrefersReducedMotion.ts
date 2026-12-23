@@ -1,29 +1,7 @@
-// matchMedia читаем при вызове, а не при импорте: тесты подменяют его после загрузки модуля.
-import { useEffect, useState } from "react";
+import { matchesMedia, useMediaQuery } from "./useMediaQuery";
 
 const QUERY = "(prefers-reduced-motion: reduce)";
 
-const query = () =>
-  typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia(QUERY)
-    : undefined;
+export const prefersReducedMotion = (): boolean => matchesMedia(QUERY);
 
-/** Без `matchMedia` — `false`. */
-export function prefersReducedMotion(): boolean {
-  return query()?.matches ?? false;
-}
-
-export function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(prefersReducedMotion);
-
-  useEffect(() => {
-    const mql = query();
-    if (!mql) return;
-    const update = () => setReduced(mql.matches);
-    update();
-    mql.addEventListener("change", update);
-    return () => mql.removeEventListener("change", update);
-  }, []);
-
-  return reduced;
-}
+export const usePrefersReducedMotion = (): boolean => useMediaQuery(QUERY);

@@ -10,9 +10,22 @@ export type DrawFrame = (
   time: number,
 ) => void;
 
+export type CanvasLoopOptions = {
+  /** Потолок плотности пикселей canvas. */
+  maxRatio?: number;
+  /** Средний кадр дольше стольких мс — плотность падает до 1 и назад не растёт. */
+  slowFrameMs?: number;
+};
+
+/** По скольким кадрам судим о скорости. */
+const SAMPLE = 60;
+/** Такой разрыв между кадрами — свёрнутая вкладка, а не медленная отрисовка. */
+const GAP_MS = 250;
+
 export function useCanvasLoop(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   draw: DrawFrame,
+  { maxRatio = Infinity, slowFrameMs = Infinity }: CanvasLoopOptions = {},
 ): void {
   const reduced = usePrefersReducedMotion();
   const drawRef = useRef(draw);
@@ -27,9 +40,13 @@ export function useCanvasLoop(
     const size: CanvasSize = { width: 0, height: 0 };
     let visible = typeof IntersectionObserver === "undefined";
     let frame = 0;
+    let limit = maxRatio;
+    let last = 0;
+    let count = 0;
+    let spent = 0;
 
     const resize = () => {
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(limit, window.devicePixelRatio || 1);
       const box = host.getBoundingClientRect();
       size.width = box.width;
       size.height = box.height;
@@ -41,6 +58,20 @@ export function useCanvasLoop(
     const tick = (time: number) => {
       frame = 0;
       if (!visible) return;
+      const gap = time - last;
+      last = time;
+      if (gap < GAP_MS && canvas.width > size.width) {
+        count += 1;
+        spent += gap;
+        if (count === SAMPLE) {
+          if (spent / count > slowFrameMs) {
+            limit = 1;
+            resize();
+          }
+          count = 0;
+          spent = 0;
+        }
+      }
       drawRef.current(ctx, size, time);
       frame = requestAnimationFrame(tick);
     };
@@ -83,5 +114,5 @@ export function useCanvasLoop(
       observer?.disconnect();
       window.removeEventListener("resize", onResize);
     };
-  }, [canvasRef, reduced]);
+  }, [canvasRef, reduced, maxRatio, slowFrameMs]);
 }
