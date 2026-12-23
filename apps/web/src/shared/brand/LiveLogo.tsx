@@ -24,8 +24,8 @@ import {
 } from "./logo-motion";
 import { LogoGradients } from "./LogoGradients";
 
-const FIRST_PAUSE = [6_000, 12_000] as const;
-const PAUSE = [25_000, 60_000] as const;
+const FIRST_PAUSE = [18_000, 36_000] as const;
+const PAUSE = [75_000, 180_000] as const;
 const randomPause = (first: boolean): number => {
   const [min, max] = first ? FIRST_PAUSE : PAUSE;
   return min + Math.random() * (max - min);
