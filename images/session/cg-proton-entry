@@ -27,6 +27,22 @@ missing="$(LD_PRELOAD='' LD_LIBRARY_PATH="${libs}:${unix}" ldd "${proton}/files/
   "${unix}"/{ntdll,win32u,winex11,winevulkan,winepulse,winebus,winegstreamer}.so 2>&1)" || run_stock
 case "${missing}" in *"not found"*) run_stock ;; esac
 
+# Остальное Wine открывает по имени (dlopen), и ldd этого не видит. Нехватка не видна и в игре:
+# 32-битная просто идёт без звука, геймпада и шрифтов, а часть таких игр не стартует.
+cache="$(PATH="${PATH}:/usr/sbin:/sbin" ldconfig -p)"
+for arch in x86_64 i386; do
+  case "${arch}" in x86_64) abi=',x86-64)' ;; *) abi=')' ;; esac
+  for name in $(cd "${proton}/files/lib/wine/${arch}-unix" &&
+    grep -aohE 'lib[A-Za-z0-9_][A-Za-z0-9_+.-]*\.so\.[0-9]+' \
+      {ntdll,win32u,winex11,winevulkan,winepulse,winebus,winegstreamer,dwrite,bcrypt,crypt32,secur32}.so \
+      2>/dev/null | sort -u); do
+    [ -e "${proton}/files/lib/${arch}-linux-gnu/${name}" ] && continue
+    case "${cache}" in *"${name} (libc6${abi}"*) continue ;; esac
+    echo "[cg-proton-entry] no ${arch} ${name}, using the stock runtime" >&2
+    run_stock
+  done
+done
+
 # Пути Steam runtime ведут на старые библиотеки и программы; свои каталоги Proton добавит сам.
 unset LD_LIBRARY_PATH STEAM_RUNTIME_LIBRARY_PATH
 [ -z "${SYSTEM_PATH:-}" ] || export PATH="${SYSTEM_PATH}"

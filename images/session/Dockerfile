@@ -107,6 +107,8 @@ COPY --chmod=0755 vendor/proot vendor/proot-bwrap /usr/local/bin/
 # steam-launcher, удаляется с --force-depends: apt в готовом образе никто не запускает.
 # libibus … libxres1 — для steamwebhelper на библиотеках образа (steamrt/_v2-entry-point).
 # nftables — помощнику агента, который закрывает установке медленный сервер Steam.
+# Остальное — библиотеки, которые Wine открывает по имени: Proton идёт на библиотеках образа
+# (cg-proton-entry), и без них 32-битные игры теряют звук, геймпад, шрифты и видео.
 RUN apt-get update -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
          steam-launcher steam-libs-amd64 steam-libs-i386:i386 \
@@ -114,6 +116,14 @@ RUN apt-get update -qq \
          libfakechroot:amd64 libfakechroot:i386 libtalloc2 \
          libibus-1.0-5 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxres1 \
          nftables \
+         libasound2t64:i386 libcups2t64:i386 libdbus-1-3:i386 libfontconfig1:i386 libfreetype6:i386 \
+         libgcrypt20:i386 libglib2.0-0t64:i386 libgnutls30t64:i386 libgssapi-krb5-2:i386 \
+         libgudev-1.0-0:i386 libkrb5-3:i386 libmpg123-0t64:i386 libnghttp2-14:i386 libogg0:i386 \
+         libopus0:i386 libpsl5t64:i386 libpulse0:i386 libsdl2-2.0-0:i386 libsqlite3-0:i386 \
+         libusb-1.0-0:i386 libvorbis0a:i386 libvorbisenc2:i386 libxcomposite1:i386 \
+         libxcursor1:i386 libxi6:i386 libxrandr2:i386 libxrender1:i386 \
+         libpcsclite1 libpcsclite1:i386 libtheoradec2 libtheoradec2:i386 \
+         libtheoraenc2 libtheoraenc2:i386 libv4l-0t64 libv4l-0t64:i386 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && dpkg --purge --force-depends xterm \
