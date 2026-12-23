@@ -25,7 +25,7 @@ export type DesktopStatus =
 
 export type DesktopInfo = {
   version: string;
-  os: "windows" | "macos" | "linux";
+  os: "windows" | "macos" | "linux" | "android";
 };
 
 const bridge = (): TauriInternals | undefined =>
@@ -103,7 +103,7 @@ export const desktopOpenExternal = async (url: string): Promise<boolean> => {
 };
 
 const isOs = (v: unknown): v is DesktopInfo["os"] =>
-  v === "windows" || v === "macos" || v === "linux";
+  v === "windows" || v === "macos" || v === "linux" || v === "android";
 
 /** Версия оболочки и ОС; `null` вне приложения, при ошибке или неожиданном ответе. */
 export const desktopAppInfo = async (): Promise<DesktopInfo | null> => {

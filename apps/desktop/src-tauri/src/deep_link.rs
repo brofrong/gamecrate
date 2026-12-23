@@ -4,12 +4,13 @@
 //!   `<сайт>/login/desktop/finish#token=T&state=S`. Токен во фрагменте: фрагмент не уходит на
 //!   сервер и в логи прокси/API, страница сама обменивает его POST-запросом. `state` обязателен:
 //!   его создало окно приложения перед открытием браузера, страница сверит его со своим
-//!   `sessionStorage` — так чужая ссылка не войдёт в приложение под чужой учёткой (login CSRF).
+//!   `localStorage` — так чужая ссылка не войдёт в приложение под чужой учёткой (login CSRF).
 //! - `gamecrate://open?path=/app/game/1` — открыть страницу сайта: `<сайт>/app/game/1`.
 //!
 //! Всё прочее (другой host или схема, userinfo или порт, кривой путь, токен или `state`) —
 //! `None`, окно не трогаем.
 
+use std::sync::{Mutex, MutexGuard};
 use tauri::Url;
 
 /// Схема ссылок приложения (та же — в `tauri.conf.json`, `plugins.deep-link.desktop.schemes`).
@@ -45,6 +46,43 @@ pub fn target(url: &Url, public: &Url) -> Option<Url> {
         _ => return None,
     };
     crate::nav::is_internal(&found, public).then_some(found)
+}
+
+/// Ссылка, пришедшая раньше, чем открылся сайт. Первую страницу грузит заглушка, и переход до неё
+/// пропал бы. Так приходит ссылка запуска на macOS и на Android, если он сам выгрузил приложение.
+#[derive(Debug, Default)]
+pub struct EarlyLink(Mutex<Early>);
+
+#[derive(Debug, Default)]
+struct Early {
+    site_opened: bool,
+    target: Option<Url>,
+}
+
+impl EarlyLink {
+    fn early(&self) -> MutexGuard<'_, Early> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Ссылка, которую можно открыть сейчас; `None` — отложена до открытия сайта.
+    pub fn open_or_keep(&self, target: Url) -> Option<Url> {
+        let mut early = self.early();
+        if early.site_opened {
+            return Some(target);
+        }
+        early.target = Some(target);
+        None
+    }
+
+    /// Открылась страница сайта, первой шли на `start`: куда перейти. Ту же ссылку второй раз не
+    /// отдаёт: токен входа одноразовый.
+    pub fn site_opened(&self, start: &Url) -> Option<Url> {
+        let mut early = self.early();
+        early.site_opened = true;
+        early.target.take().filter(|target| target != start)
+    }
 }
 
 /// Первое значение параметра `name` из query (уже раскодированное).
@@ -94,6 +132,26 @@ mod tests {
 
     fn go(s: &str) -> Option<String> {
         target(&url(s), &public()).map(|u| u.to_string())
+    }
+
+    #[test]
+    fn early_link_waits_for_the_site() {
+        let start = url("https://game.brofrong.ru/app");
+        let link = url("https://game.brofrong.ru/app/game/1");
+        let early = EarlyLink::default();
+        assert_eq!(early.open_or_keep(link.clone()), None);
+        assert_eq!(early.site_opened(&start), Some(link.clone()));
+        // дальше сайт открыт: перезагрузка страницы никуда не уводит, ссылки идут сразу
+        assert_eq!(early.site_opened(&start), None);
+        assert_eq!(early.open_or_keep(link.clone()), Some(link));
+    }
+
+    #[test]
+    fn early_link_that_is_already_opening_is_not_repeated() {
+        let link = url("https://game.brofrong.ru/login/desktop/finish#token=a&state=b");
+        let early = EarlyLink::default();
+        assert_eq!(early.open_or_keep(link.clone()), None);
+        assert_eq!(early.site_opened(&link), None);
     }
 
     const TOKEN: &str = "AbCdEfGhIjKlMnOpQrStUvWxYz012345";

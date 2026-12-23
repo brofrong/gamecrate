@@ -1,12 +1,12 @@
 // Вход в десктоп-приложение через системный браузер:
-// - окно приложения перед открытием браузера кладёт случайный `state` в свой `sessionStorage`
+// - окно приложения перед открытием браузера кладёт случайный `state` в свой `localStorage`
 //   и открывает `/login/desktop?provider=…&state=…`;
 // - `/login/desktop` (браузер): `state` обязателен; гость → OAuth с возвратом на
 //   `/login/desktop?done=1&state=…`; вошедший видит «Войти в приложение GameCrate как …» и только
 //   по клику получает токен и ссылку `gamecrate://auth?token=…&state=…`; провайдер только из
 //   включённых;
 // - `/login/desktop/finish#token=…&state=…` (только окно приложения): фрагмент сразу убран,
-//   `state` сверяется с `sessionStorage` и удаляется, обмен POST-ом, затем домой; иначе —
+//   `state` сверяется с `localStorage` и удаляется, обмен POST-ом, затем домой; иначе —
 //   `/login?error=DESKTOP_TOKEN` без POST (login CSRF: чужая ссылка не войдёт под чужой учёткой).
 //
 // `spyOn` на реальные модули, а не `mock.module`: тот глобален на прогон.
@@ -61,13 +61,13 @@ beforeEach(() => {
   assign.mockImplementation(() => {});
   replace.mockReset();
   replace.mockImplementation(() => {});
-  window.sessionStorage.clear();
+  window.localStorage.clear();
 });
 
 afterEach(() => {
   Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
   window.history.replaceState(null, "", "/");
-  window.sessionStorage.clear();
+  window.localStorage.clear();
 });
 
 describe("/login/desktop in the system browser", () => {
@@ -236,6 +236,13 @@ describe("/login/desktop in the system browser", () => {
   });
 });
 
+/** Как хранит `rememberDesktopState`: срок и `state`. */
+const saveState = (state: string, until = Date.now() + 60_000) =>
+  window.localStorage.setItem(DESKTOP_STATE_KEY, `${until}.${state}`);
+
+const savedState = () =>
+  window.localStorage.getItem(DESKTOP_STATE_KEY)?.split(".")[1];
+
 describe("/login/desktop/finish in the app window", () => {
   const app = () => setBridge(async () => undefined);
   const openFinish = (fragment: string) =>
@@ -243,7 +250,7 @@ describe("/login/desktop/finish in the app window", () => {
 
   it("matching state: drops the fragment, exchanges the token by POST and goes to the library", async () => {
     app();
-    window.sessionStorage.setItem(DESKTOP_STATE_KEY, STATE);
+    saveState(STATE);
     openFinish(`#token=${TOKEN}&state=${STATE}`);
     render(<DesktopLoginFinish />);
     await waitFor(() =>
@@ -252,11 +259,11 @@ describe("/login/desktop/finish in the app window", () => {
     expect(window.location.hash).toBe("");
     expect(window.location.href).not.toContain(TOKEN);
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/app"));
-    expect(window.sessionStorage.getItem(DESKTOP_STATE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(DESKTOP_STATE_KEY)).toBeNull();
   });
 
   it("in a regular browser there is no exchange at all", async () => {
-    window.sessionStorage.setItem(DESKTOP_STATE_KEY, STATE);
+    saveState(STATE);
     openFinish(`#token=${TOKEN}&state=${STATE}`);
     render(<DesktopLoginFinish />);
     await waitFor(() =>
@@ -279,31 +286,43 @@ describe("/login/desktop/finish in the app window", () => {
 
   it("someone else's state → error without POST, the saved state is removed", async () => {
     app();
-    window.sessionStorage.setItem(DESKTOP_STATE_KEY, STATE);
+    saveState(STATE);
     openFinish(`#token=${TOKEN}&state=attacker_state_0123456789abcdef`);
     render(<DesktopLoginFinish />);
     await waitFor(() =>
       expect(replace).toHaveBeenCalledWith("/login?error=DESKTOP_TOKEN"),
     );
     expect(exchangeDesktopToken).not.toHaveBeenCalled();
-    expect(window.sessionStorage.getItem(DESKTOP_STATE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(DESKTOP_STATE_KEY)).toBeNull();
+  });
+
+  it("an expired state → error without POST, the saved state is removed", async () => {
+    app();
+    saveState(STATE, Date.now() - 1);
+    openFinish(`#token=${TOKEN}&state=${STATE}`);
+    render(<DesktopLoginFinish />);
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith("/login?error=DESKTOP_TOKEN"),
+    );
+    expect(exchangeDesktopToken).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(DESKTOP_STATE_KEY)).toBeNull();
   });
 
   it("no state in the link → error without POST, the saved state is removed", async () => {
     app();
-    window.sessionStorage.setItem(DESKTOP_STATE_KEY, STATE);
+    saveState(STATE);
     openFinish(`#token=${TOKEN}`);
     render(<DesktopLoginFinish />);
     await waitFor(() =>
       expect(replace).toHaveBeenCalledWith("/login?error=DESKTOP_TOKEN"),
     );
     expect(exchangeDesktopToken).not.toHaveBeenCalled();
-    expect(window.sessionStorage.getItem(DESKTOP_STATE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(DESKTOP_STATE_KEY)).toBeNull();
   });
 
   it("a failed exchange sends to /login?error=DESKTOP_TOKEN", async () => {
     app();
-    window.sessionStorage.setItem(DESKTOP_STATE_KEY, STATE);
+    saveState(STATE);
     exchangeDesktopToken.mockImplementation(async () => ({
       error: "INVALID_TOKEN",
     }));
@@ -312,12 +331,12 @@ describe("/login/desktop/finish in the app window", () => {
     await waitFor(() =>
       expect(replace).toHaveBeenCalledWith("/login?error=DESKTOP_TOKEN"),
     );
-    expect(window.sessionStorage.getItem(DESKTOP_STATE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(DESKTOP_STATE_KEY)).toBeNull();
   });
 
   it("no token in the fragment (or one in the query) → /login?error=DESKTOP_TOKEN", async () => {
     app();
-    window.sessionStorage.setItem(DESKTOP_STATE_KEY, STATE);
+    saveState(STATE);
     openFinish(`?token=${TOKEN}&state=${STATE}`);
     render(<DesktopLoginFinish />);
     await waitFor(() =>
@@ -325,7 +344,7 @@ describe("/login/desktop/finish in the app window", () => {
     );
     expect(exchangeDesktopToken).not.toHaveBeenCalled();
     expect(window.location.href).not.toContain(TOKEN);
-    expect(window.sessionStorage.getItem(DESKTOP_STATE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(DESKTOP_STATE_KEY)).toBeNull();
   });
 
   it("the error has a human text", () => {
@@ -373,7 +392,7 @@ describe("/login inside the desktop app", () => {
     expect(url.searchParams.get("provider")).toBe("google");
     const state = url.searchParams.get("state");
     expect(state).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(window.sessionStorage.getItem(DESKTOP_STATE_KEY)).toBe(state);
+    expect(savedState()).toBe(state ?? "");
     expect(signInWithProvider).not.toHaveBeenCalled();
     expect(await screen.findByText("Продолжите вход в браузере")).toBeTruthy();
 
@@ -383,7 +402,7 @@ describe("/login inside the desktop app", () => {
     );
     await waitFor(() => expect(opened(calls)).toHaveLength(2));
     expect(opened(calls)[1]?.toString()).toBe(url.toString());
-    expect(window.sessionStorage.getItem(DESKTOP_STATE_KEY)).toBe(state);
+    expect(savedState()).toBe(state ?? "");
 
     fireEvent.click(screen.getByRole("button", { name: "Назад" }));
     expect(
@@ -402,7 +421,7 @@ describe("/login inside the desktop app", () => {
       u.searchParams.get("state"),
     );
     expect(first).not.toBe(second);
-    expect(window.sessionStorage.getItem(DESKTOP_STATE_KEY)).toBe(second ?? "");
+    expect(savedState()).toBe(second ?? "");
   });
 
   it("Yandex goes through the browser too", async () => {
@@ -414,11 +433,11 @@ describe("/login inside the desktop app", () => {
     expect(signInWithProvider).not.toHaveBeenCalled();
   });
 
-  it("no sessionStorage → an error in the panel, the browser is not opened", async () => {
+  it("no localStorage → an error in the panel, the browser is not opened", async () => {
     const calls = recordBridge();
     // так ведёт себя закрытое хранилище: само обращение бросает SecurityError
-    const own = Object.getOwnPropertyDescriptor(window, "sessionStorage");
-    Object.defineProperty(window, "sessionStorage", {
+    const own = Object.getOwnPropertyDescriptor(window, "localStorage");
+    Object.defineProperty(window, "localStorage", {
       configurable: true,
       get: () => {
         throw new Error("SecurityError");
@@ -433,8 +452,8 @@ describe("/login inside the desktop app", () => {
       expect(opened(calls)).toHaveLength(0);
       expect(screen.queryByText("Продолжите вход в браузере")).toBeNull();
     } finally {
-      if (own) Object.defineProperty(window, "sessionStorage", own);
-      else Reflect.deleteProperty(window, "sessionStorage");
+      if (own) Object.defineProperty(window, "localStorage", own);
+      else Reflect.deleteProperty(window, "localStorage");
     }
   });
 

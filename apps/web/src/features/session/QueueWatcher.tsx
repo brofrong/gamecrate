@@ -85,7 +85,7 @@ function QueueWatcherActive({ sessionId }: { sessionId: string }) {
     if (isDesktop()) {
       // окно в трее, свёрнуто или за другой программой
       if (!document.hidden && document.hasFocus()) return;
-      void desktopNotify(queueReadyNotification, gameName);
+      void desktopNotify("Сервер готов", `${gameName} — возвращайтесь в игру`);
       return;
     }
     if (!document.hidden) return;

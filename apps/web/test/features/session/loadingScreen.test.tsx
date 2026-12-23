@@ -1416,3 +1416,36 @@ describe("EGS game loading screen", () => {
     expect(reveal()).toBeTruthy();
   });
 });
+
+describe("queue in the Android app", () => {
+  const hint = /Приложение можно свернуть/;
+  const inApp = (version: string, os: string) =>
+    Object.assign(window, {
+      __TAURI_INTERNALS__: { invoke: async () => ({ version, os }) },
+    });
+  afterEach(() => {
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+  });
+
+  it("says the app can be minimized from version 0.1.3", async () => {
+    inApp("0.1.3", "android");
+    renderPlayer(view("queued"));
+    expect(await screen.findByText(hint)).toBeTruthy();
+  });
+
+  it("says nothing in an older app, on a computer and in a browser", async () => {
+    for (const prepare of [
+      () => inApp("0.1.2", "android"),
+      () => inApp("0.1.3", "macos"),
+      () => Reflect.deleteProperty(window, "__TAURI_INTERNALS__"),
+    ]) {
+      prepare();
+      const { unmount } = renderPlayer(view("queued"));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.queryByText(hint)).toBeNull();
+      unmount();
+    }
+  });
+});

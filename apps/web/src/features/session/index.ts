@@ -25,6 +25,7 @@ export { SessionMissing } from "./SessionStatus";
 export { stopSession, type StopCall, useStopSession } from "./stopSession";
 export { reportStartError, usePlaySession } from "./usePlaySession";
 export { useSessionCard } from "./useSessionCard";
+export { WithoutSession } from "./WithoutSession";
 export { useSessionWindows } from "./useSessionWindows";
 export { useStreamReport } from "./useStreamReport";
 export { useStreamSettings } from "./useStreamSettings";
