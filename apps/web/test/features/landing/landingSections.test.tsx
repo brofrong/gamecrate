@@ -172,11 +172,13 @@ describe("landing sections", () => {
     expect(screen.getAllByRole("link", { name: "Выбрать" }).length).toBe(3);
   });
 
-  it("achievements render eight cards, two seasonal locked", () => {
-    render(<Achievements />);
+  it("ачивки: восемь настоящих значков, без «скоро»", () => {
+    const { container } = render(<Achievements />);
+    expect(achievements).toHaveLength(8);
     for (const a of achievements)
       expect(screen.getByText(a.title)).toBeTruthy();
-    expect(screen.getAllByText(/Сезонная/).length).toBe(2);
+    expect(container.querySelectorAll("svg")).toHaveLength(8);
+    expect(container.textContent).not.toContain("скоро");
   });
 
   it("faq renders all pairs", () => {
