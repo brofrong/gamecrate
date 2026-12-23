@@ -1,4 +1,4 @@
-# GameCrate — десктоп-приложение
+# GameCrate — приложение для компьютеров и Android
 
 Оболочка Tauri 2 (Rust) без своего фронтенда: окно открывает сайт GameCrate (`/app`, гостя сайт
 сам уводит на `/login`). Спека — `docs/superpowers/specs/2026-11-16-desktop-app-design.md`, план —
@@ -46,10 +46,10 @@ GAMECRATE_URL=http://localhost:3000 bun run --cwd apps/desktop dev
 `tauri dev`, без запущенного CLI откроет пустое окно; обычный `cargo build` берёт заглушку из
 бандла и работает сам.
 
-## Android (dev-версия)
+## Android
 
-Та же оболочка, сайт — с прода. Пока только отладочный APK: без релиза, подписи и сборки в CI.
-Нужны Android SDK (platform 37, build-tools, NDK), JDK 17 и цель Rust `aarch64-linux-android`:
+Та же оболочка, сайт — с прода. Подписанный APK собирает и выкладывает релиз (см. «Релиз»), на
+странице `/download` он рядом с остальными. Локально — отладочный APK; нужны Android SDK (platform 37, build-tools, NDK), JDK 17 и цель Rust `aarch64-linux-android`:
 
 ```sh
 export ANDROID_HOME=~/Library/Android/sdk
@@ -64,7 +64,12 @@ bun run tauri android build --debug --apk --target aarch64
 - Трея, автообновления, уведомлений и single-instance на Android нет (`cfg(desktop)` в `lib.rs`).
 - «Could not find com.android.tools.build:…» при живой сети — `dl.google.com` временами отдаёт 404
   на существующие файлы; Gradle это запоминает, спросить заново — `./gradlew --refresh-dependencies help`.
-- APK весит сотни мегабайт из-за отладочных символов; для телефона — `CARGO_PROFILE_DEV_STRIP=true`
+- Версия APK — тоже из `Cargo.toml`: `0.1.2` → versionName `0.1.2`, versionCode `1002`
+  (`app/build.gradle.kts`).
+- Подпись релиза — ключ `gamecrate` из keystore, который Gradle берёт из `ANDROID_KEYSTORE_FILE` и
+  `ANDROID_KEYSTORE_PASSWORD`. Отладочный APK подписан другим ключом: поверх него релизный не
+  встанет, сначала удалить старое приложение.
+- Отладочный APK весит сотни мегабайт из-за отладочных символов; для телефона — `CARGO_PROFILE_DEV_STRIP=true`
   и `CARGO_PROFILE_DEV_OPT_LEVEL=1` перед командой (около 15 МБ).
 
 ## Проверки
@@ -98,10 +103,10 @@ CI приложение не собирает.
 2. Закоммитить в `main` и поставить в GitLab тег `desktop-vX.Y.Z` (например `desktop-v0.1.0`).
    Теги сервера `vX.Y.Z` сборку не запускают.
 3. GitLab push mirror переносит ветки и теги на GitHub — на тег срабатывает workflow `desktop`:
-   три джоба (macOS universal, Windows, Linux) без релиза GitHub.
+   джобы сборки (macOS universal, Windows, Linux, Android) без релиза GitHub.
 4. Установщики — артефакты запуска на вкладке Actions: `gamecrate-macos` (`.dmg`, `.app.tar.gz`),
    `gamecrate-windows` (NSIS `.exe`), `gamecrate-linux` (`.AppImage`, `.deb`), с `.sig` файлов
-   обновления. Хранятся 30 дней.
+   обновления, `gamecrate-android` (`.apk`, без `.sig`: он подписан сам). Хранятся 30 дней.
 5. Джоб `publish` (только тег `desktop-vX.Y.Z`; теги с `-` — `desktop-v0.2.0-rc.1` — только
    собираются) сверяет версию тега с `Cargo.toml`, собирает `latest.json` (`scripts/manifest.ts`)
    и выкладывает на сайт через API: каждый файл — `PUT /download/desktop/<X.Y.Z>/<файл>`,
@@ -119,6 +124,9 @@ CI приложение не собирает.
   сборка, и по тегу, и ручная: неподписанное обновление updater не примет. Потерять ключ —
   значит выпускать новую версию с новым ключом, которую старые приложения не примут: их
   обновлять вручную.
+- `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` — keystore подписи APK и его пароль; копия
+  у владельца. Потерять ключ — значит новую версию никто не поставит поверх старой: Android
+  принимает обновление только с той же подписью.
 - `DESKTOP_UPLOAD_TOKEN` — токен выкладки, тот же, что в `.env` главного сервера
   (`deploy/README.md`); нужен только `publish`.
 - переменная `GAMECRATE_URL` — сайт для сборки по тегу и выкладки (прод по умолчанию). Один адрес
@@ -143,7 +151,7 @@ RustFS главного сервера, а наружу их отдаёт API б
 выключена: оба адреса отвечают 404, а страница `/download` показывает «Скоро».
 
 Страница сайта `/download` читает `latest.json`: берёт версию, ссылки и размеры из поля
-`downloads` (установщики: macOS `.dmg`, Windows `-setup.exe`, Linux `.AppImage`), а если его нет —
+`downloads` (установщики: macOS `.dmg`, Windows `-setup.exe`, Linux `.AppImage`, Android `.apk`), а если его нет —
 ссылки updater из `platforms`.
 
 ### `scripts/manifest.ts`
