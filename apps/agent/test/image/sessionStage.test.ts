@@ -107,6 +107,26 @@ const setLoginLog = (hasEntry: boolean) => {
   );
 };
 
+/** Действия запуска в журнале клиента; строки — как пишет Steam, время — `ageSeconds` назад. */
+const setGameActions = (
+  actions: ReadonlyArray<[appId: string, text: string]>,
+  ageSeconds = 30,
+) => {
+  const at = new Date(Date.now() - ageSeconds * 1000)
+    .toISOString()
+    .slice(0, 19)
+    .replace("T", " ");
+  writeFileSync(
+    join(home, ".local/share/Steam/logs/console_log.txt"),
+    actions
+      .map(
+        ([appId, text]) =>
+          `[${at}] GameAction [AppID ${appId}, ActionID 1] : LaunchApp ${text}\n`,
+      )
+      .join(""),
+  );
+};
+
 // Клиент Steam + reaper этой игры: общий фон для тестов этапов "login" и позже.
 const addClient = () =>
   addProcess(
@@ -161,6 +181,7 @@ const stage = (
       CG_STAGE_PROC: procDir,
       CG_EGS_STAGE_FILE: egsStageFile,
       HOME: home,
+      TZ: "UTC",
       ...extraEnv,
     },
   });
@@ -546,6 +567,53 @@ describe("cg-session-stage", () => {
         stdout: "steam\ndialog Error - Steam",
         exitCode: 0,
       });
+    });
+
+    it("a question inside the main Steam window is reported from the client log", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setGameActions([
+        [APP_ID, 'changed task to ShowEula with ""'],
+        [APP_ID, 'waiting for user response to ShowEula ""'],
+        ["1", 'changed task to Completed with ""'],
+      ]);
+      expect(stage().stdout).toBe("login\ndialog Лицензионное соглашение");
+      setGameActions([[APP_ID, 'waiting for user response to NewTask ""']]);
+      expect(stage().stdout).toBe("login\ndialog Steam: NewTask");
+    });
+
+    it("an answered question and another game's question are not reported", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setGameActions([
+        [APP_ID, 'waiting for user response to ShowEula ""'],
+        [APP_ID, 'changed task to SynchronizingCloud with ""'],
+        [`${APP_ID}0`, 'waiting for user response to ShowEula ""'],
+      ]);
+      expect(stage().stdout).toBe("login");
+    });
+
+    it("a question Steam answers itself within a second is not reported", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setGameActions(
+        [[APP_ID, 'waiting for user response to ShowInterstitials ""']],
+        1,
+      );
+      expect(stage().stdout).toBe("login");
+    });
+
+    it("Steam notifications are not questions", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByPid(CLIENT_PID, ["7001"]);
+      setGeometry("7001", 300, 150);
+      setWindowName("7001", "notificationtoasts_202171002252_desktop");
+      expect(stage().stdout).toBe("login");
     });
 
     it("prints nothing extra when only Steam and Friends List windows exist", () => {

@@ -40,7 +40,8 @@
 # Зависший X11 не должен подвесить опрос: каждый xdotool/xwininfo — под `timeout`, истёк — окна нет.
 #
 # Steam-ветка может напечатать вторую строку `dialog <заголовок>`: видимое окно клиента Steam или
-# его потомков вне списка игнора и вне поддерева reaper — Steam ждёт ответа игрока. Только пока
+# его потомков вне списка игнора и вне поддерева reaper — или вопрос запуска из журнала клиента
+# (`waiting for user response to`): Steam ждёт ответа игрока. Только пока
 # этап не visible. Заголовок без `\n`/`\r`, ≤ 120 символов. Первая строка и коды выхода не меняются.
 set -u
 
@@ -49,6 +50,7 @@ x11_timeout_sec=1
 # Лимит на весь поиск диалога: окон у потомков Steam много, и сумма таймаутов вышла бы за 10 с,
 # которые агент ждёт скрипт (STAGE_CHECK_TIMEOUT). Истёк — строку `dialog` не печатаем.
 dialog_deadline_sec=4
+question_min_age_sec=3
 
 # Все потомки, не только дети: reaper → Steam Linux Runtime → … → Proton/Wine.
 descendants() {
@@ -237,7 +239,7 @@ sanitize_dialog_title() {
 # Служебные окна клиента и оверлея — список по живому снятию.
 is_dialog_title_ignored() {
   case "$1" in
-    '' | Steam | steam | steamwebhelper | 'Chromium clipboard' | Untitled | 'Friends List')
+    '' | Steam | steam | steamwebhelper | 'Chromium clipboard' | Untitled | 'Friends List' | notificationtoasts_*)
       return 0
       ;;
     *) return 1 ;;
@@ -292,6 +294,33 @@ ${pid}
   return 0
 }
 
+# ЧЧ:ММ:СС → секунды; `10#` — чтобы «08» не читалось как восьмеричное.
+seconds_of_day() {
+  [[ "$1" =~ ^([0-9]{2}):([0-9]{2}):([0-9]{2})$ ]] || return 1
+  printf '%s' $((10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]}))
+}
+
+# Вопросы в главном окне клиента (лицензионное соглашение): окно зовётся просто Steam, и узнать их
+# можно только по журналу клиента. Последнее действие запуска этой игры ждёт ответа — вопрос открыт.
+# На часть таких вопросов Steam за секунду отвечает сам, поэтому свежие не считаем.
+steam_question_title() {
+  local log="${HOME}/.local/share/Steam/logs/console_log.txt" last task asked now
+  [ -r "${log}" ] || return 0
+  last=$(grep -aF "GameAction [AppID ${app_id}," "${log}" | tail -n 1)
+  task="${last#*waiting for user response to }"
+  [ "${task}" != "${last}" ] || return 0
+  task="${task%% *}"
+  asked="${last#\[* }"
+  asked=$(seconds_of_day "${asked%%]*}") || return 0
+  now=$(seconds_of_day "$(date +%T)") || return 0
+  # Сутки в сумме — для вопроса, заданного до полуночи.
+  [ $(((now - asked + 86400) % 86400)) -ge "${question_min_age_sec}" ] || return 0
+  case "${task}" in
+    ShowEula) printf 'Лицензионное соглашение' ;;
+    *) printf 'Steam: %s' "$(sanitize_dialog_title "${task}")" ;;
+  esac
+}
+
 stage_name=""
 if is_visible; then
   stage_name=visible
@@ -309,6 +338,7 @@ echo "${stage_name}"
 
 if [ "${stage_name}" != "visible" ]; then
   dialog_title=$(steam_dialog_title "${reaper_pid}")
+  [ -n "${dialog_title}" ] || dialog_title=$(steam_question_title)
   [ -n "${dialog_title}" ] && printf 'dialog %s\n' "${dialog_title}"
 fi
 
