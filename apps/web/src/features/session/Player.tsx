@@ -35,7 +35,7 @@ import { afterBreak, SessionControls } from "./SessionControls";
 import { InputTakenBar } from "./InputTakenBar";
 import { LimitWarning } from "./LimitWarning";
 import { CapturedHint } from "./desk/CapturedHint";
-import { useDeskFits } from "./desk/useDesk";
+import { useDeskMode } from "./desk/useDesk";
 import { noQualityLimits, type QualityLimits } from "./QualityControls";
 import { StatsOverlay } from "./StatsOverlay";
 import type { ShareController, StripOwner } from "@/features/share";
@@ -291,9 +291,15 @@ export function Player({
   const frameRef = useRef<HTMLIFrameElement>(null);
   const previewRef = useRef<HTMLButtonElement>(null);
   const gameRef = useRef<HTMLDivElement>(null);
-  useStreamPreview(rootRef, frameRef, previewRef, gameRef);
   const fullscreen = useIsFullscreen();
-  const deskFits = useDeskFits();
+  const deskMode = useDeskMode();
+  useStreamPreview(
+    rootRef,
+    frameRef,
+    previewRef,
+    gameRef,
+    deskMode === "phone" ? 0 : 14,
+  );
 
   // «Показать экран» — до конца сессии. Хранится id: «Играть снова» уводит на новую сессию в том же `Player`.
   const [revealedId, setRevealedId] = useState<string | null>(null);
@@ -328,13 +334,10 @@ export function Player({
     gameKey: view.appId,
     enabled: stream && !loading,
   });
-  const showsDesk =
-    deskFits &&
-    stream &&
-    !loading &&
-    !fullscreen &&
-    !gamepad.visible &&
-    !gamepad.editing;
+  const desk =
+    stream && !loading && !fullscreen && !gamepad.visible && !gamepad.editing
+      ? deskMode
+      : null;
   const captured = usePointerCaptured(frameRef, stream);
   const onStreamLoad = (frame: HTMLIFrameElement) => {
     onLoad(frame);
@@ -365,7 +368,8 @@ export function Player({
       ref={rootRef}
       className={cn(
         "fixed inset-0",
-        showsDesk ? "play-desk bg-[#0f1218] text-brand-text" : "bg-black",
+        desk === null ? "bg-black" : "bg-[#0f1218] text-brand-text",
+        desk === "wide" && "play-desk",
       )}
     >
       {stream && (
@@ -399,35 +403,42 @@ export function Player({
       <ScreenGamepad
         gamepad={gamepad}
         frameRef={frameRef}
+        panelsBelow={desk === "phone"}
         {...(canFullscreen() ? { onFullscreen: portraitFullscreen } : {})}
       />
-      {/* Место игры между панелями и то, что лежит поверх неё; без панелей — весь экран. */}
+      {/* Место игры у панелей и то, что лежит поверх неё; без панелей — весь экран. */}
       <div
-        ref={showsDesk ? gameRef : undefined}
-        data-testid={showsDesk ? "desk-game" : undefined}
+        ref={desk === null ? undefined : gameRef}
+        data-testid={desk === null ? undefined : "desk-game"}
         className={
-          showsDesk
-            ? cn(
-                "pointer-events-none absolute top-(--desk-y) left-[calc(var(--desk-x)+var(--side-w))] h-(--game-h) w-(--game-w) rounded-[14px] ring-2 transition-shadow",
-                captured ? "ring-brand-cyan" : "ring-transparent",
+          desk === null
+            ? "contents"
+            : cn(
+                "pointer-events-none absolute",
+                desk === "phone"
+                  ? "inset-x-0 top-[env(safe-area-inset-top)] aspect-video"
+                  : "top-(--desk-y) left-[calc(var(--desk-x)+var(--side-w))] h-(--game-h) w-(--game-w) rounded-[14px] ring-2 transition-shadow",
+                desk === "wide" &&
+                  (captured ? "ring-brand-cyan" : "ring-transparent"),
               )
-            : "contents"
         }
       >
         {/* «Коротко» на панелях есть и так. */}
-        {!loading && debug !== "off" && !(showsDesk && debug === "short") && (
-          <StatsOverlay
-            mode={debug}
-            snapshot={stats}
-            causes={causes}
-            wideControls={gamepad.available}
-            corner={showsDesk}
-          />
-        )}
+        {!loading &&
+          debug !== "off" &&
+          !(desk === "wide" && debug === "short") && (
+            <StatsOverlay
+              mode={debug}
+              snapshot={stats}
+              causes={causes}
+              wideControls={gamepad.available}
+              corner={desk !== null}
+            />
+          )}
         {!loading && share !== undefined && (
           <InputTakenBar share={share} frameRef={frameRef} />
         )}
-        {showsDesk && <CapturedHint captured={captured} />}
+        {desk === "wide" && <CapturedHint captured={captured} />}
         {!loading && toast}
       </div>
       {!loading && (
@@ -446,19 +457,9 @@ export function Player({
           limits={qualityLimits}
           gamepad={gamepad}
           fullscreen={fullscreen}
-          desk={
-            showsDesk
-              ? {
-                  appId: view.appId,
-                  owner,
-                  earlierTodaySeconds,
-                  bridge,
-                  frameGeneration,
-                  causes,
-                  captured,
-                }
-              : null
-          }
+          game={{ appId: view.appId, owner, earlierTodaySeconds }}
+          desk={desk}
+          stream={{ bridge, frameGeneration, causes, captured }}
           {...(share !== undefined ? { share } : {})}
           {...(windows !== undefined ? { windows } : {})}
         />

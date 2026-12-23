@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { Button } from "@/shared/ui/button";
+import { cn } from "@/shared/lib/utils";
 import {
   EditableControls,
   EditorPanel,
@@ -164,10 +165,13 @@ function Stage({
 export function ScreenGamepad({
   gamepad,
   frameRef,
+  panelsBelow = false,
   onFullscreen,
 }: {
   gamepad: ScreenGamepadController;
   frameRef: RefObject<HTMLIFrameElement | null>;
+  /** Под игрой панели: про поворот говорят они, а уведомление не ложится на их кнопки. */
+  panelsBelow?: boolean;
   /** Нет — браузер не умеет разворачивать страницу. */
   onFullscreen?: () => void;
 }) {
@@ -180,13 +184,18 @@ export function ScreenGamepad({
         </Stage>
       )}
       {gamepad.editing && <Editor gamepad={gamepad} />}
-      {gamepad.on && !gamepad.landscape && (
+      {gamepad.on && !gamepad.landscape && !panelsBelow && (
         <PortraitHint
           {...(onFullscreen !== undefined ? { onFullscreen } : {})}
         />
       )}
       {gamepad.notice !== null && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-6 z-30 flex justify-center px-3">
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-x-0 z-30 flex justify-center px-3",
+            panelsBelow ? "top-3" : "bottom-6",
+          )}
+        >
           <p role="status" className={chipClassName}>
             {gamepad.notice}
           </p>

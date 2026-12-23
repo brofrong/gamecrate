@@ -1,4 +1,4 @@
-import type { StreamSettings } from "@cg/rpc";
+import type { DebugMode, StreamSettings } from "@cg/rpc";
 import {
   Activity,
   ChevronLeft,
@@ -23,6 +23,7 @@ function Tile({
   value,
   hint,
   pressed,
+  compact = false,
   onClick,
 }: {
   icon: LucideIcon;
@@ -30,6 +31,7 @@ function Tile({
   value: string;
   hint: string;
   pressed: boolean;
+  compact?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -40,15 +42,26 @@ function Tile({
       onClick={onClick}
       className={cn(
         tile,
-        "h-[88px] flex-col justify-between",
+        "flex-col justify-between",
+        compact ? "h-16 rounded-lg p-2" : "h-[88px]",
         pressed
           ? "bg-brand-cyan/15 text-brand-cyan hover:bg-brand-cyan/20"
           : "text-brand-muted",
       )}
     >
-      <Icon aria-hidden className="size-[19px]" />
-      <span className="text-[12.5px] leading-tight">
-        <strong className="block text-[13px] font-semibold text-brand-text">
+      <Icon aria-hidden className={compact ? "size-4" : "size-[19px]"} />
+      <span
+        className={cn(
+          "leading-tight",
+          compact ? "text-[11px]" : "text-[12.5px]",
+        )}
+      >
+        <strong
+          className={cn(
+            "block font-semibold text-brand-text",
+            compact ? "text-[11.5px]" : "text-[13px]",
+          )}
+        >
           {title}
         </strong>
         {value}
@@ -57,12 +70,27 @@ function Tile({
   );
 }
 
+/** На телефоне графики закрывают всю игру, поэтому есть и короткий вид. */
+const nextDebug: Record<DebugMode, DebugMode> = {
+  off: "short",
+  short: "detailed",
+  detailed: "off",
+};
+const debugText: Record<DebugMode, string> = {
+  off: "выключены",
+  short: "коротко",
+  detailed: "подробно",
+};
+
 export function SettingsTiles({
+  look = "mouse",
   settings,
   onChange,
   limits,
   gamepad,
 }: {
+  /** `mouse` — компьютер; остальные — телефон: без плиток про мышь. */
+  look?: "mouse" | "portrait" | "landscape";
   settings: StreamSettings;
   onChange: (patch: Partial<StreamSettings>) => void;
   limits: QualityLimits;
@@ -86,6 +114,72 @@ export function SettingsTiles({
           settings={settings}
           onChange={onChange}
           limits={limits}
+        />
+      </div>
+    );
+  }
+
+  const layoutTile = (compact: boolean) => (
+    <Tile
+      icon={Languages}
+      title="Раскладка"
+      value={settings.localLayout ? "своя" : compact ? "англ." : "английская"}
+      hint="Своя нужна для чатов на русском. С английской игры понимают клавиши на любой раскладке"
+      pressed={settings.localLayout}
+      compact={compact}
+      onClick={() => onChange({ localLayout: !settings.localLayout })}
+    />
+  );
+
+  if (look !== "mouse") {
+    const compact = look === "landscape";
+    const shown = compact ? "показан" : "при повороте";
+    return (
+      <div
+        className={cn(
+          "grid",
+          compact ? "auto-cols-fr grid-flow-col gap-1.5" : "grid-cols-2 gap-2",
+        )}
+      >
+        <Tile
+          icon={Gauge}
+          title="Качество"
+          value={
+            settings.quality === "auto"
+              ? compact
+                ? "авто"
+                : "авто, под вашу сеть"
+              : settings.resolution
+          }
+          hint="Битрейт и разрешение"
+          pressed={false}
+          compact={compact}
+          onClick={() => setQuality(true)}
+        />
+        {gamepad !== undefined && (
+          <Tile
+            icon={Gamepad2}
+            title="Геймпад"
+            value={gamepad.on ? shown : "скрыт"}
+            hint="Кнопки поверх игры, когда телефон лежит горизонтально"
+            pressed={gamepad.on}
+            compact={compact}
+            onClick={gamepad.toggle}
+          />
+        )}
+        {layoutTile(compact)}
+        <Tile
+          icon={Activity}
+          title="Графики"
+          value={
+            compact && settings.debug === "off"
+              ? "выкл"
+              : debugText[settings.debug]
+          }
+          hint="FPS, пинг и битрейт поверх игры"
+          pressed={settings.debug !== "off"}
+          compact={compact}
+          onClick={() => onChange({ debug: nextDebug[settings.debug] })}
         />
       </div>
     );
@@ -130,14 +224,7 @@ export function SettingsTiles({
         pressed={settings.browserCursor}
         onClick={() => onChange({ browserCursor: !settings.browserCursor })}
       />
-      <Tile
-        icon={Languages}
-        title="Раскладка"
-        value={settings.localLayout ? "своя" : "английская"}
-        hint="Своя нужна для чатов на русском. С английской игры понимают клавиши на любой раскладке"
-        pressed={settings.localLayout}
-        onClick={() => onChange({ localLayout: !settings.localLayout })}
-      />
+      {layoutTile(false)}
       <Tile
         icon={Activity}
         title="Графики"

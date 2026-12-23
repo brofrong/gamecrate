@@ -48,7 +48,11 @@ import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
 import type { StreamSettingsControl } from "@/features/session/useStreamSettings";
 import { cn } from "@/shared/lib/utils";
 import { EscPrompt, type EscPromptState } from "./EscPrompt";
-import { type DeskView, PlayDesk } from "./desk/PlayDesk";
+import type { DeskGame } from "./desk/parts";
+import { PhoneDesk } from "./desk/PhoneDesk";
+import { PhoneMenu } from "./desk/PhoneMenu";
+import { type DeskStream, PlayDesk } from "./desk/PlayDesk";
+import { type DeskMode, usePhoneLandscape } from "./desk/useDesk";
 import type { PlayedClock } from "./PlayedTime";
 import { noQualityLimits, type QualityLimits } from "./QualityControls";
 import { SessionMenu } from "./SessionMenu";
@@ -94,7 +98,9 @@ export function SessionControls({
   windows,
   gamepad,
   fullscreen,
-  desk = null,
+  game,
+  desk,
+  stream,
 }: {
   control: StreamSettingsControl;
   gameName: string;
@@ -116,11 +122,14 @@ export function SessionControls({
   /** Из `useIsFullscreen` экрана: второй такой хук выходил бы из полного экрана дважды. */
   fullscreen: boolean;
   /** Панели вокруг игры вместо кнопок поверх неё; `null` — не помещаются или полный экран. */
-  desk?: DeskView | null;
+  desk: DeskMode | null;
+  game: DeskGame;
+  stream: DeskStream;
 }) {
   const { settings, loaded, update } = control;
   const touch = gamepad?.available ?? false;
   const reducedMotion = usePrefersReducedMotion();
+  const phoneLandscape = usePhoneLandscape();
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   // Панель закрылась ради диалога выхода — фокус берёт диалог, не стрим. Ref, а не состояние:
@@ -236,7 +245,7 @@ export function SessionControls({
     if (root === null) return;
     // Отказ браузера (нет жеста, политика) — остаёмся в окне.
     enterFullscreen(root, frameRef.current, {
-      lockMouse: !gamepadVisible,
+      lockMouse: !gamepadVisible && desk !== "phone",
     }).catch(() => {});
   };
 
@@ -311,6 +320,19 @@ export function SessionControls({
     </div>
   );
 
+  const panels = {
+    game,
+    gameName,
+    played,
+    settings,
+    onChange: update,
+    limits,
+    share,
+    windows,
+    gamepad,
+    rootRef,
+  };
+
   return (
     <>
       {/* Сквозной контейнер: щели между кнопками и плашки подсказок не перехватывают клики по
@@ -357,7 +379,10 @@ export function SessionControls({
             </>
           )}
           {!menuHidden && (
-            <Popover open={menuOpen} onOpenChange={onMenuOpenChange}>
+            <Popover
+              open={menuOpen && !phoneLandscape}
+              onOpenChange={onMenuOpenChange}
+            >
               <div className="relative">
                 {hint && (
                   <span
@@ -480,18 +505,36 @@ export function SessionControls({
           </AlertDialogContent>
         </AlertDialog>
       </div>
-      {desk !== null && (
+      {phoneLandscape && menuOpen && !menuHidden && (
+        <PhoneMenu
+          {...panels}
+          escapeCloses={!fullscreen}
+          onClose={() => {
+            setMenuOpen(false);
+            focusStream(frameRef.current);
+          }}
+          onEditGamepad={() => {
+            setMenuOpen(false);
+            gamepad?.edit();
+          }}
+          onEndGame={() => {
+            setMenuOpen(false);
+            setConfirmOpen(true);
+          }}
+        />
+      )}
+      {desk === "phone" && (
+        <PhoneDesk
+          {...panels}
+          frameRef={frameRef}
+          onFullscreen={canFullscreen() ? goFullscreen : undefined}
+          onEndGame={() => setConfirmOpen(true)}
+        />
+      )}
+      {desk === "wide" && (
         <PlayDesk
-          desk={desk}
-          gameName={gameName}
-          played={played}
-          settings={settings}
-          onChange={update}
-          limits={limits}
-          share={share}
-          windows={windows}
-          gamepad={gamepad}
-          rootRef={rootRef}
+          {...panels}
+          stream={stream}
           frameRef={frameRef}
           onFullscreen={goFullscreen}
           onEndGame={() => setConfirmOpen(true)}

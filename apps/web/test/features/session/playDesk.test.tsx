@@ -7,7 +7,11 @@ import {
   type StreamSettings,
 } from "@cg/rpc";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { DESK_QUERY } from "../../../src/features/session/desk/useDesk";
+import {
+  DESK_QUERY,
+  PHONE_LANDSCAPE_QUERY,
+  PHONE_PORTRAIT_QUERY,
+} from "../../../src/features/session/desk/useDesk";
 import { Player } from "../../../src/features/session/Player";
 import type { ShareController } from "../../../src/features/share/useShare";
 
@@ -126,10 +130,10 @@ const open = async (
   return { ...result, update, onExit, windows, frame, focus };
 };
 
-const media = (matching: string) => {
+const media = (...matching: ReadonlyArray<string>) => {
   window.matchMedia = ((query: string) =>
     ({
-      matches: query === matching,
+      matches: matching.includes(query),
       addEventListener: noop,
       removeEventListener: noop,
     }) as unknown as MediaQueryList) as typeof window.matchMedia;
@@ -274,6 +278,114 @@ describe("экран игры с панелями", () => {
   it("«Закончить» спрашивает подтверждение", async () => {
     const { onExit } = await open();
     await click(button("Закончить"));
+    expect(onExit).not.toHaveBeenCalled();
+    await click(button("Закончить игру"));
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
+});
+
+const touch = ["(any-pointer: coarse)", "(pointer: coarse)"];
+
+describe("вертикальный телефон", () => {
+  beforeEach(() => media(PHONE_PORTRAIT_QUERY, ...touch));
+
+  it("под игрой время, гости и окна; цифр стрима и плиток про мышь нет", async () => {
+    await open();
+    expect(desk()).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Меню" })).toBeNull();
+    expect(screen.getByTitle("Игровое время").textContent).toBe("1:24:07");
+    expect(button("Steam")).toBeTruthy();
+    expect(button("Позвать друга")).toBeTruthy();
+    expect(screen.queryByText("Мбит/с")).toBeNull();
+    // Про поворот говорит сама панель — второй подсказки нет.
+    expect(screen.getAllByText(/Поверните телефон/)).toHaveLength(1);
+    await click(button("Настройки"));
+    expect(button(/Геймпад/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Захват мыши/ })).toBeNull();
+  });
+
+  it("«На весь экран» — только если браузер умеет", async () => {
+    const original = Object.getOwnPropertyDescriptor(
+      document,
+      "fullscreenEnabled",
+    );
+    const set = (value: boolean) =>
+      Object.defineProperty(document, "fullscreenEnabled", {
+        configurable: true,
+        value,
+      });
+    try {
+      set(false);
+      const iphone = await open();
+      expect(
+        screen.queryByRole("button", { name: "На весь экран" }),
+      ).toBeNull();
+      iphone.unmount();
+      set(true);
+      await open();
+      expect(button("На весь экран")).toBeTruthy();
+    } finally {
+      if (original === undefined)
+        Reflect.deleteProperty(document, "fullscreenEnabled");
+      else Object.defineProperty(document, "fullscreenEnabled", original);
+    }
+  });
+
+  it("«Графики» по кругу: коротко, подробно, выключены", async () => {
+    for (const [debug, next] of [
+      ["off", "short"],
+      ["short", "detailed"],
+      ["detailed", "off"],
+    ] as const) {
+      const { update, unmount } = await open({ settings: { debug } });
+      await click(button("Настройки"));
+      await click(button(/Графики/));
+      expect(update).toHaveBeenLastCalledWith({ debug: next });
+      unmount();
+    }
+  });
+});
+
+describe("меню на горизонтальном телефоне", () => {
+  beforeEach(() =>
+    media(PHONE_LANDSCAPE_QUERY, "(orientation: landscape)", ...touch),
+  );
+  const menu = () => screen.queryByRole("dialog", { name: "Меню игры" });
+
+  it("открывается панелью, касание мимо закрывает и возвращает фокус игре", async () => {
+    const { focus } = await open();
+    expect(desk()).toBeNull();
+    await click(button("Меню"));
+    expect(menu()).not.toBeNull();
+    focus.mockClear();
+    await click(screen.getByTestId("phone-menu-outside"));
+    expect(menu()).toBeNull();
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("переключение окна меню не закрывает и фокус не уводит", async () => {
+    const { focus, windows } = await open();
+    await click(button("Меню"));
+    focus.mockClear();
+    await click(button("Steam"));
+    expect(windows.focus).toHaveBeenCalledWith("2");
+    expect(menu()).not.toBeNull();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it("«Настроить кнопки» открывает настройку геймпада", async () => {
+    await open();
+    await click(button("Меню"));
+    await click(button("Настроить кнопки"));
+    expect(menu()).toBeNull();
+    expect(button("Готово")).toBeTruthy();
+  });
+
+  it("«Закончить» спрашивает подтверждение", async () => {
+    const { onExit } = await open();
+    await click(button("Меню"));
+    await click(button("Закончить"));
+    expect(menu()).toBeNull();
     expect(onExit).not.toHaveBeenCalled();
     await click(button("Закончить игру"));
     expect(onExit).toHaveBeenCalledTimes(1);

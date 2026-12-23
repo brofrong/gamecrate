@@ -16,12 +16,14 @@ export function WindowsPanel({
   refreshMs = REFRESH_MS,
   paused = false,
   listClassName,
+  itemClassName,
 }: {
   windows: WindowsController;
   refreshMs?: number;
   /** На список не смотрят: не опрашиваем, а как посмотрели снова — сразу перечитываем. */
   paused?: boolean;
   listClassName?: string;
+  itemClassName?: string;
 }) {
   const { list, focus } = windows;
   /** `undefined` — ещё не пришёл, `null` — сервер не ответил. */
@@ -88,6 +90,7 @@ export function WindowsPanel({
               onClick={() => void onPick(item.id)}
               className={cn(
                 "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors [&_svg]:size-3.5 [&_svg]:shrink-0",
+                itemClassName,
                 item.active
                   ? "bg-brand-cyan/20 text-brand-cyan"
                   : "hover:bg-white/5",

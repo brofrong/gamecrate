@@ -1,44 +1,32 @@
 // Панели вокруг игры, когда она не на весь экран. Саму игру двигает `useStreamPreview`, размеры —
-// `.play-desk` в styles.css. Клик мышью по панели возвращает фокус игре, иначе клавиши остались бы
-// на кнопке; `data-keep-focus` — там, где фокус нужен самой панели.
+// `.play-desk` в styles.css.
 import type { StreamSettings } from "@cg/rpc";
-import { LogOut, Maximize, Settings2 } from "lucide-react";
-import {
-  type MouseEvent,
-  type RefObject,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { Maximize } from "lucide-react";
+import type { RefObject } from "react";
 import type { ScreenGamepadController } from "@/features/gamepad";
-import {
-  GuestStrip,
-  type ShareController,
-  type StripOwner,
-} from "@/features/share";
+import { GuestStrip, type ShareController } from "@/features/share";
 import { formatMinutes } from "@/shared/lib/formatTime";
-import { coverUrl } from "@/shared/lib/gameHero";
 import type { LagCause } from "@/shared/lib/lag";
 import { cn } from "@/shared/lib/utils";
-import { onFrameDocument } from "../frameDocument";
-import { focusStream } from "../fullscreen";
 import { type PlayedClock, PlayedTime } from "../PlayedTime";
 import type { QualityLimits } from "../QualityControls";
 import type { SelkiesBridge } from "../selkiesBridge";
 import type { WindowsController } from "../useSessionWindows";
 import { WindowsPanel } from "../WindowsPanel";
 import { DeskStats } from "./DeskStats";
+import {
+  Cover,
+  type DeskGame,
+  EndButton,
+  SettingsButton,
+  useRefocus,
+  useSettingsPanel,
+  WINDOWS_REFRESH_MS,
+} from "./parts";
 import { SettingsTiles } from "./SettingsTiles";
 
-/** Список окон виден всю игру, а каждый запрос — процесс в контейнере: спрашиваем реже, чем меню. */
-const WINDOWS_REFRESH_MS = 10_000;
-
-/** То, что панелям нужно сверх обычного экрана игры. */
-export type DeskView = {
-  readonly appId: number;
-  readonly owner: StripOwner;
-  /** Сколько секунд сегодня играли в эту игру до этой сессии. */
-  readonly earlierTodaySeconds: number;
+/** Числа внизу и захват мыши — только у панелей на компьютере. */
+export type DeskStream = {
   readonly bridge: SelkiesBridge;
   readonly frameGeneration: number;
   readonly causes: ReadonlyArray<LagCause> | null;
@@ -46,25 +34,9 @@ export type DeskView = {
   readonly captured: boolean;
 };
 
-const deskButton =
-  "flex h-[42px] cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-colors";
-
-function Cover({ appId }: { appId: number }) {
-  const src = coverUrl(appId);
-  const [failed, setFailed] = useState<string | null>(null);
-  if (src === null || failed === src) return null;
-  return (
-    <img
-      src={src}
-      alt=""
-      onError={() => setFailed(src)}
-      className="h-[120px] w-20 shrink-0 rounded-lg object-cover"
-    />
-  );
-}
-
 export function PlayDesk({
-  desk,
+  game,
+  stream,
   gameName,
   played,
   settings,
@@ -78,7 +50,8 @@ export function PlayDesk({
   onFullscreen,
   onEndGame,
 }: {
-  desk: DeskView;
+  game: DeskGame;
+  stream: DeskStream;
   gameName: string;
   played: PlayedClock;
   settings: StreamSettings;
@@ -92,29 +65,9 @@ export function PlayDesk({
   onFullscreen: () => void;
   onEndGame: () => void;
 }) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const tilesRef = useRef<HTMLDivElement>(null);
-  const { captured } = desk;
-
-  useEffect(() => {
-    const frame = frameRef.current;
-    if (!settingsOpen || frame === null) return;
-    // На низком экране плитки оказываются под прокруткой.
-    tilesRef.current?.scrollIntoView?.({ block: "nearest" });
-    const close = () => setSettingsOpen(false);
-    return onFrameDocument(frame, (doc) => {
-      doc.addEventListener("mousedown", close, true);
-      return () => doc.removeEventListener("mousedown", close, true);
-    });
-  }, [settingsOpen, frameRef]);
-
-  const refocus = () => focusStream(frameRef.current);
-  // `detail` — 0 у нажатия с клавиатуры: тому, кто ходит по панели клавишами, фокус оставляем.
-  const onPanelClick = (event: MouseEvent) => {
-    if (event.detail === 0) return;
-    if ((event.target as Element).closest("[data-keep-focus]") !== null) return;
-    refocus();
-  };
+  const { captured } = stream;
+  const settingsPanel = useSettingsPanel(frameRef);
+  const { refocus, onPanelClick } = useRefocus(frameRef);
   const panel = cn(
     "absolute transition-opacity duration-200 motion-reduce:transition-none",
     captured && "opacity-45",
@@ -154,9 +107,9 @@ export function PlayDesk({
               </div>
             </section>
           )}
-          {settingsOpen && (
+          {settingsPanel.open && (
             <div
-              ref={tilesRef}
+              ref={settingsPanel.ref}
               id="desk-settings"
               className="mt-auto pt-4 animate-in fade-in-0 slide-in-from-bottom-2 duration-200 motion-reduce:animate-none"
             >
@@ -170,33 +123,12 @@ export function PlayDesk({
           )}
         </div>
         <div className="grid shrink-0 grid-cols-2 gap-2">
-          <button
-            type="button"
-            aria-expanded={settingsOpen}
-            aria-controls="desk-settings"
-            onClick={() => setSettingsOpen((open) => !open)}
-            className={cn(
-              deskButton,
-              settingsOpen
-                ? "bg-brand-cyan/15 text-brand-cyan"
-                : "bg-white/7 hover:bg-white/12",
-            )}
-          >
-            <Settings2 aria-hidden className="size-[17px]" />
-            Настройки
-          </button>
-          <button
-            type="button"
-            data-keep-focus
-            onClick={onEndGame}
-            className={cn(
-              deskButton,
-              "bg-white/7 hover:bg-destructive/60 hover:text-white",
-            )}
-          >
-            <LogOut aria-hidden className="size-[17px]" />
-            Закончить
-          </button>
+          <SettingsButton
+            open={settingsPanel.open}
+            onClick={settingsPanel.toggle}
+            className="h-[42px]"
+          />
+          <EndButton onClick={onEndGame} className="h-[42px]" />
         </div>
       </aside>
 
@@ -209,7 +141,7 @@ export function PlayDesk({
         )}
       >
         <div className="flex w-(--side-w) shrink-0 items-center gap-4 px-5">
-          <Cover appId={desk.appId} />
+          <Cover appId={game.appId} className="h-[120px] w-20 rounded-lg" />
           <div className="min-w-0">
             <p className="truncate text-[19px] font-semibold" title={gameName}>
               {gameName}
@@ -218,26 +150,26 @@ export function PlayDesk({
               played={played}
               className="mt-0.5 block text-[34px] leading-tight font-semibold tracking-tight"
             />
-            {desk.earlierTodaySeconds > 0 && (
+            {game.earlierTodaySeconds > 0 && (
               <p className="mt-1 text-[13px] text-brand-muted">
                 сегодня{" "}
                 {formatMinutes(
-                  Math.floor((desk.earlierTodaySeconds + played.seconds) / 60),
+                  Math.floor((game.earlierTodaySeconds + played.seconds) / 60),
                 )}
               </p>
             )}
           </div>
         </div>
         <GuestStrip
-          owner={desk.owner}
+          owner={game.owner}
           share={share}
           container={rootRef.current}
           onDone={refocus}
         />
         <DeskStats
-          bridge={desk.bridge}
-          frameGeneration={desk.frameGeneration}
-          causes={desk.causes}
+          bridge={stream.bridge}
+          frameGeneration={stream.frameGeneration}
+          causes={stream.causes}
         />
       </footer>
     </>

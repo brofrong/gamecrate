@@ -11,8 +11,6 @@ type Look = { readonly radiusPx: number; readonly zIndex: string };
 
 /** Превью — выше экрана загрузки (`z-20`). */
 const previewLook: Look = { radiusPx: 8, zIndex: "30" };
-/** Ниже статистики и плашек поверх игры. */
-const gameLook: Look = { radiusPx: 14, zIndex: "" };
 
 /** Стили для iframe во весь `stage`; `null` — раскладки ещё нет. Поля вокруг кадра срезаны. */
 export function previewStyle(stage: Box, slot: Box, look = previewLook) {
@@ -47,12 +45,17 @@ export function useStreamPreview(
   frameRef: RefObject<HTMLIFrameElement | null>,
   previewRef: RefObject<HTMLElement | null>,
   gameRef: RefObject<HTMLElement | null>,
+  gameRadiusPx: number,
 ): void {
   useLayoutEffect(() => {
     const root = rootRef.current;
     const frame = frameRef.current;
     const slot = previewRef.current ?? gameRef.current;
-    const look = previewRef.current === null ? gameLook : previewLook;
+    // Игра — ниже статистики и плашек поверх неё.
+    const look =
+      previewRef.current === null
+        ? { radiusPx: gameRadiusPx, zIndex: "" }
+        : previewLook;
     if (root === null || frame === null || slot === null) return;
     const place = () => {
       Object.assign(
