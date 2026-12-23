@@ -1,7 +1,6 @@
 import { OWN_GAME_MOUNT, OWN_GAME_RUN } from "../ownGames/scan";
 import {
   CLOUD_LOG,
-  CLOUD_MARKER,
   GAME_EXIT_FILE,
   GAME_FPS_SECONDS,
   SELKIES_PORT,
@@ -9,13 +8,9 @@ import {
 import type { Target } from "./session";
 
 /**
- * Шаблон процесса игры для `pgrep -f`/`pkill -f` (procps: расширенные регулярные
- * выражения по командной строке через пробел). Якорь `( |$)`: `AppId=10` не
- * совпадает с `AppId=105`.
- */
-export const gamePattern = (appId: number) => `AppId=${appId}( |$)`;
-
-/**
+ * Шаблон для `pgrep -f` (procps: расширенные регулярные выражения по командной строке через
+ * пробел). Конец — пробел или конец строки: `AppId=10` не совпадает с `AppId=105`.
+ *
  * Перед игрой Steam ставит её зависимости тем же `reaper … AppId=<id> Install=1 -- …`. Принять
  * его за игру нельзя: его конец выглядел бы выходом из игры и закрыл бы сессию до её старта.
  */
@@ -52,8 +47,14 @@ export const commands = {
   ],
   /** Напрямую, не через `sh -c`: иначе pgrep найдёт сам shell. */
   game: (appId: number) => ["pgrep", "-f", runningGamePattern(appId)],
-  closeGame: (appId: number) => ["pkill", "-TERM", "-f", gamePattern(appId)],
-  cloud: ["grep", "-cF", CLOUD_MARKER, CLOUD_LOG],
+  closeGame: (appId: number) => ["/usr/local/bin/cg-game-close", String(appId)],
+  /** Только своя игра: Steam так же синхронизирует раскладки геймпада (AppID 241100). */
+  cloud: (appId: number) => [
+    "grep",
+    "-E",
+    `\\[AppID ${appId}\\] (Starting sync \\(up,AC Exit|Upload complete)`,
+    CLOUD_LOG,
+  ],
   /** Файла нет — код ≠ 0. */
   gameExit: ["cat", GAME_EXIT_FILE],
   stage: (appId: number) => ["/usr/local/bin/cg-session-stage", String(appId)],

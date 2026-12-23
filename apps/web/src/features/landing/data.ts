@@ -144,11 +144,6 @@ export const steps: ReadonlyArray<{ title: string; text: string }> = [
   },
 ];
 
-export const demoAppIds: ReadonlyArray<number> = [
-  1245620, 1086940, 1091500, 1030300, 2767030, 553850, 2358720, 413150, 892970,
-  2379780, 1903340, 105600,
-];
-
 /** Пока true — над тарифами плашка «цены и цифры — предварительные». */
 export const PLANS_ARE_PLACEHOLDERS = true;
 

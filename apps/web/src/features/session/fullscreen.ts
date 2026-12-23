@@ -16,6 +16,7 @@ import {
   isDesktop,
   onDesktopGameFullscreen,
 } from "../../shared/lib/desktop";
+import { primaryTouch } from "@/features/gamepad";
 
 /** Keyboard Lock API — пока не в `lib.dom.d.ts`, поэтому локальное расширение `Navigator`. */
 type KeyboardLockNavigator = Navigator & {
@@ -111,6 +112,30 @@ const enterDesktopFullscreen = async (root: HTMLElement): Promise<void> => {
   await desktopEnterGameFullscreen();
 };
 
+/** На iPhone браузер разворачивает только видео, а не страницу. */
+export const canFullscreen = (): boolean =>
+  isDesktop() || document.fullscreenEnabled === true;
+
+/** `lock` пока нет в `lib.dom.d.ts`. */
+type LockableOrientation = ScreenOrientation & {
+  readonly lock?: (orientation: "landscape") => Promise<void>;
+};
+
+/**
+ * Телефон в полном экране поворачивает картинку, даже если автоповорот выключен. Снимает поворот
+ * сам браузер — при выходе. Отказ (нет поддержки, политика) — не ошибка.
+ */
+export function lockLandscape(): void {
+  if (!primaryTouch()) return;
+  try {
+    (screen.orientation as LockableOrientation | undefined)
+      ?.lock?.("landscape")
+      .catch(() => {});
+  } catch {
+    // см. выше.
+  }
+}
+
 /** Фокус нужен и iframe, и его окну, иначе клавиши остаются на странице. */
 export function focusStream(frame: HTMLIFrameElement | null): void {
   if (frame === null) return;
@@ -165,9 +190,11 @@ export function focusStreamOnClick(frame: HTMLIFrameElement): () => void {
 export async function enterFullscreen(
   root: HTMLElement,
   frame: HTMLIFrameElement | null,
+  /** С экранным геймпадом мышь не нужна, а захваченной до его кнопок не дотянуться. */
+  { lockMouse = true }: { readonly lockMouse?: boolean } = {},
 ): Promise<void> {
   focusStream(frame);
-  if (frame !== null) lockPointer(frame);
+  if (frame !== null && lockMouse) lockPointer(frame);
   if (isDesktop()) {
     await enterDesktopFullscreen(root);
     focusStream(frame);
@@ -179,6 +206,7 @@ export async function enterFullscreen(
     if (frame !== null) unlockPointer(frame);
     throw error;
   }
+  lockLandscape();
   try {
     await keyboard()?.lock?.();
   } catch {

@@ -27,7 +27,11 @@
   клиенте уже распакован его собственный рантайм, и заменяет `_v2-entry-point`
   рантаймов Proton на `cg-proton-entry`. Steam иногда теряет запуск, если перед игрой
   обновлялись её зависимости: действие навсегда остаётся в `DownloadingDepots`. Фоновый сторож видит это
-  по `console_log.txt`/`content_log.txt` и один раз повторяет `-applaunch`. Непустой `CG_GAME` (план «свои игры») — своя игра вместо Steam:
+  по `console_log.txt`/`content_log.txt` и один раз повторяет `-applaunch`. Он же закрывает окно
+  «Unable to Sync» и повторяет запуск, если сохранения на самом деле скачаны (`Successfully synced`
+  в `cloud_log.txt`): запуск отменяет фоновую сверку Steam и получает её ошибку. Не скачались за две
+  попытки клиента (`result Timeout`) или Steam умер раньше игры — Steam перезапускается, всего не
+  больше трёх раз за сессию; дальше решает игрок. Непустой `CG_GAME` (план «свои игры») — своя игра вместо Steam:
   `exec /usr/local/bin/cg-game-exit "$CG_GAME"` (`CG_GAME_EXIT` — другой путь обёртки, тесты); не
   исполняемый файл — ошибка (exit 1); проверяется раньше `CG_APP_ID`, тем же замком. `CG_MODE=install`
   (установщик) — `steam -silent` без игры, `CG_APP_ID`/`CG_GAME` не нужны. Запускает Steam/игру не
@@ -40,10 +44,27 @@
   поднимает, а Steam и `cg-steam-shutdown` её ищут; если шина уже отвечает — например, labwc
   перезапустился, — берёт её) и запускает `cg-launch` в
   окружении сессии labwc — там `LD_PRELOAD` интерпозера ввода Selkies (иначе Steam не видит
-  геймпад, спека §7.3), `DISPLAY=:0` (Xwayland), `WAYLAND_DISPLAY=wayland-0`. Служба
+  геймпад, спека §7.3), `DISPLAY=:0` (Xwayland), `WAYLAND_DISPLAY=wayland-0` (Steam и его игры
+  `cg-launch` пускает без него, только через X11). Служба
   `/etc/service/wayland` базы запускает labwc напрямую, без systemd user, поэтому
   `/etc/xdg/autostart/*.desktop` здесь не работает.
-- `labwc/rc.xml` → `/etc/xdg/labwc/rc.xml` (заменяет штатный): без рамок, зазора и панели задач;
+- `wallpaper/` → `/usr/local/bin/cg-wallpaper` и слои в `/usr/local/share/cg-wallpaper/` — обои «Игра
+  загружается»: видны, пока в сессии нет окна игры. По контейнерам вокруг светящегося бежит огонёк —
+  движение без процента: сколько осталось, в контейнере не знают. Первым их запускает
+  `labwc/autostart`, кроме `CG_MODE=install`.
+  - `cg-wallpaper.c` — фоновая поверхность Wayland на `wl_shm`, без видеокарты; `picture.c` — слои и
+    яркость огоньков. Меняются только прямоугольники огоньков, 20 раз в секунду. Под окном во весь
+    экран процесс спит: композитор не шлёт кадры закрытой поверхности, а окна с альфа-каналом видны
+    через `wlr-foreign-toplevel` (поэтому в `rc.xml` нет `skipTaskbar`).
+  - Это не окно X11: в `_NET_CLIENT_LIST` её нет, `cg-session-stage` и `cg-session-windows` её не видят.
+  - Упал `cg-wallpaper` — `swaybg` (пакет Ubuntu, 54 КБ) ставит ту же картинку неподвижной; тогда
+    `WARNING: Glycin running without sandbox` в логе — норма. Упал и он — фон чёрный, игра идёт.
+  - Слои рисует `cd apps/web && bun run session-wallpaper`. Имени и логотипа на них нет: образ один на
+    все витрины и бренда не знает.
+  - `build.sh` — сборка в стадии `wallpaper` Dockerfile, сначала гоняет `test.c` на настоящих слоях.
+    `*.xml` — протоколы wlroots из `gitlab.freedesktop.org/wlroots/wlr-protocols`: в Debian 12 такого
+    пакета нет.
+- `labwc/rc.xml` → `/etc/xdg/labwc/rc.xml` (заменяет штатный): без рамок и зазора;
   правило окна при первом показе — `Maximize` (1920x1080 в 0,0) для всех окон, кроме служебных
   типов `_NET_WM_WINDOW_TYPE` (диалоги, utility, меню, подсказки… — через `If`/`else`); окна без
   типа считаются обычными. Свойства «во весь экран» у labwc 0.9.7 нет (`fullscreenForced` он молча
@@ -113,9 +134,13 @@
   композитора захвата Selkies (сокет `wayland-0` слушает labwc, `wayland-1` — `selkies`; проверено
   смоуком), и `DBUS_SESSION_BUS_ADDRESS=unix:path=<XDG_RUNTIME_DIR labwc>/bus` — шина автостарта
   (в окружении labwc её нет). Нет ни одного — exit 1.
+- `cg-game-close <appid>` — закрыть игру Steam перед остановкой сессии: крестик окнам, затем
+  SIGTERM и SIGKILL самой игре (не обёрткам: `AppId=<id>` есть только в их командных строках). Steam
+  видит обычный выход и выгружает сохранения. Код 0 — игры нет, 1 — пережила всё.
 - `cg-steam-shutdown` — `steam -shutdown` через `cg-session-exec` (без `DISPLAY` и т.п. —
   «Unable to open X11 display»), ждёт выхода `ubuntu12_32/steam` до 30 с. Клиент не запущен — 0;
-  не вышел — 1.
+  не вышел — 1. Ставит метку `/tmp/cg-steam-stopping`: по ней `cg-launch` не принимает закрытие за
+  падение Steam.
 - `cg-nm-stub` → `/usr/local/bin/`: заглушка `org.freedesktop.NetworkManager` на системной шине
   контейнера (python3 + dbus-python из базового образа). Отвечает «сеть есть»: одно активное
   ethernet-устройство `eth0` (`State=100`), активное соединение, `State=70`, `Connectivity=4`;
@@ -143,6 +168,9 @@
   (игра — прямой потомок, `run` делает `exec`) есть видимое окно ≥ 64×64, окружение X11 — из
   `/proc/<pid обёртки>/environ`; `loading` — обёртка жива, окна нет; иначе `computer`. Агент зовёт
   `docker exec` раз в секунду.
+  Вторая строка `dialog <заголовок>` у Steam-игры — Steam ждёт ответа игрока: открыто окно клиента
+  не из списка служебных или последнее действие запуска в `logs/console_log.txt` дольше 3 с ждёт
+  ответа (`waiting for user response to ShowEula` — лицензионное соглашение в главном окне).
 - `cg-session-windows` → `/usr/local/bin/`: окна сессии для меню «Окна» на сайте. `list` печатает
   `<id>\t<1|0 активное>\t<заголовок>` на окно (источник — `_NET_CLIENT_LIST` labwc, служебные окна
   Steam и окна меньше 64×64 отброшены), `focus <id>` выводит окно вперёд (`xdotool windowactivate`,
@@ -168,12 +196,14 @@
 - `cg-proton-entry` → `/usr/local/bin/`: Proton запускается на библиотеках образа, без
   pressure-vessel. Тот работает через proot, который перехватывает каждый системный вызов с путём:
   старт Wine ~8,5 с против 1,5 с. Библиотек не хватает (Proton обновился) или команда — не Proton —
-  обычный рантайм. Нативные игры и сборка шаблона префикса — по-прежнему в pressure-vessel.
+  обычный рантайм. Проверяются обе архитектуры и имена, которые Wine открывает через `dlopen`: без
+  32-битных SDL2, PulseAudio, FreeType игра запускалась бы без геймпада, звука и шрифтов. Нативные игры и сборка шаблона префикса — по-прежнему в pressure-vessel.
 - `cg-redist-ready` → `/usr/local/bin/`: Steam перед каждым стартом Windows-игры с общими redist
   поднимает Proton ради `iscriptevaluator.exe`, даже если ставить нечего. Скрипт сверяет сценарий
   Steam с отметками в `system.reg` префикса: всё на месте — Proton не запускается; незнакомый
   сценарий или нет отметки — обычный путь.
-- `.dockerignore` — в контекст сборки идут только эти файлы, `labwc/`, `vendor/` и `nv/x/32/`.
+- `.dockerignore` — в контекст сборки идут только эти файлы, `labwc/`, `wallpaper/`, `vendor/` и
+  `nv/x/32/`.
 
 ## Сборка
 

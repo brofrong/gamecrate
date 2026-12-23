@@ -47,6 +47,14 @@ RUN set -eu; \
       sh test.sh "/tmp/test$bits" "/out/$bits/cg-overlay-guard.so"; \
     done
 
+# Обои с анимацией (labwc/autostart). Тест рисует на тех же слоях, что идут в образ.
+FROM debian:bookworm-slim AS wallpaper
+RUN apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+         gcc libc6-dev libcairo2-dev libwayland-dev pkg-config wayland-protocols
+COPY wallpaper/ /src/
+RUN sh /src/build.sh /out/cg-wallpaper
+
 FROM ${SELKIES_SERVER} AS selkies-server
 
 # База Selkies 2.0.0 — только ради labwc 0.9.7 и его wlroots: в базе 2.3 композитора нет, а в Ubuntu
@@ -137,6 +145,9 @@ COPY --chmod=0755 vendor/proot vendor/proot-bwrap /usr/local/bin/
 # steam-launcher, удаляется с --force-depends: apt в готовом образе никто не запускает.
 # libibus … libxres1 — для steamwebhelper на библиотеках образа (steamrt/_v2-entry-point).
 # nftables — помощнику агента, который закрывает установке медленный сервер Steam.
+# swaybg — неподвижные обои на случай, если упадёт cg-wallpaper (labwc/autostart).
+# Остальное — библиотеки, которые Wine открывает по имени: Proton идёт на библиотеках образа
+# (cg-proton-entry), и без них 32-битные игры теряют звук, геймпад, шрифты и видео.
 RUN apt-get update -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
          steam-launcher steam-libs-amd64 steam-libs-i386:i386 \
@@ -144,6 +155,15 @@ RUN apt-get update -qq \
          libfakechroot:amd64 libfakechroot:i386 libtalloc2 \
          libibus-1.0-5 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxres1 \
          nftables \
+         swaybg \
+         libasound2t64:i386 libcups2t64:i386 libdbus-1-3:i386 libfontconfig1:i386 libfreetype6:i386 \
+         libgcrypt20:i386 libglib2.0-0t64:i386 libgnutls30t64:i386 libgssapi-krb5-2:i386 \
+         libgudev-1.0-0:i386 libkrb5-3:i386 libmpg123-0t64:i386 libnghttp2-14:i386 libogg0:i386 \
+         libopus0:i386 libpsl5t64:i386 libpulse0:i386 libsdl2-2.0-0:i386 libsqlite3-0:i386 \
+         libusb-1.0-0:i386 libvorbis0a:i386 libvorbisenc2:i386 libxcomposite1:i386 \
+         libxcursor1:i386 libxi6:i386 libxrandr2:i386 libxrender1:i386 \
+         libpcsclite1 libpcsclite1:i386 libtheoradec2 libtheoradec2:i386 \
+         libtheoraenc2 libtheoraenc2:i386 libv4l-0t64 libv4l-0t64:i386 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && dpkg --purge --force-depends xterm \
@@ -200,6 +220,10 @@ RUN ldconfig && ls -l /usr/lib/i386-linux-gnu/libGLX_nvidia.so.0
 COPY --chmod=0755 cg-launch cg-labwc /usr/local/bin/
 COPY --chmod=0755 labwc/autostart /etc/xdg/labwc/autostart
 COPY --chmod=0644 labwc/rc.xml /etc/xdg/labwc/rc.xml
+COPY --from=wallpaper /out/cg-wallpaper /usr/local/bin/
+# Без --chmod=0644: он достался бы и созданному каталогу, и слои было бы не прочитать.
+COPY wallpaper/wallpaper.png wallpaper/wallpaper-lit.png wallpaper/wallpaper-map.png \
+     /usr/local/share/cg-wallpaper/
 
 # Агент зовёт их `docker exec`: штатное закрытие Steam, затем снятие профиля.
 COPY --chmod=0755 cg-profile-pack cg-steam-shutdown cg-session-exec /usr/local/bin/
@@ -214,7 +238,7 @@ COPY --chmod=0755 cg-session-windows /usr/local/bin/
 COPY --chmod=0755 cg-game-fps /usr/local/bin/
 
 # Код выхода игры → /tmp/cg-game-exit; Steam зовёт обёртку через LaunchOptions из localconfig.vdf.
-COPY --chmod=0755 cg-game-exit cg-redist-ready cg-proton-entry /usr/local/bin/
+COPY --chmod=0755 cg-game-close cg-game-exit cg-redist-ready cg-proton-entry /usr/local/bin/
 # Подключает её cg-game-exit.
 COPY --from=overlay-guard /out/64/cg-overlay-guard.so /usr/lib/x86_64-linux-gnu/
 COPY --from=overlay-guard /out/32/cg-overlay-guard.so /usr/lib/i386-linux-gnu/

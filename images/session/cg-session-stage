@@ -10,7 +10,7 @@
 #
 # Steam-игра — проверки от последнего этапа к первому, первое совпадение и есть ответ:
 #   visible  — у reaper с AppId=<appid> видимое окно ≥ 64×64: класс steam_app_<appid> (Proton) или
-#              окно потомка reaper (нативная игра);
+#              окно потомка reaper (нативная игра), или окно без номера процесса;
 #   loading  — командная строка начинается с «<буква>:\common\» — так Proton запускает exe игры;
 #              служебные exe Proton (\\?\S:\common\Proton…) и Windows так не начинаются;
 #   prepare  — reaper с AppId=<appid> есть, exe игры ещё нет;
@@ -40,7 +40,8 @@
 # Зависший X11 не должен подвесить опрос: каждый xdotool/xwininfo — под `timeout`, истёк — окна нет.
 #
 # Steam-ветка может напечатать вторую строку `dialog <заголовок>`: видимое окно клиента Steam или
-# его потомков вне списка игнора и вне поддерева reaper — Steam ждёт ответа игрока. Только пока
+# его потомков вне списка игнора и вне поддерева reaper — или вопрос запуска из журнала клиента
+# (`waiting for user response to`): Steam ждёт ответа игрока. Только пока
 # этап не visible. Заголовок без `\n`/`\r`, ≤ 120 символов. Первая строка и коды выхода не меняются.
 set -u
 
@@ -49,6 +50,7 @@ x11_timeout_sec=1
 # Лимит на весь поиск диалога: окон у потомков Steam много, и сумма таймаутов вышла бы за 10 с,
 # которые агент ждёт скрипт (STAGE_CHECK_TIMEOUT). Истёк — строку `dialog` не печатаем.
 dialog_deadline_sec=4
+question_min_age_sec=3
 
 # Все потомки, не только дети: reaper → Steam Linux Runtime → … → Proton/Wine.
 descendants() {
@@ -84,6 +86,22 @@ use_x11_env_of() {
   load_x11_env "${pid}"
 }
 
+# Окно без _NET_WM_PID (Java-игры на LWJGL) по процессу не найти. Служебные окна у Steam и Wine
+# процесс называют, поэтому при запущенной игре большое окно без него — её. Только явный «not
+# found»: сбой xprop за окно игры не считаем.
+ownerless_window_visible() {
+  local ids win info
+  ids=$(timeout "${x11_timeout_sec}" xprop -root _NET_CLIENT_LIST 2>/dev/null) || return 1
+  case "${ids}" in *'# '*) ids="${ids##*\# }" ;; *) return 1 ;; esac
+  for win in ${ids//,/ }; do
+    info=$(timeout "${x11_timeout_sec}" xprop -id "${win}" _NET_WM_PID WM_CLASS 2>/dev/null) || continue
+    case "${info}" in *_NET_WM_PID:*'not found'*) ;; *) continue ;; esac
+    case "${info}" in *'"steam"'* | *'"steamwebhelper"'*) continue ;; esac
+    window_big_enough "${win}" && return 0
+  done
+  return 1
+}
+
 descendant_window_visible() {
   local tree_pid="$1"
   [ -n "${tree_pid}" ] || return 1
@@ -95,7 +113,7 @@ descendant_window_visible() {
       window_big_enough "${win}" && return 0
     done
   done
-  return 1
+  ownerless_window_visible
 }
 
 # Процесс может умереть между сканированием и чтением environ — тогда пустая строка, без падения.
@@ -237,7 +255,7 @@ sanitize_dialog_title() {
 # Служебные окна клиента и оверлея — список по живому снятию.
 is_dialog_title_ignored() {
   case "$1" in
-    '' | Steam | steam | steamwebhelper | 'Chromium clipboard' | Untitled | 'Friends List')
+    '' | Steam | steam | steamwebhelper | 'Chromium clipboard' | Untitled | 'Friends List' | notificationtoasts_*)
       return 0
       ;;
     *) return 1 ;;
@@ -292,6 +310,33 @@ ${pid}
   return 0
 }
 
+# ЧЧ:ММ:СС → секунды; `10#` — чтобы «08» не читалось как восьмеричное.
+seconds_of_day() {
+  [[ "$1" =~ ^([0-9]{2}):([0-9]{2}):([0-9]{2})$ ]] || return 1
+  printf '%s' $((10#${BASH_REMATCH[1]} * 3600 + 10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]}))
+}
+
+# Вопросы в главном окне клиента (лицензионное соглашение): окно зовётся просто Steam, и узнать их
+# можно только по журналу клиента. Последнее действие запуска этой игры ждёт ответа — вопрос открыт.
+# На часть таких вопросов Steam за секунду отвечает сам, поэтому свежие не считаем.
+steam_question_title() {
+  local log="${HOME}/.local/share/Steam/logs/console_log.txt" last task asked now
+  [ -r "${log}" ] || return 0
+  last=$(grep -aF "GameAction [AppID ${app_id}," "${log}" | tail -n 1)
+  task="${last#*waiting for user response to }"
+  [ "${task}" != "${last}" ] || return 0
+  task="${task%% *}"
+  asked="${last#\[* }"
+  asked=$(seconds_of_day "${asked%%]*}") || return 0
+  now=$(seconds_of_day "$(date +%T)") || return 0
+  # Сутки в сумме — для вопроса, заданного до полуночи.
+  [ $(((now - asked + 86400) % 86400)) -ge "${question_min_age_sec}" ] || return 0
+  case "${task}" in
+    ShowEula) printf 'Лицензионное соглашение' ;;
+    *) printf 'Steam: %s' "$(sanitize_dialog_title "${task}")" ;;
+  esac
+}
+
 stage_name=""
 if is_visible; then
   stage_name=visible
@@ -309,6 +354,7 @@ echo "${stage_name}"
 
 if [ "${stage_name}" != "visible" ]; then
   dialog_title=$(steam_dialog_title "${reaper_pid}")
+  [ -n "${dialog_title}" ] || dialog_title=$(steam_question_title)
   [ -n "${dialog_title}" ] && printf 'dialog %s\n' "${dialog_title}"
 fi
 

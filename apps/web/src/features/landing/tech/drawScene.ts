@@ -200,18 +200,21 @@ export const drawScene = (ctx: Ctx, paint: Paint, f: SceneFrame): void => {
   const cy = top + free * 0.46;
   ctx.clearRect(0, 0, W, H);
 
-  const halo = ctx.createRadialGradient(
-    cx,
-    cy,
-    0,
-    cx,
-    cy,
-    Math.max(W, H) * 0.55,
-  );
-  halo.addColorStop(0, rgba(paint.accents[1], 0.26 * (1 - phase.dock)));
+  // Свечение гаснет до верхнего и нижнего края: обрезанное, оно рисует шов с соседними блоками.
+  const rx = Math.max(W, H) * 0.6;
+  const ry = Math.min(cy, H - cy);
+  const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+  const haloAlpha = 0.28 * (1 - phase.dock);
+  halo.addColorStop(0, rgba(paint.accents[1], haloAlpha));
+  halo.addColorStop(0.5, rgba(paint.accents[1], haloAlpha * 0.36));
+  halo.addColorStop(0.8, rgba(paint.accents[1], haloAlpha * 0.07));
   halo.addColorStop(1, rgba(paint.accents[1], 0));
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1, ry / rx);
   ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillRect(-rx, -rx, rx * 2, rx * 2);
+  ctx.restore();
 
   const cardW = Math.min(W * 0.88, free * 1.7, 960);
   if (phase.card > 0) {

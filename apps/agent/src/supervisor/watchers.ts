@@ -12,6 +12,7 @@ import type { Checks } from "./checks";
 import { commands, gameCommands, isEgs, isOwn } from "./commands";
 import {
   CLOUD_POLL,
+  CLOUD_START_TIMEOUT,
   CLOUD_TIMEOUT,
   failReasons,
   GAME_POLL,
@@ -32,19 +33,25 @@ import {
   parseGameExit,
   stageRank,
 } from "./parsers";
-import { Abort, CheckFailed, type CloudCount, type Session } from "./session";
+import {
+  Abort,
+  CheckFailed,
+  type CloudBaseline,
+  type Session,
+} from "./session";
 
 export const makeWatchers = ({
   docker,
   emit,
   exec,
   gameAlive,
-  cloudCount,
+  countCloudEvents,
+  cloudEvents,
   finalMetrics,
   sampleGame,
   watchFrames,
 }: Pick<SupervisorBase, "docker" | "emit"> &
-  Pick<Checks, "exec" | "gameAlive" | "cloudCount"> &
+  Pick<Checks, "exec" | "gameAlive" | "countCloudEvents" | "cloudEvents"> &
   Pick<Metrics, "finalMetrics" | "sampleGame"> &
   GameFramesWatcher) => {
   /** Файл `cg-game-exit` не прочитался — `unknown`. */
@@ -115,9 +122,9 @@ export const makeWatchers = ({
           });
           if (!alive) return;
         }
-        // Прервано остановкой — базу снимет finish прямо перед SIGTERM.
+        // Прервано остановкой — базу снимет finish прямо перед закрытием игры.
         if (alive && !isOwn(session) && !isEgs(session))
-          session.cloudBaseline = yield* cloudCount(session);
+          session.cloudBaseline = yield* countCloudEvents(session);
         yield* Effect.sleep(GAME_POLL);
       }
     });
@@ -357,12 +364,22 @@ export const makeWatchers = ({
     );
 
   /** База неизвестна — ждём весь таймаут (Steam успеет выгрузить) и сообщаем `false`. */
-  const waitCloud = (session: Session, baseline: CloudCount) =>
+  const waitCloud = (session: Session, baseline: CloudBaseline) =>
     Effect.gen(function* () {
       if (baseline === "unknown") return yield* Effect.never;
+      const startedAt = yield* Clock.currentTimeMillis;
       while (true) {
-        const count = yield* cloudCount(session);
-        if (count !== "unknown" && count > baseline) return true;
+        const events = yield* cloudEvents(session);
+        if (events !== "unknown") {
+          const fresh = events.slice(baseline);
+          if (fresh.includes("done")) return true;
+          const waited = (yield* Clock.currentTimeMillis) - startedAt;
+          if (
+            fresh.length === 0 &&
+            waited >= Duration.toMillis(CLOUD_START_TIMEOUT)
+          )
+            return false;
+        }
         yield* Effect.sleep(CLOUD_POLL);
       }
     }).pipe(

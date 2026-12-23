@@ -1,15 +1,26 @@
 import {
+  closeSync,
+  fsyncSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
+  writeFileSync,
 } from "node:fs";
 import { lstat as lstatAsync, readdir as readdirAsync } from "node:fs/promises";
 import { join } from "node:path";
 import { Context, Effect } from "effect";
 import { MANIFEST_FILE } from "../GameRemoval";
-import { isInstallDir, parseAppManifest } from "../steam/vdf";
+import {
+  formatVdf,
+  getPath,
+  isInstallDir,
+  parseAppManifest,
+  parseVdf,
+  setPath,
+} from "../steam/vdf";
 
 /**
  * Байты считаются по выделенным блокам (`blocks * 512`), а не по `size`: Steam
@@ -145,6 +156,61 @@ export const planPromotion = (
   return { moves, existing };
 };
 
+const UPDATE_BEHAVIOR = ["AppState", "AutoUpdateBehavior"];
+const UPDATE_ON_LAUNCH = "1";
+/** Их версии ведёт `SteamTools`, а «запуска», по которому Steam их обновил бы, у них нет. */
+const RUNTIME_DIR = /^(SteamLinuxRuntime|Proton|Steamworks Shared$)/;
+
+/**
+ * Без этого Steam в каждом новом контейнере первым делом качает обновления чужих игр
+ * библиотеки: установка ждёт их в очереди, а скачанное пропадает вместе со слоем.
+ * `false` — менять нечего. `fsync` до `rename`: пустой после сбоя питания манифест — это
+ * пропавшая из библиотеки игра.
+ */
+const updateOnLaunch = (manifest: string): boolean => {
+  const vdf = parseVdf(readFileSync(manifest, "utf8"));
+  const installDir = getPath(vdf, ["AppState", "installdir"]);
+  if (
+    vdf === undefined ||
+    typeof installDir !== "string" ||
+    RUNTIME_DIR.test(installDir) ||
+    getPath(vdf, UPDATE_BEHAVIOR) === UPDATE_ON_LAUNCH
+  )
+    return false;
+  const file = openSync(
+    `${manifest}.tmp`,
+    "w",
+    lstatSync(manifest).mode & 0o777,
+  );
+  try {
+    writeFileSync(
+      file,
+      formatVdf(setPath(vdf, UPDATE_BEHAVIOR, UPDATE_ON_LAUNCH)),
+    );
+    fsyncSync(file);
+  } finally {
+    closeSync(file);
+  }
+  renameSync(`${manifest}.tmp`, manifest);
+  return true;
+};
+
+/** Игры, уже лежащие в библиотеке; возвращает изменённые. */
+export const updateLibraryOnLaunch = (
+  steamapps: string,
+): ReadonlyArray<number> => {
+  if (lstat(steamapps) === undefined) return [];
+  return readdirSync(steamapps, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .flatMap((entry) => {
+      const match = MANIFEST_FILE.exec(entry.name);
+      return match !== null && updateOnLaunch(join(steamapps, entry.name))
+        ? [Number(match[1])]
+        : [];
+    })
+    .sort((a, b) => a - b);
+};
+
 /**
  * Перенос `rename` (upper и библиотека на одной ФС): каталог раньше манифеста —
  * Steam не увидит в библиотеке «установленную» игру без файлов.
@@ -153,6 +219,7 @@ export const applyPromotion = (plan: PromotionPlan, lower: string) => {
   if (plan.moves.length > 0)
     mkdirSync(join(lower, "common"), { recursive: true });
   for (const move of plan.moves) {
+    updateOnLaunch(move.manifest.from);
     renameSync(move.dir.from, move.dir.to);
     renameSync(move.manifest.from, move.manifest.to);
   }

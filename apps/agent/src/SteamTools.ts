@@ -36,8 +36,16 @@ import {
 
 /** Proton Experimental. */
 export const PROTON_TOOL = 1493710;
-/** Soldier, scout (оба — для нативных игр) и Proton: их steamcmd ставит без аккаунта. */
-export const ANONYMOUS_TOOLS = [1391110, 1070560, PROTON_TOOL] as const;
+/**
+ * Soldier, scout, sniper (все — для нативных игр) и Proton: их steamcmd ставит без аккаунта. В
+ * рантайме тысячи мелких файлов, и с HDD контейнер нативной игры собирается около минуты.
+ */
+export const ANONYMOUS_TOOLS = [
+  1391110,
+  1070560,
+  1628350,
+  PROTON_TOOL,
+] as const;
 /** Рантайм Proton: анонимному входу не отдаётся, копируется с диска. */
 export const LIBRARY_TOOL = 4183110;
 /**
@@ -56,8 +64,8 @@ const NOT_GAMES: ReadonlySet<number> = new Set([
 const STEAMCMD_URL =
   "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz";
 
-/** Сверх `MIN_FREE_GB`: два слота по ~3 ГБ и запас на обновление. */
-export const TOOLS_RESERVE_GB = 8;
+/** Сверх `MIN_FREE_GB`: два слота по ~4 ГБ и запас на обновление. */
+export const TOOLS_RESERVE_GB = 10;
 /** Слот уже заполнен: старые файлы заменяются, место нужно лишь под загрузку. */
 export const TOOLS_UPDATE_RESERVE_GB = 2;
 const GiB = 1024 ** 3;

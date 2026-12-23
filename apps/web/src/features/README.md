@@ -13,6 +13,7 @@
 | `share`    | «Поделиться» владельца (`SharePanel`, `useShare`)                                                                                                         | `shareWatchAtom`, `shareCreateAtom`, `shareSetGuestAtom`, `shareKickAtom`, `shareTakeBackAtom`                                                                                                                             |
 | `account`  | профиль `/profile`: почта, способы входа, привязка Steam (QR, Steam Guard) и Epic (`EpicLogin`)                                                           | `startSteamLoginAtom`, `steamLoginStatusAtom`, `epicStatusAtom`, `startEpicLoginAtom`, `epicLoginStatusAtom`, `cancelEpicLoginAtom`, `unlinkEpicAtom`/`Args`, `refreshEpicAtom`/`Args`                                     |
 | `session`  | запуск `/launch`, экран загрузки, очередь (`QueueWatcher`), плеер `/session`, меню и настройки стрима, статистика, полный экран, мост Selkies             | `activeSessionAtom`, `startSessionAtom`/`Args`, `sessionWatchAtom`, `heartbeatAtom`, `reportStreamAtom`, `stopSessionAtom`, `sessionWindowsAtom`, `focusWindowAtom`, `streamSettingsAtom`, `saveStreamSettingsAtom`/`Args` |
+| `gamepad`  | экранный геймпад поверх стрима: раскладка и её настройка, подстановка в `navigator.getGamepads` окна iframe, слой касаний                                 | —                                                                                                                                                                                                                          |
 | `guest`    | страница гостя `/w/$code`: `GuestStream`, свой сокет `GuestApi`                                                                                           | —                                                                                                                                                                                                                          |
 | `library`  | `/app`: «Мои игры», «В тренде» (`trending/`), «Из ящика», фильтры, страница игры (`game/`), сцена запущенной игры (`stage/`), кнопки Steam и Epic в шапке | `libraryAtom`, `refreshLibraryAtom`/`Args`, `recentAtom`, `trendingAtom`, `gameAtom`                                                                                                                                       |
 | `time`     | «Время» `/app/time`: дневник месяца (`diary.ts` — расчёты), календарь, достижения, картинка «Мой месяц» (`shareCard.ts`)                                  | `timeSummaryAtom`, `monthAchievementsAtom`                                                                                                                                                                                 |
@@ -20,10 +21,10 @@
 | `feedback` | плашка опроса после игры (`FeedbackBanner`, `SurveyDialog`), жучок `BugReportButton`/`BugReportDialog`, `ImageAttach` со сжатием в JPEG                   | `feedbackPendingAtom`, `dismissFeedbackAtom`/`Args`, `submitSurveyAtom`/`Args`, `reportBugAtom`                                                                                                                            |
 | `landing`  | лендинг `/`: секции, стена обложек, «Как это работает»                                                                                                    | —                                                                                                                                                                                                                          |
 
-Слои снизу вверх: `auth`, `download`, `plans`, `share`, `feedback`; `account`; `session`; `guest`,
+Слои снизу вверх: `auth`, `download`, `plans`, `share`, `feedback`, `gamepad`; `account`; `session`; `guest`,
 `library`, `time`; сверху `admin` и `landing`. Фича импортирует (через `index.ts`) только слои ниже своего:
-`account` → `auth`; `session` → `share`, `account`; `library` → `account`, `session`, `plans`,
-`auth`; `time` → `session`, `plans`; `guest` → `session`; `admin` → `session`, `feedback`; `landing` → `download`.
+`account` → `auth`; `session` → `share`, `account`, `gamepad`; `library` → `account`, `session`, `plans`,
+`auth`; `time` → `session`, `plans`; `guest` → `session`, `gamepad`; `admin` → `session`, `feedback`; `landing` → `download`.
 
 ## `shared/`
 

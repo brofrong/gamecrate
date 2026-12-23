@@ -20,6 +20,15 @@ import { SharePanel, type ShareController } from "@/features/share";
 import type { WindowsController } from "./useSessionWindows";
 import { WindowsPanel } from "./WindowsPanel";
 
+/** Есть только на сенсорном экране. */
+export type GamepadMenu = {
+  readonly on: boolean;
+  /** Настраивать можно только горизонтально. */
+  readonly landscape: boolean;
+  readonly toggle: () => void;
+  readonly edit: () => void;
+};
+
 const resolutions: ReadonlyArray<StreamResolution> = ["720p", "1080p", "1440p"];
 
 /** Потолок качества тарифа. Плана ещё нет — `Player` подставляет `noQualityLimits`. */
@@ -156,6 +165,7 @@ export function SessionMenu({
   onTourStep = () => {},
   share,
   windows,
+  gamepad,
 }: {
   gameName: string;
   played: PlayedClock;
@@ -173,6 +183,8 @@ export function SessionMenu({
   share?: ShareController;
   /** «Окна»; нет — раздела нет. */
   windows?: WindowsController;
+  /** «Экранный геймпад»; нет — раздела нет. */
+  gamepad?: GamepadMenu;
 }) {
   const ids = useId();
   // Значение под пальцем, пока ползунок тянут; отпустили — `null`, на экране снова `settings`.
@@ -185,7 +197,9 @@ export function SessionMenu({
   const debugOptions = debugModes.map((mode) => mode.value);
   const touring =
     tourStep === null ? null : (menuTour[tourStep]?.section ?? null);
-  const spot = (section: TourSection | "debug" | "share" | "windows") =>
+  const spot = (
+    section: TourSection | "debug" | "share" | "windows" | "gamepad",
+  ) =>
     touring === null
       ? undefined
       : touring === section
@@ -223,6 +237,35 @@ export function SessionMenu({
             Окна
           </h3>
           <WindowsPanel windows={windows} />
+        </section>
+      )}
+      {gamepad !== undefined && (
+        <section
+          className={cn("grid gap-3", spot("gamepad"))}
+          aria-labelledby={`${ids}-gamepad`}
+        >
+          <h3 id={`${ids}-gamepad`} className={sectionTitle}>
+            Экранный геймпад
+          </h3>
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor={`${ids}-gamepad-on`}>Показывать</label>
+            <Switch
+              id={`${ids}-gamepad-on`}
+              checked={gamepad.on}
+              onCheckedChange={gamepad.toggle}
+            />
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!gamepad.landscape}
+            onClick={gamepad.edit}
+          >
+            Настроить кнопки
+          </Button>
+          {!gamepad.landscape && (
+            <p className={note}>Поверните телефон, чтобы настроить.</p>
+          )}
         </section>
       )}
       <section

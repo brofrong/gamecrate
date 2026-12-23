@@ -125,6 +125,25 @@ describe("FilterBar", () => {
     });
   });
 
+  it("«i» у ProtonDB раскрывает пояснение на месте, фильтры не меняет", async () => {
+    const { onChange } = renderBar();
+    const panel = await openPanel();
+    const info = within(panel).getByRole("button", {
+      name: "Что такое ProtonDB",
+    });
+    expect(info.getAttribute("aria-expanded")).toBe("false");
+    const text = within(panel).getByText(/сайт, где игроки отмечают/);
+    expect(text.closest("[hidden]")).not.toBeNull();
+
+    fireEvent.click(info);
+    expect(info.getAttribute("aria-expanded")).toBe("true");
+    expect(text.closest("[hidden]")).toBeNull();
+    expect(within(panel).getByText("работает идеально")).toBeTruthy();
+    fireEvent.click(info);
+    expect(text.closest("[hidden]")).not.toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("Escape закрывает панель", async () => {
     renderBar();
     await openPanel();

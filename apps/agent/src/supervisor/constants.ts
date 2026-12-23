@@ -10,8 +10,11 @@ export const GAME_EXIT_FILE = "/tmp/cg-game-exit";
 
 /** Журнал облака Steam в доме пользователя (контракт образа). */
 export const CLOUD_LOG = "/home/ubuntu/.local/share/Steam/logs/cloud_log.txt";
-/** Строка журнала облака: выгрузка сохранений завершилась. */
-export const CLOUD_MARKER = "Upload complete, result OK";
+/** Конец выгрузки в журнале облака; вторая строка — выгружать было нечего. */
+export const CLOUD_DONE = [
+  "Upload complete, result OK",
+  "Upload complete in build list",
+];
 /**
  * Строка entrypoint'а базового образа: композитор Wayland не видит GPU
  * (нет `nvidia-drm modeset=1`) — захват пойдёт программно, сессия бесполезна.
@@ -32,6 +35,8 @@ export const READY_TIMEOUT = Duration.minutes(2);
 export const READY_POLL = Duration.millis(500);
 export const GAME_POLL = Duration.seconds(5);
 export const CLOUD_TIMEOUT = Duration.seconds(60);
+/** Steam начинает выгрузку через секунду после выхода игры. Не начал — уже не начнёт. */
+export const CLOUD_START_TIMEOUT = Duration.seconds(15);
 export const CLOUD_POLL = Duration.seconds(2);
 export const STAGE_POLL = Duration.seconds(1);
 /**

@@ -6,7 +6,13 @@ import {
   type StreamSettings,
 } from "@cg/rpc";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { focusStream, focusStreamOnClick } from "@/features/session/fullscreen";
+import { ScreenGamepad, useScreenGamepad } from "@/features/gamepad";
+import {
+  canFullscreen,
+  enterFullscreen,
+  focusStream,
+  focusStreamOnClick,
+} from "@/features/session/fullscreen";
 import {
   createSelkiesBridge,
   type SelkiesBridge,
@@ -298,6 +304,21 @@ export function Player({
     reportStream,
   );
 
+  const gamepad = useScreenGamepad({
+    gameKey: view.appId,
+    enabled: stream && !loading,
+  });
+  const onStreamLoad = (frame: HTMLIFrameElement) => {
+    onLoad(frame);
+    gamepad.attachFrame(frame);
+  };
+  const portraitFullscreen = () => {
+    if (rootRef.current === null) return;
+    enterFullscreen(rootRef.current, frameRef.current, {
+      lockMouse: false,
+    }).catch(() => {});
+  };
+
   if (!stream && !loading) {
     return (
       <SessionStatus
@@ -320,7 +341,7 @@ export function Player({
           token={view.streamToken}
           viewer={false}
           hidden={loading}
-          onLoad={onLoad}
+          onLoad={onStreamLoad}
         />
       )}
       {loading && (
@@ -342,8 +363,18 @@ export function Player({
       {/* Внутри `<main>`: полный экран запрашивается на нём — снаружи плашку не видно. */}
       {!loading && view.limit !== null && <LimitWarning limit={view.limit} />}
       {!loading && debug !== "off" && (
-        <StatsOverlay mode={debug} snapshot={stats} causes={causes} />
+        <StatsOverlay
+          mode={debug}
+          snapshot={stats}
+          causes={causes}
+          wideControls={gamepad.available}
+        />
       )}
+      <ScreenGamepad
+        gamepad={gamepad}
+        frameRef={frameRef}
+        {...(canFullscreen() ? { onFullscreen: portraitFullscreen } : {})}
+      />
       {!loading && share !== undefined && (
         <InputTakenBar share={share} frameRef={frameRef} />
       )}
@@ -361,6 +392,7 @@ export function Player({
           frameRef={frameRef}
           returning={afterBreak(view.previousPlayedAt, Date.now())}
           limits={qualityLimits}
+          gamepad={gamepad}
           {...(share !== undefined ? { share } : {})}
           {...(windows !== undefined ? { windows } : {})}
         />

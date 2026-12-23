@@ -129,7 +129,7 @@ export type LogoFrame = {
 };
 
 /** Положение буквы на грани: отступ 2.5 от края, масштаб 0.95 — чтобы остался шов. */
-const onFace = (face: Matrix) =>
+export const onFace = (face: Matrix) =>
   multiply(face, multiply(translate(2.5, 2.5), scale(0.95)));
 
 export const logoFrame = (

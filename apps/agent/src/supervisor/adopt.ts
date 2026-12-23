@@ -31,14 +31,14 @@ export const makeAdopt = ({
   sessions,
   emit,
   gameAlive,
-  cloudCount,
+  countCloudEvents,
   register,
   lifecycle,
   settle,
   keepStopped,
   cleanupLogged,
 }: Pick<SupervisorBase, "config" | "docker" | "scope" | "sessions" | "emit"> &
-  Pick<Checks, "gameAlive" | "cloudCount"> &
+  Pick<Checks, "gameAlive" | "countCloudEvents"> &
   Pick<Launch, "register" | "lifecycle"> &
   Pick<Cleanup, "settle" | "keepStopped" | "cleanupLogged">) => {
   const stop = (sessionId: string) =>
@@ -166,7 +166,7 @@ export const makeAdopt = ({
       );
       const cloudBaseline =
         gameRunning && !isOwn(target) && !isEgs(target)
-          ? yield* cloudCount(target)
+          ? yield* countCloudEvents(target)
           : undefined;
       // Пока шли проверки, сессию мог подхватить параллельный StopSession.
       if (sessions.has(sessionId)) return undefined;

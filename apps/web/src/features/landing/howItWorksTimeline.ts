@@ -1,46 +1,35 @@
 // Чистые данные: таймеры по этому расписанию ставит компонент.
 
+/** 0 — телефон с QR, 1 — комната с обложками, 2 — игра на весь блок. */
 export type DemoPhase = 0 | 1 | 2;
 
 export const PHASE_DURATION_MS: Readonly<Record<DemoPhase, number>> = {
-  0: 4200,
-  1: 4600,
-  2: 5000,
+  0: 3400,
+  1: 4800,
+  2: 8200,
 };
 
-export type DemoCue =
-  | "linked"
-  | "cursor-tile"
-  | "tile-hot"
-  | "cursor-play"
-  | "click"
-  | "tile-cool"
-  | "boot-gpu"
-  | "boot-stream"
-  | "playing";
+/** Пауза между выбором обложки посетителем и запуском: успеть увидеть «Играть». */
+export const CHOSEN_DELAY_MS = 450;
+
+/** `playing` приходит не по расписанию, а когда пошло видео. */
+export type DemoCue = "linked" | "aim" | "pick" | "playing";
 
 export const PHASE_CUES: Readonly<
   Record<DemoPhase, ReadonlyArray<{ at: number; cue: DemoCue }>>
 > = {
-  0: [{ at: 2600, cue: "linked" }],
+  0: [{ at: 1900, cue: "linked" }],
   1: [
-    { at: 300, cue: "cursor-tile" },
-    { at: 1300, cue: "tile-hot" },
-    { at: 1900, cue: "cursor-play" },
-    { at: 2800, cue: "click" },
-    { at: 3100, cue: "tile-cool" },
+    { at: 900, cue: "aim" },
+    { at: 3300, cue: "pick" },
   ],
-  2: [
-    { at: 900, cue: "boot-gpu" },
-    { at: 1500, cue: "boot-stream" },
-    { at: 2000, cue: "playing" },
-  ],
+  2: [],
 };
 
 /** Финальный кадр фазы — для reduced motion и статичного показа. */
 export const FINAL_CUE: Readonly<Record<DemoPhase, DemoCue>> = {
   0: "linked",
-  1: "tile-hot",
+  1: "pick",
   2: "playing",
 };
 

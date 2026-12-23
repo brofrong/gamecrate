@@ -568,7 +568,9 @@ describe("MyGamesPage", () => {
     window.matchMedia = ((query: string) =>
       ({
         matches: query.includes("max-width"),
-      }) as MediaQueryList) as typeof window.matchMedia;
+        addEventListener() {},
+        removeEventListener() {},
+      }) as unknown as MediaQueryList) as typeof window.matchMedia;
     renderMyGames("/app", {
       library: ready([entry({ appId: 1, name: "A" })]),
     });

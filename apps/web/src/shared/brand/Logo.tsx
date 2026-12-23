@@ -12,6 +12,7 @@ import {
   SEAMS,
   TAG_FONT_SIZE,
 } from "./logo-geometry";
+import { LogoGradients } from "./LogoGradients";
 
 export type LogoProps = {
   /** 0 — полный лок-ап, 1 — компактный знак. */
@@ -96,26 +97,7 @@ export function Logo({
       }}
     >
       <defs>
-        <linearGradient
-          id={markId}
-          gradientUnits="userSpaceOnUse"
-          x1="30"
-          y1="20"
-          x2="180"
-          y2="210"
-        >
-          <stop offset="0" stopColor="#3cc2ff" />
-          <stop offset="0.5" stopColor="#3a6cff" />
-          <stop offset="1" stopColor="#5b2fff" />
-        </linearGradient>
-        <linearGradient id={gId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#3cc2ff" />
-          <stop offset="1" stopColor="#3a6cff" />
-        </linearGradient>
-        <linearGradient id={cId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#3f7aff" />
-          <stop offset="1" stopColor="#5b2fff" />
-        </linearGradient>
+        <LogoGradients markId={markId} gId={gId} cId={cId} />
         <mask id={maskId} maskUnits="userSpaceOnUse">
           <polygon points={frame.topPoints} fill="#fff" />
           <polygon points={LEFT_BAND} fill="#fff" opacity={frame.bandOpacity} />

@@ -6,7 +6,13 @@ export {
   type LibraryPlay,
 } from "./cardAction";
 export { useDesktopGameStatus } from "./desktopStatus";
-export { focusStream, useIsFullscreen } from "./fullscreen";
+export {
+  canFullscreen,
+  exitGameFullscreen,
+  focusStream,
+  lockLandscape,
+  useIsFullscreen,
+} from "./fullscreen";
 export { useInputActivity, type InputActivity } from "./inputActivity";
 export { LoadingScreen } from "./LoadingScreen";
 export { installSteps, launchSteps } from "./loadingSteps";

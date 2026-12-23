@@ -26,10 +26,13 @@
 // переносится. `MachineGuid` общий у всех игроков игры до пересборки (без
 // шаблона он новый на каждую сессию; с аккаунтом не связан).
 import {
+  closeSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   writeFileSync,
 } from "node:fs";
@@ -205,9 +208,33 @@ const walk = (
   return false;
 };
 
-/** Нативным Linux-играм Proton не нужен. */
 export const hasWindowsExe = (dir: string, depth = EXE_DEPTH) =>
   walk(dir, depth, (_path, name) => name.toLowerCase().endsWith(".exe"));
+
+const ELF_MAGIC = "\u007fELF";
+
+const isElf = (path: string) => {
+  let file: number | undefined;
+  try {
+    file = openSync(path, "r");
+    const head = Buffer.alloc(ELF_MAGIC.length);
+    readSync(file, head);
+    return head.toString("latin1") === ELF_MAGIC;
+  } catch {
+    return false;
+  } finally {
+    if (file !== undefined) closeSync(file);
+  }
+};
+
+/**
+ * Нативным Linux-играм Proton не нужен. `.exe` бывает и у них: сборки Mono (Celeste) держат в нём
+ * байт-код, а запускают его программой Linux рядом. Глубже корня не смотрим: там у Windows-игр
+ * встречаются чужие серверы и утилиты.
+ */
+export const needsPrefix = (dir: string) =>
+  hasWindowsExe(dir) &&
+  !walk(dir, 1, (path, name) => !/\.so(\.|$)/.test(name) && isElf(path));
 
 /** `steam_autocloud.vdf` — признак файлов игрока. */
 export const playerDataIn = (dir: string): ReadonlyArray<string> => {
@@ -599,8 +626,8 @@ const make = Effect.gen(function* () {
         const installDir = installDirOf(steamapps, appId);
         if (installDir === undefined)
           return yield* skipped(appId, "app is not in the library");
-        if (!hasWindowsExe(join(steamapps, "common", installDir)))
-          return yield* skipped(appId, "no Windows executable");
+        if (!needsPrefix(join(steamapps, "common", installDir)))
+          return yield* skipped(appId, "not a Windows game");
         buildVersion = tool.build;
         redist = redistOf(
           readText(join(steamapps, `appmanifest_${appId}.acf`)) ?? "",
