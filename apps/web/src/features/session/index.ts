@@ -16,6 +16,7 @@ export {
 export { useInputActivity, type InputActivity } from "./inputActivity";
 export { LoadingScreen } from "./LoadingScreen";
 export { installSteps, launchSteps } from "./loadingSteps";
+export { earlierTodaySeconds } from "./playedToday";
 export { Player, StreamFrame } from "./Player";
 export { QueueWatcher } from "./QueueWatcher";
 export { sessionBadge, type SessionCard } from "./sessionCard";

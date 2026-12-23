@@ -39,6 +39,7 @@ export const saveStreamSettings = (
       localLayout: value.localLayout,
       fullscreenTutorialSeen: value.fullscreenTutorialSeen,
       browserCursor: value.browserCursor,
+      windowMouseCapture: value.windowMouseCapture,
     };
     yield* db
       .insert(userStreamSettings)
