@@ -189,7 +189,10 @@ export function PlayDesk({
             type="button"
             data-keep-focus
             onClick={onEndGame}
-            className={cn(deskButton, "bg-white/7 hover:bg-white/12")}
+            className={cn(
+              deskButton,
+              "bg-white/7 hover:bg-destructive/60 hover:text-white",
+            )}
           >
             <LogOut aria-hidden className="size-[17px]" />
             Закончить
