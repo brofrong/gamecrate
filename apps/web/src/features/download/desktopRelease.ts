@@ -1,19 +1,24 @@
 // `latest.json` — манифест updater Tauri (`/download/desktop/latest.json`). Установщики лежат в
-// нашем поле `downloads` (у macOS это `.dmg`); нет его — берём ссылки updater из `platforms`.
-import type { DesktopOs } from "./detectOs";
+// нашем поле `downloads` (у macOS это `.dmg`, у Android — APK); нет его — берём ссылки updater из `platforms`.
+import type { VisitorOs } from "./detectOs";
+
+/** Системы, для которых бывает файл. */
+export type AppOs = Exclude<VisitorOs, "ios">;
 
 export type DesktopDownload = { readonly url: string; readonly size?: number };
 
 export type Release = {
   readonly version: string;
-  readonly downloads: Readonly<Partial<Record<DesktopOs, DesktopDownload>>>;
+  readonly downloads: Readonly<Partial<Record<AppOs, DesktopDownload>>>;
 };
 
 /** Ключи `platforms` updater, откуда берётся ссылка, если `downloads` её не дал. */
-const updaterKeys: Record<DesktopOs, ReadonlyArray<string>> = {
+const updaterKeys: Record<AppOs, ReadonlyArray<string>> = {
   windows: ["windows-x86_64"],
   macos: ["darwin-aarch64", "darwin-x86_64"],
   linux: ["linux-x86_64"],
+  // APK updater Tauri не обновляет, в `platforms` его не бывает
+  android: [],
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -50,8 +55,8 @@ export const parseRelease = (json: unknown): Release | null => {
     return null;
   const downloads = isRecord(json.downloads) ? json.downloads : {};
   const platforms = isRecord(json.platforms) ? json.platforms : {};
-  const result: Partial<Record<DesktopOs, DesktopDownload>> = {};
-  for (const os of ["windows", "macos", "linux"] as const) {
+  const result: Partial<Record<AppOs, DesktopDownload>> = {};
+  for (const os of ["windows", "macos", "linux", "android"] as const) {
     const found =
       entry(downloads[os]) ??
       updaterKeys[os]
