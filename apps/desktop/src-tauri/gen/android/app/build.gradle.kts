@@ -1,4 +1,3 @@
-import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -7,12 +6,17 @@ plugins {
     id("rust")
 }
 
-val tauriProperties = Properties().apply {
-    val propFile = file("tauri.properties")
-    if (propFile.exists()) {
-        propFile.inputStream().use { load(it) }
-    }
-}
+// Версия одна на все системы — в Cargo.toml. Сам Tauri берёт её для Android только из
+// tauri.conf.json, а без неё ставит всем сборкам код 1, и обновление не отличить от старой версии.
+val appVersion = providers
+    .fileContents(layout.projectDirectory.file("../../../Cargo.toml")).asText.get()
+    .let { Regex("""(?m)^version = "(\d+)\.(\d+)\.(\d+)"""").find(it) }
+    ?.destructured?.toList()
+    ?: error("в Cargo.toml нет версии вида X.Y.Z")
+
+// Постоянный ключ: с другой подписью Android не поставит обновление поверх. Ключ — в Bitwarden
+// («GameCrate Android signing key») и секретах GitHub; без переменных release-APK не подписан.
+val keystoreFile = providers.environmentVariable("ANDROID_KEYSTORE_FILE").orNull
 
 android {
     compileSdk = 37
@@ -22,8 +26,18 @@ android {
         applicationId = "ru.brofrong.gamecrate"
         minSdk = 26
         targetSdk = 37
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionCode = appVersion.fold(0) { code, part -> code * 1000 + part.toInt() }
+        versionName = appVersion.joinToString(".")
+    }
+    signingConfigs {
+        if (keystoreFile != null) {
+            create("release") {
+                storeFile = file(keystoreFile)
+                storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").get()
+                keyAlias = "gamecrate"
+                keyPassword = storePassword
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -39,6 +53,7 @@ android {
             }
         }
         getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
             optimization {
                enable = true
             }

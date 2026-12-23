@@ -147,6 +147,7 @@ describe("contentTypeOf", () => {
   it.each([
     ["latest.json", "application/json"],
     ["a.dmg", "application/x-apple-diskimage"],
+    ["a.apk", "application/vnd.android.package-archive"],
     ["a.AppImage", "application/octet-stream"],
     ["a.deb", "application/vnd.debian.binary-package"],
     ["a.msi", "application/octet-stream"],

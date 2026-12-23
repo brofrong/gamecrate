@@ -45,6 +45,8 @@ export const contentTypeOf = (key: string): string => {
   if (name.endsWith(".exe"))
     return "application/vnd.microsoft.portable-executable";
   if (name.endsWith(".dmg")) return "application/x-apple-diskimage";
+  // с другим типом Android не предлагает установить скачанное
+  if (name.endsWith(".apk")) return "application/vnd.android.package-archive";
   if (name.endsWith(".deb")) return "application/vnd.debian.binary-package";
   if (name.endsWith(".tar.gz") || name.endsWith(".tgz"))
     return "application/gzip";
