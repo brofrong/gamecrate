@@ -194,4 +194,16 @@ describe("stream preview on the loading screen", () => {
     expect(picture()).toBeNull();
     expect(container.querySelector("iframe")).toBeNull();
   });
+
+  it("takes the place of the cover instead of pushing the steps down", () => {
+    const { container, rerender } = render(
+      player(view({ streamReady: false })),
+    );
+    const cover = () => container.querySelector('img[src*="library_600x900"]');
+    expect(cover()?.className).not.toContain("max-[1500px]:hidden");
+
+    rerender(player(view()));
+    expect(picture()?.closest("header")).toBeNull();
+    expect(cover()?.className).toContain("max-[1500px]:hidden");
+  });
 });

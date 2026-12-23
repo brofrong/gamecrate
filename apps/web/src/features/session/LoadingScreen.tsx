@@ -91,7 +91,7 @@ function StepDot({ status }: { status: LoadingStep["status"] }) {
 /** Подэтапы раскрыты только у текущей группы. */
 function GroupItem({ group }: { group: LoadingGroup }) {
   return (
-    <li className="flex flex-col gap-3">
+    <li className="flex flex-col gap-3 max-sm:gap-2.5 loading-tight:gap-2.5">
       <div
         className={cn(
           "flex items-center gap-3",
@@ -116,7 +116,7 @@ function GroupItem({ group }: { group: LoadingGroup }) {
         )}
       </div>
       {group.status === "now" && (
-        <ol className="flex flex-col gap-3 pl-8">
+        <ol className="flex flex-col gap-3 pl-8 max-sm:gap-2.5">
           {group.steps.map((step) => (
             <li
               // Ключ без процента: строка скачивания не пересоздаётся на каждом
@@ -127,6 +127,7 @@ function GroupItem({ group }: { group: LoadingGroup }) {
                 "flex items-center gap-3",
                 step.status === "now" && "font-semibold",
                 step.status === "next" && "text-brand-text/60",
+                step.status !== "now" && "loading-tight:hidden",
               )}
             >
               <StepDot status={step.status} />
@@ -238,19 +239,18 @@ export function LoadingScreen({
       </div>
 
       <div className="relative flex min-h-full flex-col">
-        <header className="flex items-start justify-between gap-4 p-3 sm:p-4">
+        <header className="p-3 max-sm:pb-1 sm:p-4 loading-tight:pb-0">
           <CancelButton
             installing={view.state === "installing"}
             onCancel={onCancel}
           />
+        </header>
+
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 pt-1 pb-4 sm:flex-row sm:gap-10 sm:px-10 sm:pt-2 sm:pb-10 loading-tight:gap-4 loading-tight:px-6 loading-tight:pt-1 loading-tight:pb-4 loading-tight:sm:gap-8">
           {onReveal && (
-            // На широком окне колонка не занимает высоту: обложка и этапы остаются по центру.
-            <div className="flex w-44 flex-col items-end gap-2 text-right sm:w-85 min-[1500px]:absolute min-[1500px]:top-4 min-[1500px]:right-4">
-              {steamDialog && (
-                <p className="text-sm font-semibold text-brand-cyan">
-                  Steam ждёт вашего ответа
-                </p>
-              )}
+            // До 1500 px — вместо обложки: рядом с ней превью вытолкнуло бы этапы за экран.
+            // На широком окне места хватает обоим, превью — в углу.
+            <div className="flex w-full max-w-md flex-none grow flex-col items-center justify-center gap-2 sm:w-72 sm:grow-0 sm:self-stretch lg:w-85 min-[1500px]:absolute min-[1500px]:top-4 min-[1500px]:right-4 min-[1500px]:items-end min-[1500px]:text-right">
               {/* Iframe поверх — `inert`: клик по картинке попадает сюда. С клавиатуры то же
                   делает «Показать экран» ниже. */}
               <button
@@ -260,68 +260,77 @@ export function LoadingScreen({
                 tabIndex={-1}
                 onClick={onReveal}
                 className={cn(
-                  "aspect-video w-full cursor-pointer rounded-lg bg-black ring-1",
+                  "aspect-video h-20 max-h-[min(13.5rem,calc((100vw-3rem)*9/16))] flex-none grow cursor-pointer rounded-lg bg-black ring-1 sm:max-h-[10.125rem] lg:max-h-[11.95rem] min-[1500px]:h-auto min-[1500px]:max-h-none min-[1500px]:w-full min-[1500px]:grow-0",
                   steamDialog ? "ring-2 ring-brand-cyan" : "ring-white/20",
                 )}
               />
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={onReveal}
-                className={cn(
-                  "border",
-                  steamDialog
-                    ? "border-transparent bg-brand-gradient text-brand-on-accent hover:brightness-110 hover:text-brand-on-accent"
-                    : "border-white/20 bg-white/10 text-brand-text/85 hover:bg-white/15 hover:text-brand-text dark:hover:bg-white/15",
+              <div className="flex w-full items-center justify-center gap-3 min-[1500px]:contents">
+                {steamDialog && (
+                  <p className="flex-1 text-sm font-semibold text-brand-cyan min-[1500px]:-order-1">
+                    Steam ждёт вашего ответа
+                  </p>
                 )}
-              >
-                <Monitor />
-                Показать экран
-              </Button>
+                {!steamDialog && slowHint && (
+                  <p className="flex-1 text-sm font-medium text-brand-cyan min-[1500px]:order-1 loading-tight:sm:text-xs">
+                    Дольше обычного — загляните на экран
+                  </p>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={onReveal}
+                  className={cn(
+                    "border",
+                    steamDialog
+                      ? "border-transparent bg-brand-gradient text-brand-on-accent hover:brightness-110 hover:text-brand-on-accent"
+                      : "border-white/20 bg-white/10 text-brand-text/85 hover:bg-white/15 hover:text-brand-text dark:hover:bg-white/15",
+                  )}
+                >
+                  <Monitor />
+                  Показать экран
+                </Button>
+              </div>
               {steamDialog && (
-                <p className="text-xs text-brand-text/60">
+                <p className="w-full text-xs text-brand-text/60">
                   {steamDialogHint(steamDialog.title)}
                 </p>
               )}
               {/* Подсказка про QR остаётся и при открытом окне Steam: обычно это и есть окно
                   входа. slowHint и qrHint не пересекаются — `!steamDialog` у QR не нужен. */}
-              {!steamDialog && slowHint && (
-                <p className="text-sm font-medium text-brand-cyan">
-                  Дольше обычного — загляните на экран
-                </p>
-              )}
               {qrHint && (
-                <p className="text-xs text-brand-text/60">
+                <p className="w-full text-xs text-brand-text/60">
                   Если появилось окно входа Steam — отсканируйте QR-код в
                   мобильном приложении Steam
                 </p>
               )}
             </div>
           )}
-        </header>
-
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 px-6 pt-2 pb-10 sm:flex-row sm:gap-10 sm:px-10">
           {coverOk && cover !== null && (
             <img
               src={cover}
               alt=""
               onError={() => setCoverOk(false)}
-              className="aspect-[2/3] w-36 flex-none rounded-lg object-cover shadow-[0_8px_30px_rgba(0,0,0,0.6)] sm:h-[min(60vh,28rem)] sm:w-auto"
+              className={cn(
+                "aspect-[2/3] h-24 max-h-54 flex-none grow rounded-lg object-cover shadow-[0_8px_30px_rgba(0,0,0,0.6)] sm:h-[min(60vh,28rem)] sm:max-h-none sm:grow-0",
+                onReveal && "max-[1500px]:hidden",
+              )}
             />
           )}
-          <div className="flex w-full max-w-md flex-col gap-5">
-            <h1 className="text-2xl font-bold sm:text-3xl">{view.gameName}</h1>
+          <div className="flex w-full max-w-md flex-none flex-col gap-5 max-sm:gap-3.5 sm:flex-initial loading-tight:gap-3">
+            <h1 className="text-2xl font-bold max-sm:line-clamp-2 max-sm:text-xl sm:text-3xl loading-tight:text-xl">
+              {view.gameName}
+            </h1>
             {wait && (
-              <div className="-mt-2 flex flex-col gap-0.5">
-                <p className="text-lg font-semibold tabular-nums">
+              <div className="-mt-2 flex flex-col gap-0.5 max-sm:flex-row max-sm:items-baseline max-sm:justify-between loading-tight:flex-row loading-tight:items-baseline loading-tight:justify-between">
+                <p className="text-lg font-semibold tabular-nums max-sm:text-base loading-tight:text-base">
                   {wait.left}
                 </p>
-                <p className="text-sm text-brand-text/60 tabular-nums">
+                <p className="text-sm whitespace-nowrap text-brand-text/60 tabular-nums">
                   {wait.waited}
                 </p>
               </div>
             )}
-            <ol className="flex flex-col gap-3">
+            <ol className="flex flex-col gap-3 max-sm:gap-2.5 max-sm:text-sm loading-tight:gap-2.5 loading-tight:text-sm">
               {groups.map((group) => (
                 <GroupItem key={group.key} group={group} />
               ))}

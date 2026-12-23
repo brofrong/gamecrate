@@ -5,6 +5,9 @@
 
 /* Тема одна — тёмная: `<html class="dark">`, токены shadcn/ui (zinc) прямо в :root. */
 @custom-variant dark (&:is(.dark *));
+/* Экран загрузки на низком экране (телефон боком, маленький телефон): все этапы не помещаются,
+   из подэтапов виден только текущий. */
+@custom-variant loading-tight (@media ((max-width: 639.98px) and (max-height: 659.98px)) or (max-height: 559.98px));
 
 :root {
   color-scheme: dark;
