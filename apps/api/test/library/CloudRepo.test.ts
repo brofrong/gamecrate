@@ -27,6 +27,7 @@ import { LibraryRpcHandlers } from "../../src/library/rpc";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamApi } from "../../src/steam/SteamApi";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noSteamCharts } from "./steamCharts";
 
 /** Пользователь без Steam: `library.list` не пытается синхронизироваться. */
 const cloudUser: CurrentUserShape = {
@@ -68,7 +69,9 @@ const storeLayer = Layer.succeed(
 
 const env = Layer.mergeAll(LibraryRpcHandlers, RpcMiddlewares).pipe(
   Layer.provide(fakeAuth),
-  Layer.provideMerge(Layer.mergeAll(steamLayer, protonLayer, storeLayer)),
+  Layer.provideMerge(
+    Layer.mergeAll(steamLayer, protonLayer, storeLayer, noSteamCharts),
+  ),
   Layer.provideMerge(DbTest),
 );
 

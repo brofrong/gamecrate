@@ -3,6 +3,7 @@
 import { type GameView, noServerReason } from "@cg/rpc";
 import { Download, LoaderCircle, Play } from "lucide-react";
 import { useState } from "react";
+import { BuyButton, offersPurchase } from "@/features/library/game/BuyGame";
 import { headerUrl } from "@/features/library/GameCover";
 import { Button } from "@/shared/ui/button";
 import { type CardAction, playLabel } from "@/features/session";
@@ -122,7 +123,7 @@ export function GameHero({
   now,
 }: {
   game: GameView;
-  /** `null` — игры нет в библиотеке пользователя: кнопки нет. */
+  /** `null` — игры нет в библиотеке пользователя: вместо запуска покупка, если она уместна. */
   action: CardAction | null;
   /** EGS-игру нельзя запустить в GameCrate — причина вместо кнопки. */
   notRunnable?: string | null;
@@ -138,7 +139,8 @@ export function GameHero({
     game.egs !== undefined
       ? (game.egs.heroUrl ?? (game.coverUrl === "" ? null : game.coverUrl))
       : null;
-  const steamHero = heroUrl(game.appId);
+  const steamHero = game.store?.heroUrl ?? heroUrl(game.appId);
+  const steamHeader = game.store?.headerUrl ?? headerUrl(game.appId);
 
   return (
     <header className="relative h-[180px] overflow-hidden rounded-[18px] bg-[#1a1d26] md:h-[280px]">
@@ -154,15 +156,15 @@ export function GameHero({
         )
       ) : heroFailed ? (
         <img
-          src={headerUrl(game.appId)}
+          src={steamHeader}
           alt=""
           className="size-full scale-110 object-cover blur-sm"
         />
       ) : (
         <img
           // `steamHero` не бывает `null`, когда `game.egs === undefined` — запасной
-          // `headerUrl` здесь только для типов, на практике недостижим.
-          src={steamHero ?? headerUrl(game.appId)}
+          // `steamHeader` здесь только для типов, на практике недостижим.
+          src={steamHero ?? steamHeader}
           alt=""
           className="size-full object-cover"
           onError={() => setHeroFailed(true)}
@@ -195,6 +197,8 @@ export function GameHero({
         </div>
         {action !== null ? (
           <HeroButton game={game} action={action} className="hidden md:flex" />
+        ) : offersPurchase(game) ? (
+          <BuyButton game={game} className="hidden md:flex" />
         ) : (
           notRunnable !== null && (
             <span className="hidden text-sm text-[#ffd166] md:block">

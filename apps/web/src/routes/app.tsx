@@ -28,8 +28,11 @@ import { rootRoute } from "./__root";
 function AppLayout() {
   const me = useAtomValue(meAtom);
   const [stalled, restartWait] = useStalled(AsyncResult.isInitial(me));
-  // Страница игры — без правой колонки: ей нечего туда класть, а пустое место мешало.
-  const wide = useMatchRoute()({ to: "/app/game/$appId" }) !== false;
+  // Без правой колонки: этим страницам нечего туда класть, а пустое место мешало.
+  const matchRoute = useMatchRoute();
+  const wide =
+    matchRoute({ to: "/app/game/$appId" }) !== false ||
+    matchRoute({ to: "/app/trending" }) !== false;
   const [bugOpen, setBugOpen] = useState(false);
 
   const guard = authGuard(me, { login: window.location.pathname });

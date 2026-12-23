@@ -105,20 +105,82 @@ export const RecentEntry = Schema.Struct({
 });
 export type RecentEntry = typeof RecentEntry.Type;
 
-/** `players` — онлайн сейчас или за неделю, по списку `now`/`week`. */
+/** Цена в магазине Steam для России; `fullText` — до скидки. */
+export const StorePrice = Schema.Union([
+  Schema.TaggedStruct("Free", {}),
+  Schema.TaggedStruct("Paid", {
+    text: Schema.String,
+    fullText: Schema.NullOr(Schema.String),
+    discountPercent: Schema.Int,
+  }),
+]);
+export type StorePrice = typeof StorePrice.Type;
+
+/**
+ * Карточка магазина Steam. Адреса картинок отсюда, а не по appId: у новых игр в пути есть хеш.
+ * `price: null` — купить нельзя (не вышла, продажи закрыты). `clip` — ролик на несколько секунд.
+ */
+export const StoreInfo = Schema.Struct({
+  capsuleUrl: Schema.NullOr(Schema.String),
+  headerUrl: Schema.NullOr(Schema.String),
+  heroUrl: Schema.NullOr(Schema.String),
+  shortDescription: Schema.String,
+  price: Schema.NullOr(StorePrice),
+  reviewPercent: Schema.NullOr(Schema.Int),
+  clip: Schema.NullOr(
+    Schema.Struct({ webm: Schema.String, mp4: Schema.String }),
+  ),
+});
+export type StoreInfo = typeof StoreInfo.Type;
+
+/** Почему игра скорее всего не заработает; запуску не мешает. */
+export const LaunchRisk = Schema.Union([
+  Schema.TaggedStruct("AntiCheat", { names: Schema.Array(Schema.String) }),
+  Schema.TaggedStruct("Borked", {}),
+]);
+export type LaunchRisk = typeof LaunchRisk.Type;
+
+/**
+ * Подпись карточки. `Crate` — разные игроки GameCrate за период и сессии прямо сейчас;
+ * `Peak` — пик онлайна Steam за сутки; `Weeks` — недель подряд в топе продаж; `Released` —
+ * дата выхода, ISO 8601.
+ */
+export const TrendingStat = Schema.Union([
+  Schema.TaggedStruct("Crate", {
+    playing: Schema.Int,
+    players: Schema.Int,
+    period: Schema.Literals(["week", "month"]),
+  }),
+  Schema.TaggedStruct("Peak", { online: Schema.Int }),
+  Schema.TaggedStruct("Weeks", { weeks: Schema.Int }),
+  Schema.TaggedStruct("Released", { at: Schema.String }),
+]);
+export type TrendingStat = typeof TrendingStat.Type;
+
+/**
+ * `movement` — на сколько мест игра поднялась за неделю (минус — опустилась), `null` —
+ * новичок списка; поля нет — сравнивать не с чем. `store: null` — в Steam России не продаётся,
+ * не из Steam или Steam ещё не ответил.
+ */
 export const TrendingEntry = Schema.Struct({
   appId: Schema.Int,
   name: Schema.String,
   coverUrl: Schema.String,
   cloud: CloudStatus,
-  players: Schema.Int,
   inLibrary: Schema.Boolean,
+  store: Schema.NullOr(StoreInfo),
+  stat: Schema.NullOr(TrendingStat),
+  movement: Schema.optional(Schema.NullOr(Schema.Int)),
+  risk: Schema.optional(LaunchRisk),
 });
 export type TrendingEntry = typeof TrendingEntry.Type;
 
+/** Места — порядок в списке. Списки Steam пусты, пока Steam ни разу не ответил. */
 export const TrendingView = Schema.Struct({
-  now: Schema.Array(TrendingEntry),
-  week: Schema.Array(TrendingEntry),
+  crate: Schema.Array(TrendingEntry),
+  topSellers: Schema.Array(TrendingEntry),
+  mostPlayed: Schema.Array(TrendingEntry),
+  newReleases: Schema.Array(TrendingEntry),
 });
 export type TrendingView = typeof TrendingView.Type;
 
@@ -202,16 +264,10 @@ export const EgsGameInfo = Schema.Struct({
 });
 export type EgsGameInfo = typeof EgsGameInfo.Type;
 
-/** Почему игра скорее всего не заработает; запуску не мешает. */
-export const LaunchRisk = Schema.Union([
-  Schema.TaggedStruct("AntiCheat", { names: Schema.Array(Schema.String) }),
-  Schema.TaggedStruct("Borked", {}),
-]);
-export type LaunchRisk = typeof LaunchRisk.Type;
-
 /**
  * Страница `/app/game/<appId>`. `details: null` — Steam Store не ответил и кэша нет.
  * `inLibrary: false` — игры нет в библиотеке пользователя (открыта из «В тренде»).
+ * `store` — свежая цена и картинки; есть только у игр «В тренде».
  * `own`/`egs` — своя игра или EGS, показываются вместо Steam-блоков.
  */
 export const GameView = Schema.Struct({
@@ -232,6 +288,7 @@ export const GameView = Schema.Struct({
   own: Schema.NullOr(OwnGameInfo),
   egs: Schema.optional(EgsGameInfo),
   risk: Schema.optional(LaunchRisk),
+  store: Schema.optional(StoreInfo),
 });
 export type GameView = typeof GameView.Type;
 

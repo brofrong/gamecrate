@@ -23,6 +23,7 @@ import { LibraryRpcHandlers } from "../../src/library/rpc";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { type OwnedGames, SteamApi } from "../../src/steam/SteamApi";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noSteamCharts } from "./steamCharts";
 
 const steamUser: CurrentUserShape = {
   id: "u-steam",
@@ -95,7 +96,7 @@ const store = Layer.succeed(
 const env = (steam: Layer.Layer<SteamApi>, proton: Layer.Layer<ProtonDb>) =>
   Layer.mergeAll(LibraryRpcHandlers, RpcMiddlewares).pipe(
     Layer.provide(fakeAuth(steamUser)),
-    Layer.provideMerge(Layer.mergeAll(steam, proton, store)),
+    Layer.provideMerge(Layer.mergeAll(steam, proton, store, noSteamCharts)),
     Layer.provideMerge(DbTest),
   );
 

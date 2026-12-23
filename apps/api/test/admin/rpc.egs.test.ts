@@ -31,6 +31,7 @@ import { LibraryRpcHandlers } from "../../src/library/rpc";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamApi } from "../../src/steam/SteamApi";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noSteamCharts } from "../library/steamCharts";
 
 const admin: CurrentUserShape = {
   id: "u-admin",
@@ -364,7 +365,13 @@ describe("admin.games.setEgsBlocked makes the game unavailable in the player's l
   ).pipe(
     Layer.provide(fakeAuth),
     Layer.provideMerge(
-      Layer.mergeAll(dyingSteam, dyingProton, dyingStore, PackageStore.none),
+      Layer.mergeAll(
+        dyingSteam,
+        dyingProton,
+        dyingStore,
+        PackageStore.none,
+        noSteamCharts,
+      ),
     ),
     Layer.provideMerge(DbTest),
   );

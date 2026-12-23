@@ -35,8 +35,10 @@ import { SteamStoreApi } from "../steam/SteamStoreApi";
 import * as CloudRepo from "./CloudRepo";
 import * as GameDetailsRepo from "./GameDetailsRepo";
 import { coverUrl } from "./LibraryService";
+import { riskOf } from "./launchRisk";
 import * as OwnGamesRepo from "./OwnGamesRepo";
 import { sessionDurationMinutes } from "./RecentRepo";
+import { SteamCharts } from "./SteamCharts";
 
 const isProtonTier = Schema.is(ProtonTier);
 
@@ -235,17 +237,13 @@ const ownGameView = (
     };
   });
 
-/** Античит важнее тира: он называет причину, а тир у таких игр бывает и «silver». */
 const launchRisk = (
   store: "steam" | "epic",
   storeId: string,
   tier: ProtonTier,
 ): Effect.Effect<LaunchRisk | undefined, never, Db> =>
   AntiCheatRepo.antiCheatsOf(store, storeId).pipe(
-    Effect.map((names) => {
-      if (names.length > 0) return { _tag: "AntiCheat", names };
-      return tier === "borked" ? { _tag: "Borked" } : undefined;
-    }),
+    Effect.map((names) => riskOf(names, tier)),
   );
 
 /**
@@ -318,7 +316,11 @@ export const gameView = (
   steamId: string | null,
   appId: number,
   now: Date,
-): Effect.Effect<GameView, GameNotFound, Db | SteamStoreApi | SteamApi> =>
+): Effect.Effect<
+  GameView,
+  GameNotFound,
+  Db | SteamStoreApi | SteamApi | SteamCharts
+> =>
   Effect.gen(function* () {
     if (isOwnAppId(appId))
       return yield* ownGameView(userId, role === "admin", appId, now);
@@ -391,6 +393,10 @@ export const gameView = (
       now,
     );
 
+    const store = (yield* SteamCharts.use(
+      (charts) => charts.current,
+    )).items.get(appId)?.store;
+
     return {
       appId,
       name: gameRow.name,
@@ -407,5 +413,6 @@ export const gameView = (
       available,
       own: null,
       ...(risk !== undefined ? { risk } : {}),
+      ...(store !== undefined ? { store } : {}),
     };
   });

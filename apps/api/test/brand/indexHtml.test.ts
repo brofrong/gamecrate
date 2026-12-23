@@ -17,6 +17,7 @@ import { PackageStore } from "../../src/ownGames/PackageStore";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamApi } from "../../src/steam/SteamApi";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noSteamCharts } from "../library/steamCharts";
 
 const baseEnv = {
   PUBLIC_URL: "https://game.x.ru",
@@ -178,6 +179,7 @@ describe("index.html route", () => {
             Layer.mock(SteamApi)({}),
             Layer.mock(ProtonDb)({}),
             Layer.mock(SteamStoreApi)({}),
+            noSteamCharts,
             PackageStore.none,
             Layer.succeed(AppConfig, config),
           ),
@@ -321,6 +323,7 @@ describe("index.html route without a built web app", () => {
             Layer.mock(SteamApi)({}),
             Layer.mock(ProtonDb)({}),
             Layer.mock(SteamStoreApi)({}),
+            noSteamCharts,
             PackageStore.none,
             Layer.succeed(AppConfig, config),
           ),

@@ -40,6 +40,7 @@ import { PackageStore } from "../../src/ownGames/PackageStore";
 import { Mailer } from "../../src/mail/Mailer";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noSteamCharts } from "../library/steamCharts";
 import { SteamApi } from "../../src/steam/SteamApi";
 
 const player: CurrentUserShape = {
@@ -229,6 +230,7 @@ const appDeps = (webDistDir: string) =>
     Layer.mock(SteamApi)({}),
     Layer.mock(ProtonDb)({}),
     Layer.mock(SteamStoreApi)({}),
+    noSteamCharts,
     PackageStore.none,
     Layer.succeed(Mailer, { send: () => Effect.void }),
   ).pipe(

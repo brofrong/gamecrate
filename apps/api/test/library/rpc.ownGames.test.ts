@@ -26,6 +26,7 @@ import { SessionWindows } from "../../src/session/SessionWindows";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamApi } from "../../src/steam/SteamApi";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noSteamCharts } from "./steamCharts";
 
 const SOH = 1900000001;
 const soh = {
@@ -82,6 +83,13 @@ const steamLayer = Layer.succeed(
     getPlayerAchievements: () => Effect.die("Steam achievements called"),
   }),
 );
+const emptyTrending = {
+  crate: [],
+  topSellers: [],
+  mostPlayed: [],
+  newReleases: [],
+};
+
 const storeLayer = Layer.succeed(
   SteamStoreApi,
   SteamStoreApi.of({
@@ -105,7 +113,9 @@ const env = Layer.mergeAll(
       ask: () => Effect.die("SessionWindows called"),
     }),
   ),
-  Layer.provideMerge(Layer.mergeAll(steamLayer, storeLayer, protonLayer)),
+  Layer.provideMerge(
+    Layer.mergeAll(steamLayer, storeLayer, protonLayer, noSteamCharts),
+  ),
   Layer.provideMerge(DbTest),
 );
 
@@ -372,15 +382,18 @@ describe("own games", () => {
       }),
     );
     expect(result.open.recent.map((entry) => entry.appId)).toEqual([SOH]);
-    expect(result.open.trending.now).toMatchObject([
-      { appId: SOH, inLibrary: true, cloud: { _tag: "Ready" } },
-    ]);
-    expect(result.open.trending.week).toMatchObject([
-      { appId: SOH, inLibrary: true, players: 2 },
+    expect(result.open.trending.crate).toMatchObject([
+      {
+        appId: SOH,
+        inLibrary: true,
+        cloud: { _tag: "Ready" },
+        store: null,
+        stat: { players: 2 },
+      },
     ]);
     expect(result.hidden).toEqual({
       recent: [],
-      trending: { now: [], week: [] },
+      trending: emptyTrending,
     });
   });
 
@@ -540,7 +553,7 @@ describe("own games: admin and unpublished games", () => {
       expect.objectContaining({ appId: SOH, hidden: true }),
     ]);
     expect(result.recent).toEqual([]);
-    expect(result.trending).toEqual({ now: [], week: [] });
+    expect(result.trending).toEqual(emptyTrending);
   });
 
   it("published game has no hidden mark in admin library", async () => {

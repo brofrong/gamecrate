@@ -11,6 +11,11 @@ import { StickySlot } from "@/shared/shell/AppShell";
 import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { AboutPanel } from "@/features/library/game/AboutPanel";
 import { AchievementsPanel } from "@/features/library/game/AchievementsPanel";
+import {
+  AfterPurchase,
+  BuyButton,
+  offersPurchase,
+} from "@/features/library/game/BuyGame";
 import { CompatPanel } from "@/features/library/game/CompatPanel";
 import { FactsPanel } from "@/features/library/game/FactsPanel";
 import { GameHero, HeroButton } from "@/features/library/game/GameHero";
@@ -108,14 +113,16 @@ export function GamePage({ appId }: { appId: number }) {
       ? { ...playAction, onPlay: () => setConfirming(true) }
       : playAction;
 
+  const purchase = offersPurchase(game);
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
-          to="/app"
+          to={game.inLibrary ? "/app" : "/app/trending"}
           className="w-fit text-sm text-[#8a90a8] hover:text-[#eef1ff]"
         >
-          ← Мои игры
+          {game.inLibrary ? "← Мои игры" : "← В тренде"}
         </Link>
         {/* Неопубликованную игру api отдаёт только админу. */}
         {game.own?.published === false && (
@@ -128,6 +135,7 @@ export function GamePage({ appId }: { appId: number }) {
         notRunnable={notRunnable}
         now={now}
       />
+      {purchase && <AfterPurchase game={game} />}
       {risk !== undefined && <LaunchRiskNotice risk={risk} />}
       {risk !== undefined && playAction?.kind === "play" && (
         <LaunchRiskDialog
@@ -172,6 +180,13 @@ export function GamePage({ appId }: { appId: number }) {
         <StickySlot>
           <div className="px-3 pb-2">
             <HeroButton game={game} action={action} className="w-full" />
+          </div>
+        </StickySlot>
+      )}
+      {purchase && (
+        <StickySlot>
+          <div className="px-3 pb-2">
+            <BuyButton game={game} className="w-full" />
           </div>
         </StickySlot>
       )}

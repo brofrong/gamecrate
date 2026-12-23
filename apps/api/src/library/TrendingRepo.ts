@@ -1,98 +1,48 @@
-// Блок «В тренде» на главной /app: `now` считает активные сессии, `week` —
-// разных пользователей за 7 суток; игра может попасть в оба списка.
-import { Db, games, isActive, loadEgsSettings, sessions } from "@cg/db";
-import { isEgsAppId, type TrendingEntry, type TrendingView } from "@cg/rpc";
-import { and, asc, count, countDistinct, desc, eq, gte, ne } from "drizzle-orm";
-import { Effect } from "effect";
+// «В тренде»: топ GameCrate из наших сессий и три списка Steam, которые держит `SteamCharts`.
+import { Db, games } from "@cg/db";
+import {
+  isEgsAppId,
+  isOwnAppId,
+  ProtonTier,
+  type TrendingEntry,
+  type TrendingView,
+} from "@cg/rpc";
+import { inArray } from "drizzle-orm";
+import { Effect, Schema } from "effect";
+import * as AntiCheatRepo from "../antiCheat/AntiCheatRepo";
 import * as CloudRepo from "./CloudRepo";
+import { crateTop } from "./CrateTop";
 import * as EgsRepo from "./EgsRepo";
+import { riskOf } from "./launchRisk";
 import * as LibraryRepo from "./LibraryRepo";
 import { coverUrl } from "./LibraryService";
 import * as OwnGamesRepo from "./OwnGamesRepo";
+import { SteamCharts } from "./SteamCharts";
 
-const maxEntries = 12;
+const isProtonTier = Schema.is(ProtonTier);
 
-const weekMillis = 7 * 24 * 60 * 60 * 1000;
+type Ranked = Pick<TrendingEntry, "appId" | "name" | "stat" | "movement">;
 
-interface RankedGame {
-  readonly appId: number;
-  readonly name: string;
-  readonly players: number;
-}
-
-const toEntries = (
-  ranked: ReadonlyArray<RankedGame>,
-  cloudStatuses: ReadonlyMap<number, TrendingEntry["cloud"]>,
-  ownedAppIds: ReadonlySet<number>,
-  egsCovers: ReadonlyMap<number, string>,
-): ReadonlyArray<TrendingEntry> =>
-  ranked.map((game) => ({
-    appId: game.appId,
-    name: game.name,
-    // `coverUrl` ведёт на Steam CDN — для appId EGS там гарантированный 404.
-    coverUrl: isEgsAppId(game.appId)
-      ? (egsCovers.get(game.appId) ?? "")
-      : coverUrl(game.appId),
-    cloud: CloudRepo.cloudStatusOf(cloudStatuses, game.appId),
-    players: game.players,
-    inLibrary: ownedAppIds.has(game.appId),
-  }));
+const protonTiers = (appIds: ReadonlyArray<number>) =>
+  Db.use((db) =>
+    db
+      .select({ appId: games.appId, tier: games.protonTier })
+      .from(games)
+      .where(inArray(games.appId, [...appIds])),
+  ).pipe(
+    Effect.map((rows) => new Map(rows.map((row) => [row.appId, row.tier]))),
+  );
 
 export const trending = (
   userId: string,
   now: Date,
-): Effect.Effect<TrendingView, never, Db> =>
+): Effect.Effect<TrendingView, never, Db | SteamCharts> =>
   Effect.gen(function* () {
-    const db = yield* Db;
-    const weekAgo = new Date(now.getTime() - weekMillis);
-    const egsSettings = yield* loadEgsSettings;
-
-    const [nowRows, weekRows, ownedAppIds, published] = yield* Effect.all([
-      db
-        .select({
-          appId: games.appId,
-          name: games.name,
-          players: count(sessions.id),
-        })
-        .from(sessions)
-        .innerJoin(games, eq(sessions.appId, games.appId))
-        .where(
-          and(
-            isActive,
-            OwnGamesRepo.shownToPlayers(sessions.appId, egsSettings.enabled),
-          ),
-        )
-        .groupBy(games.appId, games.name)
-        .orderBy(desc(count(sessions.id)), asc(games.name))
-        .limit(maxEntries),
-      db
-        .select({
-          appId: games.appId,
-          name: games.name,
-          players: countDistinct(sessions.userId),
-        })
-        .from(sessions)
-        .innerJoin(games, eq(sessions.appId, games.appId))
-        .where(
-          and(
-            gte(sessions.createdAt, weekAgo),
-            ne(sessions.state, "failed"),
-            OwnGamesRepo.shownToPlayers(sessions.appId, egsSettings.enabled),
-          ),
-        )
-        .groupBy(games.appId, games.name)
-        .orderBy(desc(countDistinct(sessions.userId)), asc(games.name))
-        .limit(maxEntries),
+    const { charts, items } = yield* SteamCharts.use((steam) => steam.current);
+    const [crate, ownedAppIds, published] = yield* Effect.all([
+      crateTop(now),
       LibraryRepo.ownedAppIds(userId),
       OwnGamesRepo.libraryOwnGames({ includeHidden: false }),
-    ]);
-
-    const appIds = [
-      ...new Set([...nowRows, ...weekRows].map((row) => row.appId)),
-    ];
-    const [cloudStatuses, egsCovers] = yield* Effect.all([
-      CloudRepo.cloudStatuses(appIds),
-      EgsRepo.coversOf(appIds.filter(isEgsAppId)),
     ]);
     // Открытые свои игры — в библиотеке у каждого (как в `libraryView`).
     const owned = new Set([
@@ -100,8 +50,54 @@ export const trending = (
       ...published.map((game) => game.appId),
     ]);
 
+    const appIds = [
+      ...new Set(
+        [
+          ...crate,
+          ...charts.topSellers,
+          ...charts.mostPlayed,
+          ...charts.newReleases,
+        ].map((game) => game.appId),
+      ),
+    ];
+    const [cloudStatuses, egsCovers, antiCheats, tiers] = yield* Effect.all([
+      CloudRepo.cloudStatuses(appIds),
+      EgsRepo.coversOf(appIds.filter(isEgsAppId)),
+      AntiCheatRepo.antiCheatsByStoreId(
+        "steam",
+        appIds
+          .filter((appId) => !isEgsAppId(appId) && !isOwnAppId(appId))
+          .map(String),
+      ),
+      protonTiers(appIds),
+    ]);
+
+    const toEntry = (game: Ranked): TrendingEntry => {
+      const tier = tiers.get(game.appId);
+      const risk = riskOf(
+        antiCheats.get(String(game.appId)) ?? [],
+        isProtonTier(tier) ? tier : "pending",
+      );
+      return {
+        appId: game.appId,
+        name: game.name,
+        // `coverUrl` ведёт на Steam CDN — для appId EGS там гарантированный 404.
+        coverUrl: isEgsAppId(game.appId)
+          ? (egsCovers.get(game.appId) ?? "")
+          : coverUrl(game.appId),
+        cloud: CloudRepo.cloudStatusOf(cloudStatuses, game.appId),
+        inLibrary: owned.has(game.appId),
+        store: items.get(game.appId)?.store ?? null,
+        stat: game.stat,
+        ...(game.movement !== undefined ? { movement: game.movement } : {}),
+        ...(risk !== undefined ? { risk } : {}),
+      };
+    };
+
     return {
-      now: toEntries(nowRows, cloudStatuses, owned, egsCovers),
-      week: toEntries(weekRows, cloudStatuses, owned, egsCovers),
+      crate: crate.map(toEntry),
+      topSellers: charts.topSellers.map(toEntry),
+      mostPlayed: charts.mostPlayed.map(toEntry),
+      newReleases: charts.newReleases.map(toEntry),
     };
   }).pipe(Effect.orDie);

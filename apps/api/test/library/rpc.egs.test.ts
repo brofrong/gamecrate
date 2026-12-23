@@ -43,6 +43,7 @@ import * as StageNorms from "../../src/session/StageNorms";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { type OwnedGames, SteamApi } from "../../src/steam/SteamApi";
 import { type StoreLookup, SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noSteamCharts } from "./steamCharts";
 
 const steamUser: CurrentUserShape = {
   id: "u-steam",
@@ -165,6 +166,7 @@ const libraryEnv = (
         extra.steam ?? dyingSteam,
         extra.proton ?? dyingProton,
         extra.store ?? dyingStore,
+        noSteamCharts,
       ),
     ),
     Layer.provideMerge(DbTest),
@@ -638,7 +640,7 @@ describe("EGS: обложки в «Недавних» и «В тренде»", (
       steamUser,
       { steam: emptySteam },
     );
-    const entry = view.now.find((e) => e.appId === egs);
+    const entry = view.crate.find((e) => e.appId === egs);
     expect(entry?.coverUrl).toBe("https://epic.example/trending.jpg");
     expect(entry?.coverUrl).not.toContain("steamstatic.com");
   });

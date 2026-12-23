@@ -7,12 +7,14 @@ import { BetterAuth } from "./auth/auth";
 import { serverMaxRequestBodySize } from "./bodyLimit";
 import { AppConfig } from "./config";
 import { HttpApp } from "./http";
+import { SteamCharts } from "./library/SteamCharts";
 import { Mailer } from "./mail/Mailer";
 import { importLegacyOwnGames } from "./ownGames/legacyImport";
 import { PackageStore } from "./ownGames/PackageStore";
 import { PackageVerifier } from "./ownGames/PackageVerifier";
 import { ProtonDb } from "./steam/ProtonDb";
 import { SteamApi } from "./steam/SteamApi";
+import { SteamChartsApi } from "./steam/SteamChartsApi";
 import { SteamStoreApi } from "./steam/SteamStoreApi";
 
 /** ≈ 501 МиБ только ради выкладки десктоп-сборок; остальным маршрутам `BodyLimit` оставляет 1 МиБ. */
@@ -31,6 +33,7 @@ const Services = Layer.mergeAll(
   ProtonDb.layer,
   Mailer.layer,
   PackageStore.layer,
+  SteamChartsApi.layer,
 ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(Db.layer));
 
 const Server = Layer.mergeAll(
@@ -39,6 +42,7 @@ const Server = Layer.mergeAll(
   AntiCheatSync.layer.pipe(Layer.provide(FetchHttpClient.layer)),
 ).pipe(
   Layer.provide(BetterAuth.layer),
+  Layer.provide(SteamCharts.layer),
   Layer.provide(Services),
   Layer.provide(BunServer),
   Layer.provide(AppConfig.layer),

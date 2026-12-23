@@ -448,6 +448,53 @@ describe("GamePage", () => {
     expect(screen.queryByText(/сыграно/)).toBeNull();
   });
 
+  const notOwned = (patch: Partial<GameView> = {}) =>
+    view({
+      inLibrary: false,
+      playtimeMinutes: 0,
+      sessions: [],
+      lastSession: null,
+      store: {
+        capsuleUrl: null,
+        headerUrl: null,
+        heroUrl: "https://steam/hash/library_hero.jpg",
+        shortDescription: "",
+        price: {
+          _tag: "Paid",
+          text: "1299 ₽",
+          fullText: null,
+          discountPercent: 0,
+        },
+        reviewPercent: null,
+        clip: null,
+      },
+      ...patch,
+    });
+
+  it("игры нет в библиотеке — кнопка покупки в Steam и возврат в «В тренде»", async () => {
+    renderGame(AsyncResult.success(notOwned()));
+    const buy = await screen.findAllByRole("link", {
+      name: "Купить в Steam за 1299 ₽",
+    });
+    expect(buy[0]?.getAttribute("href")).toBe(
+      "https://store.steampowered.com/app/1086940",
+    );
+    expect(
+      screen.getByRole("link", { name: "← В тренде" }).getAttribute("href"),
+    ).toBe("/app/trending");
+    expect(screen.getByText(/Этой игры у тебя нет/)).toBeTruthy();
+  });
+
+  it("не предлагает купить игру, которую не пустит античит", async () => {
+    renderGame(
+      AsyncResult.success(
+        notOwned({ risk: { _tag: "AntiCheat", names: ["BattlEye"] } }),
+      ),
+    );
+    await screen.findByText(/Античит BattlEye/);
+    expect(screen.queryByRole("link", { name: /^Купить/ })).toBeNull();
+  });
+
   it("renders facts and compat from details", async () => {
     renderGame(AsyncResult.success(view()));
     await screen.findByRole("heading", { name: "Baldur's Gate 3" });

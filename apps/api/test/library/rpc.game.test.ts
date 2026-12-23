@@ -36,6 +36,7 @@ import {
   SteamApi,
 } from "../../src/steam/SteamApi";
 import { type StoreLookup, SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noSteamCharts } from "./steamCharts";
 
 const linkedUser: CurrentUserShape = {
   id: "u-game",
@@ -96,7 +97,9 @@ const protonLayer = Layer.succeed(
 
 const env = Layer.mergeAll(LibraryRpcHandlers, RpcMiddlewares).pipe(
   Layer.provide(fakeAuth),
-  Layer.provideMerge(Layer.mergeAll(steamLayer, storeLayer, protonLayer)),
+  Layer.provideMerge(
+    Layer.mergeAll(steamLayer, storeLayer, protonLayer, noSteamCharts),
+  ),
   Layer.provideMerge(DbTest),
 );
 

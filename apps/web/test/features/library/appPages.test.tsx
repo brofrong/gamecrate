@@ -18,8 +18,9 @@ import type {
   SessionView,
   TimeSummary,
   TrendingEntry,
+  TrendingView,
 } from "@cg/rpc";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   createMemoryHistory,
   createRouter,
@@ -48,23 +49,48 @@ const trendingEntry = (
 ): TrendingEntry => ({
   coverUrl: `https://cdn.cloudflare.steamstatic.com/steam/apps/${patch.appId}/header.jpg`,
   cloud: { _tag: "Missing" },
-  players: 0,
   inLibrary: true,
+  store: null,
+  stat: null,
+  ...patch,
+});
+
+const trendingView = (patch: Partial<TrendingView> = {}): TrendingView => ({
+  crate: [],
+  topSellers: [],
+  mostPlayed: [],
+  newReleases: [],
+  ...patch,
+});
+
+const crateStat = (
+  playing: number,
+  players: number,
+  period: "week" | "month" = "week",
+) => ({ _tag: "Crate", playing, players, period }) as const;
+
+const storeInfo = (
+  patch: Partial<NonNullable<TrendingEntry["store"]>> = {},
+): NonNullable<TrendingEntry["store"]> => ({
+  capsuleUrl: null,
+  headerUrl: null,
+  heroUrl: null,
+  shortDescription: "",
+  price: {
+    _tag: "Paid",
+    text: "900 ₽",
+    fullText: "1200 ₽",
+    discountPercent: 25,
+  },
+  reviewPercent: null,
+  clip: null,
   ...patch,
 });
 
 /** Зашитое в `trendingAtom` значение «после перезапроса» — см. комментарий выше. */
-const AFTER_REFRESH = {
-  now: [
-    trendingEntry({
-      appId: 99,
-      name: "After Refresh Game",
-      players: 4,
-      inLibrary: true,
-    }),
-  ],
-  week: [],
-};
+const AFTER_REFRESH = trendingView({
+  crate: [trendingEntry({ appId: 99, name: "After Refresh Game" })],
+});
 
 const meAtom = Atom.make(
   AsyncResult.initial<CurrentUserShape, { readonly _tag: string }>(),
@@ -76,10 +102,7 @@ const activeSessionAtom = Atom.make(
 );
 const providersAtom = Atom.make(AsyncResult.initial());
 const trendingAtom = Atom.make(
-  AsyncResult.success<
-    { now: TrendingEntry[]; week: TrendingEntry[] },
-    { readonly _tag: string }
-  >(AFTER_REFRESH),
+  AsyncResult.success<TrendingView, { readonly _tag: string }>(AFTER_REFRESH),
 );
 const adminPingAtom = Atom.make(AsyncResult.initial());
 const sessionSettingsAtom = Atom.make(AsyncResult.initial());
@@ -195,7 +218,7 @@ function renderApp(
   values: {
     me?: CurrentUserShape;
     active?: SessionView | null;
-    trending?: { now: TrendingEntry[]; week: TrendingEntry[] };
+    trending?: TrendingView;
     library?: AsyncResult.AsyncResult<LibraryView, { readonly _tag: string }>;
     time?: ReadonlyArray<readonly [string, TimeSummary]>;
   } = {},
@@ -225,64 +248,156 @@ function renderApp(
 }
 
 describe("TrendingPage", () => {
-  it("shows «Сейчас играют» and «За неделю» with pluralised player captions", async () => {
-    const x = trendingEntry({
-      appId: 1,
-      name: "X Game",
-      players: 2,
-      inLibrary: true,
+  const cards = (shelf: string) =>
+    within(screen.getByRole("region", { name: shelf })).getAllByRole(
+      "listitem",
+    );
+
+  it("топ GameCrate: места по порядку, живые игроки, движение", async () => {
+    renderApp("/app/trending", {
+      trending: trendingView({
+        crate: [
+          trendingEntry({
+            appId: 1,
+            name: "X Game",
+            stat: crateStat(2, 5),
+            movement: 2,
+          }),
+          trendingEntry({
+            appId: 2,
+            name: "Y Game",
+            stat: crateStat(0, 1),
+            movement: null,
+          }),
+          trendingEntry({
+            appId: 3,
+            name: "Z Game",
+            stat: crateStat(0, 3, "month"),
+          }),
+        ],
+      }),
     });
-    const y = trendingEntry({
-      appId: 2,
-      name: "Y Game",
-      players: 1,
-      inLibrary: true,
-    });
-    renderApp("/app/trending", { trending: { now: [x], week: [x, y] } });
 
     expect(
       await screen.findByRole("heading", { name: "В тренде" }),
     ).toBeTruthy();
+    const [x, y, z] = cards("Топ-10 GameCrate").map((card) => within(card));
+    expect(x?.getByText("1")).toBeTruthy();
+    expect(x?.getByText("2 играют сейчас")).toBeTruthy();
     expect(
-      screen.getByRole("heading", { name: /^Сейчас играют/ }),
+      x?.getByRole("img", { name: "Выше на 2 места за неделю" }),
     ).toBeTruthy();
-    expect(screen.getByRole("heading", { name: /^За неделю/ })).toBeTruthy();
-    expect(screen.getByText("2 играют")).toBeTruthy();
-    expect(screen.getByText("1 игрок")).toBeTruthy();
+    expect(y?.getByText("1 игрок за неделю")).toBeTruthy();
+    expect(y?.getByText("Новое в топе")).toBeTruthy();
+    expect(z?.getByText("3 игрока за месяц")).toBeTruthy();
+    // Списки Steam пусты — лент нет.
+    expect(
+      screen.queryByRole("region", { name: "Лидеры продаж Steam" }),
+    ).toBeNull();
   });
 
-  it("shows «нет в библиотеке» and no button when inLibrary is false", async () => {
-    const outside = trendingEntry({
-      appId: 3,
-      name: "Outside Game",
-      players: 7,
-      inLibrary: false,
+  it("цена ведёт в Steam, только если игры нет и она должна заработать", async () => {
+    renderApp("/app/trending", {
+      trending: trendingView({
+        topSellers: [
+          trendingEntry({
+            appId: 10,
+            name: "Paid",
+            inLibrary: false,
+            store: storeInfo(),
+          }),
+          trendingEntry({
+            appId: 11,
+            name: "Free",
+            inLibrary: false,
+            store: storeInfo({ price: { _tag: "Free" } }),
+          }),
+          trendingEntry({ appId: 12, name: "Owned", store: storeInfo() }),
+          trendingEntry({
+            appId: 13,
+            name: "Blocked",
+            inLibrary: false,
+            store: storeInfo(),
+            risk: { _tag: "AntiCheat", names: ["BattlEye"] },
+          }),
+        ],
+      }),
     });
-    renderApp("/app/trending", { trending: { now: [outside], week: [] } });
-
-    expect(await screen.findByText("нет в библиотеке")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Играть/ })).toBeNull();
+    await screen.findByRole("heading", { name: "В тренде" });
+    const [paid, free, owned, blocked] = cards("Лидеры продаж Steam").map(
+      (card) => within(card),
+    );
+    const buy = paid?.getByRole("link", {
+      name: "Купить в Steam за 900 ₽: Paid",
+    });
+    expect(buy?.getAttribute("href")).toBe(
+      "https://store.steampowered.com/app/10",
+    );
+    expect(paid?.getByText("−25%")).toBeTruthy();
+    expect(
+      paid?.getByRole("link", { name: "Игра: Paid" }).getAttribute("href"),
+    ).toBe("/app/game/10");
+    expect(
+      free?.getByRole("link", { name: "Забрать бесплатно в Steam: Free" }),
+    ).toBeTruthy();
+    expect(owned?.queryByRole("link", { name: /Steam/ })).toBeNull();
+    expect(owned?.getByText("есть у тебя")).toBeTruthy();
+    expect(blocked?.queryByRole("link", { name: /Steam/ })).toBeNull();
+    expect(blocked?.getByText("вряд ли заработает")).toBeTruthy();
   });
 
-  it("shows the empty state when both lists are empty", async () => {
-    renderApp("/app/trending", { trending: { now: [], week: [] } });
+  it("витрина листается сама по концу полоски и по клику", async () => {
+    renderApp("/app/trending", {
+      trending: trendingView({
+        crate: [trendingEntry({ appId: 1, name: "First" })],
+        newReleases: [
+          trendingEntry({
+            appId: 2,
+            name: "Second",
+            inLibrary: false,
+            store: storeInfo(),
+          }),
+        ],
+      }),
+    });
+    const spot = within(
+      await screen.findByRole("region", { name: "Главное в тренде" }),
+    );
+    expect(spot.getByRole("heading").textContent).toBe("First");
+    expect(spot.getByRole("link", { name: "Перейти к игре" })).toBeTruthy();
+
+    fireEvent.animationEnd(spot.getByTestId("spotlight-progress"));
+    expect(spot.getByRole("heading").textContent).toBe("Second");
+    expect(
+      spot
+        .getByRole("link", { name: "Купить в Steam за 900 ₽" })
+        .getAttribute("href"),
+    ).toBe("https://store.steampowered.com/app/2");
+
+    fireEvent.animationEnd(spot.getByTestId("spotlight-progress"));
+    expect(spot.getByRole("heading").textContent).toBe("First");
+    fireEvent.click(
+      spot.getByRole("button", { name: "Популярная новинка: Second" }),
+    );
+    expect(spot.getByRole("heading").textContent).toBe("Second");
+  });
+
+  it("shows the empty state when all lists are empty", async () => {
+    renderApp("/app/trending", { trending: trendingView() });
     expect(
       await screen.findByText("Пока тихо. Запусти что-нибудь первым"),
     ).toBeTruthy();
+    expect(
+      screen.queryByRole("region", { name: "Главное в тренде" }),
+    ).toBeNull();
   });
 
   it("sets up a 30s setInterval for the refresh and clears it on unmount", async () => {
-    const before = {
-      now: [
-        trendingEntry({
-          appId: 1,
-          name: "Before Game",
-          players: 1,
-          inLibrary: true,
-        }),
-      ],
-      week: [],
-    };
+    const before = trendingView({
+      crate: [trendingEntry({ appId: 1, name: "Before Game" })],
+    });
+    // Имя есть и в витрине, и в ленте — ищем карточку ленты.
+    const card = (name: string) => ({ name: `Игра: ${name}` });
 
     // `findByText`/`waitFor` сами опрашивают DOM через `setInterval(…, 50)` — их мок
     // пропускает, иначе сломал бы собственные `findByText`. Перехватывается только
@@ -315,7 +430,7 @@ describe("TrendingPage", () => {
 
     try {
       const { unmount } = renderApp("/app/trending", { trending: before });
-      expect(await screen.findByText("Before Game")).toBeTruthy();
+      expect(await screen.findByRole("link", card("Before Game"))).toBeTruthy();
       expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 30_000);
       expect(tick).toBeInstanceOf(Function);
 
@@ -324,8 +439,10 @@ describe("TrendingPage", () => {
       act(() => {
         tick?.();
       });
-      expect(await screen.findByText("After Refresh Game")).toBeTruthy();
-      expect(screen.queryByText("Before Game")).toBeNull();
+      expect(
+        await screen.findByRole("link", card("After Refresh Game")),
+      ).toBeTruthy();
+      expect(screen.queryByRole("link", card("Before Game"))).toBeNull();
 
       unmount();
       expect(clearIntervalSpy).toHaveBeenCalledWith(trendingIntervalId);
@@ -516,7 +633,7 @@ describe("works for a user with steamId: null", () => {
   it("renders «В тренде»", async () => {
     renderApp("/app/trending", {
       me: { ...user, steamId: null },
-      trending: { now: [], week: [] },
+      trending: trendingView(),
     });
     expect(
       await screen.findByRole("heading", { name: "В тренде" }),

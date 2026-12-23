@@ -7,10 +7,9 @@ import {
   type EpicStatus,
   type LibraryView,
 } from "@cg/rpc";
-import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { CloudOff, Gamepad2 } from "lucide-react";
-import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -47,15 +46,10 @@ import { usePolling } from "@/shared/lib/usePolling";
 import { useStalled } from "@/shared/lib/useStalled";
 import { epicStatusAtom } from "@/features/account/rpc";
 import { meAtom } from "@/features/auth/rpc";
-import {
-  libraryAtom,
-  recentAtom,
-  refreshLibraryArgs,
-  refreshLibraryAtom,
-} from "@/features/library/rpc";
+import { libraryAtom, recentAtom } from "@/features/library/rpc";
+import { useRefreshLibrary } from "@/features/library/useRefreshLibrary";
 import { accountPlanAtom, timeSummaryAtom } from "@/features/plans/rpc";
 import { activeSessionAtom } from "@/features/session/rpc";
-import { errorTag } from "@/shared/rpc";
 import { appIndexRoute } from "@/routes/app";
 
 const SECTION_TITLES: Record<Section, string> = {
@@ -135,7 +129,7 @@ export function MyGamesPage() {
   const plan = useAtomValue(accountPlanAtom);
   const summary = useAtomValue(timeSummaryAtom(currentMonth(new Date())));
   const epicStatusResult = useAtomValue(epicStatusAtom);
-  const refresh = useAtomSet(refreshLibraryAtom, { mode: "promiseExit" });
+  const { refreshing, refresh: onRefresh } = useRefreshLibrary();
   const { active, activeSession, play } = usePlaySession();
   const epicStatus: EpicStatus = AsyncResult.isSuccess(epicStatusResult)
     ? epicStatusResult.value
@@ -154,7 +148,6 @@ export function MyGamesPage() {
     wasEpicSyncing.current = epicSyncing;
   }, [epicSyncing, reloadEpicStatus]);
 
-  const [refreshing, setRefreshing] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [stalled, restartWait] = useStalled(
     AsyncResult.isInitial(library) ||
@@ -167,23 +160,6 @@ export function MyGamesPage() {
     if (search.error !== undefined) toast.error(authErrorMessage(search.error));
     // eslint-disable-next-line react/exhaustive-deps
   }, []);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    const exit = await refresh(refreshLibraryArgs);
-    setRefreshing(false);
-    if (Exit.isSuccess(exit)) return;
-    const tag = errorTag(exit.cause);
-    if (tag === "SteamUnavailable") {
-      toast.warning(
-        "Steam сейчас недоступен, показываем сохранённую библиотеку",
-      );
-    } else if (tag === "Unauthorized") {
-      window.location.assign("/");
-    } else {
-      toast.error("Не удалось обновить библиотеку");
-    }
-  };
 
   // Тип `search` частично опционален, иначе `<Link to="/app" search>` требовал бы все поля.
   // `validateSearch` и так возвращает все поля через `parseSearch`, повтор здесь — no-op.

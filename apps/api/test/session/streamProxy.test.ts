@@ -39,6 +39,7 @@ import { PackageStore } from "../../src/ownGames/PackageStore";
 import { StreamUpstream } from "../../src/session/streamProxy";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noSteamCharts } from "../library/steamCharts";
 import { SteamApi } from "../../src/steam/SteamApi";
 
 const player = (id: string): CurrentUserShape => ({
@@ -111,6 +112,7 @@ const appDeps = (
     Layer.mock(SteamApi)({}),
     Layer.mock(ProtonDb)({}),
     Layer.mock(SteamStoreApi)({}),
+    noSteamCharts,
     PackageStore.none,
     Layer.succeed(AppConfig, {
       port: 0,
@@ -1283,6 +1285,7 @@ describe("stream proxy default upstream", () => {
       Layer.mock(SteamApi)({}),
       Layer.mock(ProtonDb)({}),
       Layer.mock(SteamStoreApi)({}),
+      noSteamCharts,
       PackageStore.none,
       Layer.succeed(AppConfig, {
         port: 0,
