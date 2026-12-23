@@ -47,6 +47,15 @@
   геймпад, спека §7.3), `DISPLAY=:0` (Xwayland), `WAYLAND_DISPLAY=wayland-0`. Служба
   `/etc/service/wayland` базы запускает labwc напрямую, без systemd user, поэтому
   `/etc/xdg/autostart/*.desktop` здесь не работает.
+- `wallpaper/wallpaper.png` → `/usr/local/share/cg-wallpaper.png` — обои «Игра загружается»: видны, пока
+  в сессии нет окна игры. Рисует `swaybg` (пакет Ubuntu, 54 КБ на диске), его первым запускает
+  `labwc/autostart`, кроме `CG_MODE=install`. Это поверхность фона Wayland, а не окно X11: в
+  `_NET_CLIENT_LIST` её нет, поэтому `cg-session-stage` и `cg-session-windows` её не видят. Упал
+  `swaybg` — фон снова чёрный, игра идёт. `WARNING: Glycin running without sandbox` в логе — норма: PNG
+  читает glycin, а его песочнице нужны user namespaces. Образ один на все витрины и бренда не знает,
+  поэтому картинка по умолчанию без имени и логотипа. Варианты — `wallpaper/variants/` (`logo.png` — с
+  логотипом GameCrate, партнёрам не подходит), рисует их `cd apps/web && bun run session-wallpaper`.
+  Сменить обои — скопировать вариант поверх `wallpaper.png`.
 - `labwc/rc.xml` → `/etc/xdg/labwc/rc.xml` (заменяет штатный): без рамок, зазора и панели задач;
   правило окна при первом показе — `Maximize` (1920x1080 в 0,0) для всех окон, кроме служебных
   типов `_NET_WM_WINDOW_TYPE` (диалоги, utility, меню, подсказки… — через `If`/`else`); окна без
@@ -198,7 +207,8 @@
   поднимает Proton ради `iscriptevaluator.exe`, даже если ставить нечего. Скрипт сверяет сценарий
   Steam с отметками в `system.reg` префикса: всё на месте — Proton не запускается; незнакомый
   сценарий или нет отметки — обычный путь.
-- `.dockerignore` — в контекст сборки идут только эти файлы, `labwc/`, `vendor/` и `nv/x/32/`.
+- `.dockerignore` — в контекст сборки идут только эти файлы, `labwc/`, `wallpaper/wallpaper.png`, `vendor/`
+  и `nv/x/32/`.
 
 ## Сборка
 

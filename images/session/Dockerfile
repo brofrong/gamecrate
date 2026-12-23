@@ -107,6 +107,7 @@ COPY --chmod=0755 vendor/proot vendor/proot-bwrap /usr/local/bin/
 # steam-launcher, удаляется с --force-depends: apt в готовом образе никто не запускает.
 # libibus … libxres1 — для steamwebhelper на библиотеках образа (steamrt/_v2-entry-point).
 # nftables — помощнику агента, который закрывает установке медленный сервер Steam.
+# swaybg — обои рабочего стола (labwc/autostart).
 # Остальное — библиотеки, которые Wine открывает по имени: Proton идёт на библиотеках образа
 # (cg-proton-entry), и без них 32-битные игры теряют звук, геймпад, шрифты и видео.
 RUN apt-get update -qq \
@@ -116,6 +117,7 @@ RUN apt-get update -qq \
          libfakechroot:amd64 libfakechroot:i386 libtalloc2 \
          libibus-1.0-5 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxres1 \
          nftables \
+         swaybg \
          libasound2t64:i386 libcups2t64:i386 libdbus-1-3:i386 libfontconfig1:i386 libfreetype6:i386 \
          libgcrypt20:i386 libglib2.0-0t64:i386 libgnutls30t64:i386 libgssapi-krb5-2:i386 \
          libgudev-1.0-0:i386 libkrb5-3:i386 libmpg123-0t64:i386 libnghttp2-14:i386 libogg0:i386 \
@@ -178,6 +180,7 @@ RUN ldconfig && ls -l /usr/lib/i386-linux-gnu/libGLX_nvidia.so.0
 COPY --chmod=0755 cg-launch /usr/local/bin/cg-launch
 COPY --chmod=0755 labwc/autostart /etc/xdg/labwc/autostart
 COPY --chmod=0644 labwc/rc.xml /etc/xdg/labwc/rc.xml
+COPY --chmod=0644 wallpaper/wallpaper.png /usr/local/share/cg-wallpaper.png
 
 # Агент зовёт их `docker exec`: штатное закрытие Steam, затем снятие профиля.
 COPY --chmod=0755 cg-profile-pack cg-steam-shutdown cg-session-exec /usr/local/bin/

@@ -9,6 +9,7 @@
     "check": "bun check",
     "lint": "bun lint --no-script .",
     "brand-assets": "bun scripts/brand-assets.tsx",
+    "session-wallpaper": "bun scripts/session-wallpaper.tsx",
     "test": "bun test"
   },
   "dependencies": {

@@ -5,6 +5,15 @@
 #
 # Сессионную шину никто не поднимает, а Steam её ищет. Адрес фиксирован (${XDG_RUNTIME_DIR}/bus):
 # в /proc/<labwc>/environ экспорта отсюда не видно, и cg-session-exec ставит тот же адрес сам.
+#
+# CG_LAUNCH — подмена для тестов.
+
+# Обои видны, пока нет окна игры. Первыми и в фоне: стол виден сразу, а их сбой игру не держит.
+# Интерпозер ввода им не нужен. Установку никто не смотрит.
+if [ "${CG_MODE:-}" != "install" ]; then
+  env -u LD_PRELOAD swaybg -m fill -i /usr/local/share/cg-wallpaper.png &
+fi
+
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp/runtime-ubuntu}"
 bus_address="unix:path=${runtime_dir}/bus"
 if ! dbus-send --bus="${bus_address}" --dest=org.freedesktop.DBus --print-reply \
@@ -15,4 +24,4 @@ fi
 DBUS_SESSION_BUS_ADDRESS="${bus_address}"
 export DBUS_SESSION_BUS_ADDRESS
 
-/usr/local/bin/cg-launch &
+"${CG_LAUNCH:-/usr/local/bin/cg-launch}" &
