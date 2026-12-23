@@ -18,9 +18,10 @@ export interface OwnedGame {
   readonly appId: number;
   readonly name: string;
   readonly playtimeMinutes: number;
+  readonly lastPlayedAt?: Date | undefined;
 }
 
-/** Размер пачки upsert: 500 строк × ≤4 параметра — далеко от лимита Postgres (65535). */
+/** Размер пачки upsert: 500 строк × ≤5 параметров — далеко от лимита Postgres (65535). */
 const batchSize = 500;
 
 /** Нет такого пользователя — undefined. */
@@ -75,10 +76,11 @@ export const replaceLibrary = (
           yield* tx
             .insert(userGames)
             .values(
-              batch.map(({ appId, playtimeMinutes }) => ({
+              batch.map(({ appId, playtimeMinutes, lastPlayedAt }) => ({
                 userId,
                 appId,
                 playtimeMinutes,
+                steamLastPlayedAt: lastPlayedAt ?? null,
                 syncedAt: now,
               })),
             )
@@ -86,6 +88,7 @@ export const replaceLibrary = (
               target: [userGames.userId, userGames.appId],
               set: {
                 playtimeMinutes: sql`excluded.playtime_minutes`,
+                steamLastPlayedAt: sql`excluded.steam_last_played_at`,
                 syncedAt: now,
               },
             });
@@ -118,6 +121,7 @@ export const listEntries = (userId: string) =>
         appId: games.appId,
         name: games.name,
         playtimeMinutes: userGames.playtimeMinutes,
+        steamLastPlayedAt: userGames.steamLastPlayedAt,
         protonTier: games.protonTier,
       })
       .from(userGames)

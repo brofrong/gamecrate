@@ -41,6 +41,7 @@ import {
   CONNECTION_LOG,
   connectionLogTail,
 } from "../steam/connectionLog";
+import { readSteamLibraries } from "../steam/library";
 import { clearSteamLogin, seedSteamLogin } from "../steam/seedContainer";
 import { slotToolIds } from "../SteamTools";
 import { parseAppManifest } from "../steam/vdf";
@@ -496,6 +497,7 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
         appId: job.appId,
         profile: from,
         steamLoginSeeded: job.seeded,
+        steamLibraries: readSteamLibraries(job.name),
         steamLoginCleared: job.loginResetAt !== undefined,
       });
       job.tails = yield* startTails({

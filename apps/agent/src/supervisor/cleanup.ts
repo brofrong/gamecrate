@@ -14,6 +14,7 @@ import {
 import { LogSink } from "../logs/LogSink";
 import { cleanup, type Overlays, unmarkVolatile } from "../Overlay";
 import { saveProfile } from "../profile/HomeProfile";
+import { readSteamLibraries } from "../steam/library";
 import { clearLaunchOptions } from "../steam/seedContainer";
 import type { Checks } from "./checks";
 import { gameCommands, isEgs, isOwn } from "./commands";
@@ -255,6 +256,7 @@ export const makeCleanup = ({
                   ),
                 ),
               ),
+              steamLibraries: readSteamLibraries(session.name),
             }),
         ...(session.loginResetAt !== undefined
           ? { steamLoginResetAt: session.loginResetAt }

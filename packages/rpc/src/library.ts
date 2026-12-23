@@ -49,7 +49,8 @@ export type CloudStatus = typeof CloudStatus.Type;
 
 /**
  * `coverUrl` — вертикальная обложка Steam (`library_600x900_2x.jpg`), запасная —
- * `header.jpg`. `lastPlayedAt` — ISO 8601 последней не-failed сессии, null — не играл.
+ * `header.jpg`. `lastPlayedAt` — ISO 8601 последнего запуска: у нас
+ * (не-failed сессия) или в Steam, что позже; null — не играл.
  * `notRunnable` — текст вместо кнопки запуска (часть игр EGS несовместима с Proton).
  * `hidden` — своя игра снята с публикации; такую запись получает только админ.
  */
@@ -66,6 +67,14 @@ export const LibraryEntry = Schema.Struct({
 });
 export type LibraryEntry = typeof LibraryEntry.Type;
 
+/** `appIds` — игры, которые игрок положил в коллекцию сам. */
+export const SteamCollection = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  appIds: Schema.Array(Schema.Int),
+});
+export type SteamCollection = typeof SteamCollection.Type;
+
 /** Привязка Epic в библиотеке; `syncing` — синхронизация идёт сейчас. */
 export const EpicLibraryState = Schema.Struct({
   state: EpicAccountState,
@@ -78,7 +87,8 @@ export type EpicLibraryState = typeof EpicLibraryState.Type;
  * `Ready.entries` — Steam-игры (по убыванию времени в игре, затем по имени), за ними
  * открытые свои (по имени); `syncedAt` — ISO 8601, null — синхронизации не было.
  * `steamProfile` — у пользователя привязан Steam (иначе библиотека только из своих игр).
- * `epic` нет — EGS выключен или не привязан.
+ * `epic` нет — EGS выключен или не привязан. `collections` — коллекции Steam с играми из
+ * `entries`; нет — клиент Steam у нас ещё не запускали.
  */
 export const LibraryView = Schema.Union([
   Schema.TaggedStruct("Private", {
@@ -90,6 +100,7 @@ export const LibraryView = Schema.Union([
     syncedAt: Schema.NullOr(Schema.String),
     steamProfile: Schema.Boolean,
     epic: Schema.optional(EpicLibraryState),
+    collections: Schema.optional(Schema.Array(SteamCollection)),
   }),
 ]);
 export type LibraryView = typeof LibraryView.Type;

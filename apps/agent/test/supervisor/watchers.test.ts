@@ -415,6 +415,8 @@ describe("game end", () => {
       (h) =>
         Effect.gen(function* () {
           yield* startReady(h);
+          const collections =
+            "/home/ubuntu/.local/share/Steam/userdata/22202/config/cloudstorage/cloud-storage-namespace-1.json";
           const localConfig =
             "/home/ubuntu/.local/share/Steam/userdata/22202/config/localconfig.vdf";
           expect(
@@ -445,11 +447,15 @@ describe("game end", () => {
           h.fake.state.calls.length = 0;
           yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
           yield* h.tick("0 seconds");
-          expect(h.fake.state.calls.slice(0, 5)).toEqual([
+          expect(h.fake.state.calls.slice(0, 8)).toEqual([
             "exec cg-session-s1 /usr/local/bin/cg-steam-shutdown",
             `getArchive cg-session-s1 ${loginUsers}`,
             `getArchive cg-session-s1 ${localConfig}`,
             "putArchive cg-session-s1 /home/ubuntu",
+            // Коллекции Steam.
+            `getArchive cg-session-s1 ${loginUsers}`,
+            `getArchive cg-session-s1 ${collections}`,
+            `getArchive cg-session-s1 ${localConfig}`,
             "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
           ]);
           const restored = findTarEntry(
