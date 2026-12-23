@@ -328,6 +328,7 @@ describe("SteamApi.getPlayerAchievements", () => {
       })),
     ).toEqual({
       _tag: "Ready",
+      total: 2,
       unlocked: [{ apiName: "ACH_1", unlockedAt: "2023-11-14T22:13:20.000Z" }],
     });
   });

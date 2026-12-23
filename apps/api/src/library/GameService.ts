@@ -46,7 +46,7 @@ const isProtonTier = Schema.is(ProtonTier);
 const sessionsLimit = 10;
 
 /** Steam Store `Unavailable` — отдаётся устаревшая запись кэша, если она есть. */
-const resolveDetails = (appId: number, now: Date) =>
+export const resolveDetails = (appId: number, now: Date) =>
   Effect.gen(function* () {
     const cached = yield* GameDetailsRepo.get(appId);
     if (cached !== null && GameDetailsRepo.fresh(cached, now)) return cached;
