@@ -201,6 +201,36 @@ describe("библиотека до запуска", () => {
     });
   });
 
+  it("закрытый профиль и свежий ответ не трогают «Мои игры»", async () => {
+    const libraryAfter = (library: OwnedGames) => {
+      steam.owned = library;
+      return run(
+        Effect.gen(function* () {
+          yield* seedUser("u1", "765");
+          yield* seedGames(1);
+          yield* synced(plus(-9000), 300, null);
+          yield* SteamFacts.baseline(session, plus(1));
+          const db = yield* Db;
+          const [account] = yield* db
+            .select({
+              isPrivate: user.libraryPrivate,
+              syncedAt: user.librarySyncedAt,
+            })
+            .from(user);
+          const rows = yield* db.select().from(userGames);
+          return { ...account, minutes: rows.map((r) => r.playtimeMinutes) };
+        }),
+      );
+    };
+    const untouched = {
+      isPrivate: false,
+      syncedAt: plus(-9000),
+      minutes: [300],
+    };
+    expect(await libraryAfter({ _tag: "Private" })).toEqual(untouched);
+    expect(await libraryAfter({ _tag: "Games", games: [] })).toEqual(untouched);
+  });
+
   it("игра не из Steam: давность — по нашей истории", async () => {
     steam.owned = "down";
     const own = 1_900_000_001;

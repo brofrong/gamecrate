@@ -4,7 +4,6 @@ import { isEgsAppId, isOwnAppId } from "@cg/rpc";
 import { and, eq, gt, max, ne } from "drizzle-orm";
 import { Effect } from "effect";
 import { resolveDetails } from "../library/GameService";
-import { syncLibrary } from "../library/LibraryService";
 import { SteamApi } from "../steam/SteamApi";
 import type { SteamStoreApi } from "../steam/SteamStoreApi";
 import * as AchievementRepo from "./AchievementRepo";
@@ -127,25 +126,32 @@ export const baseline = (
       .where(eq(user.id, userId))
       .pipe(Effect.orDie);
     const syncedAt = account?.syncedAt ?? null;
+    const saved = yield* loadLibrary(session, steamId);
+    let game = saved.game;
+    // Ответ не сохраняем: закрытый на время профиль убрал бы игры Steam из «Моих игр».
     if (
       syncedAt === null ||
       now.getTime() - syncedAt.getTime() > LIBRARY_MAX_AGE
     ) {
-      const result = yield* syncLibrary(userId, steamId).pipe(
-        Effect.catch(() => Effect.succeed("Unavailable" as const)),
-      );
-      if (result === "Unavailable") return false;
-      if (result === "Private") return true;
+      const owned = yield* (yield* SteamApi)
+        .getOwnedGames(steamId)
+        .pipe(Effect.catch(() => Effect.succeed("Unavailable" as const)));
+      if (owned === "Unavailable") return false;
+      if (owned._tag === "Private") return true;
+      const fresh = owned.games.find(({ appId }) => appId === session.appId);
+      game = fresh && {
+        minutes: fresh.playtimeMinutes,
+        lastPlayedAt: fresh.lastPlayedAt ?? null,
+      };
     }
 
-    const { game, clientLastPlayedAt } = yield* loadLibrary(session, steamId);
     if (game === undefined) return true;
     const counted =
       game.lastPlayedAt !== null && game.lastPlayedAt >= createdAt;
     const minutes = counted
       ? game.minutes - Math.ceil(elapsed / MINUTE)
       : game.minutes;
-    const steamDates = [game.lastPlayedAt, clientLastPlayedAt];
+    const steamDates = [game.lastPlayedAt, saved.clientLastPlayedAt];
     yield* AchievementRepo.addFacts([
       ...(minutes <= 0 && ours === null
         ? [mark(session, "untouched", createdAt)]

@@ -338,17 +338,23 @@ const cases: ReadonlyArray<Case> = [
   [
     "palette",
     {
-      ...games(2),
+      ...games(5),
       games: new Map([
-        [1, steamGame({ genres: ["Экшены", "Инди", "Гонки"] })],
-        [2, steamGame({ genres: ["Инди", "Стратегии", "Симуляторы"] })],
+        [1, steamGame({ genres: ["Экшены", "Инди"] })],
+        [2, steamGame({ genres: ["Экшены"] })],
+        [3, steamGame({ genres: ["Экшены", "Стратегии"] })],
+        [4, steamGame({ genres: ["Симуляторы"] })],
+        [5, steamGame({ genres: ["Стратегии", "Спорт"] })],
       ]),
     },
     {
-      ...games(2),
+      ...games(5),
       games: new Map([
-        [1, steamGame({ genres: ["Экшены", "Инди", "Гонки"] })],
-        [2, steamGame({ genres: ["Инди", "Стратегии"] })],
+        [1, steamGame({ genres: ["Экшены", "Инди", "Гонки", "Спорт"] })],
+        [2, steamGame({ genres: ["Инди"] })],
+        [3, steamGame({ genres: ["Инди"] })],
+        [4, steamGame({ genres: ["Стратегии"] })],
+        [5, steamGame({ genres: ["Симуляторы", "Ранний доступ"] })],
       ]),
     },
   ],
@@ -664,6 +670,38 @@ describe("тонкости правил", () => {
         ),
       }),
     ).toBe(false);
+  });
+
+  it("«Передумал»: запуск после трёх отмен награду не отбирает", () => {
+    expect(
+      earned("cold-feet", {
+        plays: [play("2026-12-23 12:00", 0.5, { session: "c3" })],
+        sessions: repeat(4, (i) =>
+          session({ id: `c${i}`, stopRequested: i !== 3 }),
+        ),
+      }),
+    ).toBe(true);
+  });
+
+  it("«Палитра»: одна игра с пятью жанрами и метки магазина — не пять жанров", () => {
+    const palette = (...genres: ReadonlyArray<ReadonlyArray<string>>) =>
+      progress("palette", {
+        ...games(genres.length),
+        games: new Map(
+          genres.map((list, index) => [index + 1, steamGame({ genres: list })]),
+        ),
+      })?.value;
+    expect(
+      palette([
+        "Экшены",
+        "Инди",
+        "Гонки",
+        "Спорт",
+        "Ролевые игры",
+        "Казуальные игры",
+      ]),
+    ).toBe(1);
+    expect(palette(["Ранний доступ"], ["Бесплатные"], ["Инди"])).toBe(1);
   });
 
   it("разрыв в замерах длиннее 15 секунд прерывает «Чистый канал»", () => {

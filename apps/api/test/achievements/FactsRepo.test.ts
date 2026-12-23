@@ -22,6 +22,7 @@ import {
 import { DbTest } from "@cg/db/test";
 import { EGS_APP_ID_MIN, OWN_APP_ID_MIN } from "@cg/rpc";
 import { Effect } from "effect";
+import * as AchievementRepo from "../../src/achievements/AchievementRepo";
 import * as FactsRepo from "../../src/achievements/FactsRepo";
 import { MINUTE } from "../../src/achievements/localTime";
 import { seedGames, seedSession, seedUser, seedWorker, START } from "./seed";
@@ -506,6 +507,56 @@ describe("FactsRepo.load", () => {
       stopRequested: true,
       limitLeftMs: 3 * MINUTE,
     });
+  });
+
+  it("остаток на конец сессии известен и после нового запуска", async () => {
+    const left = (checkedAt: Date | null) =>
+      run(
+        Effect.gen(function* () {
+          yield* seedUser("u1");
+          const db = yield* Db;
+          yield* db.insert(tariffs).values({
+            id: "t",
+            name: "С лимитом",
+            priceRub: 0,
+            maxSessionMinutes: 60,
+          });
+          yield* db.insert(tariffGrants).values({
+            id: "g",
+            userId: "u1",
+            tariffId: "t",
+            startsAt: START,
+          });
+          if (checkedAt !== null)
+            yield* AchievementRepo.markChecked("u1", checkedAt);
+          yield* seedSession(
+            {
+              id: "s",
+              userId: "u1",
+              appId: 1,
+              stopRequestedAt: new Date("2026-12-26T10:57:00Z"),
+              createdAt: new Date("2026-12-26T10:00:00Z"),
+              endedAt: new Date("2026-12-26T10:57:00Z"),
+            },
+            { play: ["2026-12-26T10:00:00Z", "2026-12-26T10:57:00Z"] },
+          );
+          yield* seedSession({
+            id: "next",
+            userId: "u1",
+            appId: 1,
+            state: "queued",
+            createdAt: new Date("2026-12-26T10:57:20Z"),
+          });
+          return (yield* load).sessions.map(({ limitLeftMs }) => limitLeftMs);
+        }),
+      );
+    expect(await left(null)).toEqual([3 * MINUTE, null]);
+    expect(await left(new Date("2026-12-26T10:56:40Z"))).toEqual([
+      3 * MINUTE,
+      null,
+    ]);
+    // Проверена давно: заново её не считаем.
+    expect(await left(new Date("2026-12-26T12:00:00Z"))).toEqual([null, null]);
   });
 
   it("отметки фактов и замеры последней сессии", async () => {

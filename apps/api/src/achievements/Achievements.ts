@@ -135,9 +135,8 @@ export class Achievements extends Context.Service<
           userId,
           ids.filter(
             (id) =>
-              !earned.has(id) &&
-              isAvailable(id, facts) &&
-              catalog[id].check(facts).earned,
+              // Видимость не спрашиваем: ачивку могли заслужить за минуту до того, как она скрылась.
+              !earned.has(id) && catalog[id].check(facts).earned,
           ),
           now,
         );

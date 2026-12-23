@@ -18,7 +18,7 @@ export type Rule = {
   readonly how: string;
   readonly rarity: AchievementRarity;
   readonly secret?: true;
-  /** Может ли этот игрок получить её сейчас; нет — всем доступна. */
+  /** Показывать ли её этому игроку: может ли он получить её сейчас; нет — показываем всем. */
   readonly available?: (facts: Facts) => boolean;
   readonly check: (facts: Facts) => Verdict;
 };

@@ -16,12 +16,13 @@ export const secrets = {
     rarity: "rare",
     check: ({ plays, sessions }) => {
       const started = new Set(plays.map(({ sessionId }) => sessionId));
-      const last = sessions.slice(-3);
+      const cancelled = sessions.map(
+        ({ id, stopRequested }) => stopRequested && !started.has(id),
+      );
       return when(
-        last.length === 3 &&
-          last.every(
-            ({ id, stopRequested }) => stopRequested && !started.has(id),
-          ),
+        cancelled.some(
+          (yes, index) => yes && cancelled[index + 1] && cancelled[index + 2],
+        ),
       );
     },
   },

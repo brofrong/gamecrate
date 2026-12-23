@@ -24,6 +24,30 @@ const playedGames = ({ plays, games }: Facts) =>
 const anyPlayed = (facts: Facts, fits: (game: GameInfo) => boolean) =>
   when(playedGames(facts).some(fits));
 
+/** Steam отдаёт их в списке жанров. */
+const NOT_GENRES: ReadonlySet<string> = new Set([
+  "Ранний доступ",
+  "Бесплатные",
+]);
+
+/**
+ * Сколько жанров набрано разными играми. У одной игры бывает по шесть жанров, поэтому каждая
+ * отвечает только за один: это наибольшее паросочетание «игра — жанр».
+ */
+const genresByGames = (list: ReadonlyArray<GameInfo>): number => {
+  const takenBy = new Map<string, GameInfo>();
+  const place = (game: GameInfo, tried: Set<string>): boolean =>
+    game.genres.some((genre) => {
+      if (NOT_GENRES.has(genre) || tried.has(genre)) return false;
+      tried.add(genre);
+      const other = takenBy.get(genre);
+      if (other !== undefined && !place(other, tried)) return false;
+      takenBy.set(genre, game);
+      return true;
+    });
+  return list.filter((game) => place(game, new Set())).length;
+};
+
 const hoursInGenre =
   (genre: string, target: number) =>
   ({ plays, games }: Facts) =>
@@ -129,11 +153,7 @@ export const games = {
     name: "Палитра",
     how: "Поиграй в игры пяти разных жанров",
     rarity: "rare",
-    check: (facts) =>
-      count(
-        new Set(playedGames(facts).flatMap(({ genres }) => genres)).size,
-        5,
-      ),
+    check: (facts) => count(genresByGames(playedGames(facts)), 5),
   },
   pedal: {
     section,

@@ -224,7 +224,7 @@ describe("подготовка запуска", () => {
     expect(result).toEqual({ owned: 1, marks: 1 });
   });
 
-  it("Steam молчит — спрашивает снова, но не дольше пяти минут", async () => {
+  it("Steam молчит — спрашивает снова раз в минуту, но не дольше пяти", async () => {
     const result = await run(
       Effect.gen(function* () {
         const sweep = yield* AchievementSweep;
@@ -232,6 +232,9 @@ describe("подготовка запуска", () => {
         steam.down = true;
         yield* sweep.prepare(time("12:00:10"));
         yield* sweep.prepare(time("12:00:20"));
+        yield* sweep.prepare(time("12:01:00"));
+        yield* sweep.prepare(time("12:01:10"));
+        yield* sweep.prepare(time("12:01:20"));
         yield* sweep.prepare(time("12:06:00"));
         yield* sweep.prepare(time("12:06:10"));
         return { owned: steam.owned, marks: yield* marks };

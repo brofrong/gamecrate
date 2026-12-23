@@ -501,6 +501,7 @@ export const load = (
 ): Effect.Effect<Facts, never, Db> =>
   Effect.gen(function* () {
     const timeZone = yield* AchievementRepo.timeZoneOf(userId);
+    const seenUntil = yield* AchievementRepo.seenUntil(userId);
     const local: ToLocal = (at) => toLocalMs(at, timeZone);
 
     const [plays, recent, marks, guests, tariff, account, egs, notes, opened] =
@@ -524,10 +525,21 @@ export const load = (
       last !== undefined && terminalStates.includes(last.state)
         ? last.endedAt
         : null;
-    const limit =
-      last !== undefined && lastEnded !== null
-        ? yield* sessionLimit(userId, last.id, lastEnded)
-        : null;
+    const limits = new Map(
+      yield* Effect.forEach(
+        recent.rows.flatMap(({ id, state, endedAt }) =>
+          terminalStates.includes(state) &&
+          endedAt !== null &&
+          (seenUntil === null || endedAt >= seenUntil)
+            ? [{ id, endedAt }]
+            : [],
+        ),
+        ({ id, endedAt }) =>
+          sessionLimit(userId, id, endedAt).pipe(
+            Effect.map((limit) => [id, limit?.remainingMs ?? null] as const),
+          ),
+      ),
+    );
     const [games, pioneer, stream] = yield* Effect.all(
       [
         loadGames([...playedApps(plays)]),
@@ -545,11 +557,10 @@ export const load = (
       activeSessionId:
         recent.rows.find(({ state }) => !terminalStates.includes(state))?.id ??
         null,
-      sessions: recent.facts.map((session) =>
-        session.id === last?.id
-          ? { ...session, limitLeftMs: limit?.remainingMs ?? null }
-          : session,
-      ),
+      sessions: recent.facts.map((session) => ({
+        ...session,
+        limitLeftMs: limits.get(session.id) ?? null,
+      })),
       games,
       guests,
       ...marks,

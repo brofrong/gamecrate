@@ -76,6 +76,33 @@ describe("выдача", () => {
   });
 });
 
+describe("награда не зависит от того, видна ли ачивка сейчас", () => {
+  it("«Новосёл»: третий день сыгран в последнюю минуту первой недели", async () => {
+    const fresh = await run(
+      Effect.gen(function* () {
+        yield* seedUser("u1");
+        for (const [index, day] of ["25", "28", "31"].entries())
+          yield* seedSession(
+            {
+              id: `s${index}`,
+              userId: "u1",
+              appId: 1,
+              createdAt: new Date(`2026-12-${day}T20:00:00Z`),
+              endedAt: new Date(`2026-12-${day}T20:59:50Z`),
+            },
+            {
+              play: [`2026-12-${day}T20:10:00Z`, `2026-12-${day}T20:59:50Z`],
+            },
+          );
+        return yield* Achievements.use((achievements) =>
+          achievements.check("u1", new Date("2026-12-31T21:00:30Z")),
+        );
+      }),
+    );
+    expect(fresh).toContain("settler");
+  });
+});
+
 describe("список", () => {
   const list = (prepare: Effect.Effect<unknown, unknown, Db>) =>
     run(

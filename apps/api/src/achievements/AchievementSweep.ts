@@ -8,9 +8,13 @@ import * as AchievementRepo from "./AchievementRepo";
 import type { DueSession } from "./AchievementRepo";
 import { Achievements } from "./Achievements";
 import * as LiveFacts from "./LiveFacts";
+import { MINUTE } from "./localTime";
 import * as SteamFacts from "./SteamFacts";
 
 const PLAYERS_AT_ONCE = 4;
+
+/** Steam не ответил на запрос библиотеки: чаще спрашивать нельзя, иначе упрёмся в его лимит. */
+const BASELINE_RETRY = MINUTE;
 
 const logFailure =
   (message: string) =>
@@ -42,6 +46,7 @@ export class AchievementSweep extends Context.Service<
     const achievements = yield* Achievements;
     const context = yield* Effect.context<Db | SteamApi | SteamStoreApi>();
     const prepared = new Set<string>();
+    const triedAt = new Map<string, Date>();
     const polledAt = new Map<string, Date>();
 
     const forget = (
@@ -106,15 +111,21 @@ export class AchievementSweep extends Context.Service<
       Effect.gen(function* () {
         const due = yield* AchievementRepo.dueSessions(achievements.start);
         forget(prepared, due);
+        forget(triedAt, due);
         yield* Effect.forEach(
           due.filter(
-            ({ active, sessionId }) => active && !prepared.has(sessionId),
+            ({ active, sessionId }) =>
+              active &&
+              !prepared.has(sessionId) &&
+              now.getTime() - (triedAt.get(sessionId)?.getTime() ?? 0) >=
+                BASELINE_RETRY,
           ),
           (session) =>
             SteamFacts.baseline(session, now).pipe(
               Effect.tap((done) =>
                 Effect.sync(() => {
                   if (done) prepared.add(session.sessionId);
+                  else triedAt.set(session.sessionId, now);
                 }),
               ),
               logFailure("Achievement baseline failed"),

@@ -45,6 +45,22 @@ export const startedAt = (now: Date): Effect.Effect<Date, never, Db> =>
     return new Date(decodeStart(row?.value));
   }).pipe(Effect.orDie);
 
+/** Сессии, закончившиеся раньше, прошлые проходы уже видели. */
+export const seenUntil = (
+  userId: string,
+): Effect.Effect<Date | null, never, Db> =>
+  Db.use((db) =>
+    db
+      .select({ checkedAt: achievementPlayers.checkedAt })
+      .from(achievementPlayers)
+      .where(eq(achievementPlayers.userId, userId)),
+  ).pipe(
+    Effect.map(([row]) =>
+      row?.checkedAt ? new Date(row.checkedAt.getTime() - RECHECK_MS) : null,
+    ),
+    Effect.orDie,
+  );
+
 export const timeZoneOf = (userId: string): Effect.Effect<string, never, Db> =>
   Effect.gen(function* () {
     const db = yield* Db;

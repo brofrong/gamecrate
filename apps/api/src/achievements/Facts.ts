@@ -35,7 +35,7 @@ export type SessionFact = {
   readonly shared: boolean;
   /** Размер на диске, если игру поставили для этой сессии целиком, а не обновили. */
   readonly installedBytes: number | null;
-  /** Остаток лимита на конец сессии; `null` — лимита нет или сессия давно закончилась. */
+  /** Остаток лимита на конец сессии; `null` — лимита нет или сессию уже проверили. */
   readonly limitLeftMs: number | null;
 };
 
