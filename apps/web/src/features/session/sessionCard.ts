@@ -66,13 +66,14 @@ function loadingCard(view: SessionView, clock: SessionClock): SessionCard {
     };
   }
   if (view.steamDialog !== null) {
+    // О самом вопросе Steam скажет экран загрузки: здесь важно только, что без игрока не начнётся.
     return {
       ...base,
       tone: "alert",
-      label: "Steam ждёт ответа",
+      label: "Игра ждёт вас",
       value: null,
-      hint: "Ответьте на вопрос Steam, чтобы игра запустилась",
-      open: "Ответить",
+      hint: null,
+      open: "Играть",
     };
   }
   return { ...base, label: "Запускается", hint: currentStepLabel(view) };
