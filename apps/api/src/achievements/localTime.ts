@@ -6,15 +6,14 @@ export const DAY = 24 * HOUR;
 
 const DEFAULT_ZONE = "Europe/Moscow";
 
-const formatters = new Map<string, Intl.DateTimeFormat | null>();
+const formatters = new Map<string, Intl.DateTimeFormat>();
 
 /** `null` — такого пояса нет; имя приходит от клиента. */
 const formatterOf = (timeZone: string): Intl.DateTimeFormat | null => {
   const known = formatters.get(timeZone);
   if (known !== undefined) return known;
-  let made: Intl.DateTimeFormat | null = null;
   try {
-    made = new Intl.DateTimeFormat("en-US", {
+    const made = new Intl.DateTimeFormat("en-US", {
       timeZone,
       hourCycle: "h23",
       year: "numeric",
@@ -24,12 +23,12 @@ const formatterOf = (timeZone: string): Intl.DateTimeFormat | null => {
       minute: "numeric",
       second: "numeric",
     });
+    formatters.set(timeZone, made);
+    return made;
   } catch {
     // Непонятное имя не запоминаем: их бесконечно много.
     return null;
   }
-  formatters.set(timeZone, made);
-  return made;
 };
 
 export const safeTimeZone = (timeZone: string | null): string =>

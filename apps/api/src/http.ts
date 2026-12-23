@@ -8,6 +8,7 @@ import {
 } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import { AccountRpcHandlers } from "./account/rpc";
+import { AchievementsRpcHandlers } from "./achievements/rpc";
 import { AdminRpcHandlers } from "./admin/rpc";
 import { BetterAuth } from "./auth/auth";
 import { RpcMiddlewares } from "./auth/currentUser";
@@ -58,6 +59,7 @@ export const RpcHandlers = Layer.mergeAll(
   AuthRpcHandlers,
   PublicAuthRpcHandlers,
   AccountRpcHandlers,
+  AchievementsRpcHandlers,
   AdminRpcHandlers,
   EpicRpcHandlers,
   FeedbackRpcHandlers,

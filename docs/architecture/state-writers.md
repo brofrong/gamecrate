@@ -32,8 +32,8 @@
 | orch `scheduler/QueueSnapshot.ts` | `refreshQueue` | `queuePosition`/`Total`/`EtaMinutes`/`CloudSince` у `queued`, сброс у остальных |
 
 Таблицу `session_state_marks` код не пишет: триггер `session_state_mark()` добавляет строку на
-insert сессии (`created_at`) и на каждую смену `state` (`clock_timestamp()`). Читает её только
-статистика «Запуски» в админке (api `admin/launches.ts`).
+insert сессии (`created_at`) и на каждую смену `state` (`clock_timestamp()`). Читают её
+статистика «Запуски» в админке (api `admin/launches.ts`) и ачивки (`achievements/FactsRepo.ts`).
 
 ## Замеры стрима (`session_stream_points`, `session_game_frames`)
 
@@ -115,3 +115,18 @@ insert сессии (`created_at`) и на каждую смену `state` (`clo
 | orch `ownGames/OwnGameRepo.ts` | `deleteVersion` (после удаления объекта S3) | delete версии без копий: устаревшей или удаляемой игры |
 | orch `ownGames/OwnGameRepo.ts` | `deleteOwnGameRow` | delete `own_games` с `deletingAt` без версий; строка `games` остаётся |
 | db `cloud.ts` | `retireWorker` (из orch `cloud/cloudRows.ts`) | delete копий удаляемого облачного сервера |
+
+## Ачивки (`user_achievements`, `achievement_facts`, `achievement_players`)
+
+Пишет только api, папка `achievements/`. Полученную ачивку никто не отзывает и не удаляет.
+
+| Файл | Функция | Что пишет |
+| --- | --- | --- |
+| `AchievementRepo.ts` | `award` (проход, список, поток, открытие) | insert `user_achievements`: повтор отсекает первичный ключ |
+| `AchievementRepo.ts` | `open` (RPC `achievements.open`) | `openedAt`, один раз |
+| `AchievementRepo.ts` | `addFacts` (из `SteamFacts.ts` и `LiveFacts.ts`) | insert `achievement_facts`: то, чего задним числом не узнать |
+| `AchievementRepo.ts` | `rememberTimeZone` (список, поток) | `achievement_players.timeZone` |
+| `AchievementRepo.ts` | `markChecked` (проход) | `achievement_players.checkedAt` после удачной проверки игрока |
+| `AchievementRepo.ts` | `startedAt` (старт api) | ключ `achievementsStartedAt` в `settings`, один раз |
+
+`session_state_marks` и `session_stage_marks` ачивки только читают.

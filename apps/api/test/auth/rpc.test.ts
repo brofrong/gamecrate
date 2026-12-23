@@ -40,6 +40,7 @@ import { PackageStore } from "../../src/ownGames/PackageStore";
 import { Mailer } from "../../src/mail/Mailer";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noAchievements } from "../achievements/noAchievements";
 import { noSteamCharts } from "../library/steamCharts";
 import { SteamApi } from "../../src/steam/SteamApi";
 
@@ -230,6 +231,7 @@ const appDeps = (webDistDir: string) =>
     Layer.mock(SteamApi)({}),
     Layer.mock(ProtonDb)({}),
     Layer.mock(SteamStoreApi)({}),
+    noAchievements,
     noSteamCharts,
     PackageStore.none,
     Layer.succeed(Mailer, { send: () => Effect.void }),

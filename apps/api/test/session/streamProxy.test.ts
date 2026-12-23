@@ -39,6 +39,7 @@ import { PackageStore } from "../../src/ownGames/PackageStore";
 import { StreamUpstream } from "../../src/session/streamProxy";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamStoreApi } from "../../src/steam/SteamStoreApi";
+import { noAchievements } from "../achievements/noAchievements";
 import { noSteamCharts } from "../library/steamCharts";
 import { SteamApi } from "../../src/steam/SteamApi";
 
@@ -112,6 +113,7 @@ const appDeps = (
     Layer.mock(SteamApi)({}),
     Layer.mock(ProtonDb)({}),
     Layer.mock(SteamStoreApi)({}),
+    noAchievements,
     noSteamCharts,
     PackageStore.none,
     Layer.succeed(AppConfig, {
@@ -1285,6 +1287,7 @@ describe("stream proxy default upstream", () => {
       Layer.mock(SteamApi)({}),
       Layer.mock(ProtonDb)({}),
       Layer.mock(SteamStoreApi)({}),
+      noAchievements,
       noSteamCharts,
       PackageStore.none,
       Layer.succeed(AppConfig, {
