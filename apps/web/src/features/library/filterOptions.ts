@@ -1,6 +1,9 @@
 // Общее для FilterBar (десктоп) и FilterSheet (телефон), чтобы подписи тиров совпадали;
 // `pending` подписан «неизвестно».
-import type { ProtonFilter } from "@/features/library/libraryFilters";
+import type {
+  ProtonFilter,
+  StoreFilter,
+} from "@/features/library/libraryFilters";
 
 export const PROTON_OPTIONS: ReadonlyArray<{
   value: ProtonFilter;
@@ -13,6 +16,15 @@ export const PROTON_OPTIONS: ReadonlyArray<{
   { value: "bronze", label: "bronze" },
   { value: "borked", label: "borked" },
   { value: "pending", label: "неизвестно" },
+];
+
+export const STORE_OPTIONS: ReadonlyArray<{
+  value: StoreFilter;
+  label: string;
+}> = [
+  { value: "all", label: "Все" },
+  { value: "steam", label: "Steam" },
+  { value: "epic", label: "Epic Games" },
 ];
 
 export const chipActiveClassName =

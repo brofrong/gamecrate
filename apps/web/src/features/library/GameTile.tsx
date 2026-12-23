@@ -27,11 +27,14 @@ export function GameTile({
   game,
   dimmed = false,
   caption,
+  badge,
 }: {
   game: TileGame;
   dimmed?: boolean;
   /** Подпись секции («вчера · 1 ч 20 м», «12 играют») — заменяет значение статуса. */
   caption?: string | undefined;
+  /** Идёт сессия этой игры: «Запущена», «Запускается». */
+  badge?: string | undefined;
 }) {
   const notRunnable = game.notRunnable;
   const effectiveDimmed = dimmed || notRunnable !== undefined;
@@ -49,8 +52,18 @@ export function GameTile({
       aria-label={`Игра: ${game.name}`}
       className="group flex flex-col gap-2 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
     >
-      <article className="relative aspect-[460/215] overflow-hidden rounded-[14px] bg-[#1a1d26] ring-1 ring-white/5 transition group-hover:ring-white/20">
+      <article
+        className={cn(
+          "relative aspect-[460/215] overflow-hidden rounded-[14px] bg-[#1a1d26] ring-1 ring-white/5 transition group-hover:ring-white/20",
+          badge !== undefined && "ring-3 ring-brand-accent",
+        )}
+      >
         <GameCover game={game} dimmed={effectiveDimmed} />
+        {badge !== undefined && (
+          <span className="absolute right-1.5 bottom-1.5 rounded-full bg-[#070912]/90 px-2.5 py-1 text-xs font-semibold text-white">
+            {badge}
+          </span>
+        )}
         {isEgsAppId(game.appId) && (
           <span className="absolute top-1.5 left-1.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
             Epic

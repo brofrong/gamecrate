@@ -10,7 +10,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import type { CurrentUserShape } from "@cg/rpc";
-import { AppShell } from "../../../src/shared/shell/AppShell";
+import { AppShell, HeaderSlot } from "../../../src/shared/shell/AppShell";
 import { BottomTabs } from "../../../src/shared/shell/BottomTabs";
 import { Rail } from "../../../src/shared/shell/Rail";
 import { testRouter } from "../../router";
@@ -26,7 +26,7 @@ const gamer: CurrentUserShape = {
 };
 
 describe("Rail", () => {
-  it("renders the four sections with their hrefs", async () => {
+  it("renders the sections with their hrefs", async () => {
     render(<RouterProvider router={testRouter(<Rail user={gamer} />)} />);
     expect(
       (await screen.findByRole("link", { name: "Мои игры" })).getAttribute(
@@ -36,9 +36,7 @@ describe("Rail", () => {
     expect(
       screen.getByRole("link", { name: "В тренде" }).getAttribute("href"),
     ).toBe("/app/trending");
-    expect(
-      screen.getByRole("link", { name: "Из ящика" }).getAttribute("href"),
-    ).toBe("/app/crate");
+    expect(screen.queryByRole("link", { name: "Из ящика" })).toBeNull();
     expect(
       screen.getByRole("link", { name: "Время" }).getAttribute("href"),
     ).toBe("/app/time");
@@ -117,11 +115,11 @@ describe("BottomTabs", () => {
     );
   });
 
-  it("renders five tabs by label", async () => {
+  it("renders four tabs by label", async () => {
     render(<RouterProvider router={testRouter(<BottomTabs user={gamer} />)} />);
     expect(await screen.findByRole("link", { name: "Мои игры" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "В тренде" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Из ящика" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Из ящика" })).toBeNull();
     expect(screen.getByRole("link", { name: "Время" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Профиль" })).toBeTruthy();
   });
@@ -156,40 +154,29 @@ describe("AppShell", () => {
     expect(nav.parentElement!.className).toContain("md:top-6");
   });
 
-  it("places aside after children in the DOM", async () => {
-    const { container } = render(
+  it("шапка раздела стоит над сценой, сцена — над страницей", async () => {
+    render(
       <RouterProvider
         router={testRouter(
-          <AppShell
-            user={{
-              id: "u1",
-              name: "Gamer",
-              image: null,
-              role: "player",
-              steamId: "7656",
-              email: null,
-              emailVerified: false,
-            }}
-            aside={<div data-testid="aside">aside</div>}
-          >
+          <AppShell user={gamer} stage={<div data-testid="stage" />}>
+            <HeaderSlot>
+              <h1>Мои игры</h1>
+            </HeaderSlot>
             <div data-testid="main">main</div>
           </AppShell>,
         )}
       />,
     );
-    const main = await screen.findByTestId("main");
-    const aside = container.querySelector('[data-testid="aside"]');
-    expect(aside).not.toBeNull();
-    // `compareDocumentPosition` с битом 4 (FOLLOWING) — aside идёт после main в DOM.
-    expect(
-      Boolean(
-        aside &&
-        main.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-    ).toBe(true);
+    const heading = await screen.findByRole("heading", { name: "Мои игры" });
+    const stage = screen.getByTestId("stage");
+    const main = screen.getByTestId("main");
+    const follows = (a: Element, b: Element) =>
+      (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(follows(heading, stage)).toBe(true);
+    expect(follows(stage, main)).toBe(true);
   });
 
-  it("средняя колонка сетки — minmax(0,1fr) на md и xl, иначе 1fr не сжимается ниже min-content контента и сетка вылезает за экран (1280 px)", async () => {
+  it("средняя колонка сетки — minmax(0,1fr) без правой колонки, иначе 1fr не сжимается ниже min-content контента и сетка вылезает за экран (1280 px)", async () => {
     const { container } = render(
       <RouterProvider
         router={testRouter(
@@ -214,37 +201,8 @@ describe("AppShell", () => {
     expect(grid).not.toBeNull();
     const classList = Array.from(grid?.classList ?? []);
     expect(classList).toContain("md:grid-cols-[84px_minmax(0,1fr)]");
-    expect(classList).toContain("xl:grid-cols-[84px_minmax(0,1fr)_330px]");
-  });
-
-  it("wide: нет правой колонки — сетка на xl из двух колонок, aside не рендерится", async () => {
-    const { container } = render(
-      <RouterProvider
-        router={testRouter(
-          <AppShell
-            user={{
-              id: "u1",
-              name: "Gamer",
-              image: null,
-              role: "player",
-              steamId: "7656",
-              email: null,
-              emailVerified: false,
-            }}
-            wide
-            aside={<div data-testid="aside">aside</div>}
-          >
-            <div data-testid="main">main</div>
-          </AppShell>,
-        )}
-      />,
+    expect(classList.some((name) => name.startsWith("xl:grid-cols"))).toBe(
+      false,
     );
-    await screen.findByTestId("main");
-    const classList = Array.from(
-      container.querySelector(".min-h-dvh")?.classList ?? [],
-    );
-    expect(classList).toContain("xl:grid-cols-[84px_minmax(0,1fr)]");
-    expect(classList).not.toContain("xl:grid-cols-[84px_minmax(0,1fr)_330px]");
-    expect(container.querySelector('[data-testid="aside"]')).toBeNull();
   });
 });

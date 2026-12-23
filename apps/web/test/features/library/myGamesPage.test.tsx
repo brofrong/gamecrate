@@ -3,7 +3,7 @@
 // (`moduleStubs.ts`), поверх — атомы этого файла. Значения атомов на каждый тест
 // задаёт `RegistryProvider` через `initialValues` — так тесты не делят состояние,
 // хотя атомы создаются один раз на файл.
-import { describe, expect, it, jest } from "bun:test";
+import { describe, expect, it, jest, spyOn } from "bun:test";
 import type {
   CurrentUserShape,
   EpicStatus,
@@ -308,7 +308,7 @@ describe("MyGamesPage", () => {
       await screen.findByRole("heading", { name: /^Готовы к запуску/ }),
     ).toBeTruthy();
     expect(screen.queryByText("Запускал недавно")).toBeNull();
-    expect(screen.getByText("Hades")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Игра: Hades" })).toBeTruthy();
     expect(screen.queryByText("Elden Ring")).toBeNull();
   });
 
@@ -398,7 +398,7 @@ describe("MyGamesPage", () => {
     expect(
       screen.queryByRole("link", { name: "Игра: Ocarina of Time" }),
     ).toBeNull();
-    expect(screen.getByText(/^1 игр · 1 готовы/)).toBeTruthy();
+    expect(screen.getByText("1 игра, 1 готова")).toBeTruthy();
     expect(screen.getByPlaceholderText("Найти среди 1 игр")).toBeTruthy();
   });
 
@@ -418,29 +418,15 @@ describe("MyGamesPage", () => {
     ).toBeNull();
   });
 
-  it("без Steam: «Подключите Steam» и ссылка на «Из ящика», своей игры в сетке нет", async () => {
+  it("без Steam: «Подключите Steam», без ссылок на скрытый раздел «Из ящика»", async () => {
     renderMyGames("/app", {
       me: { ...user, steamId: null },
       library: ready([soh], { syncedAt: null, steamProfile: false }),
     });
     expect(await screen.findByText("Подключите Steam")).toBeTruthy();
-    const hint = screen.getByRole("link", {
-      name: /Без Steam можно играть в играх «Из ящика»/,
-    });
-    expect(hint.getAttribute("href")).toBe("/app/crate");
+    expect(document.querySelector('a[href="/app/crate"]')).toBeNull();
     expect(
       screen.queryByRole("link", { name: "Игра: Ocarina of Time" }),
-    ).toBeNull();
-  });
-
-  it("без Steam и без открытых своих игр ссылки на «Из ящика» нет", async () => {
-    renderMyGames("/app", {
-      me: { ...user, steamId: null },
-      library: ready([], { syncedAt: null, steamProfile: false }),
-    });
-    expect(await screen.findByText("Подключите Steam")).toBeTruthy();
-    expect(
-      screen.queryByRole("link", { name: /Без Steam можно играть/ }),
     ).toBeNull();
   });
 
@@ -514,21 +500,16 @@ describe("MyGamesPage", () => {
     ).toBeTruthy();
   });
 
-  it("чип «Играть бесплатно» ведёт на «Из ящика»", async () => {
-    renderMyGames("/app", { library: ready([soh]) });
-    const chip = await screen.findByRole("link", { name: "Играть бесплатно" });
-    expect(chip.getAttribute("href")).toBe("/app/crate");
-  });
-
   it("одна строка поиска и одна кнопка «Фильтры» на всех экранах, без отдельных иконок в шапке", async () => {
     renderMyGames("/app", { library: ready([entry({ appId: 1, name: "A" })]) });
     const input = await screen.findByLabelText("Найти игру");
     expect(screen.getAllByRole("button", { name: /Фильтры/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Поиск" })).toBeNull();
-    // Строка поиска не прячется на телефоне (обёртка без `hidden md:flex`).
-    const wrapper =
-      input.closest("div")?.parentElement?.parentElement?.parentElement;
-    expect(Array.from(wrapper?.classList ?? [])).not.toContain("hidden");
+    // Строка поиска прилипает и не прячется на телефоне.
+    const dock = screen.getByTestId("filter-dock");
+    expect(dock.contains(input)).toBe(true);
+    expect(dock.classList.contains("sticky")).toBe(true);
+    expect(dock.classList.contains("hidden")).toBe(false);
   });
 
   it("на узком экране кнопка «Фильтры» открывает шторку", async () => {
@@ -554,13 +535,11 @@ describe("MyGamesPage", () => {
       }),
     );
     renderMyGames("/app", { library: ready(entries) });
-    expect(
-      await screen.findByText(/148 игр · 12 готовы · обновлено/),
-    ).toBeTruthy();
+    expect(await screen.findByText("148 игр, 12 готовы")).toBeTruthy();
   });
 });
 
-describe("активная сессия в узком окне и на планшете", () => {
+describe("активная сессия на «Моих играх»", () => {
   const playing: SessionView = {
     id: "c4480d07-6418-4dfa-80fc-bd344bfbc027",
     appId: 1900000001,
@@ -588,35 +567,29 @@ describe("активная сессия в узком окне и на план�
     entry({ appId: 1, name: "Balatro", cloud: { _tag: "Ready" } }),
   ]);
 
-  it("плашка «Вернуться» закреплена внизу экрана — от md до xl", async () => {
+  it("плитка запущенной игры подписана, остальные — нет", async () => {
+    renderMyGames("/app", {
+      library,
+      active: { ...playing, appId: 1, gameName: "Balatro" },
+    });
+    const tile = await screen.findByRole("link", { name: "Игра: Balatro" });
+    expect(within(tile).getByText("Запущена")).toBeTruthy();
+    expect(screen.getAllByText("Запущена")).toHaveLength(1);
+  });
+
+  it("правой колонки и плашек внизу нет: игра видна в сцене", async () => {
     renderMyGames("/app", { library, active: playing });
-    await screen.findByRole("heading", { name: /^Готовы к запуску/ });
-    const bar = screen.getByTestId("tablet-session");
-    for (const name of ["fixed", "hidden", "md:block", "xl:hidden"])
-      expect(bar.classList.contains(name)).toBe(true);
-    expect(within(bar).getByText("Ocarina of Time")).toBeTruthy();
-    expect(within(bar).getByRole("button", { name: "Вернуться" })).toBeTruthy();
+    const stage = await screen.findByRole("region", {
+      name: "Запущенная игра",
+    });
+    expect(within(stage).getByText("Ocarina of Time")).toBeTruthy();
+    expect(
+      screen.getAllByRole("button", { name: "Вернуться в игру" }),
+    ).toHaveLength(1);
+    expect(screen.queryByRole("complementary")).toBeNull();
   });
 
-  it("без активной сессии плашки нет", async () => {
-    renderMyGames("/app", { library });
-    await screen.findByRole("heading", { name: /^Готовы к запуску/ });
-    expect(screen.queryByTestId("tablet-session")).toBeNull();
-  });
-
-  it("активная сессия EGS не запрашивает Steam CDN для обложки", async () => {
-    const egsPlaying: SessionView = {
-      ...playing,
-      appId: 1800000007,
-      gameName: "Alan Wake 2",
-    };
-    renderMyGames("/app", { library, active: egsPlaying });
-    const bar = await screen.findByTestId("tablet-session");
-    expect(within(bar).getByText("Alan Wake 2")).toBeTruthy();
-    expect(bar.querySelector('img[src*="steamstatic.com"]')).toBeNull();
-  });
-
-  it("session card appears when the active stream emits a session started elsewhere", async () => {
+  it("the stage appears when the active stream emits a session started elsewhere", async () => {
     // `activeSessionAtom` — живой поток `session.watchActive` (сессия началась на другом
     // устройстве/вкладке): `Driver` пушит значение в уже смонтированный атом, как поток,
     // а не перерисовывает страницу.
@@ -645,18 +618,22 @@ describe("активная сессия в узком окне и на план�
     );
 
     await screen.findByRole("heading", { name: /^Готовы к запуску/ });
-    expect(screen.queryByRole("heading", { name: "Сессия" })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Запущенная игра" }),
+    ).toBeNull();
 
     act(() => apiRef.set?.(playing));
 
-    expect(await screen.findByRole("heading", { name: "Сессия" })).toBeTruthy();
+    expect(
+      await screen.findByRole("region", { name: "Запущенная игра" }),
+    ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Вернуться в игру" }),
     ).toBeTruthy();
   });
 });
 
-describe("панель Epic Games на MyGamesPage", () => {
+describe("Epic Games на MyGamesPage", () => {
   const linked = (
     patch: Partial<NonNullable<EpicStatus["account"]>> = {},
   ): EpicStatus => ({
@@ -685,22 +662,21 @@ describe("панель Epic Games на MyGamesPage", () => {
       ],
       patch,
     );
-  const epicPanel = async () => {
-    const heading = await screen.findByRole("heading", { name: /Epic Games/ });
-    const section = heading.closest("section");
-    if (section === null) throw new Error("панель Epic не в <section>");
-    return within(section);
+  /** Открывает карточку под кнопкой Epic в шапке. */
+  const epicPanel = async (button: RegExp | string = /^Epic\s*\d/) => {
+    fireEvent.click(await screen.findByRole("button", { name: button }));
+    return within(screen.getByRole("dialog", { name: "Epic Games" }));
   };
   const statValue = (panel: ReturnType<typeof within>, label: string) =>
     panel.getByText(label).nextElementSibling?.textContent;
 
-  it("привязан — ник, «игр»/«готовы» только по играм EGS и «синхр.»", async () => {
+  it("привязан — ник, «игр»/«готовы» только по играм EGS и «обновлено»", async () => {
     renderMyGames("/app", { library: egsLibrary(), epicStatus: linked() });
     const panel = await epicPanel();
     expect(panel.getByText("EpicHero")).toBeTruthy();
     expect(statValue(panel, "игр")).toBe("2");
     expect(statValue(panel, "готовы")).toBe("1");
-    expect(statValue(panel, "синхр.")).not.toBe("—");
+    expect(statValue(panel, "обновлено")).not.toBe("—");
   });
 
   it("«Обновить библиотеку» вызывает epic.refresh", async () => {
@@ -715,15 +691,15 @@ describe("панель Epic Games на MyGamesPage", () => {
     expect(refreshEpicCalls).toBe(1);
   });
 
-  it("синхронизация Epic закончилась — статус перечитан, «синхр.» больше не прочерк", async () => {
+  it("синхронизация Epic закончилась — статус перечитан, «обновлено» больше не прочерк", async () => {
     jest.useFakeTimers();
     try {
       renderMyGames("/app", {
         library: egsLibrary({ epic: { state: "ok", syncing: true } }),
         epicStatus: linked({ syncedAt: null, syncing: true }),
       });
-      const panel = await epicPanel();
-      expect(statValue(panel, "синхр.")).toBe("—");
+      const panel = await epicPanel("Загружаем Epic…");
+      expect(statValue(panel, "обновлено")).toBe("—");
       const initialStatusFetches = epicStatusFetchCount;
 
       // Фон закончил: библиотека и статус на сервере уже обновлены.
@@ -736,18 +712,18 @@ describe("панель Epic Games на MyGamesPage", () => {
       });
 
       expect(epicStatusFetchCount).toBe(initialStatusFetches + 1);
-      expect(statValue(panel, "синхр.")).not.toBe("—");
+      expect(statValue(panel, "обновлено")).not.toBe("—");
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it("ещё не синхронизировали — в «синхр.» прочерк", async () => {
+  it("ещё не синхронизировали — в «обновлено» прочерк", async () => {
     renderMyGames("/app", {
       library: egsLibrary(),
       epicStatus: linked({ syncedAt: null }),
     });
-    expect(statValue(await epicPanel(), "синхр.")).toBe("—");
+    expect(statValue(await epicPanel(), "обновлено")).toBe("—");
   });
 
   it("пока идёт синхронизация Epic, «Обновить библиотеку» выключена", async () => {
@@ -755,25 +731,13 @@ describe("панель Epic Games на MyGamesPage", () => {
       library: egsLibrary({ epic: { state: "ok", syncing: true } }),
       epicStatus: linked(),
     });
-    const button = (await epicPanel()).getByRole("button", {
+    const button = (await epicPanel("Загружаем Epic…")).getByRole("button", {
       name: "Обновить библиотеку",
     }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
   });
 
-  it("не подключён — кнопки «Обновить библиотеку» в панели Epic нет", async () => {
-    renderMyGames("/app", {
-      library: egsLibrary(),
-      epicStatus: { enabled: true, account: null },
-    });
-    expect(
-      (await epicPanel()).queryByRole("button", {
-        name: "Обновить библиотеку",
-      }),
-    ).toBeNull();
-  });
-
-  it("выключенный магазин Epic — панели нет", async () => {
+  it("выключенный магазин Epic — кнопки нет", async () => {
     renderMyGames("/app", {
       library: ready([
         entry({ appId: 1, name: "A", cloud: { _tag: "Ready" } }),
@@ -781,10 +745,12 @@ describe("панель Epic Games на MyGamesPage", () => {
       epicStatus: { enabled: false, account: null },
     });
     await screen.findByRole("heading", { name: /^Готовы к запуску/ });
-    expect(screen.queryByText("Epic Games")).toBeNull();
+    // Не по тексту: в `body` живут тосты других файлов.
+    expect(screen.queryByRole("button", { name: /Epic/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Epic/ })).toBeNull();
   });
 
-  it("не подключён — «Подключить Epic Games» ведёт в профиль", async () => {
+  it("не подключён — «Подключить Epic» ведёт в профиль", async () => {
     renderMyGames("/app", {
       library: ready([
         entry({ appId: 1, name: "A", cloud: { _tag: "Ready" } }),
@@ -792,12 +758,12 @@ describe("панель Epic Games на MyGamesPage", () => {
       epicStatus: { enabled: true, account: null },
     });
     const link = await screen.findByRole("link", {
-      name: "Подключить Epic Games",
+      name: "Подключить Epic",
     });
     expect(link.getAttribute("href")).toBe("/profile");
   });
 
-  it("лейбл «Загружаем библиотеку Epic…» идёт от library.epic.syncing, а не от epicStatusAtom", async () => {
+  it("подпись «Загружаем Epic…» идёт от library.epic.syncing, а не от epicStatusAtom", async () => {
     const egsEntry = entry({
       appId: 1800000001,
       name: "Alan Wake 2",
@@ -807,7 +773,7 @@ describe("панель Epic Games на MyGamesPage", () => {
     renderMyGames("/app", {
       library: ready([egsEntry], { epic: { state: "ok", syncing: true } }),
       // `epicStatusAtom` говорит «не синхронизируется» — на этой странице он не
-      // перезапрашивается, лейбл не должен от него зависеть.
+      // перезапрашивается, подпись не должна от него зависеть.
       epicStatus: {
         enabled: true,
         account: {
@@ -818,7 +784,7 @@ describe("панель Epic Games на MyGamesPage", () => {
         },
       },
     });
-    expect(await screen.findByText("Загружаем библиотеку Epic…")).toBeTruthy();
+    expect(await screen.findByText("Загружаем Epic…")).toBeTruthy();
   });
 
   it("epic.syncing — опрашивает библиотеку раз в 3 с и останавливается, когда синхронизация Epic закончилась", async () => {
@@ -849,13 +815,7 @@ describe("панель Epic Games на MyGamesPage", () => {
           },
         },
       });
-      // Заголовок панели Epic — скоуп для «Привязан», иначе находим и бейдж Steam.
-      const epicHeading = await screen.findByRole("heading", {
-        name: /Epic Games/,
-      });
-      expect(
-        within(epicHeading).getByText("Загружаем библиотеку Epic…"),
-      ).toBeTruthy();
+      expect(await screen.findByText("Загружаем Epic…")).toBeTruthy();
       // Первое чтение атома (`initialValues` только задаёт стартовое значение узла,
       // но для «читаемого» атома всё равно один раз строит и отбрасывает) — запросов
       // от опроса пока не было.
@@ -865,9 +825,7 @@ describe("панель Epic Games на MyGamesPage", () => {
         jest.advanceTimersByTime(3000);
       });
       expect(libraryFetchCount).toBe(initialFetches + 1);
-      expect(
-        within(epicHeading).getByText("Загружаем библиотеку Epic…"),
-      ).toBeTruthy();
+      expect(screen.getByText("Загружаем Epic…")).toBeTruthy();
 
       // Следующий перезапрос «вернёт» syncing: false — опрос должен остановиться.
       currentLibrary = AsyncResult.success(doneLibrary);
@@ -875,7 +833,9 @@ describe("панель Epic Games на MyGamesPage", () => {
         jest.advanceTimersByTime(3000);
       });
       expect(libraryFetchCount).toBe(initialFetches + 2);
-      await within(epicHeading).findByText("Привязан");
+      expect(
+        await screen.findByRole("button", { name: /^Epic\s*\d/ }),
+      ).toBeTruthy();
 
       act(() => {
         jest.advanceTimersByTime(9000);
@@ -914,6 +874,11 @@ describe("панель Epic Games на MyGamesPage", () => {
       }),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: "Игра: Control" })).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Переподключить Epic" })
+        .getAttribute("href"),
+    ).toBe("/profile");
   });
 
   it("закрытый Steam-профиль и повторная привязка Epic — EGS-игры в разделе «Нужно переподключить Epic»", async () => {
@@ -980,5 +945,51 @@ describe("панель Epic Games на MyGamesPage", () => {
     });
     expect(await screen.findByText("Подключите Steam")).toBeTruthy();
     expect(screen.queryByText("Подключите Steam или Epic Games")).toBeNull();
+  });
+});
+
+describe("смена фильтра при прокрутке", () => {
+  const library = ready([
+    entry({ appId: 1, name: "Balatro", cloud: { _tag: "Ready" } }),
+  ]);
+  const at = (box: Partial<DOMRect>) => () => box as DOMRect;
+
+  async function clickReadyChip(listTop: number) {
+    renderMyGames("/app", { library });
+    const dock = await screen.findByTestId("filter-dock");
+    const list = screen
+      .getByRole("heading", { name: /^Готовы к запуску/ })
+      .closest("section")!.parentElement!;
+    dock.getBoundingClientRect = at({ bottom: 148 });
+    list.getBoundingClientRect = at({ top: listTop });
+    const scrollBy = spyOn(window, "scrollBy").mockImplementation(() => {});
+    const scrollTo = spyOn(window, "scrollTo").mockImplementation(() => {});
+    scrollTo.mockClear();
+    try {
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Готовы к запуску" }),
+        );
+      });
+      return {
+        by: scrollBy.mock.calls.map(([options]) => options),
+        to: scrollTo.mock.calls.length,
+      };
+    } finally {
+      scrollBy.mockRestore();
+      scrollTo.mockRestore();
+    }
+  }
+
+  it("список под строкой поиска — подводим его начало, к верху страницы не прыгаем", async () => {
+    const { by, to } = await clickReadyChip(-900);
+    expect(by).toEqual([{ top: -1064, behavior: "instant" }] as never);
+    expect(to).toBe(0);
+  });
+
+  it("начало списка и так видно — прокрутка не меняется", async () => {
+    const { by, to } = await clickReadyChip(620);
+    expect(by).toEqual([]);
+    expect(to).toBe(0);
   });
 });

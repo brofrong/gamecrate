@@ -6,7 +6,6 @@ import { createRoute, useNavigate } from "@tanstack/react-router";
 import { Exit, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
 import { useBrand } from "@/brands";
 import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
 import {

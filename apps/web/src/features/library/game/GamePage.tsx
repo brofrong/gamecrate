@@ -1,4 +1,4 @@
-// Правой колонки `AppShell` здесь нет — средняя занимает всю ширину. Без `details` остаются
+// Без `details` остаются
 // шапка, совместимость, ссылка на Steam и короткая заметка. Своя игра (`own`) —
 // `OwnGamePanel` вместо медиа и описания Steam, без достижений и совместимости.
 import type { EgsGameInfo } from "@cg/rpc";
@@ -6,7 +6,6 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { BookOpen, Gamepad2 } from "lucide-react";
-import { useState } from "react";
 import { StickySlot } from "@/shared/shell/AppShell";
 import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { AboutPanel } from "@/features/library/game/AboutPanel";
@@ -20,18 +19,16 @@ import { CompatPanel } from "@/features/library/game/CompatPanel";
 import { FactsPanel } from "@/features/library/game/FactsPanel";
 import { GameHero, HeroButton } from "@/features/library/game/GameHero";
 import { KeyValueList } from "@/features/library/game/KeyValueList";
-import {
-  LaunchRiskDialog,
-  LaunchRiskNotice,
-} from "@/features/library/game/LaunchRisk";
+import { LaunchRiskNotice } from "@/features/library/game/LaunchRisk";
 import { MediaStrip } from "@/features/library/game/MediaStrip";
 import { OwnGamePanel, Paragraphs } from "@/features/library/game/OwnGamePanel";
 import { SessionsPanel } from "@/features/library/game/SessionsPanel";
+import { useGameAction } from "@/features/library/game/useGameAction";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Skeleton } from "@/shared/ui/skeleton";
-import { cardAction, usePlaySession } from "@/features/session";
+import { usePlaySession } from "@/features/session";
 import { useStalled } from "@/shared/lib/useStalled";
 import { gameAtom } from "@/features/library/rpc";
 import { resultErrorTag } from "@/shared/rpc";
@@ -84,7 +81,10 @@ export function GamePage({ appId }: { appId: number }) {
   const reload = useAtomRefresh(atom);
   const [stalled, restartWait] = useStalled(AsyncResult.isInitial(result));
   const { play } = usePlaySession();
-  const [confirming, setConfirming] = useState(false);
+  const { action, notRunnable, risk, dialog } = useGameAction(
+    AsyncResult.isSuccess(result) ? result.value : undefined,
+    play,
+  );
   const now = new Date();
 
   if (resultErrorTag(result) === "GameNotFound") return <NotFound />;
@@ -100,19 +100,6 @@ export function GamePage({ appId }: { appId: number }) {
   if (!AsyncResult.isSuccess(result)) return <GameSkeleton />;
 
   const game = result.value;
-  // EGS-игру, которую нельзя запустить в GameCrate, видно в библиотеке, но вместо
-  // «Играть»/«Установить» — причина.
-  const notRunnable = game.egs?.notRunnable ?? null;
-  const playAction =
-    game.inLibrary && notRunnable === null ? cardAction(game, play) : null;
-  // Кнопка пропала (сессию начали в другой вкладке) — вопрос не должен всплыть сам, когда вернётся.
-  if (confirming && playAction?.kind !== "play") setConfirming(false);
-  const risk = notRunnable === null ? game.risk : undefined;
-  const action =
-    playAction?.kind === "play" && risk !== undefined
-      ? { ...playAction, onPlay: () => setConfirming(true) }
-      : playAction;
-
   const purchase = offersPurchase(game);
 
   return (
@@ -137,14 +124,7 @@ export function GamePage({ appId }: { appId: number }) {
       />
       {purchase && <AfterPurchase game={game} />}
       {risk !== undefined && <LaunchRiskNotice risk={risk} />}
-      {risk !== undefined && playAction?.kind === "play" && (
-        <LaunchRiskDialog
-          risk={risk}
-          open={confirming}
-          onOpenChange={setConfirming}
-          onLaunch={playAction.onPlay}
-        />
-      )}
+      {dialog}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex min-w-0 flex-col gap-6">
           {game.own !== null ? (
@@ -176,7 +156,8 @@ export function GamePage({ appId }: { appId: number }) {
           {game.inLibrary && <SessionsPanel game={game} now={now} />}
         </div>
       </div>
-      {action !== null && (
+      {/* «Вернуться» уже есть в полосе сверху. */}
+      {action !== null && action.kind !== "resume" && (
         <StickySlot>
           <div className="px-3 pb-2">
             <HeroButton game={game} action={action} className="w-full" />

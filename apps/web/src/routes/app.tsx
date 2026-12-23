@@ -4,7 +4,7 @@ import {
   Navigate,
   Outlet,
   redirect,
-  useMatchRoute,
+  useLocation,
 } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
@@ -12,6 +12,7 @@ import { AppShell } from "@/shared/shell/AppShell";
 import {
   CratePage,
   GamePage,
+  GameStage,
   MyGamesPage,
   TrendingPage,
   parseSearch,
@@ -29,12 +30,7 @@ import { rootRoute } from "./__root";
 function AppLayout() {
   const me = useAtomValue(meAtom);
   const [stalled, restartWait] = useStalled(AsyncResult.isInitial(me));
-  // Без правой колонки: этим страницам нечего туда класть, а пустое место мешало.
-  const matchRoute = useMatchRoute();
-  const wide =
-    matchRoute({ to: "/app/game/$appId" }) !== false ||
-    matchRoute({ to: "/app/trending" }) !== false ||
-    matchRoute({ to: "/app/time" }) !== false;
+  const { pathname } = useLocation();
   const [bugOpen, setBugOpen] = useState(false);
 
   const guard = authGuard(me, { login: window.location.pathname });
@@ -47,7 +43,11 @@ function AppLayout() {
   if (!AsyncResult.isSuccess(me)) return null;
 
   return (
-    <AppShell user={me.value} wide={wide} onReportBug={() => setBugOpen(true)}>
+    <AppShell
+      user={me.value}
+      stage={<GameStage page={pathname} />}
+      onReportBug={() => setBugOpen(true)}
+    >
       <Outlet />
       <BugReportDialog open={bugOpen} onOpenChange={setBugOpen} />
     </AppShell>

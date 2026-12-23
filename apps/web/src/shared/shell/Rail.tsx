@@ -1,14 +1,7 @@
 // Высота — экран минус отступы сетки (`h-[calc(100dvh-3rem)]`): логотип всегда у верха,
 // аватар у низа, при прокрутке не уезжает.
 import { Link } from "@tanstack/react-router";
-import {
-  BarChart3,
-  Bug,
-  Clock,
-  LayoutGrid,
-  Package,
-  Search,
-} from "lucide-react";
+import { BarChart3, Bug, Clock, LayoutGrid, Search } from "lucide-react";
 import type { ComponentType } from "react";
 import type { CurrentUserShape } from "@cg/rpc";
 import { UserAvatar } from "@/shared/shell/UserAvatar";
@@ -17,7 +10,7 @@ import { BrandLogo } from "@/shared/brand/BrandLogo";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
 type SectionLink = {
-  readonly to: "/app" | "/app/trending" | "/app/crate" | "/app/time";
+  readonly to: "/app" | "/app/trending" | "/app/time";
   readonly label: string;
   readonly icon: ComponentType<{ className?: string }>;
 };
@@ -25,7 +18,6 @@ type SectionLink = {
 const SECTIONS: ReadonlyArray<SectionLink> = [
   { to: "/app", label: "Мои игры", icon: LayoutGrid },
   { to: "/app/trending", label: "В тренде", icon: BarChart3 },
-  { to: "/app/crate", label: "Из ящика", icon: Package },
   { to: "/app/time", label: "Время", icon: Clock },
 ];
 

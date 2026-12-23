@@ -18,13 +18,10 @@ type Art = "header" | "cover" | "none";
 export function GameCover({
   game,
   dimmed = false,
-  showNameInPlaceholder = true,
 }: {
   game: CoverGame;
   /** Нет облачного профиля у пользователя — приглушить картинку (`GameTile`). */
   dimmed?: boolean;
-  /** Заглушка показывает название игры — выключено в компактной `ActiveSessionPanel`. */
-  showNameInPlaceholder?: boolean;
 }) {
   // У EGS нет Steam-шапки (`headerUrl` угадал бы несуществующий CDN-адрес по
   // искусственному appId) — сразу вертикальная обложка из `coverUrl` записи.
@@ -43,9 +40,7 @@ export function GameCover({
         className="flex size-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-secondary to-card p-3 text-center"
       >
         <Gamepad2 className="size-6 text-muted-foreground" />
-        {showNameInPlaceholder && (
-          <span className="line-clamp-3 text-xs font-medium">{game.name}</span>
-        )}
+        <span className="line-clamp-3 text-xs font-medium">{game.name}</span>
       </div>
     );
   }

@@ -10,7 +10,10 @@ function etaPart(etaMinutes: number | null): string | null {
 }
 
 /** Место и оценка порознь; `eta: null` — оценки ещё нет. */
-export type QueueParts = { readonly place: string; readonly eta: string | null };
+export type QueueParts = {
+  readonly place: string;
+  readonly eta: string | null;
+};
 
 /** Обычное время поднятия облачного сервера (его же берёт оценка «До игры»). */
 export const CLOUD_BOOT_MS = 120_000;

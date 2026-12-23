@@ -33,13 +33,6 @@ const percentInstallStages: ReadonlySet<InstallStage> = new Set([
   "downloading",
 ]);
 
-/**
- * Для панелей вне экрана загрузки: на `components` `installPercent` — байты компонентов
- * Steam, голый процент рядом с игрой скакал бы 80 % → 0 %, поэтому null («неизвестен»).
- */
-export const gameInstallPercent = (session: SessionView): number | null =>
-  session.installStage === "components" ? null : session.installPercent;
-
 /** Этапы установки, у которых доля полоски — по времени. */
 type TimedInstallStage = Exclude<InstallStage, "components" | "downloading">;
 

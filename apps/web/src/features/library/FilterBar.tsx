@@ -1,9 +1,9 @@
 // Контролируемый компонент: про URL не знает, адрес хранит `MyGamesPage`. На планшете и
 // десктопе фильтры панели применяются сразу, на телефоне открывается шторка `FilterSheet`.
-// Чип «Играть бесплатно» — ссылка на «Из ящика» (`/app/crate`), где живут свои игры.
-import { Link } from "@tanstack/react-router";
+// Строка поиска прилипает под полосой запущенной игры (`--stage-dock` пишет `useStageMotion`),
+// поэтому обёртки вокруг неё и чипов нет: `sticky` живёт только внутри родителя.
 import { Search, SlidersHorizontal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useRef, useState } from "react";
 import {
   activeFilterCount,
   type Chip,
@@ -12,10 +12,13 @@ import {
   type ProtonFilter,
   type SortKey,
   type StatusFilter,
-  type StoreFilter,
 } from "@/features/library/libraryFilters";
 import { cn } from "@/shared/lib/utils";
-import { chipActiveClassName, PROTON_OPTIONS } from "./filterOptions";
+import {
+  chipActiveClassName,
+  PROTON_OPTIONS,
+  STORE_OPTIONS,
+} from "./filterOptions";
 
 /** Ниже этой ширины вместо панели под кнопкой открывается шторка (Tailwind `md`). */
 const SHEET_MEDIA_QUERY = "(max-width: 767px)";
@@ -45,12 +48,6 @@ const STATUS_CHIPS: ReadonlyArray<{
 }> = [
   { value: "ready", label: "Готовы к запуску", dot: "bg-[#3ddc97]" },
   { value: "installing", label: "Нужна установка", dot: "bg-[#ffd166]" },
-];
-
-const STORE_OPTIONS: ReadonlyArray<{ value: StoreFilter; label: string }> = [
-  { value: "all", label: "Все" },
-  { value: "steam", label: "Steam" },
-  { value: "epic", label: "Epic Games" },
 ];
 
 /**
@@ -115,10 +112,12 @@ function OptionRow<T extends string>({
 /** Панель под кнопкой «Фильтры»: всё применяется сразу через `onChange`. */
 function FilterPanel({
   filters,
+  storeVisible,
   onChange,
   onClose,
 }: {
   filters: Filters;
+  storeVisible: boolean;
   onChange: (next: Filters) => void;
   onClose: () => void;
 }) {
@@ -156,7 +155,7 @@ function FilterPanel({
       ref={panelRef}
       role="dialog"
       aria-label="Фильтры"
-      className="absolute top-full right-0 z-40 mt-2 w-[340px] rounded-2xl bg-[#13161d] p-4 shadow-[0_16px_40px_rgba(0,0,0,.5)] ring-1 ring-white/10"
+      className="absolute top-full right-0 z-40 mt-2 max-h-[calc(100dvh-11rem)] w-[360px] overflow-y-auto rounded-2xl bg-[#1b1f2b] p-4 shadow-[0_16px_40px_rgba(0,0,0,.5)] ring-1 ring-white/10"
     >
       <GroupTitle>Сортировка</GroupTitle>
       <OptionRow
@@ -170,6 +169,16 @@ function FilterPanel({
         selected={filters.status}
         onSelect={(status) => onChange({ ...filters, status })}
       />
+      {storeVisible && (
+        <>
+          <GroupTitle>Магазин</GroupTitle>
+          <OptionRow
+            options={STORE_OPTIONS}
+            selected={filters.store}
+            onSelect={(store) => onChange({ ...filters, store })}
+          />
+        </>
+      )}
       <GroupTitle>Время в игре</GroupTitle>
       <div className="mb-3 flex flex-wrap gap-1.5">
         {PLAYTIME_CHIPS.map((chip) => {
@@ -196,9 +205,7 @@ function FilterPanel({
       <div className="flex items-center justify-between border-t border-white/10 pt-3">
         <button
           type="button"
-          onClick={() =>
-            onChange({ ...DEFAULT_FILTERS, q: filters.q, store: filters.store })
-          }
+          onClick={() => onChange({ ...DEFAULT_FILTERS, q: filters.q })}
           className="text-sm font-medium text-[#8a90a8] hover:text-[#eef1ff]"
         >
           Сбросить
@@ -222,6 +229,7 @@ export function FilterBar({
   total,
   focusSearch,
   hasEpicGames,
+  dockRef,
 }: {
   filters: Filters;
   onChange: (next: Filters) => void;
@@ -235,6 +243,8 @@ export function FilterBar({
    * уметь сбросить.
    */
   hasEpicGames: boolean;
+  /** Прилипающая строка: под неё подводят начало списка. */
+  dockRef?: Ref<HTMLDivElement>;
 }) {
   const [query, setQuery] = useState(filters.q);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -285,12 +295,17 @@ export function FilterBar({
   }
 
   const activeCount = activeFilterCount(filters);
+  const storeVisible = hasEpicGames || filters.store !== "all";
 
   return (
-    <div className="flex flex-col gap-2.5">
-      <div className="flex items-center gap-2">
-        <div className="relative flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full bg-[#13161d] px-4">
-          <Search aria-hidden className="size-4 shrink-0 text-[#8a90a8]" />
+    <>
+      <div
+        ref={dockRef}
+        data-testid="filter-dock"
+        className="sticky top-[var(--stage-dock,12px)] z-20 -mb-3 flex items-center gap-2 before:absolute before:-inset-x-4 md:before:-inset-x-6 before:-top-[var(--stage-dock,12px)] before:-bottom-4 before:-z-10 before:bg-[linear-gradient(#0d0f14_calc(100%-1rem),transparent)] before:content-['']"
+      >
+        <div className="relative flex h-12 min-w-0 flex-1 items-center gap-3 rounded-full bg-[#1b1f2b] px-4 ring-1 ring-white/15 ring-inset focus-within:ring-2 focus-within:ring-brand-accent md:px-5">
+          <Search aria-hidden className="size-5 shrink-0 text-[#c2c8dd]" />
           <input
             ref={searchRef}
             aria-label="Найти игру"
@@ -298,11 +313,11 @@ export function FilterBar({
             placeholder={`Найти среди ${total} игр`}
             value={query}
             onChange={(e) => handleSearchChange(e.target.value)}
-            className="w-full min-w-0 bg-transparent text-sm text-[#eef1ff] outline-none placeholder:text-[#8a90a8]"
+            className="w-full min-w-0 bg-transparent text-base text-[#eef1ff] outline-none placeholder:text-[#a9afc6]"
           />
           <span
             aria-hidden
-            className="hidden font-mono text-[10px] text-[#8a90a8] md:inline"
+            className="hidden rounded-md bg-white/7 px-1.5 py-0.5 font-mono text-xs text-[#a9afc6] md:inline"
           >
             ⌘K
           </span>
@@ -314,7 +329,7 @@ export function FilterBar({
             aria-expanded={panelOpen}
             onClick={onFiltersClick}
             className={cn(
-              "flex h-10 items-center gap-2 rounded-full bg-[#13161d] px-4 text-sm font-medium text-[#cfd3e6] transition-colors hover:text-[#eef1ff]",
+              "flex h-12 items-center gap-2.5 rounded-full bg-[#1b1f2b] px-4 text-[15px] font-semibold text-[#eef1ff] ring-1 ring-white/15 transition-colors ring-inset hover:bg-[#262b3a] md:px-5",
               (panelOpen || activeCount > 0) && chipActiveClassName,
             )}
           >
@@ -329,6 +344,7 @@ export function FilterBar({
           {panelOpen && (
             <FilterPanel
               filters={filters}
+              storeVisible={storeVisible}
               onChange={onChange}
               onClose={() => setPanelOpen(false)}
             />
@@ -336,7 +352,7 @@ export function FilterBar({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {(hasEpicGames || filters.store !== "all") && (
+        {storeVisible && (
           <div
             role="group"
             aria-label="Магазин"
@@ -381,26 +397,16 @@ export function FilterBar({
             </button>
           );
         })}
-        <Link to="/app/crate" className={chipClassName}>
-          <span aria-hidden className="size-1.5 rounded-sm bg-brand-accent" />
-          Играть бесплатно
-        </Link>
         {activeCount > 0 && (
           <button
             type="button"
-            onClick={() =>
-              onChange({
-                ...DEFAULT_FILTERS,
-                q: filters.q,
-                store: filters.store,
-              })
-            }
+            onClick={() => onChange({ ...DEFAULT_FILTERS, q: filters.q })}
             className="h-[30px] rounded-full px-3 text-xs font-medium text-[#8a90a8] hover:text-[#eef1ff]"
           >
             Сбросить
           </button>
         )}
       </div>
-    </div>
+    </>
   );
 }

@@ -1,12 +1,11 @@
 import type { CurrentUserShape } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
-import { BarChart3, Bug, Clock, LayoutGrid, Package } from "lucide-react";
+import { BarChart3, Bug, Clock, LayoutGrid } from "lucide-react";
 import { Fragment, type ComponentType } from "react";
 import { UserAvatar } from "@/shared/shell/UserAvatar";
 
 type Tab = {
-  readonly to:
-    "/app" | "/app/trending" | "/app/crate" | "/app/time" | "/profile";
+  readonly to: "/app" | "/app/trending" | "/app/time" | "/profile";
   readonly label: string;
   readonly icon: ComponentType<{ className?: string }> | null;
 };
@@ -14,7 +13,6 @@ type Tab = {
 const TABS: ReadonlyArray<Tab> = [
   { to: "/app", label: "Мои игры", icon: LayoutGrid },
   { to: "/app/trending", label: "В тренде", icon: BarChart3 },
-  { to: "/app/crate", label: "Из ящика", icon: Package },
   { to: "/app/time", label: "Время", icon: Clock },
   { to: "/profile", label: "Профиль", icon: null },
 ];

@@ -10,7 +10,11 @@ import {
   type StatusFilter,
 } from "@/features/library/libraryFilters";
 import { cn } from "@/shared/lib/utils";
-import { chipActiveClassName, PROTON_OPTIONS } from "./filterOptions";
+import {
+  chipActiveClassName,
+  PROTON_OPTIONS,
+  STORE_OPTIONS,
+} from "./filterOptions";
 
 const STATUS_SEGMENTS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: "all", label: "Все" },
@@ -40,11 +44,14 @@ const chipClassName =
 /** Отдельный компонент, чтобы `useState(filters)` заново брал черновик при каждом открытии. */
 function FilterSheetContent({
   filters,
+  storeVisible,
   onApply,
   onClose,
   countFor,
 }: {
   filters: Filters;
+  /** Без игр Epic выбирать магазин незачем. */
+  storeVisible: boolean;
   onApply: (next: Filters) => void;
   onClose: () => void;
   countFor: (f: Filters) => number;
@@ -90,7 +97,7 @@ function FilterSheetContent({
           <button
             type="button"
             onClick={() =>
-              setDraft((prev) => ({ ...DEFAULT_FILTERS, store: prev.store }))
+              setDraft((prev) => ({ ...DEFAULT_FILTERS, q: prev.q }))
             }
             className="text-sm font-semibold text-brand-accent"
           >
@@ -141,6 +148,32 @@ function FilterSheetContent({
             </button>
           ))}
         </div>
+
+        {storeVisible && (
+          <>
+            <h3 className="mb-2 text-[11px] font-semibold tracking-wider text-[#8a90a8] uppercase">
+              Магазин
+            </h3>
+            <div className="mb-3 flex gap-1 rounded-xl bg-[#0d0f14] p-1">
+              {STORE_OPTIONS.map((segment) => (
+                <button
+                  key={segment.value}
+                  type="button"
+                  aria-pressed={draft.store === segment.value}
+                  onClick={() =>
+                    setDraft((prev) => ({ ...prev, store: segment.value }))
+                  }
+                  className={cn(
+                    segmentClassName,
+                    draft.store === segment.value && segmentActiveClassName,
+                  )}
+                >
+                  {segment.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         <h3 className="mb-2 text-[11px] font-semibold tracking-wider text-[#8a90a8] uppercase">
           Proton
@@ -202,12 +235,15 @@ function FilterSheetContent({
 export function FilterSheet({
   open,
   filters,
+  storeVisible,
   onApply,
   onClose,
   countFor,
 }: {
   open: boolean;
   filters: Filters;
+  /** Без игр Epic выбирать магазин незачем. */
+  storeVisible: boolean;
   onApply: (next: Filters) => void;
   onClose: () => void;
   countFor: (f: Filters) => number;
@@ -216,6 +252,7 @@ export function FilterSheet({
   return (
     <FilterSheetContent
       filters={filters}
+      storeVisible={storeVisible}
       onApply={onApply}
       onClose={onClose}
       countFor={countFor}

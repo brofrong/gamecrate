@@ -81,7 +81,9 @@ export function sessionCard(
 
   if (view.state === "queued") {
     const queue =
-      view.queue === null ? null : queueParts(view.queue, new Date(nowServerMs));
+      view.queue === null
+        ? null
+        : queueParts(view.queue, new Date(nowServerMs));
     return {
       tone: "busy",
       label: "В очереди",

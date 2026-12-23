@@ -153,6 +153,31 @@ const details: NonNullable<GameView["details"]> = {
   movies: [],
 };
 
+/** Сессия другой игры. */
+const playing: SessionView = {
+  id: "old-session",
+  appId: 1900000001,
+  gameName: "Ocarina of Time",
+  state: "playing",
+  streamReady: true,
+  failReason: null,
+  idleDeadline: null,
+  installPercent: null,
+  stage: "visible",
+  installStage: null,
+  hadInstall: false,
+  timing: null,
+  playedSeconds: 60,
+  previousPlayedAt: null,
+  createdAt: "2026-12-07T09:00:00.000Z",
+  queue: null,
+  limit: null,
+  stopRequested: false,
+  installExpected: false,
+  streamToken: null,
+  steamDialog: null,
+};
+
 const view = (patch: Partial<GameView> = {}): GameView => ({
   appId: 1086940,
   name: "Baldur's Gate 3",
@@ -261,29 +286,7 @@ describe("GamePage", () => {
   it("play on a finishing session goes to the launch wait", async () => {
     // Прошлая сессия (другой игры) уже завершается: `session.start` вернул бы её же —
     // «Играть» ведёт на `/launch/<appId>`, где новая игра дождётся конца прошлой.
-    const finishing: SessionView = {
-      id: "old-session",
-      appId: 1900000001,
-      gameName: "Ocarina of Time",
-      state: "playing",
-      streamReady: true,
-      failReason: null,
-      idleDeadline: null,
-      installPercent: null,
-      stage: "visible",
-      installStage: null,
-      hadInstall: false,
-      timing: null,
-      playedSeconds: 60,
-      previousPlayedAt: null,
-      createdAt: "2026-12-07T09:00:00.000Z",
-      queue: null,
-      limit: null,
-      stopRequested: true,
-      installExpected: false,
-      streamToken: null,
-      steamDialog: null,
-    };
+    const finishing: SessionView = { ...playing, stopRequested: true };
     startSessionCalls = 0;
     const router = testRouter(<GamePage appId={1086940} />);
     render(
@@ -736,6 +739,7 @@ describe("appGameRoute", () => {
   function renderAt(
     path: string,
     gameResult: AsyncResult.AsyncResult<GameView, { readonly _tag: string }>,
+    active: SessionView | null = null,
   ) {
     const router = createRouter({
       routeTree,
@@ -755,7 +759,7 @@ describe("appGameRoute", () => {
             } as LibraryView),
           ],
           [recentAtom, AsyncResult.success([])],
-          [activeSessionAtom, AsyncResult.success(null)],
+          [activeSessionAtom, AsyncResult.success(active)],
           [gameAtom(620), gameResult],
         ]}
       >
@@ -786,11 +790,11 @@ describe("appGameRoute", () => {
       AsyncResult.success(view({ appId: 620, name: "Portal 2" })),
     );
     await screen.findByRole("heading", { name: "Portal 2" });
-    const classList = Array.from(
-      container.querySelector(".min-h-dvh")?.classList ?? [],
-    );
-    expect(classList).toContain("xl:grid-cols-[84px_minmax(0,1fr)]");
-    expect(classList).not.toContain("xl:grid-cols-[84px_minmax(0,1fr)_330px]");
+    expect(
+      container
+        .querySelector(".min-h-dvh")
+        ?.classList.contains("md:grid-cols-[84px_minmax(0,1fr)]"),
+    ).toBe(true);
   });
 
   it("shows the action button in the sticky slot on mobile", async () => {
@@ -803,6 +807,19 @@ describe("appGameRoute", () => {
     expect(
       screen.getAllByRole("button", { name: "Играть: Portal 2" }),
     ).toHaveLength(2);
+  });
+
+  it("игра уже запущена — «Вернуться» есть в сцене, вторая закреплённая кнопка не нужна", async () => {
+    renderAt(
+      "/app/game/620",
+      AsyncResult.success(view({ appId: 620, name: "Portal 2" })),
+      { ...playing, appId: 620, gameName: "Portal 2" },
+    );
+    await screen.findByRole("heading", { name: "Portal 2", level: 1 });
+    // Сцена и шапка страницы; под нижней панелью — ничего.
+    expect(screen.getAllByRole("button", { name: /^Вернуться/ })).toHaveLength(
+      2,
+    );
   });
 
   it("own game without source has no fan-port row", async () => {

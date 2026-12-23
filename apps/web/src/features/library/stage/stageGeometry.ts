@@ -90,7 +90,12 @@ function layouts(input: StageInput, sizes: StageSizes) {
 
   return {
     full: {
-      label: { x: pad, y: buttonY - (phone ? 118 : 150), scale: phone ? 0.84 : 1, opacity: 1 },
+      label: {
+        x: pad,
+        y: buttonY - (phone ? 118 : 150),
+        scale: phone ? 0.84 : 1,
+        opacity: 1,
+      },
       title: {
         x: pad,
         y: buttonY - (phone ? 92 : 120),
@@ -98,7 +103,14 @@ function layouts(input: StageInput, sizes: StageSizes) {
         opacity: 1,
         room: width - pad * 2,
       },
-      open: { x: pad, y: buttonY, width: fullOpen, height: buttonH, font: fullFont, opacity: 1 },
+      open: {
+        x: pad,
+        y: buttonY,
+        width: fullOpen,
+        height: buttonH,
+        font: fullFont,
+        opacity: 1,
+      },
       stop: {
         x: pad + fullOpen + (phone ? 10 : 12),
         y: buttonY,
@@ -119,8 +131,22 @@ function layouts(input: StageInput, sizes: StageSizes) {
         opacity: 1,
         room: Math.max(60, openX - 16 - valueRoom - stripTitleX),
       },
-      open: { x: openX, y: edge, width: stripOpen, height: stripH, font: phone ? 14 : 16, opacity: 1 },
-      stop: { x: stopX, y: edge, width: stripStop, height: stripH, font: 14, opacity: phone ? 0 : 1 },
+      open: {
+        x: openX,
+        y: edge,
+        width: stripOpen,
+        height: stripH,
+        font: phone ? 14 : 16,
+        opacity: 1,
+      },
+      stop: {
+        x: stopX,
+        y: edge,
+        width: stripStop,
+        height: stripH,
+        font: 14,
+        opacity: phone ? 0 : 1,
+      },
     },
     idle: {
       label: { x: pad, y: idle - (phone ? 156 : 164), scale: 0.9, opacity: 1 },
@@ -139,7 +165,14 @@ function layouts(input: StageInput, sizes: StageSizes) {
         font: 16,
         opacity: 1,
       },
-      stop: { x: pad + 172, y: idle - 80, width: fullStop, height: 50, font: 14, opacity: 0 },
+      stop: {
+        x: pad + 172,
+        y: idle - 80,
+        width: fullStop,
+        height: 50,
+        font: 14,
+        opacity: 0,
+      },
     },
     meta: { x: pad, y: buttonY - (phone ? 48 : 58) },
     value: { x: phone ? 16 : openX - 22, y: phone ? 31 : strip / 2 - 14 },
@@ -168,7 +201,11 @@ export function stageGeometry(input: StageInput): StageGeometry {
     );
   // Название уходит вправо раньше, чем подпись доезжает до верха: иначе они пересекаются.
   const title = place("title");
-  const titleX = lerp(at.full.title.x, at.strip.title.x, clamp(progress * 1.65));
+  const titleX = lerp(
+    at.full.title.x,
+    at.strip.title.x,
+    clamp(progress * 1.65),
+  );
   const titleY = lerp(at.full.title.y, at.strip.title.y, progress ** 1.3);
   const stop = place("stop") as StageItems["stop"];
 
@@ -189,7 +226,10 @@ export function stageGeometry(input: StageInput): StageGeometry {
         y: lerp(at.meta.y, sizes.strip, progress),
         opacity: clamp(1 - progress * 3) * (1 - idle),
       },
-      value: { ...at.value, opacity: clamp((progress - 0.72) / 0.28) * (1 - idle) },
+      value: {
+        ...at.value,
+        opacity: clamp((progress - 0.72) / 0.28) * (1 - idle),
+      },
       open: place("open") as StageItems["open"],
       // На телефоне «Вернуться» выталкивает её за край — гаснет раньше, чем обрежется.
       stop: sizes.phone

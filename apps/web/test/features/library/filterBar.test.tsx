@@ -169,16 +169,6 @@ describe("FilterBar", () => {
     });
   });
 
-  it("«Играть бесплатно» — ссылка на «Из ящика», а не фильтр", async () => {
-    const { onChange } = renderBar();
-    const chip = await screen.findByRole("link", { name: "Играть бесплатно" });
-    expect(chip.getAttribute("href")).toBe("/app/crate");
-    expect(
-      screen.queryByRole("button", { name: "Играть бесплатно" }),
-    ).toBeNull();
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
   it("в панели фильтров нет статуса «бесплатно»", async () => {
     renderBar();
     const panel = await openPanel();
@@ -190,7 +180,8 @@ describe("FilterBar", () => {
 
   it("«Из ящика» и «Нужен вход в Steam» в строке чипов нет", async () => {
     renderBar();
-    await screen.findByRole("link", { name: "Играть бесплатно" });
+    await screen.findByLabelText("Найти игру");
+    expect(screen.queryByRole("link", { name: "Играть бесплатно" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Из ящика" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Нужен вход в Steam" }),
@@ -298,7 +289,7 @@ describe("FilterBar: магазин", () => {
     expect(onChange).toHaveBeenCalledWith(DEFAULT_FILTERS);
   });
 
-  it("«Сбросить» в строке чипов не трогает store — у чипов нет его контрола", async () => {
+  it("«Сбросить» в строке чипов сбрасывает и магазин, поиск оставляет", async () => {
     const { onChange } = renderBar({
       filters: {
         ...DEFAULT_FILTERS,
@@ -311,21 +302,26 @@ describe("FilterBar: магазин", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Сбросить" }));
     expect(onChange).toHaveBeenCalledWith({
       ...DEFAULT_FILTERS,
-      store: "steam",
       q: "port",
     });
   });
 
-  it("«Сбросить» в панели фильтров не трогает store", async () => {
+  it("в панели фильтров выбирается магазин, «Сбросить» его сбрасывает", async () => {
     const { onChange } = renderBar({
       filters: { ...DEFAULT_FILTERS, store: "epic", status: "ready" },
       hasEpicGames: true,
     });
     const panel = await openPanel();
-    fireEvent.click(within(panel).getByRole("button", { name: "Сбросить" }));
-    expect(onChange).toHaveBeenCalledWith({
+    fireEvent.click(within(panel).getByRole("button", { name: "Steam" }));
+    expect(onChange).toHaveBeenLastCalledWith({
       ...DEFAULT_FILTERS,
-      store: "epic",
+      store: "steam",
+      status: "ready",
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: "Сбросить" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_FILTERS,
+      store: "all",
     });
   });
 });
@@ -339,6 +335,7 @@ describe("FilterSheet", () => {
     render(
       <FilterSheet
         open={true}
+        storeVisible={false}
         filters={DEFAULT_FILTERS}
         onApply={() => {}}
         onClose={() => {}}
@@ -352,6 +349,7 @@ describe("FilterSheet", () => {
     render(
       <FilterSheet
         open={false}
+        storeVisible={false}
         filters={DEFAULT_FILTERS}
         onApply={() => {}}
         onClose={() => {}}
@@ -367,6 +365,7 @@ describe("FilterSheet", () => {
     render(
       <FilterSheet
         open={true}
+        storeVisible={false}
         filters={DEFAULT_FILTERS}
         onApply={onApply}
         onClose={onClose}
@@ -387,6 +386,7 @@ describe("FilterSheet", () => {
     render(
       <FilterSheet
         open={true}
+        storeVisible={false}
         filters={DEFAULT_FILTERS}
         onApply={() => {}}
         onClose={() => {}}
@@ -400,6 +400,7 @@ describe("FilterSheet", () => {
     render(
       <FilterSheet
         open={true}
+        storeVisible={false}
         filters={DEFAULT_FILTERS}
         onApply={() => {}}
         onClose={() => {}}
@@ -415,6 +416,7 @@ describe("FilterSheet", () => {
     render(
       <FilterSheet
         open={true}
+        storeVisible={false}
         filters={DEFAULT_FILTERS}
         onApply={onApply}
         onClose={onClose}
@@ -433,6 +435,7 @@ describe("FilterSheet", () => {
     render(
       <FilterSheet
         open={true}
+        storeVisible={false}
         filters={DEFAULT_FILTERS}
         onApply={onApply}
         onClose={onClose}
@@ -449,6 +452,7 @@ describe("FilterSheet", () => {
     render(
       <FilterSheet
         open={true}
+        storeVisible={false}
         filters={{ ...DEFAULT_FILTERS, status: "ready" }}
         onApply={onApply}
         onClose={() => {}}
@@ -460,19 +464,41 @@ describe("FilterSheet", () => {
     expect(onApply).toHaveBeenCalledWith(DEFAULT_FILTERS);
   });
 
-  it("«Сбросить» не трогает store — у шторки нет его контрола", () => {
+  it("магазин выбирается в шторке, «Сбросить» его сбрасывает, а поиск оставляет", () => {
     const onApply = mock(() => {});
     render(
       <FilterSheet
         open={true}
-        filters={{ ...DEFAULT_FILTERS, store: "epic", status: "ready" }}
+        storeVisible={true}
+        filters={{ ...DEFAULT_FILTERS, q: "port", store: "epic" }}
         onApply={onApply}
         onClose={() => {}}
         countFor={countFor}
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Steam" }));
+    fireEvent.click(screen.getByRole("button", { name: "Показать 20 игр" }));
+    expect(onApply).toHaveBeenLastCalledWith({
+      ...DEFAULT_FILTERS,
+      q: "port",
+      store: "steam",
+    });
     fireEvent.click(screen.getByRole("button", { name: "Сбросить" }));
     fireEvent.click(screen.getByRole("button", { name: "Показать 20 игр" }));
-    expect(onApply).toHaveBeenCalledWith({ ...DEFAULT_FILTERS, store: "epic" });
+    expect(onApply).toHaveBeenLastCalledWith({ ...DEFAULT_FILTERS, q: "port" });
+  });
+
+  it("без игр Epic выбора магазина в шторке нет", () => {
+    render(
+      <FilterSheet
+        open={true}
+        storeVisible={false}
+        filters={DEFAULT_FILTERS}
+        onApply={() => {}}
+        onClose={() => {}}
+        countFor={countFor}
+      />,
+    );
+    expect(screen.queryByText("Магазин")).toBeNull();
   });
 });

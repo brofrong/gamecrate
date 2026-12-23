@@ -65,6 +65,12 @@
     var(--brand-accent-2) 50%,
     var(--brand-accent-3) 100%
   );
+  --stage-gradient: linear-gradient(
+    100deg,
+    #1687e6 0%,
+    #3a5cff 50%,
+    #6a35ff 100%
+  );
   --font-sans: "Inter Variable", system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
 }
@@ -91,6 +97,12 @@
   --brand-on-accent: #14161c;
   --brand-on-accent-soft: #14161c;
   --brand-gradient: linear-gradient(135deg, #ffc800 0%, #ff9f00 100%);
+  --stage-gradient: linear-gradient(
+    100deg,
+    #8f5f00 0%,
+    #b87700 55%,
+    #d99200 100%
+  );
 }
 
 /* Пятая колонка плиток `/app` от 1440 px: именованный брейкпоинт, а не `min-[1440px]:`,
@@ -152,6 +164,11 @@
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-sans);
   }
+}
+
+/* Заливка сцены запущенной игры. Темнее `--brand-gradient`: поверх неё белый текст. */
+@utility stage-gradient {
+  background: var(--stage-gradient);
 }
 
 /* Лендинг: градиентный текст и фон бренда. */
@@ -218,5 +235,22 @@
   76%,
   100% {
     width: 0;
+  }
+}
+
+/* Точка состояния на сцене запущенной игры: волна расходится от точки её же цветом. */
+@keyframes gc-stage-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 65%, transparent);
+  }
+  80%,
+  100% {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+@utility stage-pulse {
+  animation: gc-stage-pulse 1.6s infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 }

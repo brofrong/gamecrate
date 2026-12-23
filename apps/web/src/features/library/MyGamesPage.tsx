@@ -1,9 +1,8 @@
-// Фильтры живут в адресе маршрута и переживают перезагрузку. Своих игр в сетке нет — они на
-// «Из ящика» (`/app/crate`), здесь только в «Запускал недавно»; игроку без Steam под
-// «Подключите Steam» ссылка туда, если открытые свои игры есть.
+// Фильтры живут в адресе маршрута и переживают перезагрузку. Своих игр в сетке нет: они только
+// в «Запускал недавно» у тех, кто в них играл.
 import {
   isEgsAppId,
-  isOwnAppId,
+  isTerminalSessionState,
   type EpicStatus,
   type LibraryView,
 } from "@cg/rpc";
@@ -13,24 +12,19 @@ import { CloudOff, Gamepad2 } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ActiveSessionPanel } from "@/features/library/ActiveSessionPanel";
-import { AsideSlot, StickySlot } from "@/shared/shell/AppShell";
+import { HeaderSlot } from "@/shared/shell/AppShell";
+import { EpicButton, SteamButton } from "@/features/library/AccountButtons";
 import { ConnectSteam } from "@/features/library/ConnectSteam";
-import { EpicPanel } from "@/features/library/EpicPanel";
 import { FilterBar } from "@/features/library/FilterBar";
 import { FilterSheet } from "@/features/library/FilterSheet";
 import { GameSection, SECTION_PAGE } from "@/features/library/GameSection";
 import { GameTile } from "@/features/library/GameTile";
-import { InstallsPanel } from "@/features/library/InstallsPanel";
-import { PlanPanel, TimePanel } from "@/features/plans";
-import { SteamPanel } from "@/features/library/SteamPanel";
-import { SummaryStrip } from "@/features/library/SummaryStrip";
+import { PlanButton } from "@/features/plans";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { PrivateProfile } from "@/features/library/PrivateProfile";
 import { Button } from "@/shared/ui/button";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { authErrorMessage } from "@/features/auth";
-import { currentMonth, formatRelativeDate } from "@/shared/lib/formatTime";
 import { recentCaption } from "@/features/library/tileValue";
 import {
   applyFilters,
@@ -41,7 +35,8 @@ import {
   type Section,
   toSearch,
 } from "@/features/library/libraryFilters";
-import { usePlaySession } from "@/features/session";
+import { sessionBadge } from "@/features/session";
+import { pluralize } from "@/shared/lib/plural";
 import { usePolling } from "@/shared/lib/usePolling";
 import { useStalled } from "@/shared/lib/useStalled";
 import { epicStatusAtom } from "@/features/account/rpc";
@@ -49,9 +44,11 @@ import { meAtom } from "@/features/auth/rpc";
 import { libraryAtom, recentAtom } from "@/features/library/rpc";
 import { useRefreshLibrary } from "@/features/library/useRefreshLibrary";
 import { accountPlanAtom } from "@/features/plans/rpc";
-import { timeSummaryAtom } from "@/features/time/rpc";
 import { activeSessionAtom } from "@/features/session/rpc";
 import { appIndexRoute } from "@/routes/app";
+
+/** Зазор между строкой поиска и началом списка после смены фильтра. */
+const LIST_GAP = 16;
 
 const SECTION_TITLES: Record<Section, string> = {
   ready: "Готовы к запуску",
@@ -128,10 +125,14 @@ export function MyGamesPage() {
   // только в «Повторить»: для истёкшей сессии и как подстраховка от любой другой `Failure`.
   const reloadActive = useAtomRefresh(activeSessionAtom);
   const plan = useAtomValue(accountPlanAtom);
-  const summary = useAtomValue(timeSummaryAtom(currentMonth(new Date())));
   const epicStatusResult = useAtomValue(epicStatusAtom);
   const { refreshing, refresh: onRefresh } = useRefreshLibrary();
-  const { active, activeSession, play } = usePlaySession();
+  const active = useAtomValue(activeSessionAtom);
+  const session = AsyncResult.isSuccess(active) ? active.value : null;
+  const badgeFor = (appId: number) =>
+    session?.appId === appId && !isTerminalSessionState(session.state)
+      ? sessionBadge(session)
+      : undefined;
   const epicStatus: EpicStatus = AsyncResult.isSuccess(epicStatusResult)
     ? epicStatusResult.value
     : { enabled: false, account: null };
@@ -168,8 +169,21 @@ export function MyGamesPage() {
   // Смена фильтров пересоздаёт секции — раскрытие «Показать ещё» сбрасывается.
   const filtersKey = JSON.stringify(toSearch(filters));
 
+  const dockRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
   const onFiltersChange = (next: Filters) => {
-    void navigate({ search: () => toSearch(next), replace: true });
+    // Список уехал под строку поиска — новый показываем с начала. Роутер сам вернул бы к верху
+    // страницы (`resetScroll`), и сцена разворачивалась бы на каждую букву поиска.
+    const dock = dockRef.current?.getBoundingClientRect().bottom ?? 0;
+    const list = listRef.current?.getBoundingClientRect().top ?? dock;
+    if (list < dock)
+      window.scrollBy({ top: list - dock - LIST_GAP, behavior: "instant" });
+    void navigate({
+      search: () => toSearch(next),
+      replace: true,
+      resetScroll: false,
+    });
   };
 
   const user = AsyncResult.isSuccess(me) ? me.value : undefined;
@@ -185,19 +199,15 @@ export function MyGamesPage() {
     ? library.value.entries
     : [];
   const entries = libraryGames(allEntries);
-  const hasOwnGames = allEntries.some((entry) => isOwnAppId(entry.appId));
   const steamProfile =
     AsyncResult.isSuccess(library) && library.value._tag === "Ready"
       ? library.value.steamProfile
       : false;
   const total = entries.length;
+  const hasEpicGames = entries.some((entry) => isEgsAppId(entry.appId));
   const readyCount = entries.filter(
     (entry) => entry.cloud._tag === "Ready",
   ).length;
-  const syncedAt =
-    AsyncResult.isSuccess(library) && library.value._tag === "Ready"
-      ? library.value.syncedAt
-      : null;
   const readyLibrary =
     AsyncResult.isSuccess(library) && library.value._tag === "Ready"
       ? library.value
@@ -235,6 +245,7 @@ export function MyGamesPage() {
               key={entry.appId}
               game={entry}
               caption={recentCaption(entry, new Date())}
+              badge={badgeFor(entry.appId)}
             />
           ))}
         </GameSection>
@@ -253,6 +264,7 @@ export function MyGamesPage() {
             <GameTile
               key={entry.appId}
               game={entry}
+              badge={badgeFor(entry.appId)}
               dimmed={
                 group.section === "noprofile" || group.section === "epicRelink"
               }
@@ -270,30 +282,56 @@ export function MyGamesPage() {
 
   return (
     <>
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-2xl font-bold text-[#eef1ff]">Мои игры</h1>
-        {AsyncResult.isSuccess(library) && library.value._tag === "Ready" && (
-          <span className="text-sm text-[#8a90a8]">
-            {total} игр · {readyCount} готовы ·{" "}
-            {syncedAt === null
-              ? "ещё не обновлялась"
-              : `обновлено ${formatRelativeDate(syncedAt, new Date())}`}
-          </span>
-        )}
-      </div>
+      <HeaderSlot>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
+          <h1 className="text-2xl font-bold text-[#eef1ff] md:text-3xl">
+            Мои игры
+          </h1>
+          {readyLibrary !== undefined && (
+            <span className="text-sm text-[#a9afc6]">
+              {total} {pluralize(total, "игра", "игры", "игр")}, {readyCount}{" "}
+              {pluralize(readyCount, "готова", "готовы", "готовы")}
+            </span>
+          )}
+          {/* Отрицательные поля — чтобы ряд на телефоне прокручивался от края до края. */}
+          <div className="-mx-4 flex w-[calc(100%+2rem)] gap-2 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] md:mx-0 md:ml-auto md:w-auto md:overflow-visible md:p-0">
+            <SteamButton
+              user={user}
+              entries={readyLibrary?.entries ?? null}
+              syncedAt={readyLibrary?.syncedAt ?? null}
+              onRefresh={() => void onRefresh()}
+              refreshing={refreshing}
+              onConnected={() => {
+                reloadMe();
+                void onRefresh();
+              }}
+            />
+            <EpicButton
+              status={epicStatus}
+              syncing={epicSyncing}
+              entries={allEntries}
+            />
+            <PlanButton
+              plan={AsyncResult.isSuccess(plan) ? plan.value : undefined}
+            />
+          </div>
+        </div>
+      </HeaderSlot>
 
       <FilterBar
+        dockRef={dockRef}
         filters={filters}
         onChange={onFiltersChange}
         onOpenSheet={() => setSheetOpen(true)}
         total={total}
         focusSearch={search.focus === "q"}
-        hasEpicGames={entries.some((entry) => isEgsAppId(entry.appId))}
+        hasEpicGames={hasEpicGames}
       />
 
       <FilterSheet
         open={sheetOpen}
         filters={filters}
+        storeVisible={hasEpicGames || filters.store !== "all"}
         onApply={onFiltersChange}
         onClose={() => setSheetOpen(false)}
         countFor={(f) =>
@@ -301,120 +339,50 @@ export function MyGamesPage() {
         }
       />
 
-      <SummaryStrip
-        user={user}
-        view={readyLibrary}
-        monthMinutes={
-          AsyncResult.isSuccess(summary) ? summary.value.totalMinutes : 0
-        }
-        activeSession={activeSession ?? null}
-      />
-
-      {unreachable ? (
-        <ServerUnreachable
-          onRetry={() => {
-            restartWait();
-            reloadLibrary();
-            reloadRecent();
-            reloadActive();
-          }}
-        />
-      ) : user.steamId === null ? (
-        <>
-          {(hasRecent || entries.length > 0) && grid}
-          <ConnectSteam
-            epicEnabled={epicStatus.enabled}
-            onDone={() => {
-              reloadMe();
-              void onRefresh();
+      <div
+        ref={listRef}
+        className="flex min-h-[var(--stage-list-min,0px)] flex-col gap-6"
+      >
+        {unreachable ? (
+          <ServerUnreachable
+            onRetry={() => {
+              restartWait();
+              reloadLibrary();
+              reloadRecent();
+              reloadActive();
             }}
           />
-          {hasOwnGames && (
-            <Link
-              to="/app/crate"
-              className="mx-auto text-sm font-medium text-brand-accent hover:text-[#eef1ff]"
-            >
-              Без Steam можно играть в играх «Из ящика» →
-            </Link>
-          )}
-        </>
-      ) : !AsyncResult.isSuccess(library) ? (
-        <LibrarySkeleton />
-      ) : library.value._tag === "Private" ? (
-        <>
-          {(hasRecent || entries.length > 0) && grid}
-          <PrivateProfile
+        ) : user.steamId === null ? (
+          <>
+            {(hasRecent || entries.length > 0) && grid}
+            <ConnectSteam
+              epicEnabled={epicStatus.enabled}
+              onDone={() => {
+                reloadMe();
+                void onRefresh();
+              }}
+            />
+          </>
+        ) : !AsyncResult.isSuccess(library) ? (
+          <LibrarySkeleton />
+        ) : library.value._tag === "Private" ? (
+          <>
+            {(hasRecent || entries.length > 0) && grid}
+            <PrivateProfile
+              onRefresh={() => void onRefresh()}
+              refreshing={refreshing}
+            />
+          </>
+        ) : entries.length === 0 && !hasRecent ? (
+          <EmptyNotice
+            view={library.value}
             onRefresh={() => void onRefresh()}
             refreshing={refreshing}
           />
-        </>
-      ) : entries.length === 0 && !hasRecent ? (
-        <EmptyNotice
-          view={library.value}
-          onRefresh={() => void onRefresh()}
-          refreshing={refreshing}
-        />
-      ) : (
-        grid
-      )}
-
-      <AsideSlot>
-        <SteamPanel
-          user={user}
-          view={readyLibrary}
-          onRefresh={() => void onRefresh()}
-          refreshing={refreshing}
-          onConnected={() => {
-            reloadMe();
-            void onRefresh();
-          }}
-        />
-        {activeSession && (
-          <ActiveSessionPanel
-            session={activeSession}
-            onResume={play.onResume}
-          />
+        ) : (
+          grid
         )}
-        <PlanPanel
-          plan={AsyncResult.isSuccess(plan) ? plan.value : undefined}
-        />
-        <TimePanel
-          summary={AsyncResult.isSuccess(summary) ? summary.value : undefined}
-        />
-        {activeSession && <InstallsPanel session={activeSession} />}
-        <EpicPanel
-          status={epicStatus}
-          syncing={epicSyncing}
-          entries={allEntries}
-        />
-      </AsideSlot>
-      <StickySlot>
-        {activeSession && (
-          <ActiveSessionPanel
-            session={activeSession}
-            onResume={play.onResume}
-            compact
-          />
-        )}
-      </StickySlot>
-      {/* От md до xl правой колонки нет: её панели под бесконечным списком, до «Сессии» не
-          докрутить. Там закреплена та же компактная карточка, что на телефоне; распорка не
-          даёт ей закрыть последние плитки. */}
-      {activeSession && (
-        <>
-          <div aria-hidden className="hidden h-16 md:block xl:hidden" />
-          <div
-            data-testid="tablet-session"
-            className="fixed right-3 bottom-4 z-40 hidden w-[380px] md:block xl:hidden"
-          >
-            <ActiveSessionPanel
-              session={activeSession}
-              onResume={play.onResume}
-              compact
-            />
-          </div>
-        </>
-      )}
+      </div>
     </>
   );
 }

@@ -467,8 +467,8 @@ describe("store filter", () => {
     expect(parseSearch({ store: "origin" }).store).toBe("all");
   });
 
-  it("store не считается активным фильтром — у шторки/панели нет его контрола", () => {
-    expect(activeFilterCount({ ...DEFAULT_FILTERS, store: "epic" })).toBe(0);
+  it("выбранный магазин — активный фильтр", () => {
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, store: "epic" })).toBe(1);
   });
 
   it("store: epic оставляет только игры EGS, store: steam — только Steam", () => {

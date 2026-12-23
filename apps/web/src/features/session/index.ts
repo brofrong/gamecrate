@@ -1,10 +1,15 @@
 // Вход фичи session для других фич и маршрутов. Атомы — в `./rpc` (не реэкспортируются).
-export { cardAction, playLabel, type CardAction } from "./cardAction";
+export {
+  cardAction,
+  playLabel,
+  type CardAction,
+  type LibraryPlay,
+} from "./cardAction";
 export { useDesktopGameStatus } from "./desktopStatus";
 export { focusStream, useIsFullscreen } from "./fullscreen";
 export { useInputActivity, type InputActivity } from "./inputActivity";
 export { LoadingScreen } from "./LoadingScreen";
-export { gameInstallPercent, installSteps, launchSteps } from "./loadingSteps";
+export { installSteps, launchSteps } from "./loadingSteps";
 export { Player, StreamFrame } from "./Player";
 export { QueueWatcher } from "./QueueWatcher";
 export { sessionBadge, type SessionCard } from "./sessionCard";
