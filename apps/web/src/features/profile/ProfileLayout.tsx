@@ -1,21 +1,39 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { LogOut } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { Bug, LogOut } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import { toast } from "sonner";
 import { authErrorMessage, signOut } from "@/features/auth";
 import { meAtom } from "@/features/auth/rpc";
+import { BUG_REPORT_LABEL, BugReportDialog } from "@/features/feedback";
 import { Button } from "@/shared/ui/button";
 
+const PROFILE = "/app/profile";
+
 const SECTIONS = [
-  { to: "/app/profile", label: "Аккаунт" },
+  { to: PROFILE, label: "Аккаунт" },
   { to: "/app/profile/plan", label: "Подписка" },
   { to: "/app/profile/game", label: "Игра и экран" },
   { to: "/app/profile/devices", label: "Устройства" },
   { to: "/app/profile/data", label: "Мои данные" },
 ] as const;
+
+/**
+ * Адрес, с которого пришли в профиль. Роутер обновляет `resolvedLocation` эффектом после
+ * отрисовки страницы, поэтому при первом рендере там ещё прошлый адрес.
+ */
+function useCameFrom() {
+  const router = useRouter();
+  const [cameFrom] = useState(() => {
+    const previous = router.stores.resolvedLocation.get();
+    return previous === undefined || previous.pathname.startsWith(PROFILE)
+      ? undefined
+      : `${previous.pathname}${previous.searchStr}`;
+  });
+  return cameFrom;
+}
 
 export function ProfileLayout({
   error,
@@ -27,6 +45,8 @@ export function ProfileLayout({
 }) {
   const me = useAtomValue(meAtom);
   const { pathname } = useLocation();
+  const cameFrom = useCameFrom();
+  const [bugOpen, setBugOpen] = useState(false);
   const navRef = useRef<HTMLElement>(null);
   const isAdmin = AsyncResult.isSuccess(me) && me.value.role === "admin";
 
@@ -76,8 +96,24 @@ export function ProfileLayout({
             </Link>
           ))}
         </nav>
-        <div className="flex flex-col gap-3.5">{children}</div>
+        <div className="flex flex-col gap-3.5">
+          {children}
+          {/* На широком экране жучок есть в боковом меню. */}
+          <Button
+            variant="secondary"
+            onClick={() => setBugOpen(true)}
+            className="h-11 w-full md:hidden"
+          >
+            <Bug />
+            {BUG_REPORT_LABEL}
+          </Button>
+        </div>
       </div>
+      <BugReportDialog
+        open={bugOpen}
+        onOpenChange={setBugOpen}
+        cameFrom={cameFrom}
+      />
     </div>
   );
 }

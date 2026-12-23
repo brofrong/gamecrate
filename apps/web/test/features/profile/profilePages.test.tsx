@@ -17,7 +17,13 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { toast } from "sonner";
@@ -100,6 +106,7 @@ mockRpc(() => ({
   saveStreamSettingsAtom: call("save"),
   signOutDeviceAtom: call("signOutDevice"),
   signOutOthersAtom: call("signOutOthers"),
+  reportBugAtom: call("reportBug"),
   requestDeletionAtom: Atom.fn((_: unknown) =>
     Effect.suspend(() => server.requested),
   ),
@@ -118,6 +125,7 @@ const { rootRoute } = await import("../../../src/routes/__root");
 const routeTree = rootRoute.addChildren([
   profileRoute,
   routes.appRoute.addChildren([
+    routes.appPlansRoute,
     routes.appProfileRoute.addChildren([
       routes.appProfileAccountRoute,
       routes.appProfilePlanRoute,
@@ -182,6 +190,58 @@ describe("profile layout", () => {
       "page",
       "page",
     ]);
+  });
+
+  it("on a phone the bug report opens from the profile, not from the tabs", async () => {
+    open("/app/profile/devices");
+    await screen.findByRole("heading", { name: "Профиль" });
+    for (const nav of screen.getAllByRole("navigation", { name: "Разделы" })) {
+      const inRail = nav.className.includes("w-[84px]");
+      expect(
+        within(nav).queryAllByRole("button", { name: "Сообщить о проблеме" }),
+      ).toHaveLength(inRail ? 1 : 0);
+    }
+    const inProfile = screen
+      .getAllByRole("button", { name: "Сообщить о проблеме" })
+      .filter((button) => button.closest("nav") === null);
+    expect(inProfile).toHaveLength(1);
+    expect(inProfile[0]!.className).toContain("md:hidden");
+    fireEvent.click(inProfile[0]!);
+    expect(
+      await screen.findByRole("dialog", { name: "Сообщить о проблеме" }),
+    ).toBeTruthy();
+  });
+
+  const report = async () => {
+    const inProfile = (
+      await screen.findAllByRole("button", { name: "Сообщить о проблеме" })
+    ).find((el) => el.closest("nav") === null)!;
+    fireEvent.click(inProfile);
+    fireEvent.change(await screen.findByLabelText("Что случилось"), {
+      target: { value: "зависло" },
+    });
+    fireEvent.click(await button("Отправить"));
+    await waitFor(() => expect(server.calls).toHaveLength(1));
+    return (server.calls[0] as [string, { page: string }])[1].page;
+  };
+
+  it("a bug report names the page the player came from, through sections too", async () => {
+    const router = open("/app/plans?from=test");
+    fireEvent.click(
+      (await screen.findAllByRole("link", { name: "Профиль" }))[0]!,
+    );
+    fireEvent.click(await screen.findByRole("link", { name: "Устройства" }));
+    await waitFor(() =>
+      expect(router.state.resolvedLocation?.pathname).toBe(
+        "/app/profile/devices",
+      ),
+    );
+    expect(await report()).toBe("/app/plans?from=test → /app/profile/devices");
+  });
+
+  it("a profile opened directly reports only itself", async () => {
+    open("/app/profile");
+    expect(await report()).toBe("/app/profile");
   });
 
   it("only an admin sees the admin link", async () => {

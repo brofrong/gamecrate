@@ -57,7 +57,10 @@ export function AppShell(props: {
   children: React.ReactNode;
   /** Сцена запущенной игры: одна на все разделы, поэтому при переходах не пересоздаётся. */
   stage?: React.ReactNode;
-  /** Жучок у аватара; диалог рисует маршрут — `shared/` не знает о фиче отзывов. */
+  /**
+   * Жучок у аватара в боковом меню (на телефоне он в профиле); диалог рисует маршрут —
+   * `shared/` не знает о фиче отзывов.
+   */
   onReportBug?: () => void;
   onLogoClick?: () => void;
   newAchievements?: boolean;
@@ -87,11 +90,7 @@ export function AppShell(props: {
         </div>
         <div ref={setBarEl} className="fixed inset-x-0 bottom-0 z-40 md:hidden">
           <div ref={setStickyEl} />
-          <BottomTabs
-            user={user}
-            onReportBug={onReportBug}
-            newAchievements={newAchievements}
-          />
+          <BottomTabs user={user} newAchievements={newAchievements} />
         </div>
       </div>
     </SlotContext.Provider>
