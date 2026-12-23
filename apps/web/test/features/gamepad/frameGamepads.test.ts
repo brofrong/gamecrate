@@ -1,5 +1,13 @@
 // Подстановка в окно iframe: Selkies зовёт `navigator.getGamepads()` этого окна.
-import { afterEach, beforeEach, describe, expect, it, jest, mock } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+  mock,
+} from "bun:test";
 import { attachFrameGamepads } from "../../../src/features/gamepad/frameGamepads";
 import { createVirtualPad } from "../../../src/features/gamepad/virtualPad";
 

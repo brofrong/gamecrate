@@ -8,18 +8,38 @@ import {
 } from "@cg/rpc";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
-import { Eye, Gamepad2, Keyboard, LoaderCircle, Mouse } from "lucide-react";
+import {
+  Eye,
+  Gamepad2,
+  Keyboard,
+  LoaderCircle,
+  LogOut,
+  Maximize,
+  Minimize,
+  Mouse,
+  SlidersHorizontal,
+} from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBrand } from "@/brands";
 import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
 import {
+  anyTouch,
+  GamepadToggle,
+  ScreenGamepad,
+  useScreenGamepad,
+} from "@/features/gamepad";
+import {
   StreamFrame,
+  canFullscreen,
+  exitGameFullscreen,
   focusStream,
+  lockLandscape,
   useIsFullscreen,
   type InputActivity,
   useInputActivity,
 } from "@/features/session";
+import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { resultErrorTag } from "@/shared/rpc";
 import { guestHeartbeatAtom, guestWatchAtom } from "./GuestApi";
@@ -109,8 +129,13 @@ function useGuestHeartbeat(enabled: boolean, inputAgeMs: () => number) {
 const pointerLocked = (doc: Document) =>
   doc.pointerLockElement != null || document.pointerLockElement != null;
 
-/** Слушаем и документ iframe: движение мыши над игрой до страницы не доходит. */
-function useBarVisible() {
+/**
+ * Слушаем и документ iframe: движение мыши над игрой до страницы не доходит. С экранным
+ * геймпадом (`touch`) движения не считаем: каждый стик держал бы плашку над игрой.
+ */
+function useBarVisible(touch: boolean) {
+  const touchRef = useRef(touch);
+  touchRef.current = touch;
   const [visible, setVisible] = useState(true);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const detachFrame = useRef<(() => void) | undefined>(undefined);
@@ -124,7 +149,7 @@ function useBarVisible() {
   useEffect(() => {
     show();
     const onMove = () => {
-      if (!pointerLocked(document)) show();
+      if (!touchRef.current && !pointerLocked(document)) show();
     };
     document.addEventListener("pointermove", onMove, { passive: true });
     return () => {
@@ -142,7 +167,7 @@ function useBarVisible() {
         const doc = frame.contentDocument;
         if (doc === null) return;
         const onMove = () => {
-          if (!pointerLocked(doc)) show();
+          if (!touchRef.current && !pointerLocked(doc)) show();
         };
         doc.addEventListener("pointermove", onMove, { passive: true });
         detachFrame.current = () =>
@@ -157,12 +182,31 @@ function useBarVisible() {
   return { visible, show, attachFrame };
 }
 
+/**
+ * Свою кнопку геймпада Selkies рисует гостю сам; с нашим геймпадом было бы два. Класс один и тот же
+ * в Selkies 2.0 и 2.3.
+ */
+const hideSelkiesGamepadButton = (frame: HTMLIFrameElement) => {
+  try {
+    const doc = frame.contentDocument;
+    if (doc?.head == null) return;
+    const style = doc.createElement("style");
+    style.textContent = ".player-gamepad-button{display:none!important}";
+    doc.head.append(style);
+  } catch {
+    // Чужой origin (страница ошибки прокси) — кнопки там нет.
+  }
+};
+
 function RightsLabel({
   view,
   grantedSlot,
+  touch,
 }: {
   view: ShareGuestView;
   grantedSlot: number | null;
+  /** Есть экранный геймпад. */
+  touch: boolean;
 }) {
   const slot = grantedSlot ?? view.slot;
   if (slot !== null) {
@@ -175,7 +219,9 @@ function RightsLabel({
     const base =
       grantedSlot !== null
         ? `Вам дали геймпад: вы игрок ${slot}`
-        : `Вы игрок ${slot} — нажмите любую кнопку геймпада`;
+        : touch
+          ? `Вы игрок ${slot} — играйте кнопками на экране`
+          : `Вы игрок ${slot} — нажмите любую кнопку геймпада`;
     return (
       <>
         <Gamepad2 aria-hidden className="size-4 shrink-0" />
@@ -213,6 +259,9 @@ function RightsLabel({
   );
 }
 
+const iconClassName =
+  "pointer-events-auto size-[34px] opacity-60 hover:opacity-100 focus-visible:opacity-100";
+
 function GuestPlayer({
   view,
   token,
@@ -227,7 +276,13 @@ function GuestPlayer({
 }) {
   const root = useRef<HTMLElement>(null);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
-  const bar = useBarVisible();
+  const gamepad = useScreenGamepad({
+    gameKey: "guest",
+    enabled: view.slot !== null,
+    mouseAllowed: view.mouse,
+  });
+  const touch = gamepad.available;
+  const bar = useBarVisible(touch);
   const { show } = bar;
   const fullscreen = useIsFullscreen();
 
@@ -264,12 +319,17 @@ function GuestPlayer({
   const onFrameLoad = (frame: HTMLIFrameElement) => {
     input.attachFrame(frame);
     bar.attachFrame(frame);
+    gamepad.attachFrame(frame);
+    if (anyTouch()) hideSelkiesGamepadButton(frame);
   };
 
   const goFullscreen = () => {
     root.current
       ?.requestFullscreen()
-      .then(() => focusStream(frameRef.current))
+      .then(() => {
+        lockLandscape();
+        focusStream(frameRef.current);
+      })
       .catch(() => {});
   };
 
@@ -289,11 +349,20 @@ function GuestPlayer({
       />
       {(bar.visible || grantedSlot !== null) && (
         // Клики берёт только сама плашка, а не полоса над игрой.
-        <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-3">
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-x-0 z-30 flex justify-center px-3",
+            touch ? "top-14" : "top-3",
+          )}
+        >
           <div className="pointer-events-auto grid max-w-full gap-1 rounded-lg border border-white/15 bg-black/75 px-3 py-1.5 text-sm text-brand-text shadow-lg">
             <div className="flex items-center gap-2">
-              <RightsLabel view={view} grantedSlot={grantedSlot} />
-              {!fullscreen && (
+              <RightsLabel
+                view={view}
+                grantedSlot={grantedSlot}
+                touch={touch}
+              />
+              {!touch && !fullscreen && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -303,14 +372,16 @@ function GuestPlayer({
                   На весь экран
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="secondary"
-                className="h-7 shrink-0"
-                onClick={onExit}
-              >
-                Выйти
-              </Button>
+              {!touch && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 shrink-0"
+                  onClick={onExit}
+                >
+                  Выйти
+                </Button>
+              )}
             </div>
             {keyboardOnly && (
               <p className="text-xs text-brand-text/70">
@@ -319,6 +390,54 @@ function GuestPlayer({
               </p>
             )}
           </div>
+        </div>
+      )}
+      <ScreenGamepad
+        gamepad={gamepad}
+        frameRef={frameRef}
+        {...(canFullscreen() ? { onFullscreen: goFullscreen } : {})}
+      />
+      {touch && !gamepad.editing && (
+        <div className="pointer-events-none absolute top-3 right-3 z-30 flex items-center gap-2">
+          <GamepadToggle
+            gamepad={gamepad}
+            onToggled={() => focusStream(frameRef.current)}
+            className={iconClassName}
+          />
+          <Button
+            variant="secondary"
+            size="icon"
+            aria-label="Настроить кнопки"
+            className={iconClassName}
+            disabled={!gamepad.landscape}
+            onClick={gamepad.edit}
+          >
+            <SlidersHorizontal />
+          </Button>
+          {(fullscreen || canFullscreen()) && (
+            <Button
+              variant="secondary"
+              size="icon"
+              aria-label={
+                fullscreen ? "Выйти из полного экрана" : "На весь экран"
+              }
+              className={iconClassName}
+              onClick={() =>
+                fullscreen ? void exitGameFullscreen() : goFullscreen()
+              }
+            >
+              {fullscreen ? <Minimize /> : <Maximize />}
+            </Button>
+          )}
+          <Button
+            variant="secondary"
+            size="icon"
+            aria-label="Выйти"
+            className={iconClassName}
+            onClick={onExit}
+          >
+            <LogOut />
+          </Button>
         </div>
       )}
       {ownerAwayStates.has(view.sessionState) && (

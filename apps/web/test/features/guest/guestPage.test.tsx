@@ -26,6 +26,7 @@ import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as selkiesBridge from "../../../src/features/session/selkiesBridge";
 import { mockRpc } from "../../moduleStubs";
+import { setDevice } from "../gamepad/helpers";
 
 const code = "k3f9qa";
 const sessionId = "0b5c1a52-7f4e-4f1e-9a43-3c1d2e5f6a7b";
@@ -582,5 +583,84 @@ describe("страница гостя: heartbeat и повтор стрима", 
     expect(f.getAttribute("src")).toBe("about:blank");
     fireEvent.load(f);
     expect(f.getAttribute("src")).toBe(src);
+  });
+});
+
+describe("страница гостя /w/$code: экранный геймпад", () => {
+  const labels = () =>
+    screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+
+  beforeEach(() => {
+    localStorage.clear();
+    Object.defineProperty(document, "fullscreenEnabled", {
+      configurable: true,
+      value: true,
+    });
+  });
+  afterEach(() => {
+    localStorage.clear();
+    Reflect.deleteProperty(document, "fullscreenEnabled");
+  });
+
+  it("место и сенсорный экран — геймпад и ряд значков; плашка гаснет, касания её не возвращают", async () => {
+    setDevice("phone");
+    await renderJoined(view({ slot: 2 }));
+    expect(screen.getByLabelText("Левый стик")).toBeTruthy();
+    expect(labels()).toEqual([
+      "Скрыть геймпад",
+      "Настроить кнопки",
+      "На весь экран",
+      "Выйти",
+    ]);
+    const text = "Вы игрок 2 — играйте кнопками на экране";
+    expect(screen.getByText(text)).toBeTruthy();
+    act(() => jest.advanceTimersByTime(4_000));
+    expect(screen.queryByText(text)).toBeNull();
+    fireEvent.pointerMove(document.body);
+    expect(screen.queryByText(text)).toBeNull();
+    expect(screen.getByRole("button", { name: "Выйти" })).toBeTruthy();
+  });
+
+  it("настройка: без выбора игры; скрыли без права на мышь — «Экранный геймпад скрыт»", async () => {
+    setDevice("phone");
+    await renderJoined(view({ slot: 2 }));
+    fireEvent.click(screen.getByRole("button", { name: "Настроить кнопки" }));
+    expect(screen.getByRole("button", { name: "Сбросить" })).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "Эта игра" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Выйти" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Готово" }));
+    fireEvent.click(screen.getByRole("button", { name: "Скрыть геймпад" }));
+    expect(screen.getByText("Экранный геймпад скрыт")).toBeTruthy();
+  });
+
+  it("кнопку геймпада Selkies прячем стилем в iframe", async () => {
+    setDevice("phone");
+    await renderJoined(view({ slot: 2 }));
+    const doc = document.implementation.createHTMLDocument("Selkies");
+    Object.defineProperty(frame(), "contentDocument", {
+      configurable: true,
+      value: doc,
+    });
+    fireEvent.load(frame());
+    expect(doc.head.textContent).toContain(".player-gamepad-button");
+  });
+
+  it("без места — прежняя плашка; место отозвали — геймпада и ряда нет", async () => {
+    setDevice("phone");
+    await renderJoined(view({ slot: 2 }));
+    push(view({ slot: null }));
+    expect(screen.queryByLabelText("Левый стик")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Скрыть геймпад" })).toBeNull();
+    expect(screen.getByText("Вы смотрите · Вася")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Выйти" })).toBeTruthy();
+  });
+
+  it("компьютер с местом — без экранного геймпада", async () => {
+    setDevice("desktop");
+    await renderJoined(view({ slot: 2 }));
+    expect(screen.queryByLabelText("Левый стик")).toBeNull();
+    expect(
+      screen.getByText("Вы игрок 2 — нажмите любую кнопку геймпада"),
+    ).toBeTruthy();
   });
 });

@@ -1,4 +1,5 @@
 // Клики сквозь плашку уходят в игру, кроме графиков в «Подробно» — у них наведение.
+import { cn } from "@/shared/lib/utils";
 import { useState } from "react";
 import {
   BAD_DECODE_MS,
@@ -147,14 +148,22 @@ export function StatsOverlay({
   mode,
   snapshot,
   causes = null,
+  wideControls = false,
 }: {
   mode: "short" | "detailed";
   snapshot: StatsSnapshot | null;
   causes?: ReadonlyArray<LagCause> | null;
+  /** На сенсорном экране в ряду справа три значка, а не один. */
+  wideControls?: boolean;
 }) {
   const latest = snapshot?.latest ?? null;
   return (
-    <div className="pointer-events-none absolute top-3 right-24 z-20 rounded-md bg-black/65 px-2.5 py-1.5 font-mono text-[11px] leading-4 text-brand-text tabular-nums">
+    <div
+      className={cn(
+        "pointer-events-none absolute top-3 z-20 rounded-md bg-black/65 px-2.5 py-1.5 font-mono text-[11px] leading-4 text-brand-text tabular-nums",
+        wideControls ? "right-36" : "right-24",
+      )}
+    >
       <Verdict causes={causes} />
       {mode === "short" ? (
         <div className="whitespace-nowrap">

@@ -20,10 +20,11 @@ export type VirtualPad = {
 };
 
 export function createVirtualPad(): VirtualPad {
-  const buttons = Array.from(
-    { length: BUTTONS },
-    (): ButtonState => ({ pressed: false, touched: false, value: 0 }),
-  );
+  const buttons = Array.from({ length: BUTTONS }, (): ButtonState => ({
+    pressed: false,
+    touched: false,
+    value: 0,
+  }));
   const axes = [0, 0, 0, 0];
   const pressedAt = new Map<number, number>();
   const pending = new Map<number, ReturnType<typeof setTimeout>>();
@@ -61,8 +62,7 @@ export function createVirtualPad(): VirtualPad {
     },
     release(button) {
       cancelPending(button);
-      const left =
-        (pressedAt.get(button) ?? 0) + MIN_PRESS_MS - Date.now();
+      const left = (pressedAt.get(button) ?? 0) + MIN_PRESS_MS - Date.now();
       if (left <= 0) {
         set(button, false);
         return;

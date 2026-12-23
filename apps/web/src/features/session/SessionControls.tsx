@@ -2,7 +2,8 @@
 // первом входе «Чтобы выйти — зажми Esc» (`fullscreenTutorialSeen`); шаг 3 — подсказка у меню и
 // обход его разделов при первом открытии (`menuTourSeen`). После перерыва (`TUTORIAL_BREAK_MS`)
 // обучение и обход повторяются раз за сессию. В полном экране с мышью «Меню» нет: мышь захвачена
-// кликом по игре и до кнопки не дотянуться; на сенсорном экране без мыши кнопка остаётся.
+// кликом по игре и до кнопки не дотянуться; на сенсорном экране без мыши и при экранном геймпаде
+// кнопка остаётся.
 // Панель и диалог порталятся в `rootRef`: в полном экране браузер показывает только поддерево
 // полноэкранного элемента. Закрылись — фокус обратно в стрим.
 // В приложении уход с экрана сессии в игровом полном экране — выход из него: иначе на macOS Dock
@@ -23,6 +24,12 @@ import { Button } from "@/shared/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import { isDesktop } from "@/shared/lib/desktop";
 import {
+  GamepadToggle,
+  type ScreenGamepadController,
+  touchOnly,
+} from "@/features/gamepad";
+import {
+  canFullscreen,
   enterFullscreen,
   escHold,
   escHoldExits,
@@ -76,12 +83,6 @@ export const afterBreak = (
 
 const ESC_PROMPT_LINGER_MS = 3_000;
 
-/** Сенсорный экран без мыши: шаг 2 про Esc там не нужен. matchMedia читаем при вызове — тесты подменяют его. */
-const touchOnly = (): boolean =>
-  typeof window.matchMedia === "function" &&
-  window.matchMedia("(pointer: coarse)").matches &&
-  !window.matchMedia("(any-pointer: fine)").matches;
-
 export function SessionControls({
   control,
   gameName,
@@ -93,6 +94,7 @@ export function SessionControls({
   limits = noQualityLimits,
   share,
   windows,
+  gamepad,
 }: {
   control: StreamSettingsControl;
   gameName: string;
@@ -109,8 +111,11 @@ export function SessionControls({
   share?: ShareController;
   /** Нет — раздела «Окна» нет. */
   windows?: WindowsController;
+  /** Нет или недоступен (не сенсорный экран) — ни кнопки, ни раздела меню. */
+  gamepad?: ScreenGamepadController;
 }) {
   const { settings, loaded, update } = control;
+  const touch = gamepad?.available ?? false;
   const fullscreen = useIsFullscreen();
   const reducedMotion = usePrefersReducedMotion();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -121,8 +126,12 @@ export function SessionControls({
   // Обучение в этой сессии уже было (вошёл в полный экран или нажал ×) — второй раз не показываем,
   // даже если признак ещё не записан или игрок вернулся после перерыва.
   const [tutorialDone, setTutorialDone] = useState(false);
+  // На iPhone полного экрана нет — и учить ему нечему.
   const tutorial =
-    loaded && !tutorialDone && (!settings.fullscreenTutorialSeen || returning);
+    loaded &&
+    !tutorialDone &&
+    (!touch || canFullscreen()) &&
+    (!settings.fullscreenTutorialSeen || returning);
   const finishTutorial = () => {
     setTutorialDone(true);
     if (!settings.fullscreenTutorialSeen)
@@ -134,7 +143,10 @@ export function SessionControls({
     loaded && !tourDone && (!settings.menuTourSeen || returning);
   const [tourStep, setTourStep] = useState<number | null>(null);
   const hint = tourPending && !tutorial && !fullscreen;
-  const menuHidden = fullscreen && !touchOnly();
+  const gamepadVisible = gamepad?.visible ?? false;
+  const editingGamepad = gamepad?.editing ?? false;
+  const menuHidden =
+    editingGamepad || (fullscreen && !touchOnly() && !gamepadVisible);
   const holdable = escHoldExits();
   const [tutorialStep2, setTutorialStep2] = useState(false);
   const [esc, setEsc] = useState<EscPromptState | null>(null);
@@ -218,21 +230,23 @@ export function SessionControls({
     const root = rootRef.current;
     if (root === null) return;
     // Отказ браузера (нет жеста, политика) — остаёмся в окне.
-    enterFullscreen(root, frameRef.current).catch(() => {});
+    enterFullscreen(root, frameRef.current, {
+      lockMouse: !gamepadVisible,
+    }).catch(() => {});
   };
 
   const escPrompt: EscPromptState | null = !fullscreen
     ? null
     : (esc ?? (tutorialStep2 ? { mode: "tutorial" } : null));
 
-  // Вышли из полного экрана — мышь отпускаем.
+  // Вышли из полного экрана или показали экранный геймпад — мышь отпускаем.
   useEffect(() => {
     const frame = frameRef.current;
-    if (!fullscreen || frame === null) return;
+    if (!fullscreen || gamepadVisible || frame === null) return;
     return settings.browserCursor && reportsHiddenCursor(frame)
       ? followGameCursor(frame)
       : lockPointerOnClick(frame);
-  }, [fullscreen, frameRef, settings.browserCursor]);
+  }, [fullscreen, gamepadVisible, frameRef, settings.browserCursor]);
 
   // Переключатель читается на каждое нажатие — переподписываться на его смену не нужно.
   const localLayoutRef = useRef(settings.localLayout);
@@ -262,6 +276,26 @@ export function SessionControls({
     focusStream(frameRef.current);
   };
 
+  const tutorialChip = tutorial && (
+    <div className={cn(hintClassName, "flex items-center")}>
+      <button
+        type="button"
+        onClick={goFullscreen}
+        className="cursor-pointer py-1.5 pl-3"
+      >
+        Играй <strong className="text-brand-cyan">на весь экран</strong> →
+      </button>
+      <button
+        type="button"
+        aria-label="Скрыть подсказку"
+        onClick={finishTutorial}
+        className="cursor-pointer px-2 py-1.5 text-muted-foreground hover:text-brand-text"
+      >
+        <X className="size-3.5" />
+      </button>
+    </div>
+  );
+
   return (
     <>
       {/* Сквозной контейнер: щели между кнопками и плашки подсказок не перехватывают клики по
@@ -269,7 +303,7 @@ export function SessionControls({
       <div className="pointer-events-none absolute top-3 right-3 z-30 flex flex-col items-end gap-2">
         <div data-testid="menu-row" className="flex items-center gap-2">
           {/* Подсказку жмут вместо кнопки — она открывает меню; фокус из стрима меню вернёт, закрывшись. */}
-          {hint && (
+          {hint && !menuHidden && (
             <button
               type="button"
               onClick={() => onMenuOpenChange(true)}
@@ -278,6 +312,34 @@ export function SessionControls({
               Здесь <strong className="text-brand-cyan">настройки игры</strong>{" "}
               и выход
             </button>
+          )}
+          {/* На сенсорном экране всё в один ряд: ниже лежат RB и RT экранного геймпада. */}
+          {touch && !menuHidden && (
+            <>
+              {!fullscreen && tutorialChip}
+              {gamepad !== undefined && (
+                <GamepadToggle
+                  gamepad={gamepad}
+                  onToggled={() => focusStream(frameRef.current)}
+                  className={overlayButton}
+                />
+              )}
+              {(fullscreen || canFullscreen()) && (
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  aria-label={
+                    fullscreen ? "Выйти из полного экрана" : "На весь экран"
+                  }
+                  className={overlayButton}
+                  onClick={() =>
+                    fullscreen ? void exitGameFullscreen() : goFullscreen()
+                  }
+                >
+                  {fullscreen ? <Minimize /> : <Maximize />}
+                </Button>
+              )}
+            </>
           )}
           {!menuHidden && (
             <Popover open={menuOpen} onOpenChange={onMenuOpenChange}>
@@ -336,33 +398,27 @@ export function SessionControls({
                   onTourStep={setTourStep}
                   {...(share !== undefined ? { share } : {})}
                   {...(windows !== undefined ? { windows } : {})}
+                  {...(touch && gamepad !== undefined
+                    ? {
+                        gamepad: {
+                          on: gamepad.on,
+                          landscape: gamepad.landscape,
+                          toggle: gamepad.toggle,
+                          edit: () => {
+                            setMenuOpen(false);
+                            gamepad.edit();
+                          },
+                        },
+                      }
+                    : {})}
                 />
               </PopoverContent>
             </Popover>
           )}
         </div>
-        {!fullscreen && (
+        {!fullscreen && !touch && (
           <div data-testid="fullscreen-row" className="flex items-center gap-2">
-            {tutorial && (
-              <div className={cn(hintClassName, "flex items-center")}>
-                <button
-                  type="button"
-                  onClick={goFullscreen}
-                  className="cursor-pointer py-1.5 pl-3"
-                >
-                  Играй{" "}
-                  <strong className="text-brand-cyan">на весь экран</strong> →
-                </button>
-                <button
-                  type="button"
-                  aria-label="Скрыть подсказку"
-                  onClick={finishTutorial}
-                  className="cursor-pointer px-2 py-1.5 text-muted-foreground hover:text-brand-text"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-            )}
+            {tutorialChip}
             <Button
               variant="secondary"
               size="sm"
@@ -376,7 +432,7 @@ export function SessionControls({
         )}
         {/* Приложение на сенсорном экране без клавиатуры: удержать Esc нечем, а жестов выхода,
             как у браузера, у окна нет. */}
-        {fullscreen && isDesktop() && touchOnly() && (
+        {fullscreen && !touch && isDesktop() && touchOnly() && (
           <Button
             variant="secondary"
             size="sm"
