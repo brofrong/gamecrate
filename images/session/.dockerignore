@@ -13,6 +13,7 @@
 !cg-session-windows
 !cg-game-fps
 !cg-game-exit
+!cg-game-close
 !cg-redist-ready
 !cg-proton-entry
 !cg-egs-launch
