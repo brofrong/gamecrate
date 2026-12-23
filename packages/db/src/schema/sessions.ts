@@ -287,6 +287,8 @@ export const sessionGuests = pgTable(
     name: text("name").notNull(),
     secretHash: text("secret_hash").notNull(),
     streamToken: text("stream_token").notNull().unique(),
+    /** Один человек в разных сессиях (`friendKeyOf` в api `share/ShareGuest.ts`); в id не разворачивается. */
+    friendKey: text("friend_key"),
     slot: integer("slot"),
     mkControl: boolean("mk_control").notNull().default(false),
     kbControl: boolean("kb_control").notNull().default(false),

@@ -1,5 +1,5 @@
 import type { Facts } from "../Facts";
-import { DAY, dateOf, dayOf, dayStart, HOUR } from "../localTime";
+import { DAY, dateOf, dayOf, dayStart, HOUR, overlapMs } from "../localTime";
 import { largest, playedDays, touches } from "../play";
 import { count, type Rule, when } from "../Rule";
 
@@ -154,6 +154,26 @@ export const holidays = {
         playedDays(plays).some(
           (day) => day === dayOf(dayStart(dateOf(day * DAY).year, 1, 1)) + 255,
         ),
+      ),
+  },
+  pumpkin: {
+    section,
+    name: "Тыквенный час",
+    how: "Устрой хоррор-марафон на Хэллоуин",
+    rarity: "epic",
+    check: (facts) =>
+      when(
+        yearsOf(facts).some((year) => {
+          const from = dayStart(year, 10, 31) + 12 * HOUR;
+          const to = dayStart(year, 11, 1) + 6 * HOUR;
+          const ms = facts.plays
+            .filter(({ appId }) => facts.horror.has(appId))
+            .reduce(
+              (sum, { start, end }) => sum + overlapMs(start, end, from, to),
+              0,
+            );
+          return ms >= 3 * HOUR;
+        }),
       ),
   },
   snowman: {

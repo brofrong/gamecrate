@@ -90,6 +90,23 @@ export type Facts = {
   readonly maxSessionMinutes: number | null;
   readonly surveys: number;
   readonly bugReports: number;
+  readonly confirmedBugs: number;
+  /** `phone`, `app`, `browser`, `gamepad`. */
+  readonly playedWith: ReadonlySet<string>;
+  /** Минута игры в этой сессии на этом устройстве. */
+  readonly devices: ReadonlyArray<{
+    readonly sessionId: string;
+    readonly deviceId: string;
+  }>;
+  /** На сколько сейчас сдвинуты от UTC пояса, из которых играли: одинаковые — не путешествие. */
+  readonly zoneShifts: ReadonlySet<number>;
+  readonly done: ReadonlySet<string>;
+  /** Больше всего сессий с одним и тем же гостем. */
+  readonly friendSessions: number;
+  readonly rareUnlock: boolean;
+  /** Нажал цену в «В тренде», и игра появилась в библиотеке. */
+  readonly bought: boolean;
+  readonly horror: ReadonlySet<number>;
   readonly opened: {
     readonly total: number;
     readonly secret: number;

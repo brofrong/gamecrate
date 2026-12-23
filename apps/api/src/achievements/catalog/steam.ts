@@ -77,4 +77,12 @@ export const steam = {
         unlocks.some((at) => msOfDay(at) >= 2 * HOUR && msOfDay(at) < 5 * HOUR),
       ),
   },
+  "rare-gem": {
+    section,
+    name: "Один из ста",
+    how: "Открой достижение, которое есть меньше чем у 1% игроков",
+    rarity: "epic",
+    available,
+    check: ({ rareUnlock }) => when(rareUnlock),
+  },
 } satisfies Record<string, Rule>;

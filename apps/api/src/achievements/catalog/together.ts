@@ -44,4 +44,19 @@ export const together = {
     available: hasPaidTariff,
     check: ({ paidDays }) => count(paidDays, 182),
   },
+  patron: {
+    section,
+    name: "Меценат",
+    how: "Купи игру из раздела «В тренде»",
+    rarity: "rare",
+    available: ({ steamLinked }) => steamLinked,
+    check: ({ bought }) => when(bought),
+  },
+  entomologist: {
+    section,
+    name: "Энтомолог",
+    how: "Найди 5 ошибок, которые мы подтвердили",
+    rarity: "legendary",
+    check: ({ confirmedBugs }) => count(confirmedBugs, 5),
+  },
 } satisfies Record<string, Rule>;

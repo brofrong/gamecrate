@@ -120,7 +120,7 @@ describe("список", () => {
       new Set(["Locked", "Hidden"]),
     );
     // Все секретные, кроме «fuse»: ей нужен тариф с лимитом сессии.
-    expect(items.filter(({ _tag }) => _tag === "Hidden").length).toBe(13);
+    expect(items.filter(({ _tag }) => _tag === "Hidden").length).toBe(19);
     for (const item of items)
       if (item._tag === "Hidden")
         expect(Object.keys(item).toSorted()).toEqual([

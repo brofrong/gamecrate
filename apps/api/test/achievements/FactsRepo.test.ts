@@ -610,4 +610,131 @@ describe("FactsRepo.load", () => {
     expect(facts.steamAlmost).toBe(true);
     expect(facts.steamComplete).toBe(false);
   });
+
+  it("с чего играли, пасхалки, редкое и хорроры", async () => {
+    const facts = await run(
+      Effect.gen(function* () {
+        yield* seedUser("u1");
+        yield* AchievementRepo.addFacts(
+          (
+            [
+              ["played-with", "phone"],
+              ["played-with", "gamepad"],
+              ["play-device", "s:pc"],
+              ["play-device", "s:phone"],
+              ["play-zone", "Europe/Moscow"],
+              ["play-zone", "Europe/Kirov"],
+              ["done", "konami"],
+              ["rare-unlock", "1:A"],
+              ["horror", "7"],
+            ] as const
+          ).map(([kind, item]) => ({ userId: "u1", kind, item, at: START })),
+        );
+        return yield* load;
+      }),
+    );
+    expect(facts).toMatchObject({
+      playedWith: new Set(["phone", "gamepad"]),
+      zoneShifts: new Set([3 * 60 * MINUTE]),
+      done: new Set(["konami"]),
+      rareUnlock: true,
+      bought: false,
+      horror: new Set([7]),
+    });
+    expect(facts.devices).toHaveLength(2);
+    expect(facts.devices).toContainEqual({ sessionId: "s", deviceId: "pc" });
+  });
+
+  it("куплено — игра из «В тренде», которая потом появилась в библиотеке", async () => {
+    const facts = await run(
+      Effect.gen(function* () {
+        yield* seedUser("u1");
+        yield* seedUser("u2");
+        yield* seedGames(1, 2);
+        yield* AchievementRepo.addFacts([
+          { userId: "u1", kind: "wanted", item: "1", at: START },
+          { userId: "u2", kind: "wanted", item: "2", at: START },
+        ]);
+        const db = yield* Db;
+        yield* db.insert(userGames).values([
+          { userId: "u1", appId: 2, playtimeMinutes: 0 },
+          { userId: "u2", appId: 2, playtimeMinutes: 0 },
+        ]);
+        return [yield* load, yield* FactsRepo.load("u2", START, NOW)] as const;
+      }),
+    );
+    expect(facts.map(({ bought }) => bought)).toEqual([false, true]);
+  });
+
+  it("друг: сессии, где он пробыл пять минут, повторный вход в ту же — одна", async () => {
+    const facts = await run(
+      Effect.gen(function* () {
+        yield* seedUser("u1");
+        yield* seedUser("u2");
+        const db = yield* Db;
+        const guest = (
+          sessionId: string,
+          friendKey: string | null,
+          minutes: number,
+        ) => ({
+          id: crypto.randomUUID(),
+          sessionId,
+          name: "Гость",
+          secretHash: "x",
+          streamToken: crypto.randomUUID(),
+          friendKey,
+          joinedAt: START,
+          lastSeenAt: new Date(START.getTime() + minutes * MINUTE),
+        });
+        for (const [id, userId] of [
+          ["s1", "u1"],
+          ["s2", "u1"],
+          ["s3", "u1"],
+          ["s4", "u2"],
+        ] as const)
+          yield* seedSession({ id, userId, appId: 1, createdAt: START });
+        yield* db
+          .insert(sessionGuests)
+          .values([
+            guest("s1", "a", 5),
+            guest("s1", "a", 9),
+            guest("s2", "a", 5),
+            guest("s3", "a", 4),
+            guest("s4", "a", 9),
+            guest("s1", "b", 9),
+            guest("s1", null, 9),
+            guest("s2", null, 9),
+            guest("s3", null, 9),
+          ]);
+        return yield* load;
+      }),
+    );
+    expect(facts.friendSessions).toBe(2);
+  });
+
+  it("подтверждённые ошибки — только сообщения об ошибке", async () => {
+    const facts = await run(
+      Effect.gen(function* () {
+        yield* seedUser("u1");
+        const db = yield* Db;
+        const note = (kind: "bug" | "survey", confirmedAt: Date | null) => ({
+          id: crypto.randomUUID(),
+          kind,
+          userId: "u1",
+          createdAt: NOW,
+          confirmedAt,
+        });
+        yield* db
+          .insert(feedback)
+          .values([
+            note("bug", NOW),
+            note("bug", NOW),
+            note("bug", null),
+            note("survey", NOW),
+          ]);
+        return yield* load;
+      }),
+    );
+    expect(facts).toMatchObject({ confirmedBugs: 2, bugReports: 3 });
+  });
 });

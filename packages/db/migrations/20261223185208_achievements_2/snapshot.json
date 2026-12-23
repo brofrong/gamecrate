@@ -1,0 +1,81 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "662339ec-15c6-44de-b2a2-8c2cb47edc8b",
+  "prevIds": [
+    "02003625-490b-4d43-ac39-6df9db8dcd2d"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "feedback",
+        "confirmed_at"
+      ],
+      "writes": [
+        "s|col|public.feedback.confirmed_at",
+        "n|col|public.feedback.confirmed_at",
+        "e|col|public.feedback.confirmed_at"
+      ],
+      "reads": [
+        "n|tbl|public.feedback",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "session_guests",
+        "friend_key"
+      ],
+      "writes": [
+        "s|col|public.session_guests.friend_key",
+        "n|col|public.session_guests.friend_key",
+        "e|col|public.session_guests.friend_key"
+      ],
+      "reads": [
+        "n|tbl|public.session_guests",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "feedback",
+        "name": "confirmed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "session_guests",
+        "name": "friend_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

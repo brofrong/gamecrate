@@ -68,6 +68,20 @@ export const first = {
     rarity: "rare",
     check: ({ librarySize }) => count(librarySize, 100),
   },
+  sofa: {
+    section,
+    name: "С дивана",
+    how: "Поиграй с геймпадом",
+    rarity: "common",
+    check: ({ playedWith }) => when(playedWith.has("gamepad")),
+  },
+  "desktop-app": {
+    section,
+    name: "Прописка",
+    how: "Сыграй в приложении для компьютера, а не в браузере",
+    rarity: "common",
+    check: ({ playedWith }) => when(playedWith.has("app")),
+  },
   settler: {
     section,
     name: "Новосёл",

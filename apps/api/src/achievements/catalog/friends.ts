@@ -87,6 +87,34 @@ export const friends = {
     check: ({ guestMinutes }) =>
       when(guestMinutes.some(({ at }) => msOfDay(at) < 5 * HOUR)),
   },
+  slippers: {
+    section,
+    name: "В гостях хорошо",
+    how: "Зайди по чужой ссылке",
+    rarity: "common",
+    check: ({ done }) => when(done.has("guest-visit")),
+  },
+  partner: {
+    section,
+    name: "Напарник",
+    how: "Сыграй с одним и тем же другом 5 раз",
+    rarity: "epic",
+    check: ({ friendSessions }) => count(friendSessions, 5),
+  },
+  "word-of-mouth": {
+    section,
+    name: "Сарафанное радио",
+    how: "Приведи друга, который зарегистрируется",
+    rarity: "epic",
+    check: ({ done }) => when(done.has("invited")),
+  },
+  "show-off": {
+    section,
+    name: "Есть чем похвастаться",
+    how: "Скачай картинку со своим месяцем",
+    rarity: "common",
+    check: ({ done }) => when(done.has("month-card")),
+  },
   bouncer: {
     section,
     name: "Вышибала",

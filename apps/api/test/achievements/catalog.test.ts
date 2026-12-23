@@ -74,6 +74,9 @@ const unlocks = (
 ) => ({
   unlocks: repeat(count, (index) => at(start) + index * everyMinutes * MINUTE),
 });
+const devices = (...list: ReadonlyArray<readonly [string, string]>) => ({
+  devices: list.map(([sessionId, deviceId]) => ({ sessionId, deviceId })),
+});
 const opened = (total: number, secret = 0, holidays = 0) => ({
   opened: { total, secret, holidays },
 });
@@ -606,6 +609,75 @@ const cases: ReadonlyArray<Case> = [
       ...repeat(4, (i) => play(at("2026-12-23 10:00") + i * 11 * MINUTE, 0.5)),
     ),
   ],
+  // Второй заход
+  [
+    "sofa",
+    { playedWith: new Set(["gamepad"]) },
+    { playedWith: new Set(["browser"]) },
+  ],
+  [
+    "desktop-app",
+    { playedWith: new Set(["app"]) },
+    { playedWith: new Set(["browser"]) },
+  ],
+  [
+    "phone",
+    { playedWith: new Set(["phone"]) },
+    { playedWith: new Set(["app"]) },
+  ],
+  [
+    "portal",
+    devices(["s", "pc"], ["s", "phone"]),
+    devices(["s", "pc"], ["s2", "phone"]),
+  ],
+  [
+    "three-devices",
+    devices(["s", "pc"], ["s2", "phone"], ["s3", "tv"]),
+    devices(["s", "pc"], ["s2", "phone"], ["s3", "pc"]),
+  ],
+  [
+    "traveller",
+    { zoneShifts: new Set([3 * HOUR, 7 * HOUR]) },
+    { zoneShifts: new Set([3 * HOUR]) },
+  ],
+  ["partner", { friendSessions: 5 }, { friendSessions: 4 }],
+  ...(
+    [
+      ["slippers", "guest-visit"],
+      ["own-guest", "own-link"],
+      ["word-of-mouth", "invited"],
+      ["show-off", "month-card"],
+      ["konami", "konami"],
+      ["knock", "knock"],
+      ["lost", "lost"],
+      ["patch-reader", "tour"],
+    ] as const
+  ).map(([id, what]): Case => [
+    id,
+    { done: new Set([what]) },
+    { done: new Set([what === "konami" ? "knock" : "konami"]) },
+  ]),
+  ["rare-gem", { rareUnlock: true }, {}],
+  ["patron", { bought: true }, {}],
+  ["entomologist", { confirmedBugs: 5 }, { confirmedBugs: 4 }],
+  [
+    "pumpkin",
+    {
+      ...plays(
+        play("2027-10-31 11:00", 120, { app: 1 }),
+        play("2027-11-01 04:00", 180, { app: 2 }),
+      ),
+      horror: new Set([1, 2]),
+    },
+    {
+      ...plays(
+        play("2027-10-31 11:00", 120, { app: 1 }),
+        play("2027-10-31 20:00", 119, { app: 2 }),
+        play("2027-10-31 14:00", 180, { app: 3 }),
+      ),
+      horror: new Set([1, 2]),
+    },
+  ],
   // Ачивки за ачивки
   ["a10", opened(10), opened(9)],
   ["a50", opened(50), opened(49)],
@@ -743,7 +815,27 @@ describe("тонкости правил", () => {
     });
   });
 
+  it("«Тройник», «Напарник» и «Энтомолог» показывают, сколько осталось", () => {
+    expect(
+      progress("three-devices", devices(["s", "pc"], ["s2", "phone"])),
+    ).toEqual({ value: 2, target: 3, unit: "count" });
+    expect(progress("partner", { friendSessions: 3 })?.value).toBe(3);
+    expect(progress("entomologist", { confirmedBugs: 1 })?.target).toBe(5);
+  });
+
+  it("«Тыквенный час» одного года с другим не складывает", () => {
+    expect(
+      earned("pumpkin", {
+        ...plays(play("2027-10-31 20:00", 100), play("2028-10-31 20:00", 100)),
+        horror: new Set([1]),
+      }),
+    ).toBe(false);
+  });
+
   it("прячет то, что игрок получить не может", () => {
+    expect(available("rare-gem", {})).toBe(false);
+    expect(available("patron", {})).toBe(false);
+    expect(available("patron", { steamLinked: true })).toBe(true);
     expect(available("epic-link", { epicEnabled: false })).toBe(false);
     expect(available("both-stores", { epicEnabled: false })).toBe(false);
     expect(available("season-ticket", {})).toBe(false);

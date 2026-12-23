@@ -1,7 +1,7 @@
 import type { Facts, SessionFact, StreamSample } from "../Facts";
 import { HOUR, MINUTE } from "../localTime";
 import { playedSessions } from "../play";
-import { type Rule, when } from "../Rule";
+import { count, type Rule, when } from "../Rule";
 
 const section = "tech" as const;
 
@@ -105,5 +105,35 @@ export const tech = {
     rarity: "rare",
     check: ({ stream }) =>
       when(longestStreak(stream, ({ gpu }) => (gpu ?? 0) >= 99) >= 10 * MINUTE),
+  },
+  phone: {
+    section,
+    name: "Карманный монстр",
+    how: "Сыграй с телефона",
+    rarity: "common",
+    check: ({ playedWith }) => when(playedWith.has("phone")),
+  },
+  portal: {
+    section,
+    name: "Телепорт",
+    how: "Начни на одном устройстве и продолжи на другом, не выходя из игры",
+    rarity: "epic",
+    check: ({ devices }) =>
+      when(
+        devices.some(({ sessionId, deviceId }) =>
+          devices.some(
+            (other) =>
+              other.sessionId === sessionId && other.deviceId !== deviceId,
+          ),
+        ),
+      ),
+  },
+  "three-devices": {
+    section,
+    name: "Тройник",
+    how: "Поиграй с трёх разных устройств",
+    rarity: "rare",
+    check: ({ devices }) =>
+      count(new Set(devices.map(({ deviceId }) => deviceId)).size, 3),
   },
 } satisfies Record<string, Rule>;

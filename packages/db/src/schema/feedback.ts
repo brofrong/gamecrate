@@ -36,6 +36,8 @@ export const feedback = pgTable(
     text: text("text"),
     page: text("page"),
     userAgent: text("user_agent"),
+    /** Админ подтвердил, что это ошибка; только у баг-репорта. */
+    confirmedAt: timestamptz("confirmed_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (t) => [

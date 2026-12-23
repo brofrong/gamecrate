@@ -38,6 +38,7 @@ import {
   and,
   asc,
   count,
+  countDistinct,
   desc,
   eq,
   gt,
@@ -47,6 +48,7 @@ import {
   max,
   min,
   ne,
+  sql,
 } from "drizzle-orm";
 import { Effect } from "effect";
 import * as AchievementRepo from "./AchievementRepo";
@@ -317,6 +319,49 @@ const loadGuests = (userId: string, start: Date) =>
     ),
   );
 
+/** Гость заглянул и ушёл — ещё не сыграли вместе. */
+const PLAYED_TOGETHER = 5 * MINUTE;
+
+const loadFriendSessions = (userId: string) =>
+  Db.use((db) =>
+    db
+      .select({
+        key: sessionGuests.friendKey,
+        value: countDistinct(sessionGuests.sessionId),
+      })
+      .from(sessionGuests)
+      .innerJoin(sessions, eq(sessions.id, sessionGuests.sessionId))
+      .where(
+        and(
+          eq(sessions.userId, userId),
+          isNotNull(sessionGuests.friendKey),
+          sql`${sessionGuests.lastSeenAt} - ${sessionGuests.joinedAt} >= make_interval(secs => ${PLAYED_TOGETHER / 1000})`,
+        ),
+      )
+      .groupBy(sessionGuests.friendKey),
+  ).pipe(Effect.map((rows) => Math.max(0, ...rows.map(({ value }) => value))));
+
+const loadBought = (userId: string) =>
+  Db.use((db) =>
+    db
+      .select({ appId: userGames.appId })
+      .from(achievementFacts)
+      .innerJoin(
+        userGames,
+        and(
+          eq(userGames.userId, achievementFacts.userId),
+          eq(sql`${userGames.appId}::text`, achievementFacts.item),
+        ),
+      )
+      .where(
+        and(
+          eq(achievementFacts.userId, userId),
+          eq(achievementFacts.kind, "wanted"),
+        ),
+      )
+      .limit(1),
+  ).pipe(Effect.map((rows) => rows.length > 0));
+
 const loadStream = (sessionId: string | undefined, until: Date) =>
   sessionId === undefined
     ? Effect.succeed([])
@@ -420,15 +465,22 @@ const loadAccount = (userId: string) =>
 const loadFeedback = (userId: string, start: Date) =>
   Db.use((db) =>
     db
-      .select({ kind: feedback.kind, value: count() })
+      .select({
+        kind: feedback.kind,
+        value: count(),
+        confirmed: count(feedback.confirmedAt),
+      })
       .from(feedback)
       .where(and(eq(feedback.userId, userId), gte(feedback.createdAt, start)))
       .groupBy(feedback.kind),
   ).pipe(
     Effect.map((rows) => {
-      const of = (kind: string) =>
-        rows.find((row) => row.kind === kind)?.value ?? 0;
-      return { surveys: of("survey"), bugReports: of("bug") };
+      const of = (kind: string) => rows.find((row) => row.kind === kind);
+      return {
+        surveys: of("survey")?.value ?? 0,
+        bugReports: of("bug")?.value ?? 0,
+        confirmedBugs: of("bug")?.confirmed ?? 0,
+      };
     }),
   );
 
@@ -459,7 +511,13 @@ const loadOpened = (userId: string) =>
     }),
   );
 
-const loadMarks = (userId: string, local: ToLocal) =>
+/** Номер устройства двоеточия не содержит (`PlayerFacts.ts`), id сессии — тоже. */
+const splitPair = (item: string) => {
+  const colon = item.lastIndexOf(":");
+  return [item.slice(0, colon), item.slice(colon + 1)] as const;
+};
+
+const loadMarks = (userId: string, local: ToLocal, now: Date) =>
   Db.use((db) =>
     db
       .select()
@@ -469,6 +527,8 @@ const loadMarks = (userId: string, local: ToLocal) =>
     Effect.map((rows) => {
       const of = (kind: AchievementFactKind) =>
         rows.filter((row) => row.kind === kind);
+      const items = (kind: AchievementFactKind) =>
+        new Set(of(kind).map(({ item }) => item));
       const games = (kind: AchievementFactKind) =>
         of(kind).map(({ item, at }) => ({
           appId: Number(item),
@@ -482,13 +542,24 @@ const loadMarks = (userId: string, local: ToLocal) =>
         steamAlmost: of("steam-almost").length > 0,
         steamComplete: of("steam-complete").length > 0,
         guestMinutes: of("guest-minute").map(({ item, at }) => ({
-          sessionId: item.slice(0, item.lastIndexOf(":")),
+          sessionId: splitPair(item)[0],
           at: local(at),
         })),
         guestsTogether: Math.max(
           0,
           ...of("guests-together").map(({ item }) => Number(item)),
         ),
+        playedWith: items("played-with"),
+        done: items("done"),
+        devices: of("play-device").map(({ item }) => {
+          const [sessionId, deviceId] = splitPair(item);
+          return { sessionId, deviceId };
+        }),
+        zoneShifts: new Set(
+          of("play-zone").map(({ item }) => toLocalMs(now, item) - +now),
+        ),
+        rareUnlock: of("rare-unlock").length > 0,
+        horror: new Set(of("horror").map(({ item }) => Number(item))),
       };
     }),
   );
@@ -504,21 +575,34 @@ export const load = (
     const seenUntil = yield* AchievementRepo.seenUntil(userId);
     const local: ToLocal = (at) => toLocalMs(at, timeZone);
 
-    const [plays, recent, marks, guests, tariff, account, egs, notes, opened] =
-      yield* Effect.all(
-        [
-          loadPlays(userId, start, local),
-          loadSessions(userId, start, local),
-          loadMarks(userId, local),
-          loadGuests(userId, start),
-          loadTariff(userId, start, now),
-          loadAccount(userId),
-          loadEgsSettings,
-          loadFeedback(userId, start),
-          loadOpened(userId),
-        ],
-        { concurrency: 4 },
-      );
+    const [
+      plays,
+      recent,
+      marks,
+      guests,
+      friendSessions,
+      bought,
+      tariff,
+      account,
+      egs,
+      notes,
+      opened,
+    ] = yield* Effect.all(
+      [
+        loadPlays(userId, start, local),
+        loadSessions(userId, start, local),
+        loadMarks(userId, local, now),
+        loadGuests(userId, start),
+        loadFriendSessions(userId),
+        loadBought(userId),
+        loadTariff(userId, start, now),
+        loadAccount(userId),
+        loadEgsSettings,
+        loadFeedback(userId, start),
+        loadOpened(userId),
+      ],
+      { concurrency: 4 },
+    );
 
     const last = recent.rows.at(-1);
     const lastEnded =
@@ -564,6 +648,8 @@ export const load = (
       games,
       guests,
       ...marks,
+      friendSessions,
+      bought,
       pioneer,
       stream,
       ...links,
