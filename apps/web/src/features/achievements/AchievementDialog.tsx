@@ -262,7 +262,7 @@ export function AchievementDialog({
           onClick={(event) => {
             if (event.target === event.currentTarget) onClose();
           }}
-          className="inset-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col items-center justify-center gap-2 overflow-x-hidden overflow-y-auto rounded-none border-0 bg-[#07080d]/85 p-5 text-center text-[#eef1ff] sm:max-w-none"
+          className="inset-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col items-center justify-center gap-2 overflow-x-hidden overflow-y-auto rounded-none border-0 bg-[#07080d]/95 p-5 text-center text-[#eef1ff] sm:max-w-none"
         >
           {item._tag === "Sealed" ? (
             <SealedCard

@@ -127,7 +127,7 @@ function NewBlock({
   return (
     <section
       aria-label={title}
-      className="flex flex-1 flex-wrap items-center gap-x-6 gap-y-4 rounded-[22px] bg-[image:var(--stage-gradient)] p-6"
+      className="flex flex-1 flex-wrap items-center gap-x-6 gap-y-4 rounded-[22px] ach-new p-6"
     >
       <div className="flex gap-2.5">
         {sealed.slice(0, NEW_SHOWN).map((item) => (

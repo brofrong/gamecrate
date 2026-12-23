@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { useBrand } from "@/brands";
 import { Badge } from "@/features/achievements";
 import { achievements } from "./data";
 import { SectionHead } from "./SectionHead";
@@ -26,15 +25,13 @@ function useNear() {
 }
 
 export function Achievements() {
-  const brand = useBrand();
   const [ref, near] = useNear();
   return (
     <section id="ach" className="relative py-[110px]">
       <div className="mx-auto max-w-[1180px] px-7">
         <SectionHead label="Ачивки" title="Играй и собирай">
-          Больше сотни наград за то, как ты играешь на {brand.name}. Одни
-          выпадают только в праздники, другие секретные: узнаешь, когда
-          получишь.
+          Больше сотни наград за то, как ты играешь. Одни выпадают только в
+          праздники, другие секретные: узнаешь, когда получишь.
         </SectionHead>
         <div
           ref={ref}

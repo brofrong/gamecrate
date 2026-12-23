@@ -331,6 +331,15 @@
   filter: brightness(0);
   opacity: 0.55;
 }
+/* Темнее акцента: на нём должны читаться створки цвета витрины. */
+.ach-new {
+  background: radial-gradient(
+    120% 140% at 15% 20%,
+    color-mix(in srgb, var(--brand-accent-2) 45%, #13161d),
+    color-mix(in srgb, var(--brand-accent-3) 22%, #13161d) 60%,
+    color-mix(in srgb, var(--brand-accent-3) 12%, #13161d)
+  );
+}
 .ach-object {
   transform-origin: 80px 90px;
 }

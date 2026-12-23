@@ -26,10 +26,10 @@ export function AchievementToast({ showMs = SHOW_MS }: { showMs?: number }) {
   }, [fresh, showMs]);
 
   return (
-    // Ниже кнопки меню сессии: она в том же углу.
+    // Ниже кнопки меню и подсказки «на весь экран»: они в том же углу.
     <div
       role="status"
-      className="pointer-events-none fixed top-16 right-3 z-30 max-w-[calc(100%-2rem)]"
+      className="pointer-events-none fixed top-24 right-3 z-30 max-w-[calc(100%-2rem)]"
     >
       {fresh > 0 && (
         <div className="ach-toast flex items-center gap-3 rounded-2xl bg-[#0d0f14]/90 py-2.5 pr-4.5 pl-2.5 text-[#eef1ff] shadow-lg">
