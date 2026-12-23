@@ -34,8 +34,15 @@ export interface GameMetrics {
   lastAt: number;
 }
 
-/** `unknown` — подсчёт не удался (exec упал, grep вернул ошибку). */
-export type CloudCount = number | "unknown";
+/**
+ * События выгрузки игры в журнале облака по порядку; `unknown` — журнал не прочитан (exec упал,
+ * grep вернул ошибку).
+ */
+export type CloudEvents =
+  ReadonlyArray<"started" | "done" | "failed"> | "unknown";
+
+/** Сколько событий уже было. */
+export type CloudBaseline = number | "unknown";
 
 export interface Session {
   readonly sessionId: string;
@@ -82,11 +89,11 @@ export interface Session {
    */
   dialog: DialogState;
   /**
-   * Маркеры облака при последнем опросе с идущей игрой или перед SIGTERM: так выгрузки
+   * События облака при последнем опросе с идущей игрой или перед её закрытием: так выгрузки
    * во время игры (и при её запуске) не принимаются за итоговую. `undefined` — игра
    * не запускалась (или облака нет: своя и EGS-игра), облако не ждём.
    */
-  cloudBaseline: CloudCount | undefined;
+  cloudBaseline: CloudBaseline | undefined;
   /**
    * `undefined` — игра не запускалась при этом агенте (подхваченная с идущей игрой
    * сессия не замеряется: прежние замеры уже у оркестратора) или итог уже отправлен.

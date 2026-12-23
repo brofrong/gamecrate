@@ -182,7 +182,7 @@ COPY --chmod=0755 cg-session-windows /usr/local/bin/
 COPY --chmod=0755 cg-game-fps /usr/local/bin/
 
 # Код выхода игры → /tmp/cg-game-exit; Steam зовёт обёртку через LaunchOptions из localconfig.vdf.
-COPY --chmod=0755 cg-game-exit cg-redist-ready cg-proton-entry /usr/local/bin/
+COPY --chmod=0755 cg-game-close cg-game-exit cg-redist-ready cg-proton-entry /usr/local/bin/
 # Подключает её cg-game-exit.
 COPY --from=overlay-guard /out/64/cg-overlay-guard.so /usr/lib/x86_64-linux-gnu/
 COPY --from=overlay-guard /out/32/cg-overlay-guard.so /usr/lib/i386-linux-gnu/

@@ -39,7 +39,7 @@ export const makeCleanup = ({
   sessions,
   emit,
   exec,
-  cloudCount,
+  countCloudEvents,
   awaitGameExit,
   finalMetrics,
   waitCloud,
@@ -53,7 +53,7 @@ export const makeCleanup = ({
   | "sessions"
   | "emit"
 > &
-  Pick<Checks, "exec" | "cloudCount" | "awaitGameExit"> &
+  Pick<Checks, "exec" | "countCloudEvents" | "awaitGameExit"> &
   Pick<Metrics, "finalMetrics"> &
   Pick<Watchers, "waitCloud">) => {
   /** Сбой — только лог: при старте агента слои уберутся как осиротевшие. */
@@ -211,12 +211,21 @@ export const makeCleanup = ({
       if (session.gameRunning) {
         // Если игра закрылась сама, итог замеров уже отправил watchGame.
         yield* finalMetrics(session);
-        // База облака — прямо перед SIGTERM (всё выгруженное во время игры уже в
+        // База облака — прямо перед закрытием игры (всё выгруженное во время игры уже в
         // ней): штатно закрытая игра заставляет Steam выгрузить сохранения
         // («AC Exit»). У своей и EGS-игры облака нет.
         if (!isOwn(session) && !isEgs(session))
-          session.cloudBaseline = yield* cloudCount(session);
+          session.cloudBaseline = yield* countCloudEvents(session);
         yield* exec(session, gameCommands(session).closeGame).pipe(
+          Effect.flatMap(({ exitCode }) =>
+            // У `pkill` и `cg-egs-close` код ≠ 0 значит и «закрывать уже нечего».
+            exitCode === 0 || isOwn(session) || isEgs(session)
+              ? Effect.void
+              : Effect.logWarning("Closing the game failed", {
+                  sessionId: session.sessionId,
+                  exitCode,
+                }),
+          ),
           Effect.catchTag("DockerError", (error) =>
             Effect.logWarning("Closing the game failed", {
               sessionId: session.sessionId,

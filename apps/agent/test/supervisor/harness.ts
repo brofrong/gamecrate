@@ -129,8 +129,14 @@ export const makeFake = () => {
     cloudChecks: 0,
     /** `pkill` закрывает игру сразу (нет — игра выходит, когда тест скажет). */
     pkillKills: true,
-    /** Число строк «Upload complete, result OK» в cloud_log.txt. */
+    /** Законченных выгрузок по выходу игры в cloud_log.txt. */
     cloud: 0,
+    /** Steam начал выгрузку по выходу игры и ещё не закончил. */
+    cloudUploading: false,
+    /** Чем кончаются выгрузки. */
+    cloudResult: "Upload complete, result OK",
+    /** Игра пережила `cg-game-close` (код 1). */
+    closeFails: false,
     logs: "",
     failCreate: false,
     /** Контейнер исчез: exec отвечает 409. */
@@ -485,10 +491,14 @@ export const makeFake = () => {
             });
           case "grep":
             state.cloudChecks++;
-            // Ровно такой вызов: считаем маркеры выгрузки в журнале облака Steam.
             if (
               cmd.join("|") !==
-              ["grep", "-cF", "Upload complete, result OK", CLOUD_LOG].join("|")
+              [
+                "grep",
+                "-E",
+                "\\[AppID 1794680\\] (Starting sync \\(up,AC Exit|Upload complete)",
+                CLOUD_LOG,
+              ].join("|")
             )
               return Effect.succeed({ exitCode: 2, stdout: "" });
             if (state.cloudFail === "exit")
@@ -503,10 +513,15 @@ export const makeFake = () => {
                 : Deferred.await(state.cloudGate)
             ).pipe(
               Effect.andThen(
-                Effect.sync(() => ({
-                  exitCode: state.cloud > 0 ? 0 : 1,
-                  stdout: `${state.cloud}\n`,
-                })),
+                Effect.sync(() => {
+                  const line = (text: string) =>
+                    `[2026-12-23 11:25:58] [AppID 1794680] ${text}\n`;
+                  const started = line("Starting sync (up,AC Exit,)");
+                  const stdout =
+                    (started + line(state.cloudResult)).repeat(state.cloud) +
+                    (state.cloudUploading ? started : "");
+                  return { exitCode: stdout === "" ? 1 : 0, stdout };
+                }),
               ),
             );
           case "cat":
@@ -523,12 +538,17 @@ export const makeFake = () => {
                 ? { exitCode: 1, stdout: "" }
                 : { exitCode: 0, stdout: state.gameExit },
             );
+          case "/usr/local/bin/cg-game-close":
+            if (state.ownGame || cmd.join(" ") !== `${cmd[0]} 1794680`)
+              return Effect.succeed({ exitCode: 2, stdout: "" });
+            if (state.closeFails)
+              return Effect.succeed({ exitCode: 1, stdout: "" });
+            state.game = false;
+            return Effect.succeed({ exitCode: 0, stdout: "" });
           case "pkill":
             if (
-              cmd.join(" ") !==
-              (state.ownGame
-                ? "pkill -TERM -f ^/opt/cg-game/"
-                : "pkill -TERM -f AppId=1794680( |$)")
+              !state.ownGame ||
+              cmd.join(" ") !== "pkill -TERM -f ^/opt/cg-game/"
             )
               return Effect.succeed({ exitCode: 2, stdout: "" });
             if (state.pkillKills) state.game = false;

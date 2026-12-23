@@ -35,7 +35,7 @@ describe("SessionSupervisor", () => {
         yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
         yield* h.tick("0 seconds");
         expect(h.fake.state.calls).toContain(
-          "exec cg-session-s1 pkill -TERM -f AppId=1794680( |$)",
+          "exec cg-session-s1 /usr/local/bin/cg-game-close 1794680",
         );
         h.fake.state.cloud = 1;
         yield* h.tick("2 seconds");
@@ -47,6 +47,26 @@ describe("SessionSupervisor", () => {
             profileSaved: true,
           },
         ]);
+      }),
+    ));
+
+  it("a game that survives closing is logged, the session still ends", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        h.fake.state.closeFails = true;
+        yield* startReady(h);
+        h.fake.state.game = true;
+        yield* h.tick("5 seconds");
+        yield* h.drain;
+        yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
+        yield* h.tick("0 seconds");
+        yield* h.tick("18 seconds");
+        expect((yield* h.drain).map((r) => r._tag)).toContain("Stopped");
+        expect(
+          h.fake.state.logged.some((line) =>
+            line.includes("Closing the game failed"),
+          ),
+        ).toBe(true);
       }),
     ));
 
@@ -129,19 +149,20 @@ describe("SessionSupervisor", () => {
       }),
     ));
 
-  it("stop mid-game takes the cloud baseline right before SIGTERM", () =>
+  it("stop mid-game takes the cloud baseline right before closing the game", () =>
     run((h) =>
       Effect.gen(function* () {
         yield* startReady(h);
         h.fake.state.game = true;
         yield* h.tick("5 seconds");
         yield* h.drain;
-        // Выгрузка посреди игры, между опросами игры: только база перед SIGTERM её учтёт.
+        // Выгрузка посреди игры, между опросами игры: только база перед закрытием её учтёт.
         h.fake.state.cloud = 1;
         yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
         yield* h.tick("0 seconds");
+        h.fake.state.cloudUploading = true;
         expect(h.fake.state.calls).toContain(
-          "exec cg-session-s1 pkill -TERM -f AppId=1794680( |$)",
+          "exec cg-session-s1 /usr/local/bin/cg-game-close 1794680",
         );
         yield* h.tick("58 seconds");
         expect((yield* h.drain).filter((r) => r._tag !== "Heartbeat")).toEqual(

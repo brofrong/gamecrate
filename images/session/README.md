@@ -126,6 +126,9 @@
   композитора захвата Selkies (сокет `wayland-0` слушает labwc, `wayland-1` — `selkies`; проверено
   смоуком), и `DBUS_SESSION_BUS_ADDRESS=unix:path=<XDG_RUNTIME_DIR labwc>/bus` — шина автостарта
   (в окружении labwc её нет). Нет ни одного — exit 1.
+- `cg-game-close <appid>` — закрыть игру Steam перед остановкой сессии: крестик окнам, затем
+  SIGTERM и SIGKILL самой игре (не обёрткам: `AppId=<id>` есть только в их командных строках). Steam
+  видит обычный выход и выгружает сохранения. Код 0 — игры нет, 1 — пережила всё.
 - `cg-steam-shutdown` — `steam -shutdown` через `cg-session-exec` (без `DISPLAY` и т.п. —
   «Unable to open X11 display»), ждёт выхода `ubuntu12_32/steam` до 30 с. Клиент не запущен — 0;
   не вышел — 1.

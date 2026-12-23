@@ -557,10 +557,8 @@ describe("own game", () => {
     });
     expect(steam.game).toEqual(["pgrep", "-f", "AppId=1794680( [^I]|$)"]);
     expect(steam.closeGame).toEqual([
-      "pkill",
-      "-TERM",
-      "-f",
-      "AppId=1794680( |$)",
+      "/usr/local/bin/cg-game-close",
+      "1794680",
     ]);
     expect(steam.stage).toEqual(["/usr/local/bin/cg-session-stage", "1794680"]);
     const own = gameCommands({

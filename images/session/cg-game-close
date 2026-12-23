@@ -1,0 +1,65 @@
+#!/bin/bash
+# cg-game-close <appid> — закрыть игру Steam так, чтобы Steam увидел обычный выход и выгрузил
+# сохранения. Код 0 — игры нет, 1 — пережила и SIGKILL (её добьёт закрытие Steam).
+#
+# Сигналить по `AppId=<id>` бесполезно: он есть только в командных строках обёрток (sh, cg-game-exit,
+# reaper), а reaper живёт, пока жива игра. Поэтому крестик окну, затем сигнал самой игре — потомкам
+# reaper без служебных процессов Proton и рантайма. Их не трогаем: убитый раньше игры wineserver
+# обрывает запись реестра и сохранений.
+#
+# CG_KILL, CG_CLOSE_TICKS — для тестов.
+set -u
+
+app="$1"
+kill_cmd="${CG_KILL:-kill}"
+# Шагов по 0,1 с на каждую попытку. Дольше ждать крестик незачем: игра с вопросом «Выйти?» не ответит.
+ticks="${CG_CLOSE_TICKS:-50}"
+
+# Обратная косая удвоена: awk раскрывает экраны в -v ещё раз.
+service='cg-game-exit|steam-launch-wrapper|SteamLinuxRuntime|pressure-vessel|/pv-|/proton |/Proton[^/]*/files/|\\\\Proton[^\\\\]*\\\\files\\\\|\\\\windows\\\\|<defunct>'
+
+# Печатает pid игры; код 1 — обёрток игры уже нет.
+game_pids() {
+  ps -eo pid=,ppid=,args= | awk -v app="AppId=${app}( |$)" -v service="${service}" '
+    { pid = $1; parent[pid] = $2; line = $0; sub(/^ *[0-9]+ +[0-9]+ /, "", line); args[pid] = line
+      order[++n] = pid; if (line ~ app) { root[pid] = 1; found = 1 } }
+    END {
+      if (!found) exit 1
+      for (i = 1; i <= n; i++) {
+        pid = order[i]
+        if (root[pid] || tolower(args[pid]) ~ tolower(service)) continue
+        for (up = parent[pid]; up in parent; up = parent[up]) if (root[up]) { print pid; break }
+      }
+    }'
+}
+
+gone() {
+  local i
+  for ((i = 0; i < ticks; i++)); do
+    game_pids >/dev/null || return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+signal() {
+  local pids
+  pids="$(game_pids)"
+  # shellcheck disable=SC2086 # список pid
+  [ -z "${pids}" ] || "${kill_cmd}" "$1" ${pids} 2>/dev/null
+}
+
+game_pids >/dev/null || exit 0
+
+windows="$(cg-session-exec wmctrl -lx 2>/dev/null | awk '$3 !~ /^steam(webhelper)?\./ { print $1 }')"
+if [ -n "${windows}" ]; then
+  for window in ${windows}; do cg-session-exec wmctrl -ic "${window}" 2>/dev/null; done
+  gone && exit 0
+fi
+
+signal -TERM
+gone && exit 0
+signal -KILL
+gone && exit 0
+echo "[cg-game-close] game ${app} is still running" >&2
+exit 1

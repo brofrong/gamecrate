@@ -32,7 +32,6 @@ export {
   CLEANUP_RETRY,
   CLEANUP_STUCK_RETRY,
   CLOUD_LOG,
-  CLOUD_MARKER,
   CLOUD_POLL,
   CLOUD_TIMEOUT,
   EGS_GAME_LABEL,
@@ -105,7 +104,14 @@ const make = Effect.gen(function* () {
 
   const gpuFacts = makeGpuFacts(docker);
 
-  const { exec, cloudCount, gameAlive, awaitGameExit, waitReady } = makeChecks({
+  const {
+    exec,
+    cloudEvents,
+    countCloudEvents,
+    gameAlive,
+    awaitGameExit,
+    waitReady,
+  } = makeChecks({
     docker,
     gpuFacts,
   });
@@ -127,7 +133,8 @@ const make = Effect.gen(function* () {
       emit,
       exec,
       gameAlive,
-      cloudCount,
+      cloudEvents,
+      countCloudEvents,
       finalMetrics,
       sampleGame,
       watchFrames,
@@ -142,7 +149,7 @@ const make = Effect.gen(function* () {
     sessions,
     emit,
     exec,
-    cloudCount,
+    countCloudEvents,
     awaitGameExit,
     finalMetrics,
     waitCloud,
@@ -175,7 +182,7 @@ const make = Effect.gen(function* () {
     sessions,
     emit,
     gameAlive,
-    cloudCount,
+    countCloudEvents,
     register,
     lifecycle,
     settle,
