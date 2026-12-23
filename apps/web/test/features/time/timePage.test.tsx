@@ -343,6 +343,9 @@ describe("TimePage", () => {
     ];
     const share = { canShare: () => true, share: () => Promise.resolve() };
     Object.assign(navigator, share);
+    // happy-dom перешёл бы по ссылке «Скачать», и следующие файлы прогона остались бы без адреса.
+    const stay = (event: Event) => event.preventDefault();
+    document.addEventListener("click", stay);
     try {
       renderTime(`/app/time?month=${past}`, { summaries: [played] });
       fireEvent.click(
@@ -354,6 +357,7 @@ describe("TimePage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
       expect(siteEvents).toEqual(["month-card", "month-card"]);
     } finally {
+      document.removeEventListener("click", stay);
       globalThis.Image = RealImage;
       for (const spy of spies) spy.mockRestore();
       for (const key of Object.keys(share))
