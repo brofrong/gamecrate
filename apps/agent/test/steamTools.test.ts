@@ -44,6 +44,7 @@ const dirOf = (appId: number) =>
   ({
     1391110: "SteamLinuxRuntime_soldier",
     1070560: "SteamLinuxRuntime",
+    1628350: "SteamLinuxRuntime_sniper",
     1493710: "Proton - Experimental",
     228980: "Steamworks Shared",
   })[appId] ?? "SteamLinuxRuntime_4";
@@ -219,6 +220,14 @@ describe("refreshTools", () => {
       "STEAMCMD_URL",
       "TOOLS",
     ]);
+  });
+
+  it("keeps every runtime of native games off the slow library disk", async () => {
+    await refresh(makeFake());
+    const tools = slotToolIds(activeTools(config()));
+    // scout, soldier, sniper
+    for (const appId of [1070560, 1391110, 1628350])
+      expect(tools).toContain(appId);
   });
 
   it("takes the runtime an install left behind when it is newer", async () => {

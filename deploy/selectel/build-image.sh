@@ -510,8 +510,8 @@ scp -q -P "$SSH_PORT" -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFil
 
 # Каталоги и порядок GBM-путей — как в deploy/worker/install.sh. Временный .env — только для
 # build-steam-client.sh; настоящий создаст install.sh. Вывод — в stderr: stdout только для id образа.
-# Рантаймы Steam (~2,4 ГБ, иначе их качает первая установка игры): scout 1070560, soldier 1391110,
-# Proton Experimental 1493710. Не добавлять: SLR 4.0 (4183110) анонимно не даётся («No
+# Рантаймы Steam (~3,2 ГБ, иначе их качает первая установка игры): scout 1070560, soldier 1391110,
+# sniper 1628350, Proton Experimental 1493710. Не добавлять: SLR 4.0 (4183110) анонимно не даётся («No
 # subscription»); 228980 анонимно ставит пустой манифест без депо, и клиент счёл бы его
 # установленным. Сбой рантаймов сборку не роняет.
 ssh "${SSH_OPTS[@]}" "$user@$ip" "$R bash -s" -- "$DRIVER" "$SESSION_IMAGE" >&2 <<'REMOTE'
@@ -572,7 +572,7 @@ if ! DEBIAN_FRONTEND=noninteractive timeout 600 apt-get update -qq </dev/null ||
   exit 1
 fi
 echo "==> рантаймы Steam в библиотеку (steamcmd анонимно, до 20 мин на каждый)"
-runtimes=(1070560 1391110 1493710)
+runtimes=(1070560 1391110 1628350 1493710)
 stage=/srv/cloud-gaming-scratch/cg-runtimes
 steamcmd_dir=/root/cg-steamcmd
 library=/srv/cloud-gaming/library/steamapps
