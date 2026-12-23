@@ -5,6 +5,7 @@ import { Achievements } from "./Achievements";
 import { FaqChat } from "./FaqChat";
 import { FinalCta } from "./FinalCta";
 import { Hero } from "./Hero";
+import { Friends } from "./Friends";
 import { HowItWorks } from "./HowItWorks";
 import { LandingFooter } from "./LandingFooter";
 import { LandingNav } from "./LandingNav";
@@ -12,6 +13,7 @@ import { LandingAuth } from "./PlayButton";
 import { PartnerSubscription } from "./PartnerSubscription";
 import { Plans } from "./Plans";
 import { TechScene } from "./tech/TechScene";
+import { WaysToPlay } from "./WaysToPlay";
 
 export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
   const { monetization } = useBrand();
@@ -24,6 +26,8 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
           <Hero />
           <HowItWorks />
           <TechScene />
+          <Friends />
+          <WaysToPlay />
           <BrandSlot
             name="landingPlans"
             fallback={monetization.kind === "own" ? Plans : PartnerSubscription}

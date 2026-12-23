@@ -9,8 +9,9 @@ import { PlayButton } from "./PlayButton";
 export const navLinks = [
   ["#how", "Как работает"],
   ["#tech", "Технология"],
+  ["#friends", "С друзьями"],
+  ["#play", "Где играть"],
   ["#plans", "Тарифы"],
-  ["#ach", "Ачивки"],
   ["#faq", "FAQ"],
 ] as const;
 

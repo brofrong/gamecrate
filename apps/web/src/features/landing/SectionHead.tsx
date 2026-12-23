@@ -29,7 +29,7 @@ export function SectionHead({
         {label}
         {badge}
       </div>
-      <h2 className="mb-4 text-[clamp(30px,4vw,50px)] leading-[1.05] font-extrabold tracking-[-0.035em]">
+      <h2 className="mb-4 text-[clamp(30px,4vw,50px)] leading-[1.05] font-extrabold tracking-[-0.035em] text-balance">
         {title}
       </h2>
       {children && (

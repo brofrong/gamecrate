@@ -44,9 +44,12 @@ export function FaqChat() {
     };
   }, [revealAll]);
 
-  const messages = faq.flatMap(({ q, a }) => [
+  const messages = faq.flatMap(({ q, a, app }) => [
     { me: true, text: q },
-    { me: false, text: a },
+    {
+      me: false,
+      text: app !== undefined && brand.id === "gamecrate" ? `${a} ${app}` : a,
+    },
   ]);
 
   return (

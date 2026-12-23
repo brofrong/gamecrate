@@ -39,8 +39,9 @@ describe("landing", () => {
     for (const [href, name] of [
       ["#how", "Как работает"],
       ["#tech", "Технология"],
+      ["#friends", "С друзьями"],
+      ["#play", "Где играть"],
       ["#plans", "Тарифы"],
-      ["#ach", "Ачивки"],
       ["#faq", "FAQ"],
     ] as const) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(
@@ -120,7 +121,15 @@ describe("landing", () => {
   it("landing has every section anchor", async () => {
     render(<RouterProvider router={testRouter(<LandingPage />)} />);
     await screen.findByRole("heading", { level: 1 });
-    for (const id of ["tech", "how", "plans", "ach", "faq"]) {
+    for (const id of [
+      "tech",
+      "how",
+      "friends",
+      "play",
+      "plans",
+      "ach",
+      "faq",
+    ]) {
       expect(document.getElementById(id)).toBeTruthy();
     }
   });
@@ -136,6 +145,12 @@ describe("landing", () => {
       .map((a) => a.getAttribute("href"))
       .filter((href) => href !== "#top");
     expect(navHrefs.slice(0, 2)).toEqual(["#how", "#tech"]);
+  });
+
+  it("не обещаем того, чего нет: 4K, AV1, старт за секунды", async () => {
+    render(<RouterProvider router={testRouter(<LandingPage />)} />);
+    await screen.findByRole("heading", { level: 1 });
+    expect(document.body.textContent).not.toMatch(/4K|AV1|за секунды/);
   });
 
   it("landing says «облако», never «контейнер»", async () => {

@@ -104,7 +104,7 @@ describe("landing sections", () => {
     render(<RouterProvider router={testRouter(<Hero />)} />);
     expect(await screen.findByRole("link", { name: "Играть" })).toBeTruthy();
     for (const p of platforms) expect(screen.getByText(p)).toBeTruthy();
-    expect(screen.getByText("До 4K · 60 FPS")).toBeTruthy();
+    expect(screen.getByText("До 1440p · 60 FPS")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/бесплатно|4090/);
   });
 
@@ -160,9 +160,9 @@ describe("landing sections", () => {
 
   it("faq renders all pairs", () => {
     render(<FaqChat />);
-    for (const { q, a } of faq) {
+    for (const { q, a, app } of faq) {
       expect(screen.getByText(q)).toBeTruthy();
-      expect(screen.getByText(a)).toBeTruthy();
+      expect(screen.getByText(app ? `${a} ${app}` : a)).toBeTruthy();
     }
   });
 

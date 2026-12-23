@@ -8,10 +8,31 @@ import {
   MapPin,
   MonitorCheck,
   MonitorSmartphone,
+  Users,
   Zap,
 } from "lucide-react";
 
-export const platforms = ["Браузер", "Windows · macOS", "Android · iOS"];
+/**
+ * Приложения. `ready: false` — на лендинге «скоро»: Android-версии ещё нет, а у Linux-сборки
+ * WebKitGTK собран без WebRTC и не показывает игру.
+ */
+export const apps: ReadonlyArray<{ name: string; ready: boolean }> = [
+  { name: "Windows", ready: true },
+  { name: "macOS", ready: true },
+  { name: "Linux", ready: false },
+  { name: "Android", ready: false },
+];
+
+/** «Windows и macOS», «Windows, macOS и Linux». */
+export const readyApps = apps
+  .filter((app) => app.ready)
+  .map((app) => app.name)
+  .join(", ")
+  .replace(/, ([^,]+)$/, " и $1");
+
+export const platforms = ["В браузере", `Приложение для ${readyApps}`];
+/** Приложение — только GameCrate, у партнёра его нет. */
+export const partnerPlatforms = ["В браузере", "С компьютера и телефона"];
 
 /** Обложки стены в hero (популярные игры; CDN Steam отдаёт их без ошибок ORB). */
 export const heroAppIds: ReadonlyArray<number> = [
@@ -35,25 +56,25 @@ export const perks: ReadonlyArray<{
 }> = [
   {
     icon: MonitorCheck,
-    title: "До 4K · 60 FPS",
-    text: "Картинка как на топовом ПК",
+    title: "До 1440p · 60 FPS",
+    text: "Картинка как на мощном ПК",
   },
-  { icon: Zap, title: "Старт за секунды", text: "Без скачивания и патчей" },
+  { icon: Zap, title: "Ничего не качаешь", text: "Игра ставится в облаке" },
   {
     icon: CloudUpload,
-    title: "Прогресс в Steam Cloud",
-    text: "Сейвы живут в твоём аккаунте",
+    title: "Сейвы на месте",
+    text: "Лежат в твоём Steam Cloud",
   },
   {
     icon: LibraryBig,
-    title: "Вся библиотека",
-    text: "Не каталог, а твои игры",
+    title: "Твои игры",
+    text: "Библиотека Steam и Epic",
   },
-  { icon: Gamepad2, title: "Любой ввод", text: "Геймпад, клава и мышь" },
+  { icon: Gamepad2, title: "Чем привык", text: "Геймпад или клава с мышью" },
   {
-    icon: MonitorSmartphone,
-    title: "С любого экрана",
-    text: "Начал на ПК, продолжил с телефона",
+    icon: Users,
+    title: "Друзья по ссылке",
+    text: "Играйте на одном экране",
   },
 ];
 
@@ -68,7 +89,7 @@ export const partnerPerks: ReadonlyArray<{
     title: "Вся библиотека Steam",
     text: "Твои игры, а не чужой каталог",
   },
-  { icon: Zap, title: "Без скачивания", text: "Старт за секунды, без патчей" },
+  { icon: Zap, title: "Без скачивания", text: "Игра ставится в облаке" },
   {
     icon: CloudUpload,
     title: "Сейвы в Steam Cloud",
@@ -88,23 +109,23 @@ export const partnerPerks: ReadonlyArray<{
   {
     icon: Hourglass,
     title: "Сессия ждёт",
-    text: "Оборвалась связь — игра подождёт",
+    text: "Оборвалась связь, игра подождёт",
   },
-  { icon: MapPin, title: "Сервера в России", text: "Короткий пинг" },
+  { icon: MapPin, title: "Серверы в России", text: "Короткий путь до игры" },
 ];
 
 export const techNotes: ReadonlyArray<{ title: string; text: string }> = [
   {
     title: "Облако на игру",
-    text: "Игра живёт в своём изолированном облаке со своим Steam и своей долей GPU. Вышел — облако исчезло, следы не остаются.",
+    text: "Игра работает в отдельном облаке, со своим Steam и своей долей видеокарты. Вышел, и облако исчезло.",
   },
   {
     title: "Видео вместо игры",
-    text: "На твою сторону идёт H.264/AV1-поток с аппаратным кодированием, а не сама игра. Поэтому хватает любого устройства.",
+    text: "К тебе летит только видео, а всю тяжёлую работу делает сервер. Поэтому хватит и простого ноутбука.",
   },
   {
-    title: "Сервера рядом",
-    text: "Дата-центр в России, чтобы пинг был 10–30 мс, а не 100. Задержку видно в оверлее прямо в игре.",
+    title: "Серверы рядом",
+    text: "Дата-центр в России, поэтому нажатия доходят быстро. Задержку видно прямо в игре.",
   },
 ];
 
@@ -115,11 +136,11 @@ export const steps: ReadonlyArray<{ title: string; text: string }> = [
   },
   {
     title: "Выбери игру",
-    text: "Вся твоя библиотека с отметкой «запустится / проверь».",
+    text: "Вся твоя библиотека. На каждой игре видно, запустится ли она.",
   },
   {
     title: "Нажми Играть",
-    text: "Облако поднимается, стрим стартует. Дальше — как на своём ПК.",
+    text: "Облако запускает игру и показывает её тебе. Дальше всё как на своём ПК.",
   },
 ];
 
@@ -159,7 +180,7 @@ export const plans: ReadonlyArray<Plan> = [
       { text: "Общая очередь на сервер", included: true },
       { text: "Стандартное железо", included: true, gpu: "RTX 3060" },
       { text: "Без очереди", included: false },
-      { text: "4K и 120 FPS", included: false },
+      { text: "120 FPS", included: false },
     ],
   },
   {
@@ -172,13 +193,13 @@ export const plans: ReadonlyArray<Plan> = [
     features: [
       { text: "1440p · 60 FPS", included: true },
       {
-        text: "Без очереди — сервер всегда есть",
+        text: "Без очереди, сервер всегда есть",
         included: true,
         strong: true,
       },
       { text: "Быстрое железо", included: true, gpu: "RTX 4070" },
       { text: "Сессия до 8 часов", included: true },
-      { text: "4K и 120 FPS", included: false },
+      { text: "120 FPS", included: false },
     ],
   },
   {
@@ -188,7 +209,7 @@ export const plans: ReadonlyArray<Plan> = [
     priceRub: 3490,
     perHourRub: 29,
     features: [
-      { text: "4K · 120 FPS", included: true, strong: true },
+      { text: "1440p · 120 FPS", included: true, strong: true },
       { text: "Без очереди + приоритет", included: true },
       { text: "Топовое железо", included: true, gpu: "RTX 4090" },
       { text: "Сессия без лимита", included: true },
@@ -232,25 +253,36 @@ export const achievements: ReadonlyArray<{
   },
 ];
 
-export const faq: ReadonlyArray<{ q: string; a: string }> = [
+/** `app` дописывается только там, где есть приложение. */
+export const faq: ReadonlyArray<{ q: string; a: string; app?: string }> = [
   {
     q: "А лагать не будет?",
-    a: "При нормальном интернете задержка 10–30 мс. Это меньше, чем у телевизора с геймпадом по Bluetooth. Сервера в России, так что пинг короткий.",
+    a: "На хорошем интернете задержку почти не чувствуешь: серверы в России, путь короткий. А если что-то тормозит, прямо в игре видно, в чём дело: в сети, в компьютере или в сервере.",
   },
   {
     q: "Какие игры пойдут?",
-    a: "Почти всё из Steam. Рядом с каждой игрой в библиотеке стоит отметка — запустится ли без проблем. Онлайн-игры с жёстким античитом пока под вопросом, честно пишем.",
+    a: "Почти всё из Steam и твои игры из Epic Games. В библиотеке на каждой игре видно, запустится ли она. Онлайн-игры с жёстким античитом могут не пойти.",
+  },
+  {
+    q: "Можно играть с другом?",
+    a: "Да. Скинь ему ссылку, он откроет её в браузере без регистрации. Вместе можно играть во всё, где есть режим на одном экране.",
   },
   {
     q: "Сейвы пропадут?",
-    a: "Нет, они в Steam Cloud, как обычно. Начал с ноутбука — продолжил с телефона.",
+    a: "Нет, они в Steam Cloud, как обычно. Начал с ноутбука, продолжил с телефона.",
   },
   {
     q: "Надо что-то ставить?",
-    a: "В браузере — ничего. На телефоне и ПК будет приложение, но это по желанию.",
+    a: "Нет, игра открывается прямо в браузере.",
+    app: `А если удобнее отдельным окном, есть приложение для ${readyApps}.`,
   },
   {
     q: "А если интернет оборвётся?",
-    a: "Игра живёт ещё несколько минут и ждёт тебя. Вернулся — продолжил с того же места. И получил ачивку «Феникс».",
+    a: "Игра подождёт тебя несколько минут. Вернулся и продолжил с того же места.",
   },
+];
+
+/** Обложки игр, у которых в Steam есть метка «Общий/разделённый экран». */
+export const coopAppIds: ReadonlyArray<number> = [
+  728880, 268910, 1361510, 413150, 204360, 620,
 ];

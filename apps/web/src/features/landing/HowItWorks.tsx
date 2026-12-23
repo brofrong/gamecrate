@@ -107,9 +107,9 @@ export function HowItWorks() {
   }, [started, reduced, phase, run]);
 
   const bootText = cues.has("boot-stream")
-    ? "Запускаем стрим…"
+    ? "Запускаем игру…"
     : cues.has("boot-gpu")
-      ? "Выделяем GPU…"
+      ? "Готовим видеокарту…"
       : "Поднимаем облако…";
 
   return (
@@ -125,7 +125,7 @@ export function HowItWorks() {
             Как это работает
           </div>
           <h2 className="text-[clamp(30px,4vw,50px)] leading-[1.05] font-extrabold tracking-[-0.035em]">
-            От входа до игры за три клика
+            Три шага до игры
           </h2>
         </div>
         <div className="grid items-center gap-10 min-[960px]:grid-cols-[340px_1fr]">
@@ -226,7 +226,8 @@ export function HowItWorks() {
                     Привяжи Steam
                   </h4>
                   <p className="mb-3.5 max-w-[260px] text-sm leading-normal text-brand-muted max-[599px]:max-w-none">
-                    Открой Steam на телефоне → Steam Guard → отсканируй.
+                    Открой Steam на телефоне, зайди в Steam Guard и отсканируй
+                    код.
                   </p>
                   <span
                     className={cn(

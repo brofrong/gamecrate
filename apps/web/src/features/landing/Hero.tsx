@@ -2,10 +2,12 @@
 // кнопка — перехватывает.
 import { ArrowRight } from "lucide-react";
 import { CoverWall } from "./CoverWall";
-import { perks, platforms } from "./data";
+import { useBrand } from "@/brands";
+import { partnerPlatforms, perks, platforms } from "./data";
 import { PlayButton } from "./PlayButton";
 
 export function Hero() {
+  const own = useBrand().id === "gamecrate";
   return (
     <header
       id="top"
@@ -15,7 +17,7 @@ export function Hero() {
       <div className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(ellipse_70%_60%_at_30%_55%,rgba(5,6,15,0.94),rgba(5,6,15,0.6)_60%,rgba(5,6,15,0.3)_100%),linear-gradient(180deg,rgba(5,6,15,0.8)_0%,rgba(5,6,15,0.15)_30%,rgba(5,6,15,0.15)_70%,#05060f_100%)]" />
       <div className="pointer-events-none relative z-[2] mx-auto w-full max-w-[1180px] px-7 pt-[120px] pb-[90px]">
         <div className="mb-6 flex flex-wrap gap-2">
-          {platforms.map((p) => (
+          {(own ? platforms : partnerPlatforms).map((p) => (
             <span
               key={p}
               className="inline-flex items-center rounded-full border border-white/10 bg-white/6 px-[11px] py-1.5 text-xs font-semibold text-[#c8cbe8] backdrop-blur-[6px]"
@@ -29,9 +31,10 @@ export function Hero() {
           Где <span className="text-gradient">угодно</span>. <br />
           Прямо сейчас.
         </h1>
-        <p className="mb-8 max-w-[540px] text-[clamp(16px,1.6vw,20px)] leading-normal text-[#b8bce0]">
-          Твоя библиотека Steam на облачной видеокарте. В браузере, на ПК или с
-          телефона — без установки и без мощного железа.
+        <p className="mb-8 max-w-[540px] text-[clamp(16px,1.6vw,20px)] leading-normal text-pretty text-[#b8bce0]">
+          Твои игры из Steam на облачной видеокарте. Открывай{" "}
+          {own ? "в браузере или в приложении" : "прямо в браузере"}, мощный
+          компьютер не нужен.
         </p>
         <PlayButton variant="primary" className="pointer-events-auto">
           Играть

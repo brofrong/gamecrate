@@ -199,6 +199,19 @@
     width: 100%;
   }
 }
+@keyframes gc-hop {
+  0%,
+  44%,
+  100% {
+    transform: translateY(0) scale(1.06, 0.94);
+  }
+  50% {
+    transform: translateY(0) scale(1, 1);
+  }
+  72% {
+    transform: translateY(-38%) scale(0.96, 1.05);
+  }
+}
 @keyframes gc-ripple {
   0% {
     opacity: 1;

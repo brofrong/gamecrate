@@ -8,9 +8,17 @@ export function Achievements() {
   return (
     <section id="ach" className="relative py-[110px]">
       <div className="mx-auto max-w-[1180px] px-7">
-        <SectionHead label="Ачивки" title="Играй и собирай">
-          Свои достижения за то, как ты играешь на {brand.name}. Часть открыта
-          только в сезонные ивенты.
+        <SectionHead
+          label="Ачивки"
+          title="Играй и собирай"
+          badge={
+            <span className="rounded-full border border-brand-warn/40 bg-brand-warn/10 px-2 py-0.5 text-[10px] tracking-[0.06em] text-brand-warn normal-case">
+              скоро
+            </span>
+          }
+        >
+          Готовим свои достижения за то, как ты играешь на {brand.name}. Часть
+          откроется только в праздники.
         </SectionHead>
         <div className="grid grid-cols-2 gap-3.5 min-[960px]:grid-cols-4">
           {achievements.map((a) => (
