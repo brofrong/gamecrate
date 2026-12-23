@@ -57,6 +57,11 @@ if [ -n "${game}" ]; then
   exec "${game_exit}" "${game}"
 fi
 
+# Игры Steam — только через X11: окно ищут cg-session-stage и cg-session-windows, а оверлей Steam
+# Wayland не умеет. Часть Linux-игр, видя эти переменные, открыла бы окно прямо в Wayland.
+unset WAYLAND_DISPLAY
+export XDG_SESSION_TYPE=x11 GDK_BACKEND=x11
+
 steam_dir="${HOME:-/home/ubuntu}/.local/share/Steam"
 
 # Быстрый старт steamwebhelper. Не в install и не без распакованного stock-рантайма: с этой

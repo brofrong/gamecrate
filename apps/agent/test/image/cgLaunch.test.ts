@@ -25,7 +25,7 @@ beforeEach(() => {
   // Фейковый steam: дописывает свои аргументы в файл.
   writeFileSync(
     join(dir, "bin", "steam"),
-    `#!/bin/bash\necho "$*" >> "${join(dir, "steam.log")}"\necho "\${STEAM_RUNTIME_STEAMRT:-stock}" >> "${join(dir, "runtime.log")}"\n`,
+    `#!/bin/bash\necho "$*" >> "${join(dir, "steam.log")}"\necho "\${STEAM_RUNTIME_STEAMRT:-stock}" >> "${join(dir, "runtime.log")}"\necho "\${WAYLAND_DISPLAY-unset} $XDG_SESSION_TYPE $GDK_BACKEND $DISPLAY" >> "${join(dir, "display.log")}"\n`,
   );
   chmodSync(join(dir, "bin", "steam"), 0o755);
 });
@@ -85,6 +85,19 @@ describe("cg-launch", () => {
     expect(result.exitCode).toBe(0);
     expect(readFileSync(wrapperLog, "utf8").trim()).toBe(gamePath);
     expect(steamRuns()).toEqual([]);
+  });
+
+  it("keeps Steam games on X11, where the session looks for their windows", () => {
+    launch({
+      CG_APP_ID: "294100",
+      WAYLAND_DISPLAY: "wayland-0",
+      XDG_SESSION_TYPE: "wayland",
+      GDK_BACKEND: "wayland,x11",
+      DISPLAY: ":1",
+    });
+    expect(readFileSync(join(dir, "display.log"), "utf8").trim()).toBe(
+      "unset x11 x11 :1",
+    );
   });
 
   it("replaces the entry point of the Proton runtimes once, keeping the stock one", () => {

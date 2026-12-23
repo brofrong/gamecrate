@@ -44,7 +44,8 @@
   поднимает, а Steam и `cg-steam-shutdown` её ищут; если шина уже отвечает — например, labwc
   перезапустился, — берёт её) и запускает `cg-launch` в
   окружении сессии labwc — там `LD_PRELOAD` интерпозера ввода Selkies (иначе Steam не видит
-  геймпад, спека §7.3), `DISPLAY=:0` (Xwayland), `WAYLAND_DISPLAY=wayland-0`. Служба
+  геймпад, спека §7.3), `DISPLAY=:0` (Xwayland), `WAYLAND_DISPLAY=wayland-0` (Steam и его игры
+  `cg-launch` пускает без него, только через X11). Служба
   `/etc/service/wayland` базы запускает labwc напрямую, без systemd user, поэтому
   `/etc/xdg/autostart/*.desktop` здесь не работает.
 - `wallpaper/` → `/usr/local/bin/cg-wallpaper` и слои в `/usr/local/share/cg-wallpaper/` — обои «Игра
