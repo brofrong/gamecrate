@@ -26,7 +26,7 @@
 Слои снизу вверх: `auth`, `download`, `plans`, `share`, `feedback`, `gamepad`, `achievements`; `account`; `session`; `guest`,
 `library`, `profile`, `time`; сверху `admin` и `landing`. Фича импортирует (через `index.ts`) только слои ниже своего:
 `achievements` → `gamepad`; `account` → `auth`; `session` → `share`, `account`, `gamepad`; `library` → `account`, `session`, `plans`,
-`auth`, `achievements`; `profile` → `account`, `session`, `plans`, `auth`, `download`; `time` → `session`, `plans`, `achievements`; `guest` → `session`, `gamepad`; `admin` → `session`, `feedback`; `landing` → `download`, `achievements`, `gamepad`.
+`auth`, `achievements`; `profile` → `account`, `session`, `plans`, `auth`, `download`, `feedback`; `time` → `session`, `plans`, `achievements`; `guest` → `session`, `gamepad`; `admin` → `session`, `feedback`; `landing` → `download`, `achievements`, `gamepad`.
 
 ## `shared/`
 

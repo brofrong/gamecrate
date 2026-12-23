@@ -24,15 +24,21 @@ const MAX_PAGE = 500;
 
 export const BUG_REPORT_LABEL = "Сообщить о проблеме";
 
-const currentPage = (pathname: string, searchStr: string) =>
-  `${pathname}${searchStr}`.slice(0, MAX_PAGE);
+const reportedPage = (current: string, cameFrom: string | undefined) =>
+  (cameFrom === undefined ? current : `${cameFrom} → ${current}`).slice(
+    0,
+    MAX_PAGE,
+  );
 
 export function BugReportDialog({
   open,
   onOpenChange,
+  cameFrom,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Адрес, с которого пришли на эту страницу: проблема могла случиться там. */
+  cameFrom?: string | undefined;
 }) {
   const location = useLocation();
   const [text, setText] = useState("");
@@ -46,7 +52,10 @@ export function BugReportDialog({
     const exit = await report({
       payload: {
         text: text.trim(),
-        page: currentPage(location.pathname, location.searchStr),
+        page: reportedPage(
+          `${location.pathname}${location.searchStr}`,
+          cameFrom,
+        ),
         images: images.uploads(),
       },
     });
