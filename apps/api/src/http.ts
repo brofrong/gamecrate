@@ -24,6 +24,7 @@ import { FeedbackRpcHandlers } from "./feedback/rpc";
 import { LibraryRpcHandlers } from "./library/rpc";
 import { OwnGameImagesRoute } from "./ownGames/imagesRoute";
 import { OwnGameUploadRoute } from "./ownGames/uploadRoute";
+import { ProfileRpcHandlers } from "./profile/rpc";
 import { SessionEvents } from "./session/SessionEvents";
 import { SessionRpcHandlers } from "./session/rpc";
 import { SessionWindows } from "./session/SessionWindows";
@@ -64,6 +65,7 @@ export const RpcHandlers = Layer.mergeAll(
   EpicRpcHandlers,
   FeedbackRpcHandlers,
   LibraryRpcHandlers,
+  ProfileRpcHandlers,
   SessionRpcHandlers.pipe(
     Layer.provide(SessionEvents.layer),
     Layer.provide(SessionWindows.layer),

@@ -130,3 +130,18 @@ insert сессии (`created_at`) и на каждую смену `state` (`clo
 | `AchievementRepo.ts` | `startedAt` (старт api) | ключ `achievementsStartedAt` в `settings`, один раз |
 
 `session_state_marks` и `session_stage_marks` ачивки только читают.
+
+## Удалённые аккаунты (`profile_deletions`)
+
+Аккаунт удаляет api одной транзакцией (`profile/AccountDeletion.ts`): почти всё уходит каскадом от
+`user`, токен Epic переезжает в `epic_revocations`, профили игр — в `profile_deletions`. Ключи S3
+профилей есть только у оркестратора, поэтому файлы стирает он. Внешнего ключа на `user` у таблицы
+нет: строка живёт дольше аккаунта.
+
+| Файл | Функция | Что пишет |
+| --- | --- | --- |
+| api `profile/AccountDeletion.ts` | `deleteAccount` | insert строки вместе с удалением `user` |
+| orch `profiles/ProfileEraser.ts` | `eraseOne` | `objectsDeletedAt` после удаления объектов S3 и рассылки `ForgetProfile`; при ошибке — `retryAt` через 10 минут |
+| orch `profiles/ProfileEraser.ts` | `tick` | delete строк старше 15 дней: дольше копия профиля на диске сервера не живёт |
+
+Пока строка есть, `ForgetProfile` получает каждый подключившийся сервер: он мог быть выключен.

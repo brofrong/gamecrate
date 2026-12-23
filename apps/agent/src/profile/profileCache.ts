@@ -44,6 +44,8 @@ export interface ProfileCache {
     sealed: Uint8Array,
   ) => Effect.Effect<void>;
   readonly drop: (objectKey: string) => Effect.Effect<void>;
+  /** Все копии игрока: аккаунт удалён. */
+  readonly forget: (userId: string) => Effect.Effect<void>;
 }
 
 export const makeProfileCache = ({
@@ -115,5 +117,16 @@ export const makeProfileCache = ({
       quietly("drop", () =>
         rm(join(dir, fileName(objectKey)), { force: true }),
       ),
+    forget: (userId) =>
+      quietly("forget", async () => {
+        const owner = ownerPrefix(`profiles/${userId}/`);
+        const names = await readdir(dir).catch((error: unknown) => {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+          throw error;
+        });
+        for (const name of names)
+          if (name.startsWith(owner))
+            await rm(join(dir, name), { force: true });
+      }),
   };
 };

@@ -18,6 +18,23 @@ export const loginCodeMail = (
   ].join(""),
 });
 
+export const deleteAccountCodeMail = (
+  code: string,
+  brandName: string,
+): Omit<Mail, "to"> => ({
+  subject: `Удаление аккаунта в ${brandName}`,
+  text: [
+    `Код для удаления аккаунта в ${brandName}: ${code}`,
+    "Код действует 10 минут. Аккаунт, сохранения и остаток часов вернуть будет нельзя.",
+    "Если это не ты — никому не сообщай код и заверши чужие входы: Профиль → Устройства.",
+  ].join("\n\n"),
+  html: [
+    `<p>Код для удаления аккаунта в ${brandName}: <strong>${code}</strong></p>`,
+    "<p>Код действует 10 минут. Аккаунт, сохранения и остаток часов вернуть будет нельзя.</p>",
+    "<p>Если это не ты — никому не сообщай код и заверши чужие входы: Профиль → Устройства.</p>",
+  ].join(""),
+});
+
 export const changeEmailCodeMail = (
   code: string,
   brandName: string,

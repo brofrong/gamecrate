@@ -15,6 +15,7 @@ import type { AgentServices } from "./supervisor/deps";
 import { makeCleanup } from "./supervisor/cleanup";
 import { makeChecks } from "./supervisor/checks";
 import { makeGpuFacts } from "./supervisor/gpuFacts";
+import { ProfileStore } from "./profile/ProfileStore";
 import { makeLaunch } from "./supervisor/launch";
 import { makeGameFrames } from "./supervisor/gameFrames";
 import { makeMetrics } from "./supervisor/metrics";
@@ -90,6 +91,7 @@ const make = Effect.gen(function* () {
   const docker = yield* DockerClient;
   const probe = yield* HostProbe;
   const freeSpace = yield* FreeSpace;
+  const profiles = yield* ProfileStore;
   const templates = yield* PrefixTemplates;
   const scope = yield* Effect.scope;
   /** Адрес Selkies сессии для `postTokens`; тесты подставляют фейк. */
@@ -218,6 +220,8 @@ const make = Effect.gen(function* () {
           return setStreamAccess(command);
         case "SessionWindows":
           return sessionWindows(command);
+        case "ForgetProfile":
+          return profiles.forget(command.userId);
       }
     },
     snapshot: Effect.sync(() =>

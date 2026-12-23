@@ -239,9 +239,15 @@ export const makeAuth = (
       // Вход в десктоп-приложение через системный браузер (Google не пускает webview):
       // вошедший в браузере берёт токен (`GET /one-time-token/generate`, без сессии — 401)
       // и отдаёт его приложению ссылкой `gamecrate://auth?token=…`; окно приложения меняет
-      // его на cookie той же сессии (`POST /one-time-token/verify`, токен в теле, не в URL).
-      // Срок 2 минуты, одно использование, в `verification` — только SHA-256.
-      oneTimeToken({ expiresIn: 2, storeToken: "hashed" }),
+      // его на cookie своей сессии (`POST /one-time-token/verify`, токен в теле, не в URL).
+      // Срок 2 минуты, одно использование, в `verification` — только SHA-256. Cookie плагин не
+      // ставит: он отдал бы сессию браузера, и «Выйти» закрывало бы вход сразу в обоих. Новую
+      // сессию заводит `after`-хук в `./hooks`.
+      oneTimeToken({
+        expiresIn: 2,
+        storeToken: "hashed",
+        disableSetSessionCookie: true,
+      }),
     ],
   });
 };

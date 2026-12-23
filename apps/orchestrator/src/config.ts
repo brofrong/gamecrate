@@ -237,6 +237,10 @@ const orchestratorEnv = Config.all({
    * публичный адрес S3 главного (`S3_PUBLIC_ENDPOINT`), бакет и ключи.
    */
   s3PublicEndpoint: Config.String("S3_PUBLIC_ENDPOINT"),
+  /** То же хранилище изнутри сети главного: оттуда публичный адрес может быть недоступен. */
+  s3Endpoint: Config.String("S3_ENDPOINT").pipe(
+    Config.withDefault("http://cg-rustfs:9000"),
+  ),
   s3Bucket: Config.String("S3_BUCKET").pipe(Config.withDefault("cg-profiles")),
   s3AccessKey: Config.Redacted("S3_ACCESS_KEY"),
   s3SecretKey: Config.Redacted("S3_SECRET_KEY"),

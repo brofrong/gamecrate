@@ -77,6 +77,7 @@ export const testOrchestratorConfigValues: OrchestratorConfigValues = {
   relayPort: 0,
   relaySecret: Redacted.make(testRelaySecret),
   s3PublicEndpoint: "https://s3.game.example.ru",
+  s3Endpoint: "http://cg-rustfs:9000",
   s3Bucket: "cg-profiles",
   s3AccessKey: Redacted.make("test-s3-access"),
   s3SecretKey: Redacted.make("test-s3-secret"),

@@ -7,6 +7,7 @@ import {
   type AgentConnect,
   type AgentReport,
   AgentRpcs,
+  FORGET_PROFILE_CAPABILITY,
   LOG_BATCH_MAX_LINES,
   LOGS_CAPABILITY,
   OWN_GAMES_CAPABILITY,
@@ -165,6 +166,7 @@ export const run = Effect.gen(function* () {
         STREAM_ACCESS_CAPABILITY,
         OWN_GAMES_CAPABILITY,
         WINDOWS_CAPABILITY,
+        FORGET_PROFILE_CAPABILITY,
       ],
       ...(sharedLibrary !== undefined && { sharedLibrary }),
     };
