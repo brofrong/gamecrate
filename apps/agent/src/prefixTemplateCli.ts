@@ -1,5 +1,5 @@
 // Разовая сборка шаблонов префикса Proton, например после ручной смены Proton:
-//   docker exec cg-agent bun apps/agent/src/prefixTemplateCli.ts <appId>…
+//   docker exec cg-agent cg-app prefix-template <appId>…
 // Только когда на сервере нет сессий, установок и удалений игр: имена помощника
 // и слоёв те же, что у агента, а `building(appId)` агента в отдельном процессе
 // не виден (от удаления игры страхует проверка манифеста, исход `skipped`), а
@@ -13,11 +13,10 @@ import { PrefixTemplates, prefixTemplatesLayer } from "./PrefixTemplate";
 
 const APP_ID = /^[1-9]\d{0,9}$/;
 
-const program = Effect.gen(function* () {
+const program = Effect.fnUntraced(function* (args: readonly string[]) {
   const templates = yield* PrefixTemplates;
-  const args = process.argv.slice(2);
   if (args.length === 0) {
-    console.error("usage: prefixTemplateCli.ts <appId>…");
+    console.error("usage: cg-app prefix-template <appId>…");
     process.exitCode = 1;
     return;
   }
@@ -35,13 +34,14 @@ const program = Effect.gen(function* () {
   if (!ok) process.exitCode = 1;
 });
 
-BunRuntime.runMain(
-  program.pipe(
-    Effect.provide(
-      prefixTemplatesLayer.pipe(
-        Layer.provide(DockerClient.layer),
-        Layer.provideMerge(AgentConfig.layer),
+export const runCli = (args: readonly string[]): void =>
+  BunRuntime.runMain(
+    program(args).pipe(
+      Effect.provide(
+        prefixTemplatesLayer.pipe(
+          Layer.provide(DockerClient.layer),
+          Layer.provideMerge(AgentConfig.layer),
+        ),
       ),
     ),
-  ),
-);
+  );

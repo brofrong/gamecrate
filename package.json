@@ -5,18 +5,19 @@
     "apps/*",
     "packages/*"
   ],
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "check": "turbo run check",
     "lint": "bun lint --no-script apps packages deploy/test",
     "test": "turbo run test",
     "build": "turbo run build --filter=!@cg/desktop",
+    "compile": "bun compile --no-script --trim --production --keep-names --root . --asset packages/db/migrations --asset games --asset deploy/worker --asset deploy/session-isolation.sh --asset deploy/compose.worker.yaml --asset images/session/drivers.txt --outfile dist/cg-app apps/app/src/main.ts",
     "dev": "turbo run dev --filter=!@cg/desktop",
     "fmt": "bun fmt --no-script apps packages deploy/test",
     "fmt:check": "bun fmt --no-script --check apps packages deploy/test"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "turbo": "2.11.14"
   }
 }

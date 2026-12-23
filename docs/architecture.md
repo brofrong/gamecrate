@@ -9,7 +9,8 @@
 На главном сервере (без GPU) работают api, оркестратор, Postgres и S3-хранилище RustFS (бакеты
 профилей `cg-profiles`, десктоп-сборок `cg-desktop`, пакетов и картинок игр «Из ящика»
 `cg-own-games`); на каждом игровом сервере с GPU — только агент. Все серверные процессы — Bun +
-Effect, запускаются из исходников (`src/main.ts` пакета).
+Effect; в проде это один исполняемый файл `cg-app` (`apps/app`, `bun compile`) с ролью в первом
+аргументе, в разработке — `src/main.ts` пакета.
 
 - **`apps/web`** — SPA: витрина, вход, библиотека, запуск, плеер, админка. Говорит только с
   api: RPC по WebSocket `/rpc`, Better Auth `/api/auth/*`, стрим `/stream/<id>/`. В разработке
@@ -117,7 +118,8 @@ Effect, запускаются из исходников (`src/main.ts` паке
    `cg-own-games` (`PackageStore.ts`, `uploads.ts`). Собранный архив `PackageVerifier.ts` читает
    один раз (SHA-256, размер), версия становится `ready` и текущей. Брошенные загрузки старше суток
    он же отменяет. Пакеты, собранные из исходников с ROM игрока (SoH), выкладывает
-   `deploy/add-game.sh` через `apps/api/src/ownGames/cli.ts` в контейнере api.
+   `deploy/add-game.sh` командой `cg-app own-games add-version` в контейнере api
+   (`apps/api/src/ownGames/cli.ts`).
 2. Оркестратор (`apps/orchestrator/src/ownGames/OwnGamePlacer.ts`) раскладывает текущую версию
    по местам — серверам `gamestore` и общей библиотеке облака: заводит копию `placing` и шлёт
    агенту `PlaceOwnGame` со ссылкой на объект (`PackageLinks.ts`). Старые версии и копии

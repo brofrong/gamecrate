@@ -35,7 +35,7 @@ services:
   cg-agent:
     image: ${CG_REGISTRY:-registry.imtechnologies.ru/gamecrate/imt-cloud-gaming}/cg-app:${CG_VERSION:?CG_VERSION is required}
     container_name: cg-agent
-    command: ["bun", "apps/agent/src/main.ts"]
+    command: ["cg-app", "agent"]
     restart: unless-stopped
     user: "1000:1000"
     group_add:

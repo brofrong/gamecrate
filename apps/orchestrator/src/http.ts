@@ -153,7 +153,7 @@ const AgentHttpRoutes = Layer.effectDiscard(
   }),
 );
 
-/** Файл репозитория (копия в образе: `/app/<путь>`) по пути от корня. */
+/** Файл репозитория по пути от корня; в образе он зашит в `cg-app` (`--asset` скрипта `compile`). */
 const repoFile = (path: string) =>
   fileURLToPath(new URL(`../../../${path}`, import.meta.url));
 
@@ -196,8 +196,8 @@ const releaseDrivers = (text: string) =>
     .join(" ");
 
 /**
- * Файлы установки игрового сервера — без авторизации: секретов в них нет. Читаются из копии
- * репозитория в образе при каждом запросе; заглушки `__ORCHESTRATOR_PUBLIC_URL__`,
+ * Файлы установки игрового сервера — без авторизации: секретов в них нет. Читаются
+ * (`repoFile`) при каждом запросе; заглушки `__ORCHESTRATOR_PUBLIC_URL__`,
  * `__CG_VERSION__` и (в `install.sh`) `__CG_DRIVERS__` подставляются; `compose.worker.yaml`
  * версию образа берёт из `.env` сервера. Нет файла — 500 (образ собран без него).
  */

@@ -1,5 +1,5 @@
 // Ручная выкладка версии «Из ящика» из контейнера api, мимо админки (большие архивы с сервера):
-//   docker exec -i cg-api bun apps/api/src/ownGames/cli.ts add-version --slug <slug> \
+//   docker exec -i cg-api cg-app own-games add-version --slug <slug> \
 //     [--version <v>] [--command <c>] [--sha256 <hex>] --format tar.gz < archive
 // Архив читается из stdin частями и уходит в multipart S3; версия сразу готовая и текущая.
 // Оборванный ssh даёт stdin обычный EOF: с --sha256 обрезок не станет версией.
@@ -177,13 +177,13 @@ export const addVersion = (
   });
 
 const usage =
-  "использование: cli.ts add-version --slug <slug> [--version <v>] [--command <c>] [--sha256 <hex>] --format <tar.gz|tar.zst|zip> < архив";
+  "использование: cg-app own-games add-version --slug <slug> [--version <v>] [--command <c>] [--sha256 <hex>] --format <tar.gz|tar.zst|zip> < архив";
 
-const main = Effect.gen(function* () {
+const main = Effect.fnUntraced(function* (args: readonly string[]) {
   const { positionals, values } = yield* Effect.try({
     try: () =>
       parseArgs({
-        args: process.argv.slice(2),
+        args: [...args],
         allowPositionals: true,
         options: {
           slug: { type: "string" },
@@ -220,9 +220,9 @@ const main = Effect.gen(function* () {
   );
 });
 
-if (import.meta.main)
+export const runCli = (args: readonly string[]): void =>
   BunRuntime.runMain(
-    main.pipe(
+    main(args).pipe(
       Effect.provide(Layer.mergeAll(PackageStore.layer, Db.layer)),
       Effect.catchTag("CliError", (error) =>
         Effect.sync(() => {

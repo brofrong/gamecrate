@@ -71,11 +71,7 @@ services:
         condition: service_healthy
     healthcheck:
       # В образе нет curl/wget.
-      test:
-        - "CMD"
-        - "bun"
-        - "-e"
-        - "fetch('http://localhost:'+(process.env.PORT||3000)+'/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+      test: ["CMD", "cg-app", "healthcheck", "api"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -84,7 +80,7 @@ services:
   cg-orchestrator:
     image: *app-image
     container_name: cg-orchestrator
-    command: ["bun", "apps/orchestrator/src/main.ts"]
+    command: ["cg-app", "orchestrator"]
     restart: unless-stopped
     environment:
       ORCHESTRATOR_PORT: ${ORCHESTRATOR_PORT:-3001}
@@ -138,11 +134,7 @@ services:
       cg-api:
         condition: service_healthy
     healthcheck:
-      test:
-        - "CMD"
-        - "bun"
-        - "-e"
-        - "fetch('http://localhost:'+(process.env.ORCHESTRATOR_PORT||3001)+'/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+      test: ["CMD", "cg-app", "healthcheck", "orchestrator"]
       interval: 10s
       timeout: 5s
       retries: 5

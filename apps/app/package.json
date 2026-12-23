@@ -1,0 +1,16 @@
+{
+  "name": "@cg/app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "bun check",
+    "lint": "bun lint --no-script .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@cg/agent": "workspace:*",
+    "@cg/api": "workspace:*",
+    "@cg/orchestrator": "workspace:*"
+  }
+}

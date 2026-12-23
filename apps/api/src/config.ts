@@ -157,7 +157,7 @@ export const appConfig = Config.all({
   webDistDir: Config.String("WEB_DIST_DIR"),
   /**
    * Каталог своих игр репозитория (`games/<slug>/game.json`, «Свои игры»);
-   * по умолчанию — `games/` в корне репозитория (в образе — `/app/games`).
+   * по умолчанию — `games/` в корне репозитория (в образе зашит в `cg-app`).
    */
   ownGamesDir: Config.String("OWN_GAMES_DIR").pipe(
     Config.withDefault(
