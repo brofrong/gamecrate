@@ -3,11 +3,14 @@
 import type { CloudStage, SessionQueue } from "@cg/rpc";
 
 /** `null` — окно оценки не набрало данных; 61 оркестратор отдаёт в смысле «больше часа». */
-function etaPart(etaMinutes: number | null): string {
-  if (etaMinutes === null) return "оцениваем…";
+function etaPart(etaMinutes: number | null): string | null {
+  if (etaMinutes === null) return null;
   if (etaMinutes > 60) return "больше часа";
   return `≈ ${etaMinutes} мин`;
 }
+
+/** Место и оценка порознь; `eta: null` — оценки ещё нет. */
+export type QueueParts = { readonly place: string; readonly eta: string | null };
 
 /** Обычное время поднятия облачного сервера (его же берёт оценка «До игры»). */
 export const CLOUD_BOOT_MS = 120_000;
@@ -25,20 +28,35 @@ const CLOUD_STAGE_TEXT: Record<CloudStage, string> = {
  * После 2 минут — «почти готово»: момент готовности точнее не угадываем. Остаток округляем
  * вверх и не ниже 1, чтобы не показать «≈ 0 мин».
  */
-function cloudLine(since: Date, stage: CloudStage | null, now: Date): string {
+function cloudParts(
+  since: Date,
+  stage: CloudStage | null,
+  now: Date,
+): QueueParts {
   const head =
     stage === null
       ? "Запускаем для вас сервер"
       : `Запускаем для вас сервер · ${CLOUD_STAGE_TEXT[stage]}`;
   const elapsedMs = now.getTime() - since.getTime();
   if (elapsedMs > CLOUD_BOOT_MS) {
-    return `${head} · почти готово`;
+    return { place: head, eta: "почти готово" };
   }
   const minutesLeft = Math.max(
     1,
     Math.ceil((CLOUD_BOOT_MS - elapsedMs) / 60_000),
   );
-  return `${head} · ≈ ${minutesLeft} мин`;
+  return { place: head, eta: `≈ ${minutesLeft} мин` };
+}
+
+export function queueParts(queue: SessionQueue, now: Date): QueueParts {
+  const { position, etaMinutes, cloudStartingSince, cloudStage } = queue;
+  if (cloudStartingSince !== null) {
+    return cloudParts(new Date(cloudStartingSince), cloudStage, now);
+  }
+  return {
+    place: position > 1 ? `Вы ${position}-й в очереди` : "Вы следующий",
+    eta: etaPart(etaMinutes),
+  };
 }
 
 /**
@@ -47,15 +65,10 @@ function cloudLine(since: Date, stage: CloudStage | null, now: Date): string {
  * за первым.
  */
 export function queueLine(queue: SessionQueue, now: Date): string {
-  const { position, total, etaMinutes, cloudStartingSince, cloudStage } = queue;
-  if (cloudStartingSince !== null) {
-    return cloudLine(new Date(cloudStartingSince), cloudStage, now);
-  }
-  if (position > 1) {
-    return `Вы ${position}-й в очереди · ${etaPart(etaMinutes)}`;
-  }
-  const behind = total - position;
-  return behind > 0
-    ? `Вы следующий · ${etaPart(etaMinutes)} · за вами ещё ${behind}`
-    : `Вы следующий · ${etaPart(etaMinutes)}`;
+  const { place, eta } = queueParts(queue, now);
+  const line = `${place} · ${eta ?? "оцениваем…"}`;
+  const behind = queue.total - queue.position;
+  return queue.cloudStartingSince === null && queue.position <= 1 && behind > 0
+    ? `${line} · за вами ещё ${behind}`
+    : line;
 }

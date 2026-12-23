@@ -1,6 +1,7 @@
 import type { StreamSettings } from "@cg/rpc";
 import { Effect, Stream } from "effect";
 import { Atom } from "effect/reactivity";
+import { markReceived } from "@/shared/lib/receivedAt";
 import { retryStreamUnless } from "@/shared/lib/retryStream";
 import { Api, sessionKeys } from "@/shared/rpc";
 
@@ -17,6 +18,12 @@ export const activeSessionAtom = Atom.keepAlive(
         Stream.unwrap(
           Api.use((client) =>
             Effect.succeed(client("session.watchActive", undefined)),
+          ),
+        ).pipe(
+          Stream.tap((view) =>
+            Effect.sync(() => {
+              if (view !== null) markReceived(view);
+            }),
           ),
         ),
       (error) => error._tag === "Unauthorized",

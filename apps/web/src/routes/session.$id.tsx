@@ -12,6 +12,8 @@ import { FullscreenLoader } from "@/shared/ui/FullscreenLoader";
 import {
   Player,
   SessionMissing,
+  type StopCall,
+  stopSession,
   useDesktopGameStatus,
   useInputActivity,
   useSessionWindows,
@@ -67,30 +69,19 @@ export const playAgain = async (
 };
 
 /**
- * Мгновенный выход: в библиотеку, не дожидаясь `session.stop`. Карточка активной сессии
- * (живой поток `activeSessionAtom`) сама покажет «завершается…». `SessionNotFound` — сессия
- * уже закончилась, не ошибка. Зависимости явные по той же причине, что у `playAgain`.
+ * Мгновенный выход: в библиотеку, не дожидаясь `session.stop`. Сцена активной сессии (живой поток
+ * `activeSessionAtom`) сама покажет «Завершается…». Зависимости явные по той же причине, что у
+ * `playAgain`.
  */
 export const exitSession = (
   sessionId: string,
   deps: {
-    readonly stop: (args: {
-      payload: { sessionId: string };
-    }) => Promise<Exit.Exit<void, { readonly _tag: string }>>;
+    readonly stop: StopCall;
     readonly navigate: (to: { readonly to: "/app" }) => void;
   },
 ): void => {
   deps.navigate({ to: "/app" });
-  void deps.stop({ payload: { sessionId } }).then((exit) => {
-    if (Exit.isSuccess(exit)) return;
-    const stopTag = errorTag(exit.cause);
-    if (stopTag === "SessionNotFound") return;
-    if (stopTag === "Unauthorized") {
-      window.location.assign("/");
-      return;
-    }
-    toast.error("Не удалось завершить игру. Попробуйте ещё раз.");
-  });
+  void stopSession(sessionId, deps.stop);
 };
 
 /** Пауза перед переподпиской на `session.watch` после обрыва сокета. */

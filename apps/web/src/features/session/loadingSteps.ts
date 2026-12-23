@@ -476,9 +476,36 @@ function launchPart(
   return Math.max(0, norm - (nowServerMs - Date.parse(first.startedAt)));
 }
 
+/** Остаток до игры без вводных слов: «≈ 2 мин», «почти готово»; `null` — пока не оценить. */
+export function waitLeft(
+  view: SessionView,
+  nowServerMs: number,
+  downloadSample?: DownloadSample,
+): string | null {
+  const timing = view.timing;
+  if (timing === null) return null;
+  const parts = [
+    queuePart(view, nowServerMs),
+    installPart(view, timing, nowServerMs, downloadSample),
+    launchPart(view, timing, nowServerMs),
+  ];
+  // «Больше часа» важнее «считаем…»: это уже нижняя граница.
+  if (parts.includes("overHour")) return "больше часа";
+  if (parts.includes("unknown")) return null;
+  const ms = parts.reduce<number>((sum, part) => sum + (part as number), 0);
+  if (ms <= 0) return "почти готово";
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  return minutes > 60 ? "больше часа" : `≈ ${minutes} мин`;
+}
+
+/** «Скачиваем игру · 63 %» — подэтап, который идёт сейчас, без норм и времени. */
+export function currentStepLabel(view: SessionView): string | null {
+  const group = groupPlans(view).find((g) => g.status === "now");
+  return group?.rows[group.current]?.label ?? null;
+}
+
 /**
  * Без `timing` только синтетический вид `/launch`, у него нет `createdAt` — блока нет.
- * «Больше часа» важнее «считаем…»: это уже нижняя граница.
  */
 export function waitSummary(
   view: SessionView,
@@ -487,22 +514,12 @@ export function waitSummary(
 ): WaitSummary | null {
   const timing = view.timing;
   if (timing === null) return null;
-  const waited = `вы ждёте ${formatElapsed(nowServerMs - Date.parse(view.createdAt))}`;
-  const parts = [
-    queuePart(view, nowServerMs),
-    installPart(view, timing, nowServerMs, downloadSample),
-    launchPart(view, timing, nowServerMs),
-  ];
-  if (parts.includes("overHour")) {
-    return { left: "До игры: больше часа", waited };
-  }
-  if (parts.includes("unknown")) return { left: "До игры: считаем…", waited };
-  const ms = parts.reduce<number>((sum, part) => sum + (part as number), 0);
-  if (ms <= 0) return { left: "До игры: почти готово", waited };
-  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  const left = waitLeft(view, nowServerMs, downloadSample);
   return {
-    left: minutes > 60 ? "До игры: больше часа" : `До игры ≈ ${minutes} мин`,
-    waited,
+    left: left?.startsWith("≈")
+      ? `До игры ${left}`
+      : `До игры: ${left ?? "считаем…"}`,
+    waited: `вы ждёте ${formatElapsed(nowServerMs - Date.parse(view.createdAt))}`,
   };
 }
 

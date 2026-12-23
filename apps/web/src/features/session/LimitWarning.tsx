@@ -9,7 +9,7 @@ import { useBrand } from "@/brands";
 import { Button } from "@/shared/ui/button";
 
 /** Остаток до дедлайна, с которого видна плашка. */
-const WARN_MS = 10 * 60 * 1000;
+export const LIMIT_WARN_MS = 10 * 60 * 1000;
 /** На этом остатке плашка возвращается, даже если её закрыли раньше. */
 const FINAL_MS = 2 * 60 * 1000;
 const TICK_MS = 250;
@@ -40,7 +40,7 @@ export function LimitWarning({
     wasFinal.current = isFinal;
   }, [isFinal]);
 
-  if (left > WARN_MS || dismissed) return null;
+  if (left > LIMIT_WARN_MS || dismissed) return null;
 
   const title =
     limit.reason === "minutes"
