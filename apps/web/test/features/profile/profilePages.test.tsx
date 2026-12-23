@@ -1,6 +1,6 @@
 // Разделы профиля на настоящих маршрутах `/app/profile/*`; атомы RPC подменены.
 // `signOut` — `spyOn`, а не `mock.module`: тот глобален на весь прогон (см. `login.test.tsx`).
-import { beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import {
   type CurrentUserShape,
   type DeletionConfirm,
@@ -153,7 +153,11 @@ const open = (path: string, brand: keyof typeof WEB_BRANDS = "gamecrate") => {
 const button = (name: string) =>
   screen.findByRole<HTMLButtonElement>("button", { name });
 
+// Без подмены раздел «Аккаунт» шлёт настоящий запрос: в CI сервера нет, и тест падает.
+let linked: ReturnType<typeof spyOn<typeof auth, "listLinkedAccounts">>;
+
 beforeEach(() => {
+  linked = spyOn(auth, "listLinkedAccounts").mockResolvedValue([]);
   server.me = user;
   server.devices = [device("d1", true), device("d2", false)];
   server.requested = Effect.succeed("code");
@@ -161,12 +165,13 @@ beforeEach(() => {
   server.calls = [];
 });
 
+afterEach(() => linked.mockRestore());
+
 describe("profile layout", () => {
   it("old /profile leads to the account section and keeps the link error", async () => {
     const toastError = spyOn(toast, "error").mockImplementation(
       () => "" as never,
     );
-    const list = spyOn(auth, "listLinkedAccounts").mockResolvedValue([]);
     const router = open("/profile?error=LAST_LOGIN_METHOD");
     const section = await screen.findByRole("link", { name: "Аккаунт" });
     expect(section.getAttribute("aria-current")).toBe("page");
@@ -179,7 +184,6 @@ describe("profile layout", () => {
     expect(await button("Привязать Google")).toBeTruthy();
     expect(await button("Подключить Steam")).toBeTruthy();
     toastError.mockRestore();
-    list.mockRestore();
   });
 
   it("the profile stays active in the rail and tabs inside a section", async () => {
