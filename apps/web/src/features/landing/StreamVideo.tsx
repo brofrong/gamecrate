@@ -1,6 +1,6 @@
 // Нарезки из трейлеров Steam без звука: обычная (854×480, ~3,4 МБ) и `hd` для крупного экрана в
-// «Технологии» (1080p, ~8 МБ). Грузится и играет, только пока
-// виден на экране и `active`; при reduced motion — только постер.
+// «Технологии» (1080p, ~8 МБ). Грузится и играет, только пока виден на экране и `active`;
+// при reduced motion — только постер.
 import { type RefObject, useEffect, useRef, useState } from "react";
 import poster from "@/assets/landing/landing-stream.jpg";
 import hdPoster from "@/assets/landing/landing-stream-hd.jpg";

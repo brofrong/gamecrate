@@ -41,6 +41,15 @@ describe("фазы сцены", () => {
     expect(live.slice(live.indexOf(true)).every(Boolean)).toBe(true);
   });
 
+  it("«Нажми клавишу» появляется вместе с клавишами и не поверх пояснения", () => {
+    expect(scenePhase(0.7)).toMatchObject({ note: 1, controls: 0 });
+    expect(scenePhase(1)).toMatchObject({ note: 0, controls: 1 });
+    for (let i = 0; i <= 200; i++) {
+      const f = scenePhase(i / 200);
+      expect(Math.min(f.note, f.controls)).toBe(0);
+    }
+  });
+
   it("две надписи не видны одновременно", () => {
     for (let i = 0; i <= 200; i++) {
       const shown = scenePhase(i / 200).captions.filter((c) => c > 0);

@@ -42,6 +42,8 @@ import { lerp, scenePhase, trackProgress } from "./timeline";
 const SNAPSHOT = { width: 256, height: 144 };
 const THUMB = { width: 768, height: 432 };
 const HUD_EVERY_MS = 400;
+/** На экране ноутбука уже этого три цифры не помещаются. */
+const HUD_FULL_WIDTH = 220;
 /** Пауза цикла (секция уходила с экрана): прокрутку не догоняем, а сразу ставим. */
 const RESUME_MS = 250;
 
@@ -119,6 +121,8 @@ function Stage({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
+  const noteRef = useRef<HTMLSpanElement>(null);
+  const hintRef = useRef<HTMLSpanElement>(null);
   const captionRefs = useRef<Array<HTMLDivElement | null>>([]);
   const stepRefs = useRef<Array<HTMLElement | null>>([]);
   const [hd] = useState(() => matchesMedia("(min-width: 860px)"));
@@ -250,6 +254,8 @@ function Stage({
       };
       phase.captions.forEach((v, i) => show(captionRefs.current[i], v));
       show(controlsRef.current, phase.controls);
+      show(noteRef.current, still ? 1 : phase.note);
+      show(hintRef.current, phase.controls);
       phase.steps.forEach((v, i) => {
         const el = stepRefs.current[i];
         if (el) el.style.transform = `scaleY(${v})`;
@@ -310,7 +316,7 @@ function Stage({
     scene.cursor = { x: e.clientX - box.left, y: e.clientY - box.top };
   };
 
-  const caption = (i: number, title: ReactNode, text: string) => (
+  const caption = (i: number, title: ReactNode, text: ReactNode) => (
     <div
       ref={(el) => {
         captionRefs.current[i] = el;
@@ -346,11 +352,12 @@ function Stage({
           : "relative h-[760px] min-[640px]:h-[720px]",
       )}
     >
-      {/* Источник кадров для canvas: `display: none` остановил бы воспроизведение. */}
+      {/* Источник кадров для canvas: `display: none` остановил бы воспроизведение. Размером во всю
+          сцену: играет, пока видно его самого, и точка в углу замерла бы раньше сцены. */}
       <StreamVideo
         videoRef={videoRef}
         hd={hd}
-        className="pointer-events-none absolute top-0 left-0 size-px opacity-0"
+        className="pointer-events-none absolute inset-0 opacity-0"
       />
       <canvas
         ref={canvasRef}
@@ -372,9 +379,16 @@ function Stage({
         <>
           GPU там. <span className="text-gradient">Игра здесь.</span>
         </>,
-        still
-          ? "Готовые кадры летят из облака к тебе, твои нажатия летят обратно."
-          : "Нажми клавишу: она улетит в облако и вернётся готовым кадром.",
+        <span className="grid *:[grid-area:1/1]">
+          <span ref={noteRef}>
+            Готовые кадры летят из облака к тебе, твои нажатия летят обратно.
+          </span>
+          {!still && (
+            <span ref={hintRef} style={{ opacity: 0, visibility: "hidden" }}>
+              Нажми клавишу: она улетит в облако и вернётся готовым кадром.
+            </span>
+          )}
+        </span>,
       )}
       {layout && (
         <div
@@ -389,13 +403,18 @@ function Stage({
           >
             <span className="text-brand-ok">{stats.fps} FPS</span>
             <span className="text-brand-accent">{stats.latency} ms</span>
-            <span className="text-brand-warn">{stats.bitrate} Mbps</span>
+            {layout.laptop.w >= HUD_FULL_WIDTH && (
+              <span className="text-brand-warn">{stats.bitrate} Mbps</span>
+            )}
           </div>
-          {layout.framesLabel && (
-            <SceneLabel at={layout.framesLabel}>Кадры игры →</SceneLabel>
-          )}
           {layout.inputLabel && (
-            <SceneLabel at={layout.inputLabel}>← Твои нажатия</SceneLabel>
+            <span
+              aria-hidden="true"
+              className="absolute text-sm font-semibold whitespace-nowrap text-brand-muted"
+              style={{ left: layout.inputLabel[0], top: layout.inputLabel[1] }}
+            >
+              ← Твои нажатия
+            </span>
           )}
           {!still && (
             <div
@@ -421,7 +440,7 @@ function Stage({
                   aria-label={`Отправить ${key} в облако`}
                   onClick={() => press(key)}
                   className={cn(
-                    "pointer-events-auto size-[46px] cursor-pointer touch-manipulation rounded-[10px] border border-b-4 border-white/20 bg-brand-card font-bold select-none",
+                    "pointer-events-auto size-[46px] shrink-0 cursor-pointer touch-manipulation rounded-[10px] border border-b-4 border-white/20 bg-brand-card font-bold select-none",
                     pressed === key &&
                       "translate-y-[3px] border-b bg-brand-accent-2 text-brand-on-accent",
                   )}
@@ -455,23 +474,5 @@ function Stage({
         </div>
       )}
     </div>
-  );
-}
-
-function SceneLabel({
-  at,
-  children,
-}: {
-  at: readonly [number, number];
-  children: string;
-}) {
-  return (
-    <span
-      aria-hidden="true"
-      className="absolute text-sm font-semibold whitespace-nowrap text-brand-muted"
-      style={{ left: at[0], top: at[1] }}
-    >
-      {children}
-    </span>
   );
 }

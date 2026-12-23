@@ -32,6 +32,8 @@ export type ScenePhase = {
   server: number;
   /** Видимость клавиш, подписей и строки HUD. */
   controls: number;
+  /** Видимость пояснения, которое сменяется подсказкой «Нажми клавишу» вместе с `controls`. */
+  note: number;
   /** Сцена принимает нажатия. */
   live: boolean;
   /** Видимость трёх сменяющихся надписей. */
@@ -56,6 +58,7 @@ export const scenePhase = (p: number): ScenePhase => {
     dock: smooth(0.72, 0.84, p),
     server: smooth(0.76, 0.86, p),
     controls,
+    note: 1 - smooth(0.77, 0.83, p),
     live: controls > 0.9,
     captions: [
       1 - smooth(0.26, 0.31, p),

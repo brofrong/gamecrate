@@ -12,6 +12,8 @@ const SIZES = [
   { width: 1440, height: 900, top: 180 },
   { width: 1280, height: 680, top: 180 },
   { width: 1024, height: 600, top: 180 },
+  { width: 1024, height: 1366, top: 210 },
+  { width: 820, height: 1180, top: 210 },
   { width: 768, height: 1024, top: 190 },
   { width: 640, height: 720, top: 190 },
   { width: 390, height: 844, top: 220 },

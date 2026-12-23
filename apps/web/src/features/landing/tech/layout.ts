@@ -22,7 +22,6 @@ export type SceneLayout = {
   keys: Rect;
   hud: Point;
   /** `undefined` — подписи некуда встать без наложения. */
-  framesLabel: Point | undefined;
   inputLabel: Point | undefined;
 };
 
@@ -31,6 +30,7 @@ export const BEZEL = 9;
 /** Клавиатура ноутбука выступает за корпус на столько с каждой стороны. */
 export const LAPTOP_BASE = { overhang: 22, height: 12 };
 const NARROW = 640;
+const TABLET = 1100;
 const CONTENT = 1184;
 const KEYS_GAP = 34;
 const KEY_SIZE = 46;
@@ -54,7 +54,8 @@ export const sceneLayout = ({
   height: number;
   top: number;
 }): SceneLayout => {
-  const narrow = width < NARROW;
+  // На планшете в портрете ряд «сервер — ноутбук» вышел бы мелким посреди пустого экрана.
+  const narrow = width < NARROW || (width < TABLET && height > width * 1.2);
   const gutter = Math.max(
     Math.min(28, Math.max(16, width * 0.03)),
     (width - CONTENT) / 2,
@@ -110,7 +111,6 @@ export const sceneLayout = ({
   const { x: sx, y: sy, s } = server;
   const gpu: Point = [sx, sy - s * 0.72];
   const keysY = y + h + KEYS_GAP + KEY_SIZE / 2;
-  const labelFits = !narrow && x - sx - s * 1.28 >= 112;
   return {
     width,
     height,
@@ -146,9 +146,6 @@ export const sceneLayout = ({
         ],
     keys: { x, y: y + h + KEYS_GAP, w, h: KEY_SIZE },
     hud: [x + BEZEL + 11, y + BEZEL + 11],
-    framesLabel: labelFits
-      ? [Math.min(sx + s * 1.28, x - 122), sy - s * 0.12]
-      : undefined,
     inputLabel: narrow
       ? undefined
       : [sx + s * 0.95, Math.min(height - 24, keysY + 30)],

@@ -13,12 +13,16 @@ export type DrawFrame = (
 export type CanvasLoopOptions = {
   /** Потолок плотности пикселей canvas. */
   maxRatio?: number;
-  /** Средний кадр дольше стольких мс — плотность падает до 1 и назад не растёт. */
+  /** Кадры стабильно дольше стольких мс — плотность падает до 1, если это их ускоряет. */
   slowFrameMs?: number;
 };
 
 /** По скольким кадрам судим о скорости. */
 const SAMPLE = 60;
+/** Столько медленных замеров подряд — уже не случайная заминка. */
+const SLOW_SAMPLES = 3;
+/** Снижение плотности оправдано, если кадр стал короче хотя бы до этой доли. */
+const WORTH = 0.85;
 /** Такой разрыв между кадрами — свёрнутая вкладка, а не медленная отрисовка. */
 const GAP_MS = 250;
 
@@ -42,8 +46,11 @@ export function useCanvasLoop(
     let frame = 0;
     let limit = maxRatio;
     let last = 0;
-    let count = 0;
-    let spent = 0;
+    let gaps: number[] = [];
+    let slow = 0;
+    /** Кадр до снижения плотности: с ним сравниваем, помогло ли. */
+    let before = 0;
+    let settled = slowFrameMs === Infinity;
 
     const resize = () => {
       const dpr = Math.min(limit, window.devicePixelRatio || 1);
@@ -54,22 +61,34 @@ export function useCanvasLoop(
       canvas.height = Math.max(1, Math.round(box.height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
+    // Браузер сам держит 30 fps в режиме энергосбережения: там снижение ничего не даёт, только
+    // мылит картинку, поэтому возвращаем как было.
+    const judge = (median: number) => {
+      if (before) {
+        settled = true;
+        if (median <= before * WORTH) return;
+        limit = maxRatio;
+        resize();
+        return;
+      }
+      slow = median > slowFrameMs ? slow + 1 : 0;
+      if (slow < SLOW_SAMPLES) return;
+      before = median;
+      limit = 1;
+      resize();
+    };
     const once = () => drawRef.current(ctx, size, performance.now());
     const tick = (time: number) => {
       frame = 0;
       if (!visible) return;
       const gap = time - last;
       last = time;
-      if (gap < GAP_MS && canvas.width > size.width) {
-        count += 1;
-        spent += gap;
-        if (count === SAMPLE) {
-          if (spent / count > slowFrameMs) {
-            limit = 1;
-            resize();
-          }
-          count = 0;
-          spent = 0;
+      if (!settled && gap < GAP_MS && (before || canvas.width > size.width)) {
+        gaps.push(gap);
+        if (gaps.length === SAMPLE) {
+          const median = gaps.sort((a, b) => a - b)[SAMPLE / 2] ?? 0;
+          gaps = [];
+          judge(median);
         }
       }
       drawRef.current(ctx, size, time);

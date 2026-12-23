@@ -96,6 +96,32 @@ describe("сцена «Технология»", () => {
     await waitFor(() => expect(key.className).toContain("translate-y"));
   });
 
+  it("видео занимает всю сцену: играет, пока видна любая её часть", () => {
+    stubMedia();
+    canvasContext(null);
+    render(<TechScene />);
+    const video = document.querySelector("#tech video");
+    expect(video?.className).toContain("inset-0");
+    expect(video?.className).toContain("size-full");
+  });
+
+  it("без canvas клавиш нет, и нажать их не предлагаем", () => {
+    stubMedia();
+    canvasContext(null);
+    render(<TechScene />);
+    const hint = screen.getByText(/Нажми клавишу/);
+    expect(hint.style.visibility).toBe("hidden");
+  });
+
+  it("на маленьком ноутбуке в строке цифр нет битрейта", async () => {
+    stubMedia("max-height");
+    canvasContext(fakeCtx);
+    stubSize(360, 330);
+    render(<TechScene />);
+    await waitFor(() => screen.getByText(/FPS/));
+    expect(screen.queryByText(/Mbps/)).toBeNull();
+  });
+
   it("клавиатура нажимает клавиши сцены, но не при вводе текста", async () => {
     stubMedia("max-height");
     canvasContext(fakeCtx);

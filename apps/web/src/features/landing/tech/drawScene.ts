@@ -93,7 +93,7 @@ const drawFlyingFrame = (
   const [x, y] = pointOn(outPath, Math.min(1, u / 0.92));
   const w = lerp(
     narrow ? 34 : 48,
-    narrow ? 96 : Math.min(210, laptop.w * 0.28),
+    Math.min(210, laptop.w * 0.28),
     smooth(0, 0.85, u),
   );
   const h = (w * 9) / 16;
