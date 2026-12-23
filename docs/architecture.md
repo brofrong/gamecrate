@@ -162,7 +162,7 @@ Effect; в проде это один исполняемый файл `cg-app` (
 
 ### `apps/web/src`
 
-- `features/` — `account`, `admin`, `auth`, `download`, `guest`, `landing`, `library`,
+- `features/` — `account`, `achievements`, `admin`, `auth`, `download`, `guest`, `landing`, `library`,
   `plans`, `session`, `share`. Что в какой фиче и правила импортов —
   `apps/web/src/features/README.md`.
 - `shared/` — `ui/` (примитивы), `shell/` (оболочка `/app`), `brand/` (логотип, слоты витрин),
@@ -172,7 +172,7 @@ Effect; в проде это один исполняемый файл `cg-app` (
 
 ### `apps/api/src`
 
-- `account/`, `antiCheat/` (список игр, чей античит не пускает с Linux: раз в сутки из
+- `account/`, `achievements/` (правила, выдача и фоновый проход ачивок), `antiCheat/` (список игр, чей античит не пускает с Linux: раз в сутки из
   AreWeAntiCheatYet), `auth/` (Better Auth, провайдеры входа), `brand/` (витрина по домену, SPA),
   `download/` (релизы десктопа), `epic/`, `feedback/` (опрос после сессии, баг-репорты, скриншоты
   для админки), `library/` (библиотека, свои игры, Epic, облачная

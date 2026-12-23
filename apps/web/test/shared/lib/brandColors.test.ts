@@ -16,6 +16,8 @@ const SKIP = [
   "brands",
   "styles.css",
   "shared/lib/brandColors.ts",
+  // Рисунки ачивок: там это краска, а не акцент, и на обеих витринах она одна.
+  "features/achievements/art",
 ];
 
 const walk = (dir: string): string[] =>

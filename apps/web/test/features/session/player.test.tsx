@@ -179,3 +179,28 @@ describe("iframe стрима", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 });
+
+describe("плашка поверх игры", () => {
+  const shown = (state: SessionView["state"]) => {
+    const { container } = render(
+      <Player
+        view={view({ state })}
+        onExit={noop}
+        onHere={noop}
+        onLibrary={noop}
+        onPlayAgain={noop}
+        bridge={fakeBridge()}
+        toast={<p id="toast">Новая ачивка</p>}
+      />,
+    );
+    return container.querySelector("main #toast") !== null;
+  };
+
+  it("внутри <main>, на котором запрашивается полный экран", () => {
+    expect(shown("playing")).toBe(true);
+  });
+
+  it("на экране загрузки её нет", () => {
+    expect(shown("starting")).toBe(false);
+  });
+});

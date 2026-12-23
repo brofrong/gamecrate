@@ -13,6 +13,8 @@ const result = await Bun.build({
   entrypoints: [new URL("./src/index.html", import.meta.url).pathname],
   outdir,
   minify: true,
+  // `import()` — отдельным файлом: рисунки ачивок и плеер трейлеров не нужны первой странице.
+  splitting: true,
   // Абсолютные пути ассетов: index.html отдаётся и на /library, /admin (SPA fallback api).
   publicPath: "/",
   plugins: [tailwind],

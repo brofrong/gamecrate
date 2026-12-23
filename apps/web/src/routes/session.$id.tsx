@@ -21,6 +21,7 @@ import {
   useStreamSettings,
 } from "@/features/session";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
+import { AchievementToast } from "@/features/achievements";
 import { useShare } from "@/features/share";
 import { Button } from "@/shared/ui/button";
 import { homePath } from "@/shared/lib/desktop";
@@ -230,6 +231,7 @@ function SessionPage() {
         share={share}
         windows={windows}
         reportStream={reportStream}
+        toast={<AchievementToast />}
         {...(qualityLimits !== undefined ? { qualityLimits } : {})}
       />
       {stalled && (

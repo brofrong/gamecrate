@@ -40,6 +40,25 @@ describe("Rail", () => {
     expect(
       screen.getByRole("link", { name: "Время" }).getAttribute("href"),
     ).toBe("/app/time");
+    expect(
+      screen.getByRole("link", { name: "Ачивки" }).getAttribute("href"),
+    ).toBe("/app/achievements");
+  });
+
+  it("новые ачивки — точка, о которой знает и скринридер", async () => {
+    render(
+      <RouterProvider
+        router={testRouter(
+          <>
+            <Rail user={gamer} newAchievements />
+            <BottomTabs user={gamer} newAchievements />
+          </>,
+        )}
+      />,
+    );
+    expect(
+      await screen.findAllByRole("link", { name: "Ачивки, есть новые" }),
+    ).toHaveLength(2);
   });
 
   it("marks the active section with aria-current", async () => {

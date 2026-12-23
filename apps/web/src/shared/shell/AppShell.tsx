@@ -40,8 +40,9 @@ export function AppShell(props: {
   stage?: React.ReactNode;
   /** Жучок у аватара; диалог рисует маршрут — `shared/` не знает о фиче отзывов. */
   onReportBug?: () => void;
+  newAchievements?: boolean;
 }) {
-  const { user, children, stage, onReportBug } = props;
+  const { user, children, stage, onReportBug, newAchievements } = props;
   const [headerEl, setHeaderEl] = useState<HTMLDivElement | null>(null);
   const [stickyEl, setStickyEl] = useState<HTMLDivElement | null>(null);
 
@@ -49,7 +50,11 @@ export function AppShell(props: {
     <SlotContext.Provider value={{ header: headerEl, sticky: stickyEl }}>
       <div className="min-h-dvh bg-[#0d0f14] text-[#eef1ff] md:grid md:grid-cols-[84px_minmax(0,1fr)] md:items-start md:gap-6 md:p-6">
         <div className="hidden md:sticky md:top-6 md:block">
-          <Rail user={user} onReportBug={onReportBug} />
+          <Rail
+            user={user}
+            onReportBug={onReportBug}
+            newAchievements={newAchievements}
+          />
         </div>
         <div className="flex min-w-0 flex-col gap-6 px-4 py-6 pb-28 md:px-0 md:py-0 md:pb-0">
           <div ref={setHeaderEl} className="empty:hidden" />
@@ -58,7 +63,11 @@ export function AppShell(props: {
         </div>
         <div className="fixed inset-x-0 bottom-0 z-40 md:hidden">
           <div ref={setStickyEl} />
-          <BottomTabs user={user} onReportBug={onReportBug} />
+          <BottomTabs
+            user={user}
+            onReportBug={onReportBug}
+            newAchievements={newAchievements}
+          />
         </div>
       </div>
     </SlotContext.Provider>

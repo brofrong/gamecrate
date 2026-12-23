@@ -227,6 +227,7 @@ export function Player({
   share,
   windows,
   reportStream,
+  toast,
 }: {
   view: SessionView;
   /** И «Отменить» на экране загрузки. */
@@ -252,6 +253,8 @@ export function Player({
   windows?: WindowsController;
   /** Отправка замеров стрима; нет — причина лага считается только по данным браузера. */
   reportStream?: ReportStream;
+  /** Плашка поверх игры, пока идёт стрим. */
+  toast?: React.ReactNode;
 }) {
   const { settings } = streamSettings;
   const settingsRef = useRef(settings);
@@ -362,6 +365,7 @@ export function Player({
         )}
       {/* Внутри `<main>`: полный экран запрашивается на нём — снаружи плашку не видно. */}
       {!loading && view.limit !== null && <LimitWarning limit={view.limit} />}
+      {!loading && toast}
       {!loading && debug !== "off" && (
         <StatsOverlay
           mode={debug}

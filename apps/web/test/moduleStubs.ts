@@ -19,6 +19,7 @@ const queryFamily = () => Atom.family((_key: unknown) => query());
 const mutation = () => Atom.fn((_arg: unknown) => Effect.succeed(undefined));
 
 const libraryKeys = ["library"] as const;
+const achievementKeys = ["achievements"] as const;
 const epicKeys = ["epic"] as const;
 const sessionKeys = ["session"] as const;
 const settingsKeys = ["settings"] as const;
@@ -57,6 +58,15 @@ export const rpcStubs = {
     recentAtom: query(),
     trendingAtom: query(),
     gameAtom: queryFamily(),
+  }),
+  achievements: () => ({
+    achievementsAtom: query(),
+    unopenedAtom: query(),
+    openAchievementAtom: mutation(),
+    openAchievementArgs: (id: string) => ({
+      payload: { id },
+      reactivityKeys: achievementKeys,
+    }),
   }),
   plans: () => ({
     accountPlanAtom: query(),
