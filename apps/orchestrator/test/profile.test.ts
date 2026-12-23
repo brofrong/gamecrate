@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { Db, profiles, user } from "@cg/db";
+import { Db, profiles, steamLibraries, user } from "@cg/db";
 import { DbTest } from "@cg/db/test";
-import type { SteamLoginSeed } from "@cg/rpc";
+import type { SteamLibrary, SteamLoginSeed } from "@cg/rpc";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer, Logger, Redacted, References } from "effect";
 import { applyProfileCommit } from "../src/http";
@@ -522,6 +522,7 @@ describe("profile commit", () => {
         steamLoginSeeded: true,
         seedCleared: false,
         steamLoginResetCleared: false,
+        steamLibrarySaved: false,
         workerId: "w1",
       },
       {
@@ -531,6 +532,7 @@ describe("profile commit", () => {
         steamLoginSeeded: true,
         seedCleared: true,
         steamLoginResetCleared: false,
+        steamLibrarySaved: false,
         workerId: "w1",
       },
       {
@@ -540,6 +542,7 @@ describe("profile commit", () => {
         steamLoginSeeded: false,
         seedCleared: false,
         steamLoginResetCleared: true,
+        steamLibrarySaved: false,
         workerId: "w1",
       },
     ]);
@@ -623,4 +626,121 @@ describe("profile commit", () => {
     // Никаких секретов (вход Steam) в предупреждении нет.
     expect(JSON.stringify(detail)).not.toContain("steamuser");
   });
+});
+
+const STEAM_ID = "76561198000000001";
+
+const storedLibrary = Effect.gen(function* () {
+  const db = yield* Db;
+  const [row] = yield* db
+    .select({
+      steamId: steamLibraries.steamId,
+      collections: steamLibraries.collections,
+      lastPlayed: steamLibraries.lastPlayed,
+    })
+    .from(steamLibraries)
+    .where(eq(steamLibraries.userId, "u1"));
+  return row;
+});
+
+const linkSteam = (steamId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Db;
+    yield* db.update(user).set({ steamId }).where(eq(user.id, "u1"));
+  });
+
+const commitLibraries = (
+  baseVersion: number | null,
+  steamLibraries?: ReadonlyArray<SteamLibrary>,
+) =>
+  applyProfileCommit(
+    {
+      userId: "u1",
+      baseVersion,
+      objectKey: `profiles/u1/${baseVersion}.cgp`,
+      sizeBytes: 10,
+      steamLoginSeeded: false,
+      ...(steamLibraries !== undefined ? { steamLibraries } : {}),
+    },
+    "w1",
+  );
+
+const horror = { id: "uc-1", name: "Хорроры", appIds: [10] };
+
+describe("Steam collections of a profile commit", () => {
+  it("stores the linked account only and keeps what was not read", () =>
+    run(
+      Effect.gen(function* () {
+        yield* seedUser("u1");
+        yield* linkSteam(STEAM_ID);
+        yield* commitLibraries(null, [
+          { steamId: "76561198000000009", collections: [], lastPlayed: {} },
+          {
+            steamId: STEAM_ID,
+            collections: [horror],
+            lastPlayed: { "10": 1700000000 },
+          },
+        ]);
+        const full = {
+          steamId: STEAM_ID,
+          collections: [horror],
+          lastPlayed: { "10": 1700000000 },
+        };
+        expect(yield* storedLibrary).toEqual(full);
+
+        yield* commitLibraries(1);
+        yield* commitLibraries(2, [{ steamId: "76561198000000009" }]);
+        expect(yield* storedLibrary).toEqual(full);
+
+        yield* commitLibraries(3, [
+          { steamId: STEAM_ID, lastPlayed: { "20": 1800000000 } },
+        ]);
+        expect(yield* storedLibrary).toEqual({
+          ...full,
+          lastPlayed: { "20": 1800000000 },
+        });
+
+        yield* commitLibraries(4, [{ steamId: STEAM_ID, collections: [] }]);
+        expect(yield* storedLibrary).toEqual({
+          steamId: STEAM_ID,
+          collections: [],
+          lastPlayed: { "20": 1800000000 },
+        });
+      }),
+    ));
+
+  it("drops the previous account's data after relinking", () =>
+    run(
+      Effect.gen(function* () {
+        yield* seedUser("u1");
+        yield* linkSteam(STEAM_ID);
+        yield* commitLibraries(null, [
+          {
+            steamId: STEAM_ID,
+            collections: [horror],
+            lastPlayed: { "10": 1700000000 },
+          },
+        ]);
+        yield* linkSteam("76561198000000002");
+        yield* commitLibraries(1, [{ steamId: "76561198000000002" }]);
+        expect(yield* storedLibrary).toEqual({
+          steamId: "76561198000000002",
+          collections: null,
+          lastPlayed: {},
+        });
+      }),
+    ));
+
+  it("ignores a rejected commit", () =>
+    run(
+      Effect.gen(function* () {
+        yield* seedUser("u1");
+        yield* linkSteam(STEAM_ID);
+        const result = yield* commitLibraries(7, [
+          { steamId: STEAM_ID, collections: [horror] },
+        ]);
+        expect(result).toEqual({ accepted: false });
+        expect(yield* storedLibrary).toBeUndefined();
+      }),
+    ));
 });

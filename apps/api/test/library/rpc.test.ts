@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { Db, games, user, userGames } from "@cg/db";
+import { Db, games, sessions, steamLibraries, user, userGames } from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import {
   type CurrentUserShape,
@@ -35,7 +35,12 @@ const steamUser: CurrentUserShape = {
   emailVerified: false,
 };
 
-type Game = { appId: number; name: string; playtimeMinutes: number };
+type Game = {
+  appId: number;
+  name: string;
+  playtimeMinutes: number;
+  lastPlayedAt?: Date;
+};
 
 /** Управляемый из теста Steam: что вернёт следующий `getOwnedGames`. */
 const makeSteam = () => {
@@ -321,6 +326,98 @@ describe("library", () => {
     expect(proton.calls.toSorted()).toEqual([2, 3]);
     expect(result.map((r) => r.tier)).toEqual(["gold", "platinum", "platinum"]);
     expect(result[1]?.checkedAt?.getTime()).toBeGreaterThan(Date.now() - hour);
+  });
+
+  it("lastPlayedAt is the later of our session and Steam", async () => {
+    const steam = makeSteam();
+    const day = (n: number) => new Date(Date.UTC(2026, 0, n));
+    const game = (appId: number, lastPlayedAt?: Date): Game => ({
+      appId,
+      name: `Game ${appId}`,
+      playtimeMinutes: 0,
+      ...(lastPlayedAt !== undefined ? { lastPlayedAt } : {}),
+    });
+    steam.games([game(1, day(1)), game(2, day(5)), game(3, day(1)), game(4)]);
+    const result = await run(
+      Effect.gen(function* () {
+        yield* insertUser();
+        yield* syncLibrary(steamUser.id, "76561197960287930");
+        const db = yield* Db;
+        yield* db.insert(steamLibraries).values({
+          userId: steamUser.id,
+          steamId: "76561197960287930",
+          lastPlayed: {
+            "1": day(2).getTime() / 1000,
+            "3": day(2).getTime() / 1000,
+          },
+          updatedAt: day(6),
+        });
+        yield* db.insert(sessions).values(
+          [1, 2].map((appId) => ({
+            id: crypto.randomUUID(),
+            userId: steamUser.id,
+            appId,
+            state: "ended" as const,
+            createdAt: day(3),
+          })),
+        );
+        return yield* (yield* client)["library.list"]();
+      }),
+      steam.layer,
+      makeProton(Effect.never).layer,
+    );
+    if (result._tag !== "Ready") throw new Error(result._tag);
+    expect(
+      Object.fromEntries(result.entries.map((e) => [e.appId, e.lastPlayedAt])),
+    ).toEqual({
+      1: day(3).toISOString(),
+      2: day(5).toISOString(),
+      3: day(2).toISOString(),
+      4: null,
+    });
+    expect(result.collections).toBeUndefined();
+  });
+
+  it("collections list owned games, favorites first", async () => {
+    const steam = makeSteam();
+    steam.games(manyGames(3));
+    const result = await run(
+      Effect.gen(function* () {
+        yield* insertUser();
+        yield* syncLibrary(steamUser.id, "76561197960287930");
+        const db = yield* Db;
+        const rpc = yield* client;
+        yield* db.insert(steamLibraries).values({
+          userId: steamUser.id,
+          steamId: "76561197960287930",
+          collections: [
+            { id: "uc-2", name: "Хорроры", appIds: [1001, 777] },
+            { id: "uc-3", name: "Чужие", appIds: [777] },
+            { id: "uc-1", name: "Аркады", appIds: [1000, 1001] },
+            { id: "favorite", name: "Favorites", appIds: [1002] },
+          ],
+          updatedAt: new Date(),
+        });
+        const linked = yield* rpc["library.list"]();
+        // Привязан другой аккаунт: коллекции прежнего не видны.
+        yield* db
+          .update(user)
+          .set({ steamId: "76561197960287931" })
+          .where(eq(user.id, steamUser.id));
+        const relinked = yield* rpc["library.list"]();
+        return { linked, relinked };
+      }),
+      steam.layer,
+      makeProton(Effect.never).layer,
+    );
+    if (result.linked._tag !== "Ready" || result.relinked._tag !== "Ready")
+      throw new Error("not ready");
+    expect(result.linked.collections).toEqual([
+      { id: "favorite", name: "Избранное", appIds: [1002] },
+      { id: "uc-1", name: "Аркады", appIds: [1000, 1001] },
+      { id: "uc-2", name: "Хорроры", appIds: [1001] },
+    ]);
+    expect(result.relinked.collections).toBeUndefined();
   });
 
   it("list sorts by playtime desc then name", async () => {

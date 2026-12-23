@@ -74,6 +74,8 @@ describe("SessionSupervisor", () => {
           ).toEqual([
             "exec cg-session-lost /usr/local/bin/cg-steam-shutdown",
             "getArchive cg-session-lost /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
+            // Коллекции Steam.
+            "getArchive cg-session-lost /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
             "exec cg-session-lost /usr/local/bin/cg-profile-pack",
             "archiveSize cg-session-lost /tmp/cg-profile.tar",
             "getArchive cg-session-lost /tmp/cg-profile.tar",

@@ -4,6 +4,7 @@ import {
   isOwnAppId,
   type LibraryEntry,
   type ProtonTier,
+  type SteamCollection,
 } from "@cg/rpc";
 
 export type StatusFilter = "all" | "ready" | "installing" | "noprofile";
@@ -20,6 +21,8 @@ export type Filters = {
   readonly chips: ReadonlyArray<Chip>;
   readonly q: string;
   readonly store: StoreFilter;
+  /** `id` коллекции Steam, пусто — все игры. */
+  readonly collection: string;
 };
 
 export const DEFAULT_FILTERS: Filters = {
@@ -29,6 +32,7 @@ export const DEFAULT_FILTERS: Filters = {
   chips: [],
   q: "",
   store: "all",
+  collection: "",
 };
 
 const STATUS_VALUES: ReadonlyArray<StatusFilter> = [
@@ -50,6 +54,7 @@ const CHIP_VALUES: ReadonlyArray<Chip> = ["never", "10h"];
 const STORE_VALUES: ReadonlyArray<StoreFilter> = ["all", "steam", "epic"];
 
 const Q_MAX_LENGTH = 100;
+const COLLECTION_ID_MAX_LENGTH = 200;
 
 function isStatusFilter(v: unknown): v is StatusFilter {
   return (
@@ -101,7 +106,11 @@ export function parseSearch(search: Record<string, unknown>): Filters {
   const store = isStoreFilter(search.store)
     ? search.store
     : DEFAULT_FILTERS.store;
-  return { status, sort, proton, chips, q, store };
+  const collection =
+    typeof search.collection === "string"
+      ? search.collection.slice(0, COLLECTION_ID_MAX_LENGTH)
+      : DEFAULT_FILTERS.collection;
+  return { status, sort, proton, chips, q, store, collection };
 }
 
 /** Фильтры → URL search params; только поля, отличные от умолчаний. */
@@ -113,6 +122,8 @@ export function toSearch(filters: Filters): Record<string, string> {
   if (filters.chips.length > 0) out.chips = filters.chips.join(",");
   if (filters.q.length > 0) out.q = filters.q;
   if (filters.store !== DEFAULT_FILTERS.store) out.store = filters.store;
+  if (filters.collection !== DEFAULT_FILTERS.collection)
+    out.collection = filters.collection;
   return out;
 }
 
@@ -126,8 +137,76 @@ export function activeFilterCount(filters: Filters): number {
     (filters.sort === DEFAULT_FILTERS.sort ? 0 : 1) +
     (filters.proton === DEFAULT_FILTERS.proton ? 0 : 1) +
     (filters.store === DEFAULT_FILTERS.store ? 0 : 1) +
+    (filters.collection === DEFAULT_FILTERS.collection ? 0 : 1) +
     filters.chips.length
   );
+}
+
+/** Коллекцию удалили в Steam, а ссылка на неё осталась: показываем все игры. */
+export function dropUnknownCollection(
+  filters: Filters,
+  collections: ReadonlyArray<SteamCollection>,
+): Filters {
+  return filters.collection === "" ||
+    collections.some(({ id }) => id === filters.collection)
+    ? filters
+    : { ...filters, collection: "" };
+}
+
+const collectionsByName = (
+  collections: ReadonlyArray<SteamCollection>,
+  query: string,
+) => {
+  const q = query.trim().toLowerCase();
+  return q === ""
+    ? []
+    : collections.filter(({ name }) => name.toLowerCase().includes(q));
+};
+
+/**
+ * Пустой `id` снимает выбор. Запрос, по которому искали саму коллекцию, при выборе очищается:
+ * названия игр он не описывает, и сетка осталась бы пустой.
+ */
+export function selectCollection(
+  filters: Filters,
+  id: string,
+  collections: ReadonlyArray<SteamCollection>,
+): Filters {
+  const searched =
+    id !== "" && collectionsByName(collections, filters.q).length > 0;
+  return { ...filters, collection: id, q: searched ? "" : filters.q };
+}
+
+/** Сколько коллекций помещается в ряд под поиском. */
+const COLLECTIONS_SHOWN = 6;
+
+/**
+ * Ряд под поиском: найденные по запросу, иначе первые. Выбранная видна всегда — без неё непонятно,
+ * почему в сетке не все игры. `hidden` — сколько осталось в «Фильтрах».
+ */
+export function visibleCollections(
+  collections: ReadonlyArray<SteamCollection>,
+  selected: string,
+  query: string,
+): {
+  readonly shown: ReadonlyArray<SteamCollection>;
+  readonly hidden: number;
+  readonly found: boolean;
+} {
+  const matching = collectionsByName(collections, query);
+  const found = matching.length > 0;
+  const list = found ? matching : collections;
+  const first = list.slice(0, COLLECTIONS_SHOWN);
+  const current = collections.find(({ id }) => id === selected);
+  const shown =
+    current === undefined || first.includes(current)
+      ? first
+      : [...first.slice(0, COLLECTIONS_SHOWN - 1), current];
+  return {
+    shown,
+    hidden: list.filter((collection) => !shown.includes(collection)).length,
+    found,
+  };
 }
 
 export type Section = "ready" | "installing" | "noprofile" | "epicRelink";
@@ -219,9 +298,19 @@ export function applyFilters(
   ctx: {
     readonly steamProfile: boolean;
     readonly epic?: EpicLibraryState | undefined;
+    readonly collections?: ReadonlyArray<SteamCollection> | undefined;
   },
 ): ReadonlyArray<SectionGroup> {
-  const matched = entries.filter((entry) => matchesFilters(entry, filters));
+  const collection = ctx.collections?.find(
+    ({ id }) => id === filters.collection,
+  );
+  const inCollection =
+    collection === undefined ? undefined : new Set(collection.appIds);
+  const matched = entries.filter(
+    (entry) =>
+      inCollection?.has(entry.appId) !== false &&
+      matchesFilters(entry, filters),
+  );
 
   const bySection = new Map<Section, LibraryEntry[]>();
   for (const entry of matched) {
@@ -264,6 +353,7 @@ export function countMatching(
   ctx: {
     readonly steamProfile: boolean;
     readonly epic?: EpicLibraryState | undefined;
+    readonly collections?: ReadonlyArray<SteamCollection> | undefined;
   },
 ): number {
   return applyFilters(entries, filters, ctx).reduce(

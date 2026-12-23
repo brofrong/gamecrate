@@ -29,6 +29,8 @@ import { recentCaption } from "@/features/library/tileValue";
 import {
   applyFilters,
   countMatching,
+  DEFAULT_FILTERS,
+  dropUnknownCollection,
   type Filters,
   libraryGames,
   parseSearch,
@@ -56,6 +58,9 @@ const SECTION_TITLES: Record<Section, string> = {
   noprofile: "Нужен вход в Steam",
   epicRelink: "Нужно переподключить Epic",
 };
+
+const libraryCollections = (view: LibraryView) =>
+  view._tag === "Ready" ? view.collections : undefined;
 
 /** Пока `library.list` не ответил — заглушка в форме секции сетки, не пустой экран. */
 function LibrarySkeleton() {
@@ -165,7 +170,11 @@ export function MyGamesPage() {
 
   // Тип `search` частично опционален, иначе `<Link to="/app" search>` требовал бы все поля.
   // `validateSearch` и так возвращает все поля через `parseSearch`, повтор здесь — no-op.
-  const filters: Filters = parseSearch(search);
+  const parsed: Filters = parseSearch(search);
+  // Пока библиотека не пришла, `id` из адреса не проверить — оставляем как есть.
+  const filters = AsyncResult.isSuccess(library)
+    ? dropUnknownCollection(parsed, libraryCollections(library.value) ?? [])
+    : parsed;
   // Смена фильтров пересоздаёт секции — раскрытие «Показать ещё» сбрасывается.
   const filtersKey = JSON.stringify(toSearch(filters));
 
@@ -218,8 +227,20 @@ export function MyGamesPage() {
     ? library.value.epic
     : undefined;
 
+  // Подсказка «появятся» уместна только там, где игры Steam видны.
+  const collections =
+    readyLibrary === undefined || user.steamId === null
+      ? []
+      : readyLibrary.collections;
+  const groups = applyFilters(entries, filters, {
+    steamProfile,
+    epic: libraryEpic,
+    collections,
+  });
+
   const hasRecent =
     filters.q.trim().length === 0 &&
+    filters.collection === "" &&
     AsyncResult.isSuccess(recent) &&
     recent.value.length > 0;
 
@@ -250,10 +271,20 @@ export function MyGamesPage() {
           ))}
         </GameSection>
       )}
-      {applyFilters(entries, filters, {
-        steamProfile,
-        epic: libraryEpic,
-      }).map((group) => (
+      {groups.length === 0 && entries.length > 0 && (
+        <div className="mt-10 flex flex-col items-center gap-3 text-center">
+          <p className="text-[15px] text-[#cfd3e6]">
+            По этим условиям игр не нашлось
+          </p>
+          <Button
+            variant="outline"
+            onClick={() => onFiltersChange(DEFAULT_FILTERS)}
+          >
+            Показать все игры
+          </Button>
+        </div>
+      )}
+      {groups.map((group) => (
         <GameSection
           key={`${group.section}:${filtersKey}`}
           title={SECTION_TITLES[group.section]}
@@ -330,16 +361,22 @@ export function MyGamesPage() {
         total={total}
         focusSearch={search.focus === "q"}
         hasEpicGames={hasEpicGames}
+        collections={collections}
       />
 
       <FilterSheet
         open={sheetOpen}
         filters={filters}
         storeVisible={hasEpicGames || filters.store !== "all"}
+        collections={collections}
         onApply={onFiltersChange}
         onClose={() => setSheetOpen(false)}
         countFor={(f) =>
-          countMatching(entries, f, { steamProfile, epic: libraryEpic })
+          countMatching(entries, f, {
+            steamProfile,
+            epic: libraryEpic,
+            collections,
+          })
         }
       />
 

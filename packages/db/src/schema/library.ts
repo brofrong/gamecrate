@@ -11,7 +11,7 @@ import {
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
-import type { OwnGameControl, OwnGameSource } from "@cg/rpc";
+import type { OwnGameControl, OwnGameSource, SteamCollection } from "@cg/rpc";
 import { user } from "./auth";
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
@@ -38,6 +38,8 @@ export const userGames = pgTable(
       .notNull()
       .references(() => games.appId),
     playtimeMinutes: integer("playtime_minutes").notNull().default(0),
+    // Из `GetOwnedGames`; `null` — Steam не сказал или игру не запускали.
+    steamLastPlayedAt: timestamptz("steam_last_played_at"),
     syncedAt: timestamptz("synced_at").notNull().defaultNow(),
   },
   (t) => [
@@ -45,6 +47,24 @@ export const userGames = pgTable(
     index("user_games_app_id_idx").on(t.appId),
   ],
 );
+
+/**
+ * Данные клиента Steam из профиля игрока, пишет оркестратор. Верны только для `steamId`: у
+ * перепривязанного аккаунта строку не используют. `collections: null` — ещё не прочитаны;
+ * `lastPlayed` — appId → секунды Unix.
+ */
+export const steamLibraries = pgTable("steam_libraries", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  steamId: text("steam_id").notNull(),
+  collections: jsonb("collections").$type<ReadonlyArray<SteamCollection>>(),
+  lastPlayed: jsonb("last_played")
+    .$type<Readonly<Record<string, number>>>()
+    .notNull()
+    .default({}),
+  updatedAt: timestamptz("updated_at").notNull(),
+});
 
 /**
  * Кэш Steam Store `appdetails`, 7 суток от `fetchedAt`. `found = false` (Steam не

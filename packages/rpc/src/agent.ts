@@ -2,6 +2,7 @@
 // (Bearer — токен сервера); в `AppRpcs` не входит, браузерный API его не обслуживает.
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
+import { SteamCollection } from "./library";
 import { gameEnds } from "./literals";
 import { AgentLogBatch } from "./logs";
 import {
@@ -608,12 +609,34 @@ export class AgentNotConnected extends Schema.TaggedError<AgentNotConnected>()(
   {},
 ) {}
 
+/** Пределы `SteamLibrary`: файлы пишет чужой клиент, раздуть сообщение и базу они не должны. */
+export const steamLibraryLimits = {
+  accounts: 5,
+  collections: 200,
+  idLength: 200,
+  nameLength: 100,
+  /** Дат на аккаунт и игр на все его коллекции вместе. */
+  apps: 20_000,
+} as const;
+
+/**
+ * Данные клиента Steam одного аккаунта. `lastPlayed` — appId → секунды Unix. Поля нет — файл
+ * не прочитан, известное раньше остаётся в силе.
+ */
+export const SteamLibrary = Schema.Struct({
+  steamId: Schema.String,
+  collections: Schema.optional(Schema.Array(SteamCollection)),
+  lastPlayed: Schema.optional(Schema.Record(Schema.String, Schema.Int)),
+});
+export type SteamLibrary = typeof SteamLibrary.Type;
+
 /**
  * Новая версия профиля. Принимается, только если `baseVersion` равна текущей в
  * `profiles` (`null` — профиля не было). Принятый коммит с `steamLoginSeeded` снимает
  * ожидающий вход: профиль уже хранит его. `steamLoginPutAt` — эхо `SteamLoginSeed.putAt`:
  * снимается только этот вход; `null` или нет поля при посеве — снимается любой текущий.
- * `steamLoginResetAt` — эхо поля команды, если агент стёр вход Steam.
+ * `steamLoginResetAt` — эхо поля команды, если агент стёр вход Steam. `steamLibraries` — по
+ * аккаунтам, входившим в этот Steam.
  */
 export const ProfileCommit = Schema.Struct({
   userId: Schema.String,
@@ -623,6 +646,7 @@ export const ProfileCommit = Schema.Struct({
   steamLoginSeeded: Schema.Boolean,
   steamLoginPutAt: Schema.optional(Schema.NullOr(Schema.String)),
   steamLoginResetAt: Schema.optional(Schema.String),
+  steamLibraries: Schema.optional(Schema.Array(SteamLibrary)),
 });
 export type ProfileCommit = typeof ProfileCommit.Type;
 

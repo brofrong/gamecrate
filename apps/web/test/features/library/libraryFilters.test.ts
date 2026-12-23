@@ -6,6 +6,7 @@ import {
   activeFilterCount,
   applyFilters,
   countMatching,
+  dropUnknownCollection,
   DEFAULT_FILTERS,
   epicCounts,
   type Filters,
@@ -39,6 +40,7 @@ describe("parseSearch / toSearch round-trip", () => {
       chips: ["never", "10h"],
       q: "portal",
       store: "epic",
+      collection: "uc-1",
     };
     expect(parseSearch(toSearch(f))).toEqual(f);
   });
@@ -331,6 +333,7 @@ describe("activeFilterCount", () => {
         chips: ["never", "10h"],
         q: "",
         store: "all",
+        collection: "",
       }),
     ).toBe(5);
   });
@@ -501,5 +504,35 @@ describe("store filter", () => {
     );
     expect(result.map((g) => g.section)).toEqual(["ready"]);
     expect(ids(result)).toEqual([620]);
+  });
+});
+
+describe("коллекции Steam", () => {
+  const collections = [{ id: "uc-1", name: "Хорроры", appIds: [2, 3] }];
+  const list = [
+    entry({ appId: 1, name: "Alan Wake" }),
+    entry({ appId: 2, name: "Alien" }),
+    entry({ appId: 3, name: "Outlast" }),
+  ];
+  const shown = (filters: Partial<Filters>) =>
+    applyFilters(
+      list,
+      { ...DEFAULT_FILTERS, ...filters },
+      { steamProfile: true, collections },
+    ).flatMap((group) => group.entries.map(({ appId }) => appId));
+
+  it("только игры коллекции, вместе с поиском — пересечение", () => {
+    expect(shown({ collection: "uc-1" })).toEqual([2, 3]);
+    expect(shown({ collection: "uc-1", q: "al" })).toEqual([2]);
+    expect(activeFilterCount({ ...DEFAULT_FILTERS, collection: "uc-1" })).toBe(
+      1,
+    );
+  });
+
+  it("удалённая в Steam коллекция не фильтрует", () => {
+    expect(shown({ collection: "uc-gone" })).toEqual([1, 2, 3]);
+    const known = { ...DEFAULT_FILTERS, collection: "uc-1" };
+    expect(dropUnknownCollection(known, collections)).toBe(known);
+    expect(dropUnknownCollection(known, [])).toEqual(DEFAULT_FILTERS);
   });
 });

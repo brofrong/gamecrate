@@ -1,6 +1,6 @@
 // Профиль восстанавливается в созданный, ещё не запущенный контейнер и
 // снимается при остановке. Состав — whitelist скрипта образа `cg-profile-pack`.
-import type { ProfileRef } from "@cg/rpc";
+import type { ProfileRef, SteamLibrary } from "@cg/rpc";
 import { Duration, Effect, Schema } from "effect";
 import { AgentConfig } from "../config";
 import { DockerClient, DockerError } from "../DockerClient";
@@ -218,6 +218,12 @@ export const saveProfile = (options: {
   readonly steamLoginResetAt?: string;
   /** Между закрытием Steam и упаковкой (снять обёртку `cg-game-exit`); сбои обрабатывает сам. */
   readonly beforePack?: Effect.Effect<void, never, DockerClient>;
+  /** Коллекции и даты запусков для библиотеки; читаются там же, где `beforePack`. */
+  readonly steamLibraries?: Effect.Effect<
+    ReadonlyArray<SteamLibrary>,
+    never,
+    DockerClient
+  >;
   /** `false` — сессия своей игры: Steam в ней не запускался. */
   readonly shutdownSteam?: boolean;
 }): Effect.Effect<
@@ -250,6 +256,8 @@ export const saveProfile = (options: {
       );
 
     if (options.beforePack !== undefined) yield* options.beforePack;
+    const steamLibraries =
+      options.steamLibraries === undefined ? [] : yield* options.steamLibraries;
 
     const { exitCode } = yield* docker
       .exec(options.container, [PROFILE_PACK], { timeout: PACK_TIMEOUT })
@@ -280,6 +288,7 @@ export const saveProfile = (options: {
         ...(options.steamLoginResetAt !== undefined
           ? { steamLoginResetAt: options.steamLoginResetAt }
           : {}),
+        ...(steamLibraries.length > 0 ? { steamLibraries } : {}),
       })
       .pipe(Effect.mapError(failed("commit")));
     if (!accepted) {

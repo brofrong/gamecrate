@@ -209,6 +209,8 @@ export const makeFake = () => {
       Uint8Array
     >,
     commits: [] as ProfileCommit[],
+    /** Файлы дома контейнера по полному пути; остальных нет. */
+    home: {} as Record<string, string>,
     /**
      * Журнал подключения клиента Steam: растёт по ходу теста.
      * По умолчанию пуст до старта контейнера (без осевших строк шаблона).
@@ -341,7 +343,11 @@ export const makeFake = () => {
     getArchive: (container, path) =>
       Effect.suspend(() => {
         record(`getArchive ${container} ${path}`);
-        // Файлы входа Steam (посев) до записи отсутствуют: пустой дом.
+        const file = state.home[path];
+        if (file !== undefined)
+          return Effect.succeed(
+            tarOfFile(path.slice(path.lastIndexOf("/") + 1), bytes(file)),
+          );
         if (path !== PACK_OUTPUT)
           return Effect.fail(
             new DockerError({

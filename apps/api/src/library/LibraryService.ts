@@ -16,6 +16,7 @@ import * as CloudRepo from "./CloudRepo";
 import * as EgsRepo from "./EgsRepo";
 import * as LibraryRepo from "./LibraryRepo";
 import * as OwnGamesRepo from "./OwnGamesRepo";
+import * as SteamLibraryRepo from "./SteamLibraryRepo";
 
 /**
  * Вертикальная обложка 600×900: Steam (фолбэк на `header.jpg` — на фронте),
@@ -165,6 +166,16 @@ const egsLibraryEntries = (userId: string) =>
     }));
   });
 
+/** Позднейшая из дат; ISO-строки в UTC сравниваются как текст. */
+const latest = (...dates: ReadonlyArray<string | undefined>): string | null =>
+  dates
+    .filter((date) => date !== undefined)
+    .toSorted()
+    .at(-1) ?? null;
+
+const isoOfSeconds = (seconds: number | undefined) =>
+  seconds === undefined ? undefined : new Date(seconds * 1000).toISOString();
+
 /**
  * Закрытый профиль Steam прячет только Steam-игры. Магазин EGS выключен — нет
  * ни его строк, ни поля `epic`; включён — `epic` есть только при привязанном
@@ -197,6 +208,7 @@ export const libraryView = (
     const cloud = yield* CloudRepo.cloudStatuses(appIds);
     const lastPlayed = yield* CloudRepo.lastPlayedAt(userId, appIds);
     const steamProfile = yield* CloudRepo.hasSteamProfile(userId);
+    const steam = yield* SteamLibraryRepo.steamLibrary(userId);
     const entries = rows.map((row): LibraryEntry => ({
       appId: row.appId,
       name: row.name,
@@ -204,7 +216,11 @@ export const libraryView = (
       protonTier: isProtonTier(row.protonTier) ? row.protonTier : "pending",
       coverUrl: coverUrl(row.appId),
       cloud: CloudRepo.cloudStatusOf(cloud, row.appId),
-      lastPlayedAt: lastPlayed.get(row.appId) ?? null,
+      lastPlayedAt: latest(
+        lastPlayed.get(row.appId),
+        row.steamLastPlayedAt?.toISOString(),
+        isoOfSeconds(steam?.lastPlayed[row.appId]),
+      ),
     }));
     return {
       _tag: "Ready",
@@ -212,6 +228,14 @@ export const libraryView = (
       syncedAt: state?.librarySyncedAt?.toISOString() ?? null,
       steamProfile,
       ...(epic !== undefined ? { epic } : {}),
+      ...(steam !== undefined && steam.collections !== null
+        ? {
+            collections: SteamLibraryRepo.collectionsView(
+              steam.collections,
+              new Set(appIds),
+            ),
+          }
+        : {}),
     } as const;
   }).pipe(Effect.orDie);
 

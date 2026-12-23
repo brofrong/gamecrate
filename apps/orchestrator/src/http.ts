@@ -15,6 +15,7 @@ import { AgentHub } from "./agents/AgentHub";
 import { agentWebsocketUrl, OrchestratorConfig } from "./config";
 import { ingestAgentLogs } from "./logs/ingest";
 import * as SessionRepo from "./sessions/SessionRepo";
+import { saveSteamLibrary } from "./sessions/SteamLibraryRepo";
 import { SteamLoginSeeds } from "./steamLogin/SteamLoginSeeds";
 import { TunnelRoute } from "./agents/Tunnels";
 import {
@@ -292,7 +293,7 @@ const DockerComposeRoute = Layer.effectDiscard(
  * Отклонённый или не посеянный коммит посев не трогает (истечёт по `SEED_TTL`). Эхо
  * `steamLoginResetAt` (агент стёр вход по сбросу админа) снимает пометку сброса, если она не
  * новее эха. Сбой снятия пометки не делает принятый коммит сбоем для агента: только
- * предупреждение, пометку снимет следующий коммит. В лог — только флаги, не сам вход.
+ * предупреждение, пометку снимет следующий коммит. Так же и с коллекциями Steam. В лог — только флаги, не сам вход.
  */
 export const applyProfileCommit = (commit: ProfileCommit, workerId: string) =>
   Effect.gen(function* () {
@@ -342,6 +343,26 @@ export const applyProfileCommit = (commit: ProfileCommit, workerId: string) =>
             ),
           )
         : false;
+    const steamLibrarySaved =
+      result.accepted && commit.steamLibraries !== undefined
+        ? yield* saveSteamLibrary(
+            commit.userId,
+            commit.steamLibraries,
+            new Date(),
+          ).pipe(
+            Effect.catchDefect((defect) =>
+              Effect.logWarning(
+                "Saving Steam collections failed, commit stays accepted",
+                {
+                  userId: commit.userId,
+                  workerId,
+                  error:
+                    defect instanceof Error ? defect.message : String(defect),
+                },
+              ).pipe(Effect.as(false)),
+            ),
+          )
+        : false;
     yield* Effect.logInfo("Profile commit", {
       userId: commit.userId,
       baseVersion: commit.baseVersion,
@@ -349,6 +370,7 @@ export const applyProfileCommit = (commit: ProfileCommit, workerId: string) =>
       steamLoginSeeded: commit.steamLoginSeeded,
       seedCleared,
       steamLoginResetCleared,
+      steamLibrarySaved,
       workerId,
     });
     return result;

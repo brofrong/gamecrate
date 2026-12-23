@@ -158,6 +158,8 @@ describe("SteamApi.getOwnedGames", () => {
           { appid: 730, name: "Counter-Strike 2", playtime_forever: 4000 },
           { appid: 999001 },
           { appid: 999002, name: "", playtime_forever: 5 },
+          { appid: 40, name: "Played", rtime_last_played: 1700000000 },
+          { appid: 50, name: "Never", rtime_last_played: 0 },
         ],
       }),
     );
@@ -169,6 +171,13 @@ describe("SteamApi.getOwnedGames", () => {
         { appId: 730, name: "Counter-Strike 2", playtimeMinutes: 4000 },
         { appId: 999001, name: "App 999001", playtimeMinutes: 0 },
         { appId: 999002, name: "App 999002", playtimeMinutes: 5 },
+        {
+          appId: 40,
+          name: "Played",
+          playtimeMinutes: 0,
+          lastPlayedAt: new Date(1700000000 * 1000),
+        },
+        { appId: 50, name: "Never", playtimeMinutes: 0 },
       ],
     });
   });

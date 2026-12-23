@@ -14,6 +14,8 @@ const GetOwnedGamesResponse = Schema.Struct({
           // ломать декодирование всей библиотеки (см. фолбэки в `getOwnedGames`).
           name: Schema.optional(Schema.String),
           playtime_forever: Schema.optional(Schema.Int),
+          // Секунды Unix; Steam отдаёт не для всех аккаунтов, 0 — не запускали.
+          rtime_last_played: Schema.optional(Schema.Int),
         }),
       ),
     ),
@@ -29,6 +31,7 @@ export type OwnedGames =
         readonly appId: number;
         readonly name: string;
         readonly playtimeMinutes: number;
+        readonly lastPlayedAt?: Date | undefined;
       }>;
     };
 
@@ -186,6 +189,9 @@ export class SteamApi extends Context.Service<
               // games.name в БД NOT NULL и непустое.
               name: game.name || `App ${game.appid}`,
               playtimeMinutes: game.playtime_forever ?? 0,
+              ...(game.rtime_last_played
+                ? { lastPlayedAt: new Date(game.rtime_last_played * 1000) }
+                : {}),
             })),
           } as const;
         }).pipe(

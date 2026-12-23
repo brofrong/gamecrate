@@ -175,15 +175,16 @@ describe("sessionCard", () => {
     );
   });
 
-  it("вопрос Steam — «Ответить»", () => {
+  it("вопрос Steam — «Игра ждёт вас» и «Играть», без подробностей", () => {
     const asks = card({
       state: "starting",
       stage: "steam",
       steamDialog: { title: "Error - Steam", since: iso(T) },
     });
     expect(asks.tone).toBe("alert");
-    expect(asks.label).toBe("Steam ждёт ответа");
-    expect(asks.open).toBe("Ответить");
+    expect(asks.label).toBe("Игра ждёт вас");
+    expect(asks.hint).toBeNull();
+    expect(asks.open).toBe("Играть");
   });
 
   it("завершается — без кнопок", () => {

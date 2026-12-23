@@ -184,7 +184,7 @@ describe("GameStage: идёт сессия", () => {
         streamReady: false,
         steamDialog: {} as SessionView["steamDialog"],
       },
-      "Ответить",
+      "Играть",
     ],
   ];
   for (const [name, patch, button] of cases) {

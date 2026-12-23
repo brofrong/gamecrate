@@ -44,7 +44,7 @@ const toSeedError = (error: DockerError | ProfileCorrupt): SeedError =>
       });
 
 /** Нет файла — `undefined`. */
-const readHomeFile = (container: string, relPath: string) =>
+export const readHomeFile = (container: string, relPath: string) =>
   Effect.gen(function* () {
     const docker = yield* DockerClient;
     return yield* docker.getArchive(container, `${HOME_DIR}/${relPath}`).pipe(
@@ -189,16 +189,16 @@ export const unwrapLaunchOptions = (value: string): string | undefined => {
 };
 
 /** SteamID64 − база = номер аккаунта (каталог `userdata/<accountId>`). */
-const STEAM_ID64_BASE = 76561197960265728n;
+export const STEAM_ID64_BASE = 76561197960265728n;
 
-const USERDATA_DIR = ".local/share/Steam/userdata";
+export const USERDATA_DIR = ".local/share/Steam/userdata";
 const USERDATA_PARENTS = [
   ".local",
   ".local/share",
   ".local/share/Steam",
   USERDATA_DIR,
 ] as const;
-const localConfigPath = (accountId: string) =>
+export const localConfigPath = (accountId: string) =>
   `${USERDATA_DIR}/${accountId}/config/localconfig.vdf`;
 const launchOptionsPath = (appId: number) => [
   "UserLocalConfigStore",
@@ -210,7 +210,7 @@ const launchOptionsPath = (appId: number) => [
   "LaunchOptions",
 ];
 
-const accountIds = (container: string) =>
+export const accountIds = (container: string) =>
   Effect.gen(function* () {
     const text = yield* readHomeFile(container, LOGIN_FILES.loginUsers);
     const users = getPath(text === undefined ? undefined : parseVdf(text), [

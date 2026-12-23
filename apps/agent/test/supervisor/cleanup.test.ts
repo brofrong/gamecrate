@@ -247,6 +247,8 @@ describe("SessionSupervisor", () => {
         ).toEqual([
           "exec cg-session-s1 /usr/local/bin/cg-steam-shutdown",
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
+          // Коллекции Steam.
+          "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
           "archiveSize cg-session-s1 /tmp/cg-profile.tar",
           "getArchive cg-session-s1 /tmp/cg-profile.tar",

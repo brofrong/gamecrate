@@ -376,6 +376,26 @@ describe("agent protocol", () => {
       }),
     ).toThrow();
   });
+
+  it("ProfileCommit carries Steam libraries, each field optional", () => {
+    const payload = {
+      userId: "u1",
+      baseVersion: 1,
+      objectKey: "profiles/u1/a.cgp",
+      sizeBytes: 1,
+      steamLoginSeeded: false,
+      steamLibraries: [
+        {
+          steamId: "76561198000000001",
+          collections: [{ id: "uc-1", name: "Хорроры", appIds: [10] }],
+          lastPlayed: { "10": 1700000000 },
+        },
+        { steamId: "76561198000000002" },
+      ],
+    };
+    expect(Schema.decodeUnknownSync(ProfileCommit)(payload)).toEqual(payload);
+  });
+
   it("StartSession без streamToken декодируется (старый оркестратор)", () => {
     const decoded = Schema.decodeUnknownSync(AgentCommand)(startSessionBase);
     if (decoded._tag !== "StartSession")
