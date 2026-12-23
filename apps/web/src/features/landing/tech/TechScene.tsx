@@ -41,8 +41,7 @@ import { lerp, scenePhase, trackProgress } from "./timeline";
 
 const SNAPSHOT = { width: 256, height: 144 };
 const THUMB = { width: 768, height: 432 };
-const HUD_EVERY_MS = 400;
-/** На экране ноутбука уже этого три цифры не помещаются. */
+/** На экране ноутбука уже этого вторая цифра не помещается. */
 const HUD_FULL_WIDTH = 220;
 /** Пауза цикла (секция уходила с экрана): прокрутку не догоняем, а сразу ставим. */
 const RESUME_MS = 250;
@@ -65,13 +64,6 @@ export const sceneKeyOf = (e: KeyboardEvent): SceneKey | undefined => {
   return SCENE_KEYS.find((key) => e.code === `Key${key}`);
 };
 
-/** Цифры — иллюстрация в правдоподобных пределах, не замер. */
-const sampleStats = () => ({
-  fps: 59 + Math.round(Math.random()),
-  latency: 12 + Math.round(Math.random() * 4),
-  bitrate: 34 + Math.round(Math.random() * 6),
-});
-
 export function TechScene() {
   const still = usePrefersReducedMotion();
   // В низком окне закреплённая сцена не помещается вместе с заголовком.
@@ -86,7 +78,7 @@ export function TechScene() {
         Каждая игра запускается в своём облаке на сервере с видеокартой. Готовые
         кадры летят тебе по сети, а нажатия летят обратно.
       </p>
-      <div ref={trackRef} className={pinned ? "h-[480vh]" : undefined}>
+      <div ref={trackRef} className={pinned ? "h-[300vh]" : undefined}>
         <Stage
           key={pinned ? "pinned" : "flat"}
           trackRef={trackRef}
@@ -127,7 +119,6 @@ function Stage({
   const stepRefs = useRef<Array<HTMLElement | null>>([]);
   const [hd] = useState(() => matchesMedia("(min-width: 860px)"));
   const [layout, setLayout] = useState<SceneLayout>();
-  const [stats, setStats] = useState(sampleStats);
   const [pressed, setPressed] = useState<SceneKey>();
   const [poster, setPoster] = useState<HTMLImageElement>();
   const posterRef = useRef<HTMLImageElement>(undefined);
@@ -145,7 +136,6 @@ function Stage({
     last: -Infinity,
     fan: 0,
     live: false,
-    hudAt: 0,
   }));
 
   const picture = useCallback((): Picture | undefined => {
@@ -260,10 +250,6 @@ function Stage({
         const el = stepRefs.current[i];
         if (el) el.style.transform = `scaleY(${v})`;
       });
-      if (scene.live && now > scene.hudAt) {
-        scene.hudAt = now + HUD_EVERY_MS;
-        setStats(sampleStats());
-      }
     },
     [scene, pinned, still, trackRef, measure, picture, snapshot, flashKey],
   );
@@ -401,10 +387,9 @@ function Stage({
             className="absolute flex gap-3.5 rounded-lg bg-black/70 px-2.5 py-1 font-mono text-xs font-bold whitespace-nowrap tabular-nums"
             style={{ left: layout.hud[0], top: layout.hud[1] }}
           >
-            <span className="text-brand-ok">{stats.fps} FPS</span>
-            <span className="text-brand-accent">{stats.latency} ms</span>
+            <span className="text-brand-ok">60 FPS</span>
             {layout.laptop.w >= HUD_FULL_WIDTH && (
-              <span className="text-brand-warn">{stats.bitrate} Mbps</span>
+              <span className="text-brand-accent">1440p</span>
             )}
           </div>
           {layout.inputLabel && (

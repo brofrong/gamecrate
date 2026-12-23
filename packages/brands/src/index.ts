@@ -16,6 +16,8 @@ export type BrandMeta = {
   readonly description: string;
   /** meta theme-color. */
   readonly themeColor: string;
+  /** Картинка ссылки в мессенджерах (og:image, 1200×630): путь в dist. */
+  readonly ogImage: string;
   /** Пути favicon/apple-touch-icon в dist; `null` — оставить из шаблона index.html. */
   readonly icons: {
     readonly favicon: string;
@@ -33,6 +35,7 @@ export const BRANDS: Readonly<Record<BrandId, BrandMeta>> = {
     title: "GameCrate — облачный гейминг",
     description: DESCRIPTION,
     themeColor: "#05060f",
+    ogImage: "/brands/gamecrate/og.jpg",
     icons: null,
   },
   beeline: {
@@ -41,6 +44,7 @@ export const BRANDS: Readonly<Record<BrandId, BrandMeta>> = {
     title: "билайн — облачный гейминг",
     description: DESCRIPTION,
     themeColor: "#28303f",
+    ogImage: "/brands/beeline/og.jpg",
     icons: {
       favicon: "/brands/beeline/favicon.svg",
       appleTouchIcon: "/brands/beeline/apple-touch-icon.png",

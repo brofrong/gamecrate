@@ -9,6 +9,7 @@ import { Friends } from "./Friends";
 import { HowItWorks } from "./HowItWorks";
 import { LandingFooter } from "./LandingFooter";
 import { LandingNav } from "./LandingNav";
+import { PhonePlay } from "./PhonePlay";
 import { LandingAuth } from "./PlayButton";
 import { PartnerSubscription } from "./PartnerSubscription";
 import { Plans } from "./Plans";
@@ -26,6 +27,7 @@ export function LandingPage({ signedIn = false }: { signedIn?: boolean }) {
           <Hero />
           <HowItWorks />
           <TechScene />
+          <PhonePlay />
           <Friends />
           <WaysToPlay />
           <BrandSlot

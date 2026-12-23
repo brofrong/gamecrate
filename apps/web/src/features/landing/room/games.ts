@@ -85,3 +85,13 @@ export const roomGames: ReadonlyArray<RoomGame> = [
 
 /** В каком порядке комната запускает игры сама (индексы `roomGames`). */
 export const AUTOPLAY_ORDER: ReadonlyArray<number> = [3, 2, 4, 1, 0, 5];
+
+/** Игры с роликами в заданном порядке; неизвестный id — ошибка сборки страницы, а не пустое место. */
+export const gamesById = (
+  ids: ReadonlyArray<number>,
+): ReadonlyArray<RoomGame> =>
+  ids.map((id) => {
+    const game = roomGames.find((g) => g.id === id);
+    if (game === undefined) throw new Error(`нет ролика игры ${id}`);
+    return game;
+  });

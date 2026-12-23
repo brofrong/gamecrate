@@ -24,6 +24,7 @@ describe("блок «Где играть»", () => {
       name: "Скачать приложение",
     });
     expect(link.getAttribute("href")).toBe("/download");
+    expect(screen.getByText("Не знаешь, во что поиграть?")).toBeTruthy();
     for (const app of apps) {
       const row = screen.getByText(app.name).closest("li");
       expect(row?.textContent?.includes("скоро")).toBe(!app.ready);
@@ -35,6 +36,7 @@ describe("блок «Где играть»", () => {
     show("beeline");
     expect(await screen.findByText("Открыл сайт и играешь")).toBeTruthy();
     expect(screen.queryByText("Или поставь приложение")).toBeNull();
+    expect(screen.queryByText("Не знаешь, во что поиграть?")).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByText("Дневник игр")).toBeTruthy();
     expect(screen.getByText("Связь пропала, игра ждёт")).toBeTruthy();

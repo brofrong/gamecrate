@@ -5,13 +5,14 @@ import { useBrand } from "@/brands";
 import { DownloadLink } from "@/features/download";
 import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
 import { cn } from "@/shared/lib/utils";
-import { apps } from "./data";
+import { apps, trendingAppIds } from "./data";
+import { GameCard } from "./GameCard";
 import { SectionHead } from "./SectionHead";
 
 export function WaysToPlay() {
   const own = useBrand().id === "gamecrate";
   return (
-    <section id="play" className="relative py-[110px]">
+    <section id="play" className="relative py-[90px]">
       <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
         <SectionHead
           label="Где играть"
@@ -94,6 +95,27 @@ export function WaysToPlay() {
             <Reconnect />
           </Tile>
         </div>
+
+        {own && (
+          <div className="mt-16">
+            <div className="grid gap-x-14 gap-y-3 min-[900px]:grid-cols-[1fr_1.15fr]">
+              <h3 className="text-[26px] leading-tight font-extrabold tracking-[-0.03em] text-balance">
+                Не знаешь, во что поиграть?
+              </h3>
+              <p className="text-[17px] leading-[1.55] text-brand-muted">
+                В разделе{" "}
+                <b className="font-semibold text-brand-text">«В тренде»</b>{" "}
+                видно, во что играют сейчас. Понравилась игра — купи её в Steam
+                и запускай.
+              </p>
+            </div>
+            <div className="mt-9 grid grid-cols-3 gap-3 min-[720px]:grid-cols-6 min-[720px]:gap-4">
+              {trendingAppIds.map((appId) => (
+                <GameCard key={appId} appId={appId} />
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

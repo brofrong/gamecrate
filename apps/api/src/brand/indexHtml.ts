@@ -29,6 +29,18 @@ export const oauthForHost = (
   };
 };
 
+/** Свой хост — как в запросе, чужой — `PUBLIC_URL`: в страницу не попадёт хост, который прислал клиент. */
+export const originForHost = (
+  config: AppConfigValues,
+  host: string | undefined,
+): string => {
+  const { protocol, origin } = new URL(config.publicUrl);
+  const normalized = host === undefined ? undefined : normalizeHost(host);
+  return normalized !== undefined && config.brandHosts.has(normalized)
+    ? `${protocol}//${normalized}`
+    : origin;
+};
+
 const escapeHtml = (value: string): string =>
   value
     .replaceAll("&", "&amp;")
@@ -66,6 +78,7 @@ export const renderIndexHtml = (
   template: string,
   brand: BrandMeta,
   oauth: OAuthFlags,
+  origin: string,
 ): string => {
   let html = template.replace(
     /<html\b([^>]*)>/,
@@ -83,6 +96,12 @@ export const renderIndexHtml = (
     html,
     'property="og:description"',
     brand.description,
+  );
+  // Мессенджеры не достраивают относительный адрес картинки.
+  html = replaceMetaContent(
+    html,
+    'property="og:image"',
+    `${origin}${brand.ogImage}`,
   );
   if (brand.icons !== null) {
     html = replaceLinkHref(html, "icon", brand.icons.favicon);

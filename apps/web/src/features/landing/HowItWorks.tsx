@@ -267,7 +267,7 @@ export function HowItWorks() {
             )}
             aria-hidden={phase !== 2}
           >
-            {cues.has("playing") ? "● 60 FPS · 14 ms" : "Запускаем игру…"}
+            {cues.has("playing") ? "● 60 FPS" : "Запускаем игру…"}
           </div>
         </div>
 

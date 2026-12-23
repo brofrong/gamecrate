@@ -44,7 +44,7 @@ afterEach(() => {
   Element.prototype.getBoundingClientRect = rect;
 });
 
-const track = () => document.querySelector("#tech .h-\\[480vh\\]");
+const track = () => document.querySelector("#tech .h-\\[300vh\\]");
 
 describe("сцена «Технология»", () => {
   it("без canvas остаются заголовок и заметки", () => {
@@ -76,7 +76,7 @@ describe("сцена «Технология»", () => {
     // Подписи появляются после первого кадра: он должен повториться уже с ними.
     await waitFor(() =>
       expect(
-        screen.getByText(/Mbps/).parentElement?.parentElement?.style.opacity,
+        screen.getByText("1440p").parentElement?.parentElement?.style.opacity,
       ).toBe("1"),
     );
     expect(document.querySelectorAll("#tech button").length).toBe(0);
@@ -113,13 +113,13 @@ describe("сцена «Технология»", () => {
     expect(hint.style.visibility).toBe("hidden");
   });
 
-  it("на маленьком ноутбуке в строке цифр нет битрейта", async () => {
+  it("на маленьком ноутбуке в строке цифр нет разрешения", async () => {
     stubMedia("max-height");
     canvasContext(fakeCtx);
     stubSize(360, 330);
     render(<TechScene />);
     await waitFor(() => screen.getByText(/FPS/));
-    expect(screen.queryByText(/Mbps/)).toBeNull();
+    expect(screen.queryByText("1440p")).toBeNull();
   });
 
   it("клавиатура нажимает клавиши сцены, но не при вводе текста", async () => {

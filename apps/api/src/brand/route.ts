@@ -9,7 +9,7 @@ import {
   HttpStaticServer,
 } from "effect/http";
 import { AppConfig } from "../config";
-import { oauthForHost, renderIndexHtml } from "./indexHtml";
+import { oauthForHost, originForHost, renderIndexHtml } from "./indexHtml";
 import { requestHost } from "./requestBrand";
 
 /** Пути, которые обслуживают другие маршруты: сюда `index.html` витрины не подставляется. */
@@ -57,10 +57,11 @@ export const BrandedStaticRoute = Layer.effectDiscard(
       const host = requestHost(headers);
       const brand = BRANDS[brandForHost(host, config.brandHosts)];
       const oauth = oauthForHost(config, host);
-      const key = `${brand.id}|${JSON.stringify(oauth)}`;
+      const origin = originForHost(config, host);
+      const key = `${brand.id}|${origin}|${JSON.stringify(oauth)}`;
       const cached = variants.get(key);
       if (cached !== undefined || template === undefined) return cached;
-      const html = renderIndexHtml(template, brand, oauth);
+      const html = renderIndexHtml(template, brand, oauth, origin);
       variants.set(key, html);
       return html;
     };

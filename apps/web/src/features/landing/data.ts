@@ -145,74 +145,57 @@ export const steps: ReadonlyArray<{ title: string; text: string }> = [
   },
 ];
 
-/** Пока true — над тарифами плашка «цены и цифры — предварительные». */
-export const PLANS_ARE_PLACEHOLDERS = true;
-
 export type Plan = {
   name: string;
-  who: string;
   hours: number;
   priceRub: number;
   perHourRub: number;
-  features: ReadonlyArray<{
-    text: string;
-    included: boolean;
-    gpu?: string;
-    strong?: boolean;
-  }>;
+  /** `soon` — ещё не работает, показываем со словом «скоро». */
+  features: ReadonlyArray<{ text: string; soon?: boolean }>;
   popular?: boolean;
 };
 
 /** Одна и та же во всех тарифах: такая стоит на наших серверах. */
-const GPU = "RTX A5000";
+const GPU = "Видеокарта RTX A5000";
 
-/** Три тарифа по часам игры (цифры — заглушки до решения владельца). */
+/** Три тарифа по часам игры (цифры предварительные, о чём сказано под блоком). */
 export const plans: ReadonlyArray<Plan> = [
   {
     name: "Старт",
-    who: "Попробовать и поиграть по вечерам",
     hours: 10,
     priceRub: 490,
     perHourRub: 49,
     features: [
-      { text: "1080p · 60 FPS", included: true },
-      { text: "Общая очередь на сервер", included: true },
-      { text: "Видеокарта", included: true, gpu: GPU },
-      { text: "Без очереди", included: false },
-      { text: "120 FPS", included: false },
+      { text: "1080p · 60 FPS" },
+      { text: "Общая очередь на сервер" },
+      { text: GPU },
     ],
   },
   {
     name: "Про",
-    who: "Для тех, кто играет каждый день",
     hours: 40,
     priceRub: 1490,
     perHourRub: 37,
     popular: true,
     features: [
-      { text: "1440p · 60 FPS", included: true },
-      {
-        text: "Без очереди, сервер всегда есть",
-        included: true,
-        strong: true,
-      },
-      { text: "Видеокарта", included: true, gpu: GPU },
-      { text: "Сессия до 8 часов", included: true },
-      { text: "120 FPS", included: false },
+      { text: "1440p · 60 FPS" },
+      { text: "Без очереди, сервер всегда есть" },
+      { text: GPU },
+      { text: "Сессия до 8 часов" },
     ],
   },
   {
     name: "Ультра",
-    who: "Максимум, без компромиссов",
     hours: 120,
     priceRub: 3490,
     perHourRub: 29,
     features: [
-      { text: "1440p · 120 FPS", included: true, strong: true },
-      { text: "Без очереди + приоритет", included: true },
-      { text: "Видеокарта", included: true, gpu: GPU },
-      { text: "Сессия без лимита", included: true },
-      { text: "Ранний доступ к новым фичам", included: true },
+      { text: "1440p · 60 FPS" },
+      { text: "120 FPS", soon: true },
+      { text: "Без очереди + приоритет" },
+      { text: GPU },
+      { text: "Сессия без лимита" },
+      { text: "Ранний доступ к новым фичам" },
     ],
   },
 ];
@@ -309,4 +292,9 @@ export const faq: ReadonlyArray<{ q: string; a: string; app?: string }> = [
 /** Обложки игр, у которых в Steam есть метка «Общий/разделённый экран». */
 export const coopAppIds: ReadonlyArray<number> = [
   728880, 268910, 1361510, 413150, 204360, 620,
+];
+
+/** Для «Не знаешь, во что поиграть?»: пример популярных игр, а не живой рейтинг. */
+export const trendingAppIds: ReadonlyArray<number> = [
+  1903340, 2001120, 1623730, 553850, 3017860, 1771300,
 ];

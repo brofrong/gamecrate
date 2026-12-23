@@ -12,6 +12,7 @@ const { Hero } = await import("../../../src/features/landing/Hero");
 const { HowItWorks } = await import("../../../src/features/landing/HowItWorks");
 const { Plans, formatRub } =
   await import("../../../src/features/landing/Plans");
+const { PhonePlay } = await import("../../../src/features/landing/PhonePlay");
 const { FaqChat } = await import("../../../src/features/landing/FaqChat");
 const { Achievements } =
   await import("../../../src/features/landing/Achievements");
@@ -51,6 +52,21 @@ const stubMotion = (reduced: boolean) => {
     removeEventListener() {},
   })) as never;
 };
+
+const stubMedia = (...matching: string[]) => {
+  window.matchMedia = ((query: string) => ({
+    matches: matching.includes(query),
+    addEventListener() {},
+    removeEventListener() {},
+  })) as never;
+};
+const planButton = (name: string) =>
+  screen.getByRole("button", { name: `Тариф ${name}: подробнее` });
+const openPlans = () =>
+  Array.from(
+    document.querySelectorAll("#plans [data-open] h3"),
+    (h) => h.textContent,
+  );
 
 describe("landing sections", () => {
   it("cover falls back to header.jpg once, then stays dark", () => {
@@ -124,7 +140,7 @@ describe("landing sections", () => {
     const video = document.querySelector("video");
     expect(video).toBeTruthy();
     fireEvent.playing(video as HTMLVideoElement);
-    expect(screen.getByText("● 60 FPS · 14 ms")).toBeTruthy();
+    expect(screen.getByText("● 60 FPS")).toBeTruthy();
   });
 
   it("нажатая обложка запускает именно эту игру", async () => {
@@ -156,19 +172,58 @@ describe("landing sections", () => {
     expect(video?.hasAttribute("src")).toBe(false);
   });
 
-  it("plans show three tiers with placeholder badge", async () => {
+  it("тарифы: цены видны у всех, подробности — у открытого", async () => {
+    stubMedia("(min-width: 860px)");
     render(<RouterProvider router={testRouter(<Plans />)} />);
-    expect(
-      await screen.findByText("цены и цифры — предварительные"),
-    ).toBeTruthy();
+    expect(await screen.findByText(/Цены предварительные/)).toBeTruthy();
     for (const p of plans) {
       expect(screen.getByRole("heading", { name: p.name })).toBeTruthy();
+      expect(screen.getByText(String(p.hours))).toBeTruthy();
+      expect(document.body.textContent).toContain(formatRub(p.priceRub));
     }
-    expect(screen.getByText("ПОПУЛЯРНЫЙ")).toBeTruthy();
-    expect(screen.getAllByText("RTX A5000").length).toBe(plans.length);
     expect(formatRub(1490)).toBe("1\u202f490\u00a0₽");
     expect(formatRub(37)).toBe("37\u00a0₽");
-    expect(screen.getAllByRole("link", { name: "Выбрать" }).length).toBe(3);
+    expect(openPlans()).toEqual(["Про"]);
+    expect(screen.getAllByRole("link", { name: "Начать играть" })).toHaveLength(
+      1,
+    );
+    fireEvent.click(planButton("Ультра"));
+    expect(openPlans()).toEqual(["Ультра"]);
+    expect(screen.getByText(/120 FPS/).textContent).toContain("скоро");
+  });
+
+  it("тарифы: мышь открывает наведением, палец — нет", async () => {
+    stubMedia("(min-width: 860px)");
+    render(<RouterProvider router={testRouter(<Plans />)} />);
+    await screen.findByRole("heading", { name: "Старт" });
+    const world = planButton("Старт").parentElement as HTMLElement;
+    fireEvent(world, pointer("pointerover", "touch"));
+    expect(openPlans()).toEqual(["Про"]);
+    fireEvent(world, pointer("pointerover", "mouse"));
+    expect(openPlans()).toEqual(["Старт"]);
+  });
+
+  it("тарифы на телефоне: открытые не закрываются", async () => {
+    stubMedia();
+    render(<RouterProvider router={testRouter(<Plans />)} />);
+    await screen.findByRole("heading", { name: "Старт" });
+    fireEvent.click(planButton("Ультра"));
+    expect(openPlans()).toEqual(["Про", "Ультра"]);
+  });
+
+  it("геймпад на телефоне: игра меняется, кнопки нажимаются", () => {
+    stubMotion(false);
+    render(<PhonePlay />);
+    const src = () => document.querySelector("video")?.getAttribute("src");
+    expect(src()).toContain("horizon");
+    fireEvent.click(screen.getByRole("button", { name: "Cyberpunk 2077" }));
+    expect(src()).toContain("cyberpunk");
+    const a = document.querySelector('[aria-label="A"]') as HTMLElement;
+    a.setPointerCapture = () => {};
+    fireEvent(a, pointer("pointerdown", "mouse"));
+    expect(a.className).toContain("bg-brand-cyan");
+    fireEvent(a, pointer("pointerup", "mouse"));
+    expect(a.className).not.toContain("bg-brand-cyan");
   });
 
   it("ачивки: восемь настоящих значков, без «скоро»", () => {
@@ -183,18 +238,22 @@ describe("landing sections", () => {
   it("faq renders all pairs", () => {
     render(<FaqChat />);
     for (const { q, a, app } of faq) {
-      expect(screen.getByText(q)).toBeTruthy();
+      expect(screen.getAllByText(q).length).toBeGreaterThan(0);
       expect(screen.getByText(app ? `${a} ${app}` : a)).toBeTruthy();
     }
   });
 
-  it("faq section is centered", () => {
+  it("faq: в начале отвечен первый вопрос, при reduced motion — все", () => {
+    const shown = () => document.querySelectorAll("#faq [data-shown]").length;
+    stubMotion(false);
+    const page = render(<FaqChat />);
+    expect(document.querySelector("#faq .sticky")).toBeTruthy();
+    expect(shown()).toBe(2);
+    page.unmount();
+    stubMotion(true);
     render(<FaqChat />);
-    const h2 = screen.getByRole("heading", { name: "Обычно спрашивают" });
-    expect(h2.closest(".text-center")).toBeTruthy();
-    expect(
-      document.querySelector("[data-msg]")?.parentElement?.className,
-    ).toContain("mx-auto");
+    expect(document.querySelector("#faq .sticky")).toBeNull();
+    expect(shown()).toBe(faq.length * 2);
   });
 
   it("stream video is a muted loop with a poster", () => {

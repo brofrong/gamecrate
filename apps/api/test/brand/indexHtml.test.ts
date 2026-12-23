@@ -10,7 +10,11 @@ import { BunHttpServer } from "@effect/platform-bun";
 import { ConfigProvider, Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 import { BetterAuth } from "../../src/auth/auth";
-import { oauthForHost, renderIndexHtml } from "../../src/brand/indexHtml";
+import {
+  oauthForHost,
+  originForHost,
+  renderIndexHtml,
+} from "../../src/brand/indexHtml";
 import { AppConfig, type AppConfigValues, appConfig } from "../../src/config";
 import { HttpApp } from "../../src/http";
 import { Mailer } from "../../src/mail/Mailer";
@@ -55,6 +59,7 @@ const template = `<!doctype html>
       property="og:description"
       content="Твоя библиотека Steam."
     />
+    <meta property="og:image" content="/brands/gamecrate/og.jpg" />
     <title>GameCrate — облачный гейминг</title>
     <link rel="icon" type="image/svg+xml" href="/favicon-s1sq26pm.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-15jczx5w.png" />
@@ -72,12 +77,17 @@ const noOauth = {
 
 describe("renderIndexHtml", () => {
   it("sets brand, oauth list, title and meta for beeline", () => {
-    const html = renderIndexHtml(template, BRANDS.beeline, {
-      google: true,
-      yandex: false,
-      pocketId: true,
-      telegram: true,
-    });
+    const html = renderIndexHtml(
+      template,
+      BRANDS.beeline,
+      {
+        google: true,
+        yandex: false,
+        pocketId: true,
+        telegram: true,
+      },
+      "https://play.beeline.ru",
+    );
     expect(html).toContain(
       '<html lang="ru" class="dark" data-brand="beeline" data-oauth="google pocket-id telegram">',
     );
@@ -86,6 +96,9 @@ describe("renderIndexHtml", () => {
     expect(html).toContain(
       '<meta property="og:title" content="билайн — облачный гейминг" />',
     );
+    expect(html).toContain(
+      '<meta property="og:image" content="https://play.beeline.ru/brands/beeline/og.jpg" />',
+    );
     expect(html).toContain('href="/brands/beeline/favicon.svg"');
     expect(html).toContain('href="/brands/beeline/apple-touch-icon.png"');
     expect(html).not.toContain("favicon-s1sq26pm");
@@ -93,7 +106,12 @@ describe("renderIndexHtml", () => {
   });
 
   it("keeps template icons for a brand without icons", () => {
-    const html = renderIndexHtml(template, BRANDS.gamecrate, noOauth);
+    const html = renderIndexHtml(
+      template,
+      BRANDS.gamecrate,
+      noOauth,
+      "https://game.x.ru",
+    );
     expect(html).toContain('data-brand="gamecrate" data-oauth=""');
     expect(html).toContain('href="/favicon-s1sq26pm.svg"');
     expect(html).toContain('href="/apple-touch-icon-15jczx5w.png"');
@@ -104,12 +122,12 @@ describe("renderIndexHtml", () => {
       join(import.meta.dir, "../../../web/src/index.html"),
       "utf8",
     );
-    const html = renderIndexHtml(source, BRANDS.beeline, {
-      google: false,
-      yandex: false,
-      pocketId: false,
-      telegram: false,
-    });
+    const html = renderIndexHtml(
+      source,
+      BRANDS.beeline,
+      noOauth,
+      "https://play.beeline.ru",
+    );
     expect(html).toContain('data-brand="beeline"');
     expect(html).toContain('href="/brands/beeline/favicon.svg"');
     expect(html).toContain('href="/brands/beeline/apple-touch-icon.png"');
@@ -121,12 +139,25 @@ describe("renderIndexHtml", () => {
       template,
       { ...BRANDS.beeline, title: "a<b>\"c\" & 'd'", description: 'x"y<' },
       noOauth,
+      "https://play.beeline.ru",
     );
     expect(html).toContain(
       "<title>a&lt;b&gt;&quot;c&quot; &amp; &#39;d&#39;</title>",
     );
     expect(html).toContain('content="x&quot;y&lt;"');
     expect(html).not.toContain("<b>");
+  });
+});
+
+describe("originForHost", () => {
+  it("свой хост — его адрес, чужой или пустой — PUBLIC_URL", async () => {
+    const config = await parseConfig(baseEnv);
+    expect(originForHost(config, "Play.Beeline.ru")).toBe(
+      "https://play.beeline.ru",
+    );
+    expect(originForHost(config, "game.x.ru")).toBe("https://game.x.ru");
+    expect(originForHost(config, "evil.example")).toBe("https://game.x.ru");
+    expect(originForHost(config, undefined)).toBe("https://game.x.ru");
   });
 });
 

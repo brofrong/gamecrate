@@ -27,7 +27,7 @@ function useNear() {
 export function Achievements() {
   const [ref, near] = useNear();
   return (
-    <section id="ach" className="relative py-[110px]">
+    <section id="ach" className="relative py-[90px]">
       <div className="mx-auto max-w-[1180px] px-7">
         <SectionHead label="Ачивки" title="Играй и собирай">
           Больше сотни наград за то, как ты играешь. Одни выпадают только в

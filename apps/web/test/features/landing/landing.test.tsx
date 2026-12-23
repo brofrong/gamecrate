@@ -1,7 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 import type { CurrentUserShape } from "@cg/rpc";
 import { Unauthorized } from "@cg/rpc";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -39,6 +39,7 @@ describe("landing", () => {
     for (const [href, name] of [
       ["#how", "Как работает"],
       ["#tech", "Технология"],
+      ["#phone", "С телефона"],
       ["#friends", "С друзьями"],
       ["#play", "Где играть"],
       ["#plans", "Тарифы"],
@@ -54,12 +55,39 @@ describe("landing", () => {
   it("play buttons link to /login", async () => {
     render(<RouterProvider router={testRouter(<LandingPage />)} />);
     const links = await screen.findAllByRole("link", {
-      name: /Играть|Войти|Выбрать/,
+      name: /Играть|Войти/,
     });
     expect(links.length).toBeGreaterThan(0);
     for (const link of links) {
       expect(link.getAttribute("href")).toBe("/login");
     }
+  });
+
+  it("после первого экрана «Войти» в шапке сменяется на «Играть»", async () => {
+    render(<RouterProvider router={testRouter(<LandingPage />)} />);
+    await screen.findByRole("link", { name: "Войти" });
+    try {
+      window.scrollTo(0, window.innerHeight);
+      fireEvent.scroll(window);
+      expect(screen.queryByRole("link", { name: "Войти" })).toBeNull();
+      const nav = screen.getByRole("navigation");
+      expect(
+        within(nav).getByRole("link", { name: "Играть" }).getAttribute("href"),
+      ).toBe("/login");
+    } finally {
+      window.scrollTo(0, 0);
+    }
+  });
+
+  it("меню телефона: открывается, пункт ведёт к блоку и закрывает его", async () => {
+    render(<RouterProvider router={testRouter(<LandingPage />)} />);
+    const button = await screen.findByRole("button", { name: "Открыть меню" });
+    expect(screen.getAllByRole("link", { name: "Тарифы" })).toHaveLength(1);
+    fireEvent.click(button);
+    const [, item] = screen.getAllByRole("link", { name: "Тарифы" });
+    expect(item?.getAttribute("href")).toBe("#plans");
+    fireEvent.click(item as HTMLElement);
+    expect(screen.getAllByRole("link", { name: "Тарифы" })).toHaveLength(1);
   });
 
   it("landing never calls steam a login method", async () => {
@@ -71,7 +99,7 @@ describe("landing", () => {
   it("для вошедшего кнопки ведут в /app, а в шапке — «В библиотеку»", async () => {
     render(<RouterProvider router={testRouter(<LandingPage signedIn />)} />);
     const links = await screen.findAllByRole("link", {
-      name: /Играть|В библиотеку|Выбрать/,
+      name: /Играть|В библиотеку/,
     });
     expect(links.length).toBeGreaterThan(0);
     for (const link of links) {
@@ -124,6 +152,7 @@ describe("landing", () => {
     for (const id of [
       "tech",
       "how",
+      "phone",
       "friends",
       "play",
       "plans",
@@ -147,10 +176,10 @@ describe("landing", () => {
     expect(navHrefs.slice(0, 2)).toEqual(["#how", "#tech"]);
   });
 
-  it("не обещаем того, чего нет: 4K, AV1, старт за секунды", async () => {
+  it("не обещаем того, чего нет: 4K, AV1, старт за секунды, задержку в миллисекундах", async () => {
     render(<RouterProvider router={testRouter(<LandingPage />)} />);
     await screen.findByRole("heading", { level: 1 });
-    expect(document.body.textContent).not.toMatch(/4K|AV1|за секунды/);
+    expect(document.body.textContent).not.toMatch(/4K|AV1|за секунды|\d+ ?ms/);
   });
 
   it("landing says «облако», never «контейнер»", async () => {

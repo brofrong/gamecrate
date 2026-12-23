@@ -50,7 +50,7 @@ export function Friends() {
   const watching = friends.filter((f) => !playing.has(f.name));
 
   return (
-    <section id="friends" className="relative py-[110px]">
+    <section id="friends" className="relative py-[90px]">
       <div className="mx-auto max-w-[1180px] px-4 sm:px-7">
         <SectionHead label="С друзьями" title="Позови друзей в свою игру">
           Скинь ссылку. Друг откроет её в браузере, увидит твою игру и возьмёт
