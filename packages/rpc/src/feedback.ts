@@ -8,7 +8,7 @@ import { feedbackImageSlots, feedbackKinds } from "./literals";
 export const FEEDBACK_MAX_IMAGES = 6;
 export const FEEDBACK_MAX_IMAGE_BYTES = 1024 * 1024;
 export const FEEDBACK_MAX_TEXT = 4000;
-/** Плашка опроса висит по сессиям, кончившимся не раньше этого срока. */
+/** Карточка опроса висит по сессиям, кончившимся не раньше этого срока. */
 export const FEEDBACK_SURVEY_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 
 export const FeedbackKind = Schema.Literals(feedbackKinds);

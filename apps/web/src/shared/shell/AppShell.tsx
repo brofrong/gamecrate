@@ -5,7 +5,7 @@
 // рендерит предок `AppLayout`), поэтому `HeaderSlot`/`StickySlot` рисуют порталом в контейнеры
 // из контекста.
 import type { CurrentUserShape } from "@cg/rpc";
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type * as React from "react";
 import { BottomTabs } from "@/shared/shell/BottomTabs";
@@ -32,6 +32,25 @@ export function StickySlot({ children }: { children: React.ReactNode }) {
   return createPortal(children, sticky);
 }
 
+/**
+ * Высота нижней панели в `--bottom-bar`: над ней встают карточки вне `AppShell`. Измеряем, а не
+ * берём константу: `StickySlot` делает панель выше. На широком экране панель скрыта — 0.
+ */
+function useBottomBarHeight(bar: HTMLDivElement | null) {
+  useLayoutEffect(() => {
+    if (bar === null || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() =>
+      root.style.setProperty("--bottom-bar", `${bar.offsetHeight}px`),
+    );
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--bottom-bar");
+    };
+  }, [bar]);
+}
+
 /** `AppLayout` передаёт `user` только после проверки `meAtom`: тип гарантирует вход. */
 export function AppShell(props: {
   user: CurrentUserShape;
@@ -45,6 +64,8 @@ export function AppShell(props: {
   const { user, children, stage, onReportBug, newAchievements } = props;
   const [headerEl, setHeaderEl] = useState<HTMLDivElement | null>(null);
   const [stickyEl, setStickyEl] = useState<HTMLDivElement | null>(null);
+  const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
+  useBottomBarHeight(barEl);
 
   return (
     <SlotContext.Provider value={{ header: headerEl, sticky: stickyEl }}>
@@ -61,7 +82,7 @@ export function AppShell(props: {
           {stage}
           {children}
         </div>
-        <div className="fixed inset-x-0 bottom-0 z-40 md:hidden">
+        <div ref={setBarEl} className="fixed inset-x-0 bottom-0 z-40 md:hidden">
           <div ref={setStickyEl} />
           <BottomTabs
             user={user}
