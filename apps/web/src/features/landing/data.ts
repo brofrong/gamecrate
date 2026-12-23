@@ -167,6 +167,9 @@ export type Plan = {
   popular?: boolean;
 };
 
+/** Одна и та же во всех тарифах: такая стоит на наших серверах. */
+const GPU = "RTX A5000";
+
 /** Три тарифа по часам игры (цифры — заглушки до решения владельца). */
 export const plans: ReadonlyArray<Plan> = [
   {
@@ -178,7 +181,7 @@ export const plans: ReadonlyArray<Plan> = [
     features: [
       { text: "1080p · 60 FPS", included: true },
       { text: "Общая очередь на сервер", included: true },
-      { text: "Стандартное железо", included: true, gpu: "RTX 3060" },
+      { text: "Видеокарта", included: true, gpu: GPU },
       { text: "Без очереди", included: false },
       { text: "120 FPS", included: false },
     ],
@@ -197,7 +200,7 @@ export const plans: ReadonlyArray<Plan> = [
         included: true,
         strong: true,
       },
-      { text: "Быстрое железо", included: true, gpu: "RTX 4070" },
+      { text: "Видеокарта", included: true, gpu: GPU },
       { text: "Сессия до 8 часов", included: true },
       { text: "120 FPS", included: false },
     ],
@@ -211,7 +214,7 @@ export const plans: ReadonlyArray<Plan> = [
     features: [
       { text: "1440p · 120 FPS", included: true, strong: true },
       { text: "Без очереди + приоритет", included: true },
-      { text: "Топовое железо", included: true, gpu: "RTX 4090" },
+      { text: "Видеокарта", included: true, gpu: GPU },
       { text: "Сессия без лимита", included: true },
       { text: "Ранний доступ к новым фичам", included: true },
     ],

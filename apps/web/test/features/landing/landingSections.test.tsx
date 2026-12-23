@@ -146,6 +146,7 @@ describe("landing sections", () => {
       expect(screen.getByRole("heading", { name: p.name })).toBeTruthy();
     }
     expect(screen.getByText("ПОПУЛЯРНЫЙ")).toBeTruthy();
+    expect(screen.getAllByText("RTX A5000").length).toBe(plans.length);
     expect(formatRub(1490)).toBe("1\u202f490\u00a0₽");
     expect(formatRub(37)).toBe("37\u00a0₽");
     expect(screen.getAllByRole("link", { name: "Выбрать" }).length).toBe(3);
