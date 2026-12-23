@@ -164,7 +164,8 @@ Effect; в проде это один исполняемый файл `cg-app` (
   доступность, «В тренде»: топ GameCrate из сессий и списки Steam, которые раз в час собирает в
   память `SteamCharts.ts`), `mail/`, `session/` (команды, представления, события, прокси стрима),
   `share/` (ссылка на сессию, гости), `steam/` (клиенты Steam API, Store, списков магазина, ProtonDB),
-  `steamLogin/`, `streamSettings/`, `time/`, `admin/` (обработчики всех вкладок админки),
+  `steamLogin/`, `streamSettings/`, `time/` (сводка месяца и достижения
+  Steam за месяц), `admin/` (обработчики всех вкладок админки),
   `ownGames/` (игры «Из ящика»: загрузка архивов и картинок в S3, проверка пакетов, CLI выкладки
   версии, перенос SoH из `games/`).
 - Корень: `main.ts`, `http.ts` (маршруты и RPC), `config.ts`, `dbErrors.ts`, `bodyLimit.ts`.

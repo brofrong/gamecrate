@@ -114,6 +114,15 @@ export function monthShift(month: string, delta: -1 | 1): string {
   return `${year}-${String(m).padStart(2, "0")}`;
 }
 
+/** Часовой пояс браузера в середине месяца: у летнего времени он зависит от даты. */
+export function monthUtcOffset(month: string): number {
+  const [year, monthNumber] = month.split("-").map(Number);
+  // `|| 0`: у UTC вышел бы `-0`.
+  return (
+    -new Date(year ?? 0, (monthNumber ?? 1) - 1, 15).getTimezoneOffset() || 0
+  );
+}
+
 /** По местному времени. */
 export function currentMonth(now: Date): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;

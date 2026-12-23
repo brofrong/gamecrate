@@ -32,6 +32,7 @@ import { Effect, Schema } from "effect";
 import * as AntiCheatRepo from "../antiCheat/AntiCheatRepo";
 import { SteamApi } from "../steam/SteamApi";
 import { SteamStoreApi } from "../steam/SteamStoreApi";
+import { achievementSchema } from "./AchievementSchema";
 import * as CloudRepo from "./CloudRepo";
 import * as GameDetailsRepo from "./GameDetailsRepo";
 import { coverUrl } from "./LibraryService";
@@ -69,22 +70,9 @@ const resolveAchievements = (
       return { _tag: "None" } as const;
     const steam = yield* SteamApi;
 
-    const schemaFresh =
-      cached?.achievementsFetchedAt != null &&
-      now.getTime() - cached.achievementsFetchedAt.getTime() <
-        GameDetailsRepo.DETAILS_TTL_MS;
     const [schema, player] = yield* Effect.all(
       [
-        schemaFresh
-          ? GameDetailsRepo.listAchievements(appId)
-          : steam.getAchievementSchema(appId).pipe(
-              Effect.tap((rows) =>
-                rows === null
-                  ? Effect.void
-                  : GameDetailsRepo.replaceAchievements(appId, rows, now),
-              ),
-              Effect.map((rows) => rows ?? []),
-            ),
+        achievementSchema(appId, cached?.achievementsFetchedAt ?? null, now),
         steam.getPlayerAchievements(steamId, appId),
       ],
       { concurrency: "unbounded" },

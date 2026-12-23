@@ -1,8 +1,9 @@
 // Шапка Steam (у своей игры — наша `header.jpg`) → вертикальная обложка → заглушка с именем.
 // Заполняет родителя (`size-full`): размер, форму и обрезку задаёт обёртка вызывающего.
-import { isEgsAppId, isOwnAppId, ownGameAssetUrl } from "@cg/rpc";
+import { isEgsAppId } from "@cg/rpc";
 import { Gamepad2 } from "lucide-react";
 import { useState } from "react";
+import { headerUrl } from "@/shared/lib/gameHero";
 import { cn } from "@/shared/lib/utils";
 
 export type CoverGame = {
@@ -10,12 +11,6 @@ export type CoverGame = {
   readonly name: string;
   readonly coverUrl: string;
 };
-
-/** Горизонтальная шапка Steam (своей игры — `/own-games/…`) — основная картинка обложки. */
-export const headerUrl = (appId: number) =>
-  isOwnAppId(appId)
-    ? ownGameAssetUrl(appId, "header.jpg")
-    : `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/header.jpg`;
 
 /** Какая картинка показана: шапка Steam, запасная вертикальная обложка или заглушка. */
 type Art = "header" | "cover" | "none";

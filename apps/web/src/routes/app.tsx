@@ -17,7 +17,8 @@ import {
   parseSearch,
   toSearch,
 } from "@/features/library";
-import { PlansRouteView, TimePage } from "@/features/plans";
+import { PlansRouteView } from "@/features/plans";
+import { TimePage } from "@/features/time";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
 import { useStalled } from "@/shared/lib/useStalled";
 import { authGuard } from "@/features/auth";
@@ -32,7 +33,8 @@ function AppLayout() {
   const matchRoute = useMatchRoute();
   const wide =
     matchRoute({ to: "/app/game/$appId" }) !== false ||
-    matchRoute({ to: "/app/trending" }) !== false;
+    matchRoute({ to: "/app/trending" }) !== false ||
+    matchRoute({ to: "/app/time" }) !== false;
   const [bugOpen, setBugOpen] = useState(false);
 
   const guard = authGuard(me, { login: window.location.pathname });

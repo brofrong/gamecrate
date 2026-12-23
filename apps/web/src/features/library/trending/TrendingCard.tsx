@@ -3,12 +3,12 @@
 import { isEgsAppId, type TrendingEntry } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { headerUrl } from "@/features/library/GameCover";
-import { Artwork } from "@/features/library/trending/Artwork";
+import { Artwork } from "@/shared/ui/Artwork";
 import { BuyLink } from "@/features/library/trending/BuyLink";
 import { ClipVideo, clipsAllowed } from "@/features/library/trending/ClipVideo";
 import { Movement } from "@/features/library/trending/Movement";
 import { statText } from "@/features/library/trending/stat";
+import { headerUrl } from "@/shared/lib/gameHero";
 import { cn } from "@/shared/lib/utils";
 
 /** Курсор, который просто проезжает над лентой, ролики не качает. */

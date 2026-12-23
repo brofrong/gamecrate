@@ -5,13 +5,12 @@ import { isEgsAppId } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, ThumbsUp } from "lucide-react";
 import { useState } from "react";
-import { headerUrl } from "@/features/library/GameCover";
-import { Artwork } from "@/features/library/trending/Artwork";
+import { Artwork } from "@/shared/ui/Artwork";
 import { canBuy } from "@/features/library/trending/BuyLink";
 import { ClipVideo, clipsAllowed } from "@/features/library/trending/ClipVideo";
 import type { Slide } from "@/features/library/trending/slides";
 import { statText } from "@/features/library/trending/stat";
-import { heroUrl, storeUrl } from "@/shared/lib/gameHero";
+import { headerUrl, heroUrl, storeUrl } from "@/shared/lib/gameHero";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 

@@ -14,7 +14,7 @@ const SRC = resolve(import.meta.dir, "../../src");
 const ROUTE_IMPORTS = [
   "features/admin/LogsTab.tsx -> routes/admin.tsx",
   "features/library/MyGamesPage.tsx -> routes/app.tsx",
-  "features/plans/TimePage.tsx -> routes/app.tsx",
+  "features/time/TimePage.tsx -> routes/app.tsx",
 ];
 
 const walk = (dir: string): string[] =>

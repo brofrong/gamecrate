@@ -2,12 +2,20 @@
 import type { PlayerPlan } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { Ticket } from "lucide-react";
+import type * as React from "react";
 import { useBrand } from "@/brands";
 import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { Button } from "@/shared/ui/button";
 import { formatMinutes, formatPlanDate } from "@/features/plans/planFormat";
 
-export function PlanPanel({ plan }: { plan: PlayerPlan | undefined }) {
+export function PlanPanel({
+  plan,
+  children,
+}: {
+  plan: PlayerPlan | undefined;
+  /** Своё у страницы — под датой пополнения. */
+  children?: React.ReactNode;
+}) {
   const { monetization } = useBrand();
   if (plan === undefined) return null;
 
@@ -31,6 +39,7 @@ export function PlanPanel({ plan }: { plan: PlayerPlan | undefined }) {
           пополнение {formatPlanDate(plan.nextRefillAt)}
         </p>
       )}
+      {children}
       <Button asChild size="sm" variant="secondary">
         <Link to="/app/plans">
           {monetization.kind === "own" ? "Докупить" : "Подписка"}

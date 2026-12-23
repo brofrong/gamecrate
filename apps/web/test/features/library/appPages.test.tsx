@@ -29,11 +29,7 @@ import {
 import { Cause, Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { RegistryProvider } from "@effect/atom-react";
-import {
-  currentMonth,
-  formatMonth,
-  monthShift,
-} from "../../../src/shared/lib/formatTime";
+import { currentMonth } from "../../../src/shared/lib/formatTime";
 import { mockRpc } from "../../moduleStubs";
 
 /** Элемент `initialValues` у `RegistryProvider` — без своего `any` в этом файле. */
@@ -178,31 +174,12 @@ const timeSummary = (
   patch: Partial<TimeSummary> & { month: string },
 ): TimeSummary => ({
   totalMinutes: 0,
+  previousMinutes: 0,
   sessionCount: 0,
   byGame: [],
   sessions: [],
   ...patch,
 });
-
-function sessionsForMonth(
-  month: string,
-  count: number,
-): TimeSummary["sessions"] {
-  const [year, mon] = month.split("-");
-  return Array.from({ length: count }, (_, i) => ({
-    sessionId: `s${i}`,
-    appId: 1,
-    name: "Hades",
-    startedAt: new Date(
-      Number(year),
-      Number(mon) - 1,
-      1 + (i % 28),
-      20,
-      0,
-    ).toISOString(),
-    minutes: 30,
-  }));
-}
 
 const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
@@ -546,85 +523,6 @@ describe("CratePage", () => {
     });
     expect(
       await screen.findByText("Не удалось связаться с сервером"),
-    ).toBeTruthy();
-  });
-});
-
-describe("TimePage", () => {
-  it("shows the month total, session count, and the per-game shares", async () => {
-    const month = currentMonth(new Date());
-    const sessions = sessionsForMonth(month, 35);
-    const summary = timeSummary({
-      month,
-      totalMinutes: 35 * 30,
-      sessionCount: 35,
-      byGame: [{ appId: 1, name: "Hades", minutes: 35 * 30 }],
-      sessions,
-    });
-    renderApp("/app/time", { time: [[month, summary]] });
-
-    expect(await screen.findByRole("heading", { name: "Время" })).toBeTruthy();
-    expect(screen.getByText(formatMonth(month))).toBeTruthy();
-    expect(screen.getByText("17 ч 30 м")).toBeTruthy();
-    expect(screen.getByText(/35 сессий/)).toBeTruthy();
-    expect(screen.getAllByTestId("time-session-row")).toHaveLength(30);
-
-    const more = screen.getByRole("button", { name: "показать ещё 5" });
-    fireEvent.click(more);
-    expect(screen.getAllByTestId("time-session-row")).toHaveLength(35);
-    expect(screen.queryByRole("button", { name: /показать ещё/ })).toBeNull();
-  });
-
-  it("resets «показать ещё» when navigating to another month (expanded state must not leak)", async () => {
-    const month = currentMonth(new Date());
-    const prevMonth = monthShift(month, -1);
-    const summaryFor = (m: string) =>
-      timeSummary({
-        month: m,
-        totalMinutes: 35 * 30,
-        sessionCount: 35,
-        byGame: [{ appId: 1, name: "Hades", minutes: 35 * 30 }],
-        sessions: sessionsForMonth(m, 35),
-      });
-    renderApp("/app/time", {
-      time: [
-        [month, summaryFor(month)],
-        [prevMonth, summaryFor(prevMonth)],
-      ],
-    });
-
-    expect(await screen.findByText(formatMonth(month))).toBeTruthy();
-    expect(screen.getAllByTestId("time-session-row")).toHaveLength(30);
-    fireEvent.click(screen.getByRole("button", { name: "показать ещё 5" }));
-    expect(screen.getAllByTestId("time-session-row")).toHaveLength(35);
-
-    fireEvent.click(screen.getByRole("button", { name: "Предыдущий месяц" }));
-    expect(await screen.findByText(formatMonth(prevMonth))).toBeTruthy();
-    expect(screen.getAllByTestId("time-session-row")).toHaveLength(30);
-    expect(screen.getByRole("button", { name: "показать ещё 5" })).toBeTruthy();
-  });
-
-  it("disables the forward arrow on the current month only", async () => {
-    const month = currentMonth(new Date());
-    renderApp("/app/time", {
-      time: [[month, timeSummary({ month })]],
-    });
-    const forward = await screen.findByRole("button", {
-      name: "Следующий месяц",
-    });
-    expect(forward.hasAttribute("disabled")).toBe(true);
-    const back = screen.getByRole("button", { name: "Предыдущий месяц" });
-    expect(back.hasAttribute("disabled")).toBe(false);
-  });
-
-  it("shows the empty-month notice", async () => {
-    const month = currentMonth(new Date());
-    const prevMonth = monthShift(month, -1);
-    renderApp(`/app/time?month=${prevMonth}`, {
-      time: [[prevMonth, timeSummary({ month: prevMonth })]],
-    });
-    expect(
-      await screen.findByText("В этом месяце ты ещё не играл"),
     ).toBeTruthy();
   });
 });

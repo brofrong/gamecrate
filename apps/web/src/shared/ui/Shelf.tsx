@@ -1,11 +1,12 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type * as React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { cn } from "@/shared/lib/utils";
 
 const arrowClassName =
   "hidden size-9 items-center justify-center rounded-full bg-white/10 text-[#eef1ff] outline-none transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-brand-accent disabled:opacity-30 disabled:hover:bg-white/10 md:flex";
 
-/** Горизонтальная лента; стрелки листают почти на экран и гаснут у края. */
+/** Горизонтальная лента; стрелки листают почти на экран и гаснут у края. Всё влезло — их нет. */
 export function Shelf({
   title,
   hint,
@@ -48,7 +49,7 @@ export function Shelf({
           <h2 className="text-xl font-bold text-[#eef1ff]">{title}</h2>
           <p className="text-sm text-[#8a90a8]">{hint}</p>
         </div>
-        <div className="flex gap-2">
+        <div className={cn("flex gap-2", edges.start && edges.end && "hidden")}>
           <button
             type="button"
             aria-label={`${title}: назад`}

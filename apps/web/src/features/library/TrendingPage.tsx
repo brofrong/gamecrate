@@ -4,12 +4,12 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect } from "react";
 import { trendingAtom } from "@/features/library/rpc";
-import { Shelf } from "@/features/library/trending/Shelf";
 import { Spotlight } from "@/features/library/trending/Spotlight";
 import { spotlightSlides } from "@/features/library/trending/slides";
 import { TrendingCard } from "@/features/library/trending/TrendingCard";
 import { useStalled } from "@/shared/lib/useStalled";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
+import { Shelf } from "@/shared/ui/Shelf";
 import { Skeleton } from "@/shared/ui/skeleton";
 
 /** Перезапрос `trendingAtom`, пока страница смонтирована. */

@@ -48,7 +48,8 @@ import { epicStatusAtom } from "@/features/account/rpc";
 import { meAtom } from "@/features/auth/rpc";
 import { libraryAtom, recentAtom } from "@/features/library/rpc";
 import { useRefreshLibrary } from "@/features/library/useRefreshLibrary";
-import { accountPlanAtom, timeSummaryAtom } from "@/features/plans/rpc";
+import { accountPlanAtom } from "@/features/plans/rpc";
+import { timeSummaryAtom } from "@/features/time/rpc";
 import { activeSessionAtom } from "@/features/session/rpc";
 import { appIndexRoute } from "@/routes/app";
 

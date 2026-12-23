@@ -59,8 +59,11 @@ export const rpcStubs = {
     gameAtom: queryFamily(),
   }),
   plans: () => ({
-    timeSummaryAtom: queryFamily(),
     accountPlanAtom: query(),
+  }),
+  time: () => ({
+    timeSummaryAtom: queryFamily(),
+    monthAchievementsAtom: queryFamily(),
   }),
   session: () => ({
     activeSessionAtom: query(),

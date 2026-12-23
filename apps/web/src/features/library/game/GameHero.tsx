@@ -4,7 +4,6 @@ import { type GameView, noServerReason } from "@cg/rpc";
 import { Download, LoaderCircle, Play } from "lucide-react";
 import { useState } from "react";
 import { BuyButton, offersPurchase } from "@/features/library/game/BuyGame";
-import { headerUrl } from "@/features/library/GameCover";
 import { Button } from "@/shared/ui/button";
 import { type CardAction, playLabel } from "@/features/session";
 import {
@@ -12,7 +11,7 @@ import {
   formatMinutes,
   formatRelativeDate,
 } from "@/shared/lib/formatTime";
-import { heroUrl } from "@/shared/lib/gameHero";
+import { headerUrl, heroUrl } from "@/shared/lib/gameHero";
 import { cn } from "@/shared/lib/utils";
 
 type Tone = "muted" | "ok" | "warn";

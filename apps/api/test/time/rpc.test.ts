@@ -4,10 +4,12 @@ import { DbTest } from "@cg/db/test";
 import { type CurrentUserShape, TimeRpcs } from "@cg/rpc";
 import { Effect, Layer, Option, type Scope } from "effect";
 import { RpcTest } from "effect/rpc";
+import { coverUrl } from "../../src/library/LibraryService";
 import { BetterAuth } from "../../src/auth/auth";
 import { RpcMiddlewares } from "../../src/auth/currentUser";
 import { TimeRpcHandlers } from "../../src/time/rpc";
-import { monthRangeMoscow } from "../../src/time/TimeRepo";
+import { SteamApi } from "../../src/steam/SteamApi";
+import { monthRange } from "../../src/time/TimeRepo";
 
 const timeUser: CurrentUserShape = {
   id: "u-time",
@@ -26,6 +28,13 @@ const fakeAuth = Layer.succeed(BetterAuth, {
 
 const env = Layer.mergeAll(TimeRpcHandlers, RpcMiddlewares).pipe(
   Layer.provide(fakeAuth),
+  Layer.provide(
+    Layer.succeed(SteamApi, {
+      getOwnedGames: () => Effect.die("не нужен сводке"),
+      getAchievementSchema: () => Effect.die("не нужен сводке"),
+      getPlayerAchievements: () => Effect.die("не нужен сводке"),
+    }),
+  ),
   Layer.provideMerge(DbTest),
 );
 
@@ -73,16 +82,23 @@ const insertSegment = (
 
 const client = RpcTest.makeClient(TimeRpcs);
 
-describe("monthRangeMoscow", () => {
-  it("returns the Moscow-time month boundary (UTC+3, no DST)", () => {
-    expect(monthRangeMoscow("2026-10")).toEqual({
+describe("monthRange", () => {
+  it("без часового пояса режет месяц по Москве", () => {
+    expect(monthRange({ month: "2026-10" })).toEqual({
       from: new Date("2026-09-30T21:00:00Z"),
       to: new Date("2026-10-31T21:00:00Z"),
     });
   });
 
-  it("rolls over the year", () => {
-    expect(monthRangeMoscow("2026-12")).toEqual({
+  it("режет месяц по часовому поясу игрока", () => {
+    expect(monthRange({ month: "2026-12", utcOffsetMinutes: 600 })).toEqual({
+      from: new Date("2026-11-30T14:00:00Z"),
+      to: new Date("2026-12-31T14:00:00Z"),
+    });
+  });
+
+  it("предыдущий месяц переходит через год", () => {
+    expect(monthRange({ month: "2027-01" }, 1)).toEqual({
       from: new Date("2026-11-30T21:00:00Z"),
       to: new Date("2026-12-31T21:00:00Z"),
     });
@@ -203,10 +219,24 @@ describe("time.summary", () => {
 
     expect(summary.month).toBe("2026-10");
     expect(summary.totalMinutes).toBe(95);
+    // Отрезок прошлого месяца: октябрь уже закончился, сравнивается весь сентябрь.
+    expect(summary.previousMinutes).toBe(60);
     expect(summary.sessionCount).toBe(3);
     expect(summary.byGame).toEqual([
-      { appId: 1, name: "Game 1", minutes: 75 },
-      { appId: 2, name: "Game 2", minutes: 20 },
+      {
+        appId: 1,
+        name: "Game 1",
+        minutes: 75,
+        coverUrl: coverUrl(1),
+        playable: false,
+      },
+      {
+        appId: 2,
+        name: "Game 2",
+        minutes: 20,
+        coverUrl: coverUrl(2),
+        playable: false,
+      },
     ]);
     expect(summary.sessions.map((s) => s.sessionId)).toEqual([
       "s-a2",
@@ -283,9 +313,9 @@ describe("time.summary", () => {
 
     expect(summary.totalMinutes).toBe(2);
     expect(summary.sessionCount).toBe(2);
-    expect(summary.byGame).toEqual([
-      { appId: 6, name: "Game 6", minutes: 2 },
-      { appId: 5, name: "Game 5", minutes: 0 },
+    expect(summary.byGame.map((g) => [g.appId, g.minutes])).toEqual([
+      [6, 2],
+      [5, 0],
     ]);
     expect(
       summary.sessions.find((s) => s.sessionId === "s-floor-zero")?.minutes,
@@ -341,6 +371,7 @@ describe("time.summary", () => {
     expect(summary).toEqual({
       month: "2030-01",
       totalMinutes: 0,
+      previousMinutes: 0,
       sessionCount: 0,
       byGame: [],
       sessions: [],

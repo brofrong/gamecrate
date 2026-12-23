@@ -302,11 +302,30 @@ describe("TimePanel", () => {
     const summary: TimeSummary = {
       month: "2026-10",
       totalMinutes: 897,
+      previousMinutes: 0,
       sessionCount: 5,
       byGame: [
-        { appId: 1086940, name: "Baldur's Gate 3", minutes: 460 },
-        { appId: 1245620, name: "Elden Ring", minutes: 312 },
-        { appId: 1145360, name: "Hades", minutes: 125 },
+        {
+          appId: 1086940,
+          name: "Baldur's Gate 3",
+          minutes: 460,
+          coverUrl: "",
+          playable: true,
+        },
+        {
+          appId: 1245620,
+          name: "Elden Ring",
+          minutes: 312,
+          coverUrl: "",
+          playable: true,
+        },
+        {
+          appId: 1145360,
+          name: "Hades",
+          minutes: 125,
+          coverUrl: "",
+          playable: true,
+        },
       ],
       sessions: [],
     };

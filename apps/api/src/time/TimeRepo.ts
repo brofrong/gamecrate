@@ -1,53 +1,54 @@
-import { Db, games, playSegments, sessions } from "@cg/db";
-import type { TimeSummary } from "@cg/rpc";
-import { and, eq, gte, inArray, lt } from "drizzle-orm";
+import { Db, games, playSegments } from "@cg/db";
+import { isEgsAppId, type TimePeriod, type TimeSummary } from "@cg/rpc";
+import { and, eq, gte, lt } from "drizzle-orm";
 import { Effect } from "effect";
+import * as EgsRepo from "../library/EgsRepo";
+import * as LibraryRepo from "../library/LibraryRepo";
+import { coverUrl } from "../library/LibraryService";
+import * as OwnGamesRepo from "../library/OwnGamesRepo";
 
-/** Москва — фиксированный UTC+3, без перехода на летнее время. */
-const moscowOffsetMillis = 3 * 60 * 60 * 1000;
+const minuteMillis = 60_000;
 
-/** Полуоткрытый интервал `[from, to)` месяца `YYYY-MM` по Москве, в UTC-моментах. */
-export const monthRangeMoscow = (month: string): { from: Date; to: Date } => {
-  const [yearStr, monthStr] = month.split("-");
-  const year = Number(yearStr);
-  const monthIndex = Number(monthStr) - 1;
-  return {
-    from: new Date(Date.UTC(year, monthIndex, 1) - moscowOffsetMillis),
-    to: new Date(Date.UTC(year, monthIndex + 1, 1) - moscowOffsetMillis),
-  };
+/** Клиент без часового пояса — Москва, UTC+3 без летнего времени. */
+const defaultUtcOffsetMinutes = 180;
+
+export type MonthRange = { readonly from: Date; readonly to: Date };
+
+/** Полуоткрытый интервал `[from, to)`; `monthsBack: 1` — предыдущий месяц. */
+export const monthRange = (
+  { month, utcOffsetMinutes = defaultUtcOffsetMinutes }: TimePeriod,
+  monthsBack = 0,
+): MonthRange => {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const startOf = (shift: number) =>
+    new Date(
+      Date.UTC(year ?? 0, (monthNumber ?? 1) - 1 - monthsBack + shift, 1) -
+        utcOffsetMinutes * minuteMillis,
+    );
+  return { from: startOf(0), to: startOf(1) };
 };
 
-const minutesOfSegment = (startedAt: Date, endedAt: Date) =>
-  Math.floor((endedAt.getTime() - startedAt.getTime()) / 60_000);
+const minutesOf = (segment: {
+  readonly startedAt: Date;
+  readonly endedAt: Date;
+}) =>
+  Math.floor(
+    (segment.endedAt.getTime() - segment.startedAt.getTime()) / minuteMillis,
+  );
 
-const zeroSummary = (month: string): TimeSummary => ({
-  month,
-  totalMinutes: 0,
-  sessionCount: 0,
-  byGame: [],
-  sessions: [],
-});
-
-/**
- * Сегмент целиком относится к месяцу своего `started_at`; минуты округляются вниз по каждому
- * сегменту до суммирования. `startedAt` сессии в ответе — её `created_at`.
- */
-export const monthSummary = (
-  userId: string,
-  month: string,
-): Effect.Effect<TimeSummary, never, Db> =>
-  Effect.gen(function* () {
-    const db = yield* Db;
-    const { from, to } = monthRangeMoscow(month);
-
-    const segmentRows = yield* db
+/** Отрезок целиком относится к месяцу, в котором начался. */
+const closedSegments = (userId: string, { from, to }: MonthRange) =>
+  Db.use((db) =>
+    db
       .select({
         sessionId: playSegments.sessionId,
         appId: playSegments.appId,
+        name: games.name,
         startedAt: playSegments.startedAt,
         endedAt: playSegments.endedAt,
       })
       .from(playSegments)
+      .innerJoin(games, eq(playSegments.appId, games.appId))
       .where(
         and(
           eq(playSegments.userId, userId),
@@ -56,82 +57,121 @@ export const monthSummary = (
           gte(playSegments.startedAt, from),
           lt(playSegments.startedAt, to),
         ),
-      );
+      ),
+  );
 
-    if (segmentRows.length === 0) return zeroSummary(month);
+type Segment = Effect.Success<ReturnType<typeof closedSegments>>[number];
 
-    const sessionIds = [...new Set(segmentRows.map((s) => s.sessionId))];
-    const appIds = [...new Set(segmentRows.map((s) => s.appId))];
+/** По убыванию минут, внутри — по названию. */
+const minutesByGame = (segments: ReadonlyArray<Segment>) => {
+  const byGame = new Map<
+    number,
+    { appId: number; name: string; minutes: number }
+  >();
+  for (const segment of segments) {
+    const game = byGame.get(segment.appId) ?? {
+      appId: segment.appId,
+      name: segment.name,
+      minutes: 0,
+    };
+    game.minutes += minutesOf(segment);
+    byGame.set(segment.appId, game);
+  }
+  return [...byGame.values()].sort(
+    (a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name),
+  );
+};
 
-    const [sessionRows, gameRows] = yield* Effect.all([
-      db
-        .select({
-          id: sessions.id,
-          appId: sessions.appId,
-          createdAt: sessions.createdAt,
-        })
-        .from(sessions)
-        .where(inArray(sessions.id, sessionIds)),
-      db
-        .select({ appId: games.appId, name: games.name })
-        .from(games)
-        .where(inArray(games.appId, appIds)),
+const sessionsOf = (segments: ReadonlyArray<Segment>) => {
+  const bySession = new Map<string, Segment & { minutes: number }>();
+  for (const segment of segments) {
+    const known = bySession.get(segment.sessionId);
+    bySession.set(segment.sessionId, {
+      ...segment,
+      startedAt:
+        known !== undefined && known.startedAt < segment.startedAt
+          ? known.startedAt
+          : segment.startedAt,
+      endedAt:
+        known !== undefined && known.endedAt > segment.endedAt
+          ? known.endedAt
+          : segment.endedAt,
+      minutes: (known?.minutes ?? 0) + minutesOf(segment),
+    });
+  }
+  return [...bySession.values()].sort(
+    (a, b) => b.startedAt.getTime() - a.startedAt.getTime(),
+  );
+};
+
+/** Текущий месяц сравнивается с таким же по длине началом прошлого, а не со всем прошлым. */
+const previousRange = (period: TimePeriod, now: Date): MonthRange => {
+  const current = monthRange(period);
+  const previous = monthRange(period, 1);
+  if (now < current.from || now >= current.to) return previous;
+  const sameMoment =
+    previous.from.getTime() + (now.getTime() - current.from.getTime());
+  return {
+    from: previous.from,
+    to: new Date(Math.min(sameMoment, previous.to.getTime())),
+  };
+};
+
+/** Минуты округляются вниз по каждому отрезку до суммирования. */
+export const monthSummary = (
+  userId: string,
+  period: TimePeriod,
+  now: Date,
+): Effect.Effect<TimeSummary, never, Db> =>
+  Effect.gen(function* () {
+    const [segments, previous] = yield* Effect.all([
+      closedSegments(userId, monthRange(period)),
+      closedSegments(userId, previousRange(period, now)),
     ]);
-
-    const nameByAppId = new Map(gameRows.map((g) => [g.appId, g.name]));
-    const sessionById = new Map(sessionRows.map((s) => [s.id, s]));
-
-    const minutesBySession = new Map<string, number>();
-    const minutesByGame = new Map<number, number>();
-    let totalMinutes = 0;
-
-    for (const segment of segmentRows) {
-      const minutes = minutesOfSegment(segment.startedAt, segment.endedAt);
-      totalMinutes += minutes;
-      minutesBySession.set(
-        segment.sessionId,
-        (minutesBySession.get(segment.sessionId) ?? 0) + minutes,
-      );
-      minutesByGame.set(
-        segment.appId,
-        (minutesByGame.get(segment.appId) ?? 0) + minutes,
-      );
-    }
-
-    const byGame = [...minutesByGame.entries()]
-      .map(([appId, minutes]) => ({
-        appId,
-        name: nameByAppId.get(appId) ?? "",
-        minutes,
-      }))
-      .sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name));
-
-    // `play_segments.session_id` — внешний ключ, сессия всегда найдена; запасной вариант — для типов.
-    const sessionsSummary = [...minutesBySession.entries()]
-      .map(([sessionId, minutes]) => {
-        const session = sessionById.get(sessionId) ?? {
-          appId: 0,
-          createdAt: new Date(0),
-        };
-        return {
-          sessionId,
-          appId: session.appId,
-          name: nameByAppId.get(session.appId) ?? "",
-          createdAt: session.createdAt,
-          minutes,
-        };
-      })
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-      .map(({ createdAt, ...rest }) => ({
-        ...rest,
-        startedAt: createdAt.toISOString(),
-      }));
+    const byGame = minutesByGame(segments);
+    const [owned, published, egsCovers] = yield* Effect.all([
+      LibraryRepo.ownedAppIds(userId),
+      OwnGamesRepo.libraryOwnGames({ includeHidden: false }),
+      EgsRepo.coversOf(
+        byGame.map((game) => game.appId).filter((id) => isEgsAppId(id)),
+      ),
+    ]);
+    const playable = new Set([
+      ...owned,
+      ...published.map((game) => game.appId),
+    ]);
+    const sessions = sessionsOf(segments);
+    const total = (list: ReadonlyArray<Segment>) =>
+      list.reduce((sum, segment) => sum + minutesOf(segment), 0);
 
     return {
-      month,
-      totalMinutes,
-      sessionCount: sessionsSummary.length,
-      byGame,
-      sessions: sessionsSummary,
+      month: period.month,
+      totalMinutes: total(segments),
+      previousMinutes: total(previous),
+      sessionCount: sessions.length,
+      byGame: byGame.map((game) => ({
+        ...game,
+        coverUrl: isEgsAppId(game.appId)
+          ? (egsCovers.get(game.appId) ?? "")
+          : coverUrl(game.appId),
+        playable: playable.has(game.appId),
+      })),
+      sessions: sessions.map((session) => ({
+        sessionId: session.sessionId,
+        appId: session.appId,
+        name: session.name,
+        startedAt: session.startedAt.toISOString(),
+        endedAt: session.endedAt.toISOString(),
+        minutes: session.minutes,
+      })),
     };
   }).pipe(Effect.orDie);
+
+/** Игры месяца, в которые играли хотя бы минуту, — по убыванию минут. */
+export const playedGames = (userId: string, period: TimePeriod) =>
+  closedSegments(userId, monthRange(period)).pipe(
+    Effect.map((segments) =>
+      minutesByGame(segments).filter((game) => game.minutes > 0),
+    ),
+    Effect.orDie,
+  );

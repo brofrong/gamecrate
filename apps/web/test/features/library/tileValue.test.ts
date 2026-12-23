@@ -1,8 +1,7 @@
 // Значение плитки — одно короткое слово/число и его тон; поле `percent` — только для полосы
 // прогресса установки.
 import { describe, expect, it } from "bun:test";
-import { headerUrl } from "../../../src/features/library/GameCover";
-import { coverUrl, heroUrl } from "../../../src/shared/lib/gameHero";
+import { coverUrl, headerUrl, heroUrl } from "../../../src/shared/lib/gameHero";
 import { tileValue } from "../../../src/features/library/tileValue";
 
 const ready = { _tag: "Ready" } as const;

@@ -49,7 +49,7 @@ export function BottomTabs({
           )}
           <Link
             to={to}
-            activeOptions={{ exact: true }}
+            activeOptions={{ exact: true, includeSearch: false }}
             activeProps={{
               "aria-current": "page",
               className: "text-[#eef1ff]",

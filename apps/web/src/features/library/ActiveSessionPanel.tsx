@@ -8,7 +8,8 @@ import {
   type SessionView,
 } from "@cg/rpc";
 import { Gamepad2, Loader2 } from "lucide-react";
-import { GameCover, headerUrl } from "@/features/library/GameCover";
+import { GameCover } from "@/features/library/GameCover";
+import { headerUrl } from "@/shared/lib/gameHero";
 import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { Button } from "@/shared/ui/button";
 import { gameInstallPercent } from "@/features/session";

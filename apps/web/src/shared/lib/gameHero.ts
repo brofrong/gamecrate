@@ -20,5 +20,14 @@ export const coverUrl = (appId: number): string | null => {
     : `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/library_600x900.jpg`;
 };
 
+/**
+ * Горизонтальная шапка `header.jpg` — основная картинка обложки. У EGS её нет: адрес вышел бы
+ * несуществующим, вызывающий проверяет `isEgsAppId` сам.
+ */
+export const headerUrl = (appId: number) =>
+  isOwnAppId(appId)
+    ? ownGameAssetUrl(appId, "header.jpg")
+    : `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/header.jpg`;
+
 export const storeUrl = (appId: number) =>
   `https://store.steampowered.com/app/${appId}`;

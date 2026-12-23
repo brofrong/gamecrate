@@ -71,7 +71,7 @@ export function Rail({
             <Link
               to={to}
               aria-label={label}
-              activeOptions={{ exact: true }}
+              activeOptions={{ exact: true, includeSearch: false }}
               activeProps={{
                 "aria-current": "page",
                 className: "bg-[#262a36] text-[#eef1ff]",

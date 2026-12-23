@@ -9,24 +9,25 @@
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `auth`     | вход `/login`, `/login/desktop`, клиент Better Auth (`client.ts`), guard страниц для вошедших, `AppHeader`                                    | `meAtom`, `providersAtom`                                                                                                                                                                                                  |
 | `download` | `/download`: релизы десктопа, определение ОС, `DownloadLink`                                                                                  | —                                                                                                                                                                                                                          |
-| `plans`    | тариф и минуты: `/app/plans` (свой и партнёрский), «Время», `PlanPanel`, `TimePanel`                                                          | `accountPlanAtom`, `timeSummaryAtom`                                                                                                                                                                                       |
+| `plans`    | тариф и минуты: `/app/plans` (свой и партнёрский), `PlanPanel`, `TimePanel`                                                                   | `accountPlanAtom`                                                                                                                                                                                                          |
 | `share`    | «Поделиться» владельца (`SharePanel`, `useShare`)                                                                                             | `shareWatchAtom`, `shareCreateAtom`, `shareSetGuestAtom`, `shareKickAtom`, `shareTakeBackAtom`                                                                                                                             |
 | `account`  | профиль `/profile`: почта, способы входа, привязка Steam (QR, Steam Guard) и Epic (`EpicLogin`)                                               | `startSteamLoginAtom`, `steamLoginStatusAtom`, `epicStatusAtom`, `startEpicLoginAtom`, `epicLoginStatusAtom`, `cancelEpicLoginAtom`, `unlinkEpicAtom`/`Args`, `refreshEpicAtom`/`Args`                                     |
 | `session`  | запуск `/launch`, экран загрузки, очередь (`QueueWatcher`), плеер `/session`, меню и настройки стрима, статистика, полный экран, мост Selkies | `activeSessionAtom`, `startSessionAtom`/`Args`, `sessionWatchAtom`, `heartbeatAtom`, `reportStreamAtom`, `stopSessionAtom`, `sessionWindowsAtom`, `focusWindowAtom`, `streamSettingsAtom`, `saveStreamSettingsAtom`/`Args` |
 | `guest`    | страница гостя `/w/$code`: `GuestStream`, свой сокет `GuestApi`                                                                               | —                                                                                                                                                                                                                          |
 | `library`  | `/app`: «Мои игры», «В тренде» (`trending/`), «Из ящика», фильтры, страница игры (`game/`), панели `SteamPanel`, `EpicPanel`, `ConnectSteam`  | `libraryAtom`, `refreshLibraryAtom`/`Args`, `recentAtom`, `trendingAtom`, `gameAtom`                                                                                                                                       |
+| `time`     | «Время» `/app/time`: дневник месяца (`diary.ts` — расчёты), календарь, достижения, картинка «Мой месяц» (`shareCard.ts`)                      | `timeSummaryAtom`, `monthAchievementsAtom`                                                                                                                                                                                 |
 | `admin`    | `/admin` и все вкладки, страница игры «Из ящика» `/admin/own-games/$appId`, `adminFormat`, `requirementsSuggest`                              | `adminPingAtom`, `sessionSettingsAtom`, `updateSessionSettingsAtom`/`Args`, `adminLogsListAtom`, остальные `admin*Atom`/`admin*Args`                                                                                       |
 | `feedback` | плашка опроса после игры (`FeedbackBanner`, `SurveyDialog`), жучок `BugReportButton`/`BugReportDialog`, `ImageAttach` со сжатием в JPEG       | `feedbackPendingAtom`, `dismissFeedbackAtom`/`Args`, `submitSurveyAtom`/`Args`, `reportBugAtom`                                                                                                                            |
 | `landing`  | лендинг `/`: секции, стена обложек, «Как это работает»                                                                                        | —                                                                                                                                                                                                                          |
 
 Слои снизу вверх: `auth`, `download`, `plans`, `share`, `feedback`; `account`; `session`; `guest`,
-`library`; сверху `admin` и `landing`. Фича импортирует (через `index.ts`) только слои ниже своего:
+`library`, `time`; сверху `admin` и `landing`. Фича импортирует (через `index.ts`) только слои ниже своего:
 `account` → `auth`; `session` → `share`, `account`; `library` → `account`, `session`, `plans`,
-`auth`; `guest` → `session`; `admin` → `session`, `feedback`; `landing` → `download`.
+`auth`; `time` → `session`, `plans`; `guest` → `session`; `admin` → `session`, `feedback`; `landing` → `download`.
 
 ## `shared/`
 
-- `shared/ui/` — примитивы shadcn, `FullscreenLoader`, `ServerUnreachable`.
+- `shared/ui/` — примитивы shadcn, `FullscreenLoader`, `ServerUnreachable`, `Artwork`, лента `Shelf`.
 - `shared/shell/` — оболочка `/app` без данных: `AppShell`, `Rail`, `BottomTabs`, `Panel`,
   `UserAvatar`.
 - `shared/brand/` — логотип, `BrandSlot`, `PartnerPlanCards`. `src/brands/` (витрины
@@ -50,7 +51,7 @@
 - Рёбра «фича → чужой `index.ts`» не дают циклов.
 - Фичи не импортируют `routes/`. Исключения — компоненты, которые берут объект маршрута
   (`Route.useSearch()` и т.п.): `admin/LogsTab` → `routes/admin`, `library/MyGamesPage` и
-  `plans/TimePage` → `routes/app`. Список закреплён в тесте.
+  `time/TimePage` → `routes/app`. Список закреплён в тесте.
 
 `index.ts` не реэкспортирует `rpc.ts`: тесты подменяют именно `features/<фича>/rpc`
 (`mockRpc` в `test/moduleStubs.ts`), а реэкспорт мог бы отдать настоящий модуль.
