@@ -12,6 +12,7 @@
 //! - Windows: пока только полный экран окна; Win/Alt+Tab ловит `navigator.keyboard.lock()` на
 //!   странице, если WebView2 его умеет (`windows.rs`).
 //! - Linux: только полный экран окна (`linux.rs`).
+//! - Android: без системных полос и горизонтально (`crate::mobile`); перехватывать нечего.
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -29,15 +30,31 @@ use macos as platform;
 
 use crate::status::AppState;
 use std::sync::atomic::Ordering;
-use tauri::{Manager, Runtime, WebviewWindow, Window, WindowEvent};
+use tauri::{Manager, Runtime, WebviewWindow};
+#[cfg(desktop)]
+use tauri::{Window, WindowEvent};
+
+#[cfg(desktop)]
+fn set_window<R: Runtime>(window: &WebviewWindow<R>, on: bool) -> tauri::Result<()> {
+    window.set_fullscreen(on)
+}
+
+/// `set_fullscreen` на Android ничего не делает.
+#[cfg(mobile)]
+fn set_window<R: Runtime>(window: &WebviewWindow<R>, on: bool) -> tauri::Result<()> {
+    crate::mobile::game_screen(window.app_handle(), on);
+    Ok(())
+}
 
 /// Перехват нужен: игровой полный экран включён, окно в фокусе и на весь экран.
+#[cfg(desktop)]
 pub fn capture_wanted(active: bool, focused: bool, fullscreen: bool) -> bool {
     active && focused && fullscreen
 }
 
 /// Окно вышло из полного экрана не по нашей команде (зелёная кнопка, Ctrl+Cmd+F): игровой режим
 /// выключить и сказать странице.
+#[cfg(desktop)]
 pub fn left_by_os(active: bool, fullscreen: bool) -> bool {
     active && !fullscreen
 }
@@ -61,7 +78,7 @@ fn tell_page<R: Runtime>(app: &tauri::AppHandle<R>, on: bool) {
 
 /// Войти: полный экран окна, перехват (если окно в фокусе), событие странице.
 pub fn enter<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
-    window.set_fullscreen(true)?;
+    set_window(window, true)?;
     window
         .state::<AppState>()
         .game_fullscreen
@@ -69,8 +86,11 @@ pub fn enter<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     // `set_fullscreen` лишь ставит переход в очередь: окно ещё не на весь экран, и macOS тут
     // перехват не включит (`macos::next_options`) — он включится по `Resized` из
     // `windowDidEnterFullScreen`. Здесь — на случай, если окно уже было на весь экран.
-    let focused = window.is_focused().unwrap_or(true);
-    platform::set_capture(window.app_handle(), capture_wanted(true, focused, true));
+    #[cfg(desktop)]
+    {
+        let focused = window.is_focused().unwrap_or(true);
+        platform::set_capture(window.app_handle(), capture_wanted(true, focused, true));
+    }
     tell_page(window.app_handle(), true);
     Ok(())
 }
@@ -87,8 +107,9 @@ pub fn exit<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     {
         return Ok(());
     }
+    #[cfg(desktop)]
     platform::set_capture(app, false);
-    window.set_fullscreen(false)?;
+    set_window(window, false)?;
     tell_page(app, false);
     Ok(())
 }
@@ -102,6 +123,7 @@ pub fn on_page_load<R: Runtime>(window: &WebviewWindow<R>) {
 }
 
 /// Фокус и размер главного окна: перехват по [`capture_wanted`], выход средствами ОС.
+#[cfg(desktop)]
 pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     if !matches!(event, WindowEvent::Focused(_) | WindowEvent::Resized(_)) {
         return;

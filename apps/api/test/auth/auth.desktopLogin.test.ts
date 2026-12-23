@@ -3,9 +3,9 @@
 // Настоящий Better Auth на тестовой БД, вход — кодом на почту (как в auth.emailOtp.test.ts).
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import type { BrandId } from "@cg/brands";
-import { migrationsFolder, verification } from "@cg/db";
+import { migrationsFolder, session, verification } from "@cg/db";
 import { SQL } from "bun";
-import { like } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sql";
 import { migrate } from "drizzle-orm/bun-sql/migrator";
 import { Option, Redacted } from "effect";
@@ -153,6 +153,32 @@ describe("desktop login one-time token", () => {
     expect(await userIdOf(app)).toBe(await userIdOf(browser));
   });
 
+  it("the app gets its own session: signing out in the browser keeps it", async () => {
+    const browser = await signIn("separate@example.com");
+    const { token } = await generate(browser);
+    if (!token) throw new Error("no token");
+    const exchanged = await verify(token);
+    const app = sessionCookie(exchanged);
+    if (!app) throw new Error("verify did not set a session cookie");
+    expect(app).not.toBe(browser);
+    // Токен сессии браузера приложению не отдаём ни в cookie, ни в теле.
+    const browserToken = browser.split("=")[1]?.split(".")[0] ?? "";
+    expect(browserToken.length).toBeGreaterThan(10);
+    expect(await exchanged.text()).not.toContain(browserToken);
+
+    const agents = await drizzle({ client: db })
+      .select({ userAgent: session.userAgent })
+      .from(session)
+      .where(eq(session.userId, (await userIdOf(browser)) ?? ""));
+    expect(
+      agents.filter((row) => row.userAgent?.includes("GameCrateDesktop")),
+    ).toHaveLength(1);
+
+    await post("/sign-out", {}, browser);
+    expect(await userIdOf(browser)).toBeUndefined();
+    expect(await userIdOf(app)).toBeDefined();
+  });
+
   it("the token works only once", async () => {
     const browser = await signIn("once@example.com");
     const { token } = await generate(browser);
@@ -227,5 +253,25 @@ describe("desktop login one-time token", () => {
       expect(row.identifier).not.toContain(token);
       expect(row.value).not.toContain(token);
     }
+  });
+});
+
+describe("player name", () => {
+  const rename = async (name: string) => {
+    const cookie = await signIn("name@example.com");
+    const response = await post("/update-user", { name }, cookie);
+    const body = (await (await get("/get-session", cookie)).json()) as {
+      user: { name: string };
+    };
+    return { status: response.status, name: body.user.name };
+  };
+
+  it("a normal name is saved, empty and too long are refused", async () => {
+    expect(await rename("Дима")).toEqual({ status: 200, name: "Дима" });
+    expect(await rename("   ")).toEqual({ status: 400, name: "Дима" });
+    expect(await rename("я".repeat(41))).toEqual({
+      status: 400,
+      name: "Дима",
+    });
   });
 });

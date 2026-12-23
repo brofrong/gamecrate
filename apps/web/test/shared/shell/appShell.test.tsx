@@ -98,10 +98,10 @@ describe("Rail", () => {
     expect(clicks).toBe(1);
   });
 
-  it("внизу — фото пользователя ссылкой на /profile", async () => {
+  it("внизу — фото пользователя ссылкой на /app/profile", async () => {
     render(<RouterProvider router={testRouter(<Rail user={gamer} />)} />);
     const profile = await screen.findByRole("link", { name: "Профиль" });
-    expect(profile.getAttribute("href")).toBe("/profile");
+    expect(profile.getAttribute("href")).toBe("/app/profile");
     expect(profile.querySelector("img")?.getAttribute("src")).toBe(
       "https://cdn.example/avatar.jpg",
     );
@@ -130,13 +130,13 @@ describe("Rail", () => {
     expect(nav.className).toContain("h-[calc(100dvh-3rem)]");
   });
 
-  it("links the profile avatar to /profile", async () => {
+  it("links the profile avatar to /app/profile", async () => {
     render(<RouterProvider router={testRouter(<Rail user={gamer} />)} />);
     expect(
       (await screen.findByRole("link", { name: "Профиль" })).getAttribute(
         "href",
       ),
-    ).toBe("/profile");
+    ).toBe("/app/profile");
   });
 });
 

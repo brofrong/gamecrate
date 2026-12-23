@@ -25,6 +25,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "android": {
+      "minSdkVersion": 26
+    },
     "macOS": {
       "minimumSystemVersion": "11.0"
     }
@@ -33,7 +36,8 @@
     "deep-link": {
       "desktop": {
         "schemes": ["gamecrate"]
-      }
+      },
+      "mobile": [{ "scheme": ["gamecrate"], "appLink": false }]
     },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4MDE0RERGNDFEQzQzNjgKUldSb1E5eEIzMDBCV0toSFVqaEd5UTNINzJSckpmQnFOOHp2QzZTTGZVais3cExQcTdMVTdwczcK"

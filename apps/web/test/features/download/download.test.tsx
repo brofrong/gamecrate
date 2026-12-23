@@ -1,10 +1,20 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { DownloadLink } from "../../../src/features/download/DownloadLink";
 import { LandingFooter } from "../../../src/features/landing/LandingFooter";
-import { DownloadContent, DownloadPage } from "../../../src/routes/download";
-import { detectOs } from "../../../src/features/download/detectOs";
+import { DownloadContent } from "../../../src/features/download/DownloadContent";
+import { DownloadPage } from "../../../src/routes/download";
+import {
+  detectOs,
+  type VisitorOs,
+} from "../../../src/features/download/detectOs";
 import {
   parseRelease,
   type Release,
@@ -30,12 +40,18 @@ describe("detectOs", () => {
     expect(detectOs({ userAgent: ua.linux })).toBe("linux");
   });
 
-  it("телефоны и неизвестное — null (Android — тоже Linux в UA, но приложения для него нет)", () => {
-    expect(detectOs({ userAgent: ua.android })).toBeNull();
-    expect(detectOs({ userAgent: ua.iphone })).toBeNull();
+  it("телефоны: Android (в UA он тоже Linux), iPhone и iPad", () => {
+    expect(detectOs({ userAgent: ua.android })).toBe("android");
+    expect(detectOs({ userAgent: ua.iphone })).toBe("ios");
     // iPadOS Safari пишет в UA «Macintosh», но у него сенсорный экран
-    expect(detectOs({ userAgent: ua.mac, maxTouchPoints: 5 })).toBeNull();
+    expect(detectOs({ userAgent: ua.mac, maxTouchPoints: 5 })).toBe("ios");
     expect(detectOs({ userAgent: ua.mac, maxTouchPoints: 0 })).toBe("macos");
+  });
+
+  it("неизвестное и ChromeOS — null", () => {
+    expect(
+      detectOs({ userAgent: "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)" }),
+    ).toBeNull();
     expect(detectOs({ userAgent: "curl/8.0" })).toBeNull();
     expect(detectOs({ userAgent: "" })).toBeNull();
   });
@@ -54,6 +70,12 @@ describe("detectOs", () => {
       detectOs({
         userAgent: ua.windows,
         userAgentData: { platform: "Android" },
+      }),
+    ).toBe("android");
+    expect(
+      detectOs({
+        userAgent: ua.windows,
+        userAgentData: { platform: "Chrome OS" },
       }),
     ).toBeNull();
   });
@@ -112,6 +134,10 @@ const manifest = {
       url: "/download/desktop/0.1.0/w-setup.exe",
       size: 80 * 1024 * 1024,
     },
+    android: {
+      url: "/download/desktop/0.1.0/a_arm64.apk",
+      size: 15 * 1024 * 1024,
+    },
   },
 };
 
@@ -128,6 +154,10 @@ describe("parseRelease", () => {
     );
     expect(release?.downloads.linux).toEqual({
       url: "/download/desktop/0.1.0/l.AppImage",
+    });
+    expect(release?.downloads.android).toEqual({
+      url: "/download/desktop/0.1.0/a_arm64.apk",
+      size: 15 * 1024 * 1024,
     });
   });
 
@@ -166,7 +196,7 @@ const release = parseRelease(manifest) as Release;
 
 const renderContent = (
   state: Parameters<typeof DownloadContent>[0]["state"],
-  os: "windows" | "macos" | "linux" | null,
+  os: VisitorOs | null,
 ) =>
   render(
     <RouterProvider
@@ -174,90 +204,146 @@ const renderContent = (
     />,
   );
 
+const heading = () => screen.findByRole("heading", { level: 1 });
+const row = (name: string) => {
+  const item = screen.getByRole("heading", { level: 3, name }).closest("li");
+  if (item === null) throw new Error(`нет строки ${name}`);
+  return within(item);
+};
+
 describe("DownloadContent", () => {
-  it("большая кнопка — под ОС посетителя, остальные ниже, версия и размер", async () => {
-    renderContent({ kind: "ready", release }, "windows");
-    const main = await screen.findByRole("link", {
-      name: /Скачать для Windows/,
-    });
-    expect(main.getAttribute("href")).toBe(
-      "/download/desktop/0.1.0/w-setup.exe",
-    );
-    expect(main.textContent).toContain("80 МБ");
-    expect(screen.getByText(/Версия 0\.1\.0/)).toBeTruthy();
-    const others = screen.getByRole("group", { name: "Другие системы" });
-    expect(others.textContent).toContain("macOS");
-    expect(others.textContent).toContain("Linux");
-    expect(others.textContent).not.toContain("Windows");
-    expect(
-      others.querySelector('a[href="/download/desktop/0.1.0/m.dmg"]'),
-    ).not.toBeNull();
-  });
+  it.each([
+    ["windows", "для Windows", "/w-setup.exe", "80 МБ", "window"],
+    ["macos", "для macOS", "/m.dmg", "95 МБ", "mac"],
+    ["android", "для Android", "/a_arm64.apk", "15 МБ", "phone"],
+  ] as const)(
+    "%s: своя кнопка, вес, версия и устройство",
+    async (os, title, file, size, device) => {
+      const { container } = renderContent({ kind: "ready", release }, os);
+      expect((await heading()).textContent).toContain(title);
+      const main = screen.getByRole("link", { name: `Скачать ${title}` });
+      expect(main.getAttribute("href")).toBe(`/download/desktop/0.1.0${file}`);
+      expect(screen.getByText(new RegExp(`весит ${size}`))).toBeTruthy();
+      expect(screen.getByText(/версия 0\.1\.0/)).toBeTruthy();
+      expect(container.querySelector(`[data-device="${device}"]`)).toBeTruthy();
+    },
+  );
 
-  it("macOS: кнопка ведёт на dmg", async () => {
+  it("ниже — все версии, своя помечена", async () => {
     renderContent({ kind: "ready", release }, "macos");
-    const main = await screen.findByRole("link", { name: /Скачать для macOS/ });
-    expect(main.getAttribute("href")).toBe("/download/desktop/0.1.0/m.dmg");
+    await heading();
+    expect(
+      screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+    ).toEqual(["Windows", "macOS", "Android", "Linux", "iPhone и iPad"]);
+    expect(row("macOS").getByText(/твоя система/)).toBeTruthy();
+    expect(row("Windows").queryByText(/твоя система/)).toBeNull();
+    expect(
+      row("Windows").getByRole("link", { name: /Скачать/ }).textContent,
+    ).toContain("80 МБ");
   });
 
-  it("ОС не определилась — все три равноправны, без «Другие системы»", async () => {
-    renderContent({ kind: "ready", release }, null);
+  it("Linux и iPhone — в браузер, хотя файл Linux в манифесте есть", async () => {
+    renderContent({ kind: "ready", release }, "linux");
+    await heading();
+    for (const name of ["Linux", "iPhone и iPad"]) {
+      const link = row(name).getByRole("link");
+      expect(link.getAttribute("href")).toBe("/app");
+    }
+    expect(document.querySelector('a[href$=".AppImage"]')).toBeNull();
+    // и на первом экране тоже
     expect(
-      await screen.findByRole("link", { name: /Скачать для Windows/ }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: /Скачать для macOS/ }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: /Скачать для Linux/ }),
-    ).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Другие системы" })).toBeNull();
+      screen
+        .getByRole("link", { name: "Играть в браузере" })
+        .getAttribute("href"),
+    ).toBe("/app");
   });
 
-  it("ОС, для которой в манифесте нет файла, не получает ссылки", async () => {
-    const partial = parseRelease({
-      version: "0.2.0",
-      platforms: {
-        "windows-x86_64": {
-          signature: "s",
-          url: "/download/desktop/0.2.0/w-setup.exe",
-        },
-      },
-    }) as Release;
-    renderContent({ kind: "ready", release: partial }, "linux");
-    expect(
-      screen.queryByRole("link", { name: /Скачать для Linux/ }),
-    ).toBeNull();
-    expect(
-      await screen.findByRole("link", { name: /Скачать для Windows/ }),
-    ).toBeTruthy();
-    expect(screen.getByText(/Для Linux пока нет сборки/)).toBeTruthy();
-  });
-
-  it("инструкции «без подписи» для всех трёх ОС", async () => {
+  it("шаги установки — только после нажатия и рядом с нажатой кнопкой", async () => {
     renderContent({ kind: "ready", release }, "windows");
-    await screen.findByText(/Версия 0\.1\.0/);
-    expect(screen.getByText(/Подробнее/).textContent).toContain(
+    await heading();
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Скачать для Windows" }));
+    expect(screen.getByRole("status").textContent).toContain(
       "Выполнить в любом случае",
     );
-    expect(screen.getByText(/правой кнопкой/i).textContent).toContain(
-      "Открыть",
+    expect(screen.getByText("Скачивается")).toBeTruthy();
+
+    fireEvent.click(row("Android").getByRole("link", { name: /Скачать/ }));
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(row("Android").getByRole("status").textContent).toContain(
+      "Разреши браузеру",
     );
-    expect(screen.getByText(/chmod \+x/)).toBeTruthy();
   });
 
-  it("нет манифеста — «Скоро», а не ошибка и не пустота", async () => {
+  it("QR-код для Android — на компьютере, а не на самом телефоне", async () => {
+    const desktop = renderContent({ kind: "ready", release }, "windows");
+    expect(
+      await screen.findByRole("img", { name: "QR-код страницы загрузки" }),
+    ).toBeTruthy();
+    desktop.unmount();
+    renderContent({ kind: "ready", release }, "android");
+    await heading();
+    // код рисуется асинхронно: даём ему шанс появиться
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("img", { name: /QR/ })).toBeNull();
+  });
+
+  it("система не определилась — выбор из списка", async () => {
+    renderContent({ kind: "ready", release }, null);
+    await heading();
+    expect(screen.getByText(/Выбери свою систему/)).toBeTruthy();
+    expect(screen.queryByText(/твоя система/)).toBeNull();
+    expect(row("Android").getByRole("link", { name: /Скачать/ })).toBeTruthy();
+  });
+
+  it("файла этой системы нет — «Скоро» в списке и игра в браузере", async () => {
+    const { android: _, ...downloads } = release.downloads;
+    renderContent(
+      { kind: "ready", release: { ...release, downloads } },
+      "android",
+    );
+    await heading();
+    expect(row("Android").getByText("Скоро")).toBeTruthy();
+    expect(screen.getByText(/скоро появится/)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Играть в браузере" }),
+    ).toBeTruthy();
+    expect(row("Windows").getByRole("link", { name: /Скачать/ })).toBeTruthy();
+  });
+
+  it("файл без размера всё равно скачивается", async () => {
+    renderContent(
+      {
+        kind: "ready",
+        release: {
+          version: "0.1.0",
+          downloads: { windows: { url: "/w.exe" } },
+        },
+      },
+      "windows",
+    );
+    await heading();
+    expect(
+      screen
+        .getByRole("link", { name: "Скачать для Windows" })
+        .getAttribute("href"),
+    ).toBe("/w.exe");
+    expect(screen.queryByText(/скоро появится/)).toBeNull();
+  });
+
+  it("манифеста нет — «Скоро», а не ошибка", async () => {
     renderContent({ kind: "missing" }, "windows");
-    expect(await screen.findByText("Скоро")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /Скачать для/ })).toBeNull();
-    // в браузер играть можно
-    expect(screen.getByRole("link", { name: /в браузере/i })).toBeTruthy();
+    await heading();
+    expect(screen.getAllByText("Скоро")).toHaveLength(3);
+    expect(screen.queryByRole("link", { name: /Скачать/ })).toBeNull();
   });
 
-  it("пока грузится — без кнопок и без «Скоро»", async () => {
+  it("пока грузится — ни ссылок на файлы, ни «Скоро»", async () => {
     renderContent({ kind: "loading" }, "windows");
-    expect(await screen.findByText(/Загружаем/)).toBeTruthy();
+    await heading();
     expect(screen.queryByText("Скоро")).toBeNull();
+    expect(screen.queryByText(/скоро появится/)).toBeNull();
+    expect(screen.queryByRole("link", { name: /Скачать/ })).toBeNull();
   });
 });
 
@@ -265,7 +351,7 @@ describe("DownloadPage", () => {
   const fetchSpy = spyOn(globalThis, "fetch");
   afterEach(() => fetchSpy.mockReset());
 
-  it("читает /download/desktop/latest.json и показывает версию", async () => {
+  it("читает /download/desktop/latest.json и даёт ссылки на файлы", async () => {
     fetchSpy.mockImplementation(
       (async () =>
         new Response(JSON.stringify(manifest), {
@@ -273,7 +359,11 @@ describe("DownloadPage", () => {
         })) as unknown as typeof fetch,
     );
     render(<RouterProvider router={testRouter(<DownloadPage />)} />);
-    expect(await screen.findByText(/Версия 0\.1\.0/)).toBeTruthy();
+    expect(
+      (
+        await screen.findByRole("link", { name: "Скачать файл для Android" })
+      ).getAttribute("href"),
+    ).toBe("/download/desktop/0.1.0/a_arm64.apk");
     const url = String(fetchSpy.mock.calls[0]?.[0]);
     expect(url).toBe("/download/desktop/latest.json");
   });
@@ -284,7 +374,7 @@ describe("DownloadPage", () => {
         new Response("Not found", { status: 404 })) as unknown as typeof fetch,
     );
     render(<RouterProvider router={testRouter(<DownloadPage />)} />);
-    expect(await screen.findByText("Скоро")).toBeTruthy();
+    expect((await screen.findAllByText("Скоро")).length).toBe(3);
   });
 
   it("сеть упала или не JSON — тоже «Скоро»", async () => {
@@ -294,14 +384,14 @@ describe("DownloadPage", () => {
     const first = render(
       <RouterProvider router={testRouter(<DownloadPage />)} />,
     );
-    expect(await screen.findByText("Скоро")).toBeTruthy();
+    expect((await screen.findAllByText("Скоро")).length).toBe(3);
     first.unmount();
 
     fetchSpy.mockImplementation(
       (async () => new Response("<html>spa</html>")) as unknown as typeof fetch,
     );
     render(<RouterProvider router={testRouter(<DownloadPage />)} />);
-    await waitFor(() => expect(screen.getByText("Скоро")).toBeTruthy());
+    expect((await screen.findAllByText("Скоро")).length).toBe(3);
   });
 });
 

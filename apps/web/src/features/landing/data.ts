@@ -14,14 +14,14 @@ import {
 } from "lucide-react";
 
 /**
- * Приложения. `ready: false` — на лендинге «скоро»: Android-версии ещё нет, а у Linux-сборки
- * WebKitGTK собран без WebRTC и не показывает игру.
+ * Приложения. `ready: false` — на лендинге «скоро»: у Linux-сборки WebKitGTK собран без WebRTC и не
+ * показывает игру.
  */
 export const apps: ReadonlyArray<{ name: string; ready: boolean }> = [
   { name: "Windows", ready: true },
   { name: "macOS", ready: true },
+  { name: "Android", ready: true },
   { name: "Linux", ready: false },
-  { name: "Android", ready: false },
 ];
 
 /** «Windows и macOS», «Windows, macOS и Linux». */

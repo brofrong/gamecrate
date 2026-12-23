@@ -15,8 +15,7 @@ const { Plans, formatRub } =
 const { FaqChat } = await import("../../../src/features/landing/FaqChat");
 const { Achievements } =
   await import("../../../src/features/landing/Achievements");
-const { StreamVideo } =
-  await import("../../../src/features/landing/StreamVideo");
+const { StreamVideo } = await import("../../../src/shared/ui/StreamVideo");
 const { achievements, faq, headerUrl, heroAppIds, plans, platforms, steps } =
   await import("../../../src/features/landing/data");
 

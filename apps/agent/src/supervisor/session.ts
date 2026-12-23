@@ -17,7 +17,12 @@ export type StartSession = Extract<AgentCommand, { _tag: "StartSession" }>;
 export type SessionCommand = Extract<
   AgentCommand,
   {
-    _tag: "StartSession" | "StopSession" | "SetStreamAccess" | "SessionWindows";
+    _tag:
+      | "StartSession"
+      | "StopSession"
+      | "SetStreamAccess"
+      | "SessionWindows"
+      | "ForgetProfile";
   }
 >;
 

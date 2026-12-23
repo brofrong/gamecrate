@@ -10,6 +10,7 @@ use crate::status::{AppState, Status};
 use serde::Serialize;
 use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Runtime, State, Url, WebviewWindow};
+#[cfg(desktop)]
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -48,7 +49,7 @@ pub fn external_url(raw: &str) -> Result<Url, String> {
 #[derive(Debug, Serialize)]
 pub struct AppInfo {
     version: &'static str,
-    /// `windows` | `macos` | `linux` — как ждёт сайт.
+    /// `windows` | `macos` | `linux` | `android`.
     os: &'static str,
 }
 
@@ -68,6 +69,7 @@ pub fn open_external<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), S
         .map_err(|err| err.to_string())
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub fn notify<R: Runtime>(app: AppHandle<R>, title: String, body: String) -> Result<(), String> {
     app.notification()
@@ -78,12 +80,15 @@ pub fn notify<R: Runtime>(app: AppHandle<R>, title: String, body: String) -> Res
         .map_err(|err| err.to_string())
 }
 
+/// Свёрнутое приложение спит и показать уведомление не успевает, а открытому оно не нужно.
+#[cfg(mobile)]
+#[tauri::command]
+pub fn notify(_title: String, _body: String) {}
+
 #[tauri::command]
 pub fn set_status<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, status: Status) {
     if state.replace_status(status.clone()) != status {
-        crate::tray::update(&app, &status);
-        // игра кончилась — можно предложить скачанное обновление
-        crate::update::on_status(&app, &status);
+        crate::on_status(&app, &status);
     }
 }
 

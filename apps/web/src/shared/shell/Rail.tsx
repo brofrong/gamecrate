@@ -132,7 +132,16 @@ export function Rail({
           <TooltipContent side="right">Сообщить о проблеме</TooltipContent>
         </Tooltip>
       )}
-      <Link to="/profile" aria-label="Профиль" className="mt-1">
+      <Link
+        to="/app/profile"
+        aria-label="Профиль"
+        activeOptions={{ includeSearch: false }}
+        activeProps={{
+          "aria-current": "page",
+          className: "ring-2 ring-[#eef1ff]",
+        }}
+        className="mt-1 rounded-full"
+      >
         <UserAvatar user={user} className="size-10" />
       </Link>
     </nav>

@@ -14,8 +14,8 @@
 - `offline/` — заглушка из бандла (`frontendDist`). Это первая страница окна: проверяет, что сайт
   отвечает, и сразу уходит на него; без сети — «Нет связи с сервером» и кнопка «Повторить».
 - `app-icon.svg` — исходник иконки (знак бренда на тёмном скруглённом квадрате); иконки в
-  `src-tauri/icons` из него делает `bun run tauri icon app-icon.svg` (наборы `android/` и `ios/`
-  после генерации удаляем — мобильных сборок нет).
+  `src-tauri/icons` из него делает `bun run tauri icon app-icon.svg` (`icons/ios/` после
+  генерации удаляем, `icons/android/` переносим в `src-tauri/gen/android/app/src/main/res`).
 - `src-tauri/src/update.rs` — автообновление, см. «Обновления» ниже.
 
 ## Запуск
@@ -45,6 +45,27 @@ GAMECRATE_URL=http://localhost:3000 bun run --cwd apps/desktop dev
 отладочная сборка пускает в окно и этот адрес (`dev_server` в `lib.rs`). Бинарник, собранный
 `tauri dev`, без запущенного CLI откроет пустое окно; обычный `cargo build` берёт заглушку из
 бандла и работает сам.
+
+## Android (dev-версия)
+
+Та же оболочка, сайт — с прода. Пока только отладочный APK: без релиза, подписи и сборки в CI.
+Нужны Android SDK (platform 37, build-tools, NDK), JDK 17 и цель Rust `aarch64-linux-android`:
+
+```sh
+export ANDROID_HOME=~/Library/Android/sdk
+export NDK_HOME=$(ls -d "$ANDROID_HOME"/ndk/*) JAVA_HOME=$(/usr/libexec/java_home -v 17)
+bun run tauri android build --debug --apk --target aarch64
+# src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+```
+
+- `src-tauri/gen/android` лежит в git: `tauri android init` создаёт его один раз, дальше это наш код.
+  Своё там — `MainActivity.kt` (отступы, полный экран, «назад») и `ScreenPlugin.kt`; его зовёт
+  только Rust (`src/mobile.rs`), сайту плагин не виден.
+- Трея, автообновления, уведомлений и single-instance на Android нет (`cfg(desktop)` в `lib.rs`).
+- «Could not find com.android.tools.build:…» при живой сети — `dl.google.com` временами отдаёт 404
+  на существующие файлы; Gradle это запоминает, спросить заново — `./gradlew --refresh-dependencies help`.
+- APK весит сотни мегабайт из-за отладочных символов; для телефона — `CARGO_PROFILE_DEV_STRIP=true`
+  и `CARGO_PROFILE_DEV_OPT_LEVEL=1` перед командой (около 15 МБ).
 
 ## Проверки
 

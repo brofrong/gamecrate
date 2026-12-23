@@ -86,7 +86,7 @@ describe("карточка отзыва", () => {
     ]) {
       expect(feedbackPopupHiddenOn(path)).toBe(true);
     }
-    for (const path of ["/", "/app", "/app/game/10", "/profile"]) {
+    for (const path of ["/", "/app", "/app/game/10", "/app/profile"]) {
       expect(feedbackPopupHiddenOn(path)).toBe(false);
     }
   });

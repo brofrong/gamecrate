@@ -56,6 +56,16 @@ describe("profile cache", () => {
     expect(await run(cache.read("profiles/u2/a.cgp"))).toEqual(bytes(16, 2));
   });
 
+  it("forgets every copy of a deleted player and leaves the others", async () => {
+    const cache = cacheOf();
+    await run(cache.forget("u1"));
+    await run(cache.write("profiles/u1/a.cgp", bytes(16)));
+    await run(cache.write("profiles/u2/a.cgp", bytes(16, 2)));
+    await run(cache.forget("u1"));
+    expect(await run(cache.read("profiles/u1/a.cgp"))).toBeUndefined();
+    expect(await run(cache.read("profiles/u2/a.cgp"))).toEqual(bytes(16, 2));
+  });
+
   it("drops the least recently used copies above the size limit", async () => {
     const cache = cacheOf({ maxBytes: 40 });
     const age = (seconds: number) => {

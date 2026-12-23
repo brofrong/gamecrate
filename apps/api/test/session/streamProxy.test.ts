@@ -35,6 +35,7 @@ import { HttpRouter, HttpServer } from "effect/http";
 import { BetterAuth } from "../../src/auth/auth";
 import { AppConfig } from "../../src/config";
 import { HttpApp } from "../../src/http";
+import { Mailer } from "../../src/mail/Mailer";
 import { PackageStore } from "../../src/ownGames/PackageStore";
 import { StreamUpstream } from "../../src/session/streamProxy";
 import { ProtonDb } from "../../src/steam/ProtonDb";
@@ -116,6 +117,7 @@ const appDeps = (
     noAchievements,
     noSteamCharts,
     PackageStore.none,
+    Layer.succeed(Mailer, { send: () => Effect.void }),
     Layer.succeed(AppConfig, {
       port: 0,
       publicUrl: `${publicOrigin}/app`,
@@ -1290,6 +1292,7 @@ describe("stream proxy default upstream", () => {
       noAchievements,
       noSteamCharts,
       PackageStore.none,
+      Layer.succeed(Mailer, { send: () => Effect.void }),
       Layer.succeed(AppConfig, {
         port: 0,
         publicUrl: `${publicOrigin}/app`,

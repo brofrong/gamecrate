@@ -650,6 +650,8 @@ export const makeFake = () => {
       }),
     remove: (objectKey) =>
       Effect.sync(() => void state.calls.push(`store.remove ${objectKey}`)),
+    forget: (userId) =>
+      Effect.sync(() => void state.calls.push(`store.forget ${userId}`)),
   });
   const committer = ProfileCommitter.of({
     commit: (payload) =>

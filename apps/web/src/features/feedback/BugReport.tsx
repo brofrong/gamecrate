@@ -1,7 +1,7 @@
 import { useAtomSet } from "@effect/atom-react";
 import { useLocation } from "@tanstack/react-router";
 import { Exit } from "effect";
-import { Bug, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { errorTag } from "@/shared/rpc";
@@ -13,7 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import {
   ImageAttach,
   useAttachedImages,
@@ -113,29 +112,5 @@ export function BugReportDialog({
         </form>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** Жучок для шапки `AppHeader`: кнопка и свой диалог. */
-export function BugReportButton() {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={BUG_REPORT_LABEL}
-            onClick={() => setOpen(true)}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <Bug className="size-5" />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">{BUG_REPORT_LABEL}</TooltipContent>
-      </Tooltip>
-      <BugReportDialog open={open} onOpenChange={setOpen} />
-    </>
   );
 }

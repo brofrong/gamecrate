@@ -76,7 +76,7 @@ export function AfterPurchase({ game }: { game: GameView }) {
         </Button>
       ) : (
         <Button asChild variant="secondary" size="sm">
-          <Link to="/profile">Подключить Steam</Link>
+          <Link to="/app/profile">Подключить Steam</Link>
         </Button>
       )}
     </div>

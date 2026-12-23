@@ -92,6 +92,20 @@ export function formatRelativeDate(iso: string, now: Date): string {
     : `${day} ${month} ${date.getFullYear()}`;
 }
 
+const monthOfFormatter = new Intl.DateTimeFormat("ru-RU", {
+  day: "numeric",
+  month: "long",
+});
+
+/** «октября 2026» — по местному времени. Родительный падеж `Intl` даёт только рядом с числом. */
+export function formatMonthOf(iso: string): string {
+  const date = new Date(iso);
+  const month = monthOfFormatter
+    .formatToParts(date)
+    .find((part) => part.type === "month");
+  return `${month?.value} ${date.getFullYear()}`;
+}
+
 /** `"2026-10"` → «Октябрь 2026». */
 export function formatMonth(month: string): string {
   const [yearStr, monthStr] = month.split("-");

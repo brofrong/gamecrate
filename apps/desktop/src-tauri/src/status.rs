@@ -1,4 +1,6 @@
 //! Состояние игрока для трея и крестика окна. Его присылает сайт командой `set_status`.
+// На Android от статуса зависит только «экран не гаснет».
+#![cfg_attr(mobile, allow(dead_code))]
 
 use serde::Deserialize;
 use std::sync::atomic::AtomicBool;

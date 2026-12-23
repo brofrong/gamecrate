@@ -1,4 +1,4 @@
-# Сборка десктоп-приложения GameCrate (apps/desktop, Tauri 2) на трёх ОС.
+# Сборка приложения GameCrate (apps/desktop, Tauri 2) для трёх настольных ОС и Android.
 #
 # Живёт на публичном зеркале GitHub (GitLab → push mirror). Запускается тегом `desktop-vX.Y.Z`;
 # серверные теги `vX.Y.Z` под маску не подходят. GitLab CI этот файл не видит.
@@ -10,6 +10,8 @@
 # Секреты (Settings → Secrets and variables → Actions):
 #   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD — подпись обновлений (minisign);
 #     без них сборка падает: `createUpdaterArtifacts` в tauri.conf.json требует ключ;
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD — ключ подписи APK (Bitwarden, «GameCrate
+#     Android signing key»). Терять и менять нельзя: с другим ключом обновление не поставить;
 #   DESKTOP_UPLOAD_TOKEN — тот же, что в `.env` главного сервера (нужен только `publish`).
 # Переменная GAMECRATE_URL (Variables) — адрес сайта для сборки по тегу и для выкладки; не задана —
 # прод https://gamecrate.srv5.wbrofrong.ru.
@@ -172,6 +174,80 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # APK только для arm64: других телефонов с Android 8+ почти нет, а x86 — это эмуляторы.
+  android:
+    name: build (android)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+
+      - name: Зависимости (Bun)
+        run: bun install --frozen-lockfile --filter @cg/desktop
+
+      # Android SDK и JDK 17 уже стоят на раннере.
+      - name: Rust, NDK и платформа Android
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add aarch64-linux-android
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdk" --install "ndk;$NDK_VERSION" "platforms;android-37.0" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Адрес сайта (GAMECRATE_URL)
+        if: inputs.gamecrate_url != '' || vars.GAMECRATE_URL != ''
+        shell: bash
+        env:
+          SITE_URL: ${{ inputs.gamecrate_url || vars.GAMECRATE_URL }}
+        run: echo "GAMECRATE_URL=$SITE_URL" >> "$GITHUB_ENV"
+
+      - name: APK с подписью
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::нет секрета ANDROID_KEYSTORE_BASE64"
+            exit 1
+          fi
+          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/gamecrate.p12"
+          trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
+          (umask 077; printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_FILE")
+          unset ANDROID_KEYSTORE_BASE64
+          (cd apps/desktop && bun run tauri android build --apk --target aarch64 --ci)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/src-tauri/Cargo.toml | head -1)
+          mkdir apk
+          cp apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk \
+            "apk/GameCrate_${version}_arm64.apk"
+          tools=$(printf '%s\n' "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "apk/GameCrate_${version}_arm64.apk"
+          "$tools/aapt2" dump badging "apk/GameCrate_${version}_arm64.apk" | tee badging.txt | head -1
+          grep -q "versionName='$version'" badging.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gamecrate-android
+          path: apk/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
   # Выкладка на сайт: только тег `desktop-vX.Y.Z` (rc/beta с `-` в версии — только сборка).
   # Файлы версии → `PUT <сайт>/download/desktop/<X.Y.Z>/<файл>`, `latest.json` — последним:
   # пока он старый, новую версию не видят ни updater, ни страница /download. Выложенный файл
@@ -180,7 +256,7 @@ jobs:
   # и докладывает остальные. Пересборка («Re-run all jobs») даёт другие байты — тогда ошибка,
   # и версию нужно поднять.
   publish:
-    needs: build
+    needs: [build, android]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/desktop-v')
     runs-on: ubuntu-latest
     timeout-minutes: 30

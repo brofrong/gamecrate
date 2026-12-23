@@ -13,6 +13,7 @@ import { BetterAuth } from "../../src/auth/auth";
 import { oauthForHost, renderIndexHtml } from "../../src/brand/indexHtml";
 import { AppConfig, type AppConfigValues, appConfig } from "../../src/config";
 import { HttpApp } from "../../src/http";
+import { Mailer } from "../../src/mail/Mailer";
 import { PackageStore } from "../../src/ownGames/PackageStore";
 import { ProtonDb } from "../../src/steam/ProtonDb";
 import { SteamApi } from "../../src/steam/SteamApi";
@@ -183,6 +184,7 @@ describe("index.html route", () => {
             noAchievements,
             noSteamCharts,
             PackageStore.none,
+            Layer.succeed(Mailer, { send: () => Effect.void }),
             Layer.succeed(AppConfig, config),
           ),
         ),
@@ -328,6 +330,7 @@ describe("index.html route without a built web app", () => {
             noAchievements,
             noSteamCharts,
             PackageStore.none,
+            Layer.succeed(Mailer, { send: () => Effect.void }),
             Layer.succeed(AppConfig, config),
           ),
         ),

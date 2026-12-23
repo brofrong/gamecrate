@@ -20,6 +20,7 @@ import * as DbLogger from "./logs/DbLogger";
 import * as LogPruner from "./logs/LogPruner";
 import { OwnGamePlacer } from "./ownGames/OwnGamePlacer";
 import { PackageLinks } from "./ownGames/PackageLinks";
+import { ProfileEraser } from "./profiles/ProfileEraser";
 import {
   QUEUE_REFRESH_INTERVAL,
   refreshQueue,
@@ -99,6 +100,7 @@ const Sessions = Layer.mergeAll(
     Layer.provide(EpicClientLayer),
   ),
   CloudScaler.layer,
+  ProfileEraser.layer,
   StreamAccessListener.layer,
 );
 

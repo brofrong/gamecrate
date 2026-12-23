@@ -220,20 +220,22 @@ describe("findInstallers", () => {
     "win/GameCrate_0.1.0_x64-setup.exe",
     "linux/GameCrate_0.1.0_amd64.AppImage",
     "linux/GameCrate_0.1.0_amd64.deb",
+    "android/GameCrate_0.1.0_arm64.apk",
   ];
 
-  test("macOS — dmg, Windows и Linux — те же файлы, что у updater", () => {
+  test("macOS — dmg, Windows и Linux — те же файлы, что у updater, Android — APK", () => {
     expect(findInstallers(names)).toEqual([
       { os: "macos", path: "mac/GameCrate_0.1.0_universal.dmg" },
       { os: "windows", path: "win/GameCrate_0.1.0_x64-setup.exe" },
       { os: "linux", path: "linux/GameCrate_0.1.0_amd64.AppImage" },
+      { os: "android", path: "android/GameCrate_0.1.0_arm64.apk" },
     ]);
   });
 
   test("нет установщика ОС — её просто нет в списке; несколько — ошибка", () => {
     expect(
       findInstallers(names.filter((n) => !n.endsWith(".dmg"))).map((i) => i.os),
-    ).toEqual(["windows", "linux"]);
+    ).toEqual(["windows", "linux", "android"]);
     expect(() => findInstallers([...names, "mac/Other.dmg"])).toThrow(/macos/);
   });
 });
@@ -260,6 +262,7 @@ describe("CLI", () => {
       ["mac/GameCrate_0.1.0_universal.dmg", "dmg-body"],
       ["win/GameCrate_0.1.0_x64-setup.exe", "exe"],
       ["win/GameCrate_0.1.0_x64-setup.exe.sig", "sig-win\n"],
+      ["android/GameCrate_0.1.0_arm64.apk", "apk-1"],
     ] as const) {
       await mkdir(join(artifacts, path, ".."), { recursive: true });
       await writeFile(join(artifacts, path), body);
@@ -295,12 +298,19 @@ describe("CLI", () => {
     });
     expect(manifest.downloads.windows.size).toBe(3);
     expect(manifest.downloads.linux).toBeUndefined();
+    // APK попадает на страницу, но не к updater: своего ключа в `platforms` у него нет
+    expect(manifest.downloads.android).toEqual({
+      url: "https://game.brofrong.ru/download/desktop/0.1.0/GameCrate_0.1.0_arm64.apk",
+      size: 5,
+    });
+    expect(Object.keys(manifest.platforms)).toHaveLength(3);
     // в stdout — файлы к загрузке (путь в каталоге артефактов), по одному в строке
     const listed = (await new Response(proc.stdout).text())
       .trim()
       .split("\n")
       .sort();
     expect(listed).toEqual([
+      "android/GameCrate_0.1.0_arm64.apk",
       "mac/GameCrate_0.1.0_universal.dmg",
       "mac/GameCrate_universal.app.tar.gz",
       "mac/GameCrate_universal.app.tar.gz.sig",

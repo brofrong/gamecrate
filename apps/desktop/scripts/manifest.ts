@@ -3,7 +3,7 @@
 // файлы версии — по `GET /download/desktop/<версия>/<файл>`.
 //
 // `--dir` ищется рекурсивно, как кладёт download-artifact. В stdout — пути к загрузке
-// относительно `--dir`, по одному в строке (файл обновления, его `.sig`, `.dmg` macOS).
+// относительно `--dir`, по одному в строке (файл обновления, его `.sig`, `.dmg` macOS, APK).
 // Любая неполнота (нет файла платформы или `.sig`, файлов несколько) — ненулевой код:
 // лучше не опубликовать, чем выпустить манифест, на котором updater упадёт у всех.
 import { readdir } from "node:fs/promises";
@@ -28,7 +28,7 @@ export type TauriPlatformEntry = {
 };
 
 /** ОС со страницы «Скачать»: что человек скачивает и запускает сам. */
-export type InstallerOs = "macos" | "windows" | "linux";
+export type InstallerOs = "macos" | "windows" | "linux" | "android";
 
 export type Installer = {
   readonly os: InstallerOs;
@@ -165,11 +165,15 @@ export const findUpdaterFiles = (
     });
 };
 
-/** Установщики для страницы: у macOS — `.dmg`, у Windows и Linux — те же файлы, что у updater. */
+/**
+ * Установщики для страницы: у macOS — `.dmg`, у Windows и Linux — те же файлы, что у updater, у
+ * Android — APK (updater Tauri его не обновляет).
+ */
 const installerSuffix: Record<InstallerOs, string> = {
   macos: ".dmg",
   windows: "-setup.exe",
   linux: ".AppImage",
+  android: ".apk",
 };
 
 export type FoundInstaller = {
@@ -248,13 +252,16 @@ const main = async (argv: string[]): Promise<void> => {
 
   const allFiles = await listFiles(values.dir);
   const found = findUpdaterFiles(allFiles, platforms.filter(isPlatform));
-  // Установщики — только ОС, чьи файлы обновления вошли в манифест.
+  // Установщики — только ОС, чьи файлы обновления вошли в манифест; у Android их не бывает.
   const osOf: Record<UpdaterPlatform, InstallerOs> = {
     "darwin-universal": "macos",
     "windows-x86_64": "windows",
     "linux-x86_64": "linux",
   };
-  const published = new Set(found.map((f) => osOf[f.platform]));
+  const published = new Set<InstallerOs>([
+    "android",
+    ...found.map((f) => osOf[f.platform]),
+  ]);
   const installerFiles = findInstallers(allFiles).filter((i) =>
     published.has(i.os),
   );

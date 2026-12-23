@@ -1,20 +1,13 @@
 import type { CurrentUserShape } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
-import type * as React from "react";
 import { signOut } from "@/features/auth/client";
 import { useBrand } from "@/brands";
 import { BrandLogo } from "@/shared/brand/BrandLogo";
 import { Button } from "@/shared/ui/button";
 import { avatarInitial } from "@/shared/lib/accountDisplay";
 
-export function AppHeader({
-  user,
-  children,
-}: {
-  user: CurrentUserShape | undefined;
-  children?: React.ReactNode;
-}) {
+export function AppHeader({ user }: { user: CurrentUserShape | undefined }) {
   const brand = useBrand();
   return (
     <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
@@ -32,10 +25,9 @@ export function AppHeader({
           </Link>
         )}
         <div className="ml-auto flex items-center gap-3">
-          {children}
           {user && (
             <Link
-              to="/profile"
+              to="/app/profile"
               aria-label="Профиль"
               className="flex items-center gap-2 rounded-md hover:opacity-80"
             >

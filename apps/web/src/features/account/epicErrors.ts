@@ -1,4 +1,4 @@
-// Общие для `/profile` и панели Epic Games на `/app`.
+// Общие для профиля и панели Epic Games на `/app`.
 import { Exit } from "effect";
 import { toast } from "sonner";
 import { errorTag } from "@/shared/rpc";

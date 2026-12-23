@@ -1,4 +1,5 @@
 // Вход фичи download для других фич и маршрутов.
-export { formatSize, parseRelease, type Release } from "./desktopRelease";
-export { detectOs, type DesktopOs } from "./detectOs";
+export { parseRelease } from "./desktopRelease";
+export { detectOs } from "./detectOs";
+export { DownloadContent, type DownloadState } from "./DownloadContent";
 export { DownloadLink } from "./DownloadLink";

@@ -20,7 +20,7 @@ import { matchesMedia, useMediaQuery } from "@/shared/lib/useMediaQuery";
 import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
 import { cn } from "@/shared/lib/utils";
 import { techNotes } from "../data";
-import { StreamVideo, streamPoster } from "../StreamVideo";
+import { StreamVideo, streamPoster } from "@/shared/ui/StreamVideo";
 import { createPaint } from "./drawHardware";
 import {
   type Cursor,

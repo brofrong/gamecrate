@@ -10,7 +10,9 @@ export {
   listLinkedAccounts,
   requestEmailChange,
   signInWithProvider,
+  signOut,
   unlinkProvider,
+  updateName,
   type SocialProvider,
 } from "./client";
 export type { Level, PROVIDER_TINT } from "./cubeAssembly";
