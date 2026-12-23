@@ -124,6 +124,14 @@ describe("the labwc autostart", () => {
     expect(await waitFor("launch")).toStartWith("/nonexistent/interposer.so|");
   });
 
+  it("names the gamepad sockets where the Steam runtime still finds them", () => {
+    // Рантайм Steam подменяет XDG_RUNTIME_DIR, а интерпозер без этой переменной ищет сокеты там.
+    const set = readFileSync(join(image, "Dockerfile"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("ENV SELKIES_JS_SOCKET_PATH="));
+    expect(set).toEqual(['ENV SELKIES_JS_SOCKET_PATH="${XDG_RUNTIME_DIR}"']);
+  });
+
   it("installs games without the wallpaper", async () => {
     autostart({ CG_MODE: "install" });
     expect(await waitFor("launch")).toBe(launched());

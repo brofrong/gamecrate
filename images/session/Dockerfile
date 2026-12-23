@@ -319,6 +319,11 @@ ENV TZ=Europe/Moscow \
     SELKIES_ENABLE_DUAL_MODE=false \
     SELKIES_WAYLAND_X11_FALLBACK=false
 
+# Сокеты геймпада: явно, хотя каталог тот же, что и без переменной. Игру для Linux Steam запускает в
+# своём рантайме, а он подменяет XDG_RUNTIME_DIR на /run/user/<uid>: интерпозер искал бы сокеты там, и
+# игра осталась бы без геймпада. /tmp у рантайма общий с контейнером.
+ENV SELKIES_JS_SOCKET_PATH="${XDG_RUNTIME_DIR}"
+
 # Разрешение фиксировано: иначе Selkies меняет экран под окно браузера, и Unity-игры падают на
 # смене выходов XRandR («BadRROutput»). Это умолчание, на сессию размер задаёт агент.
 ENV SELKIES_MANUAL_WIDTH=1920 \

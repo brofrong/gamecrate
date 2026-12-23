@@ -273,6 +273,8 @@ Lower overlay `~/.local/share/Steam` сессий и установщиков �
 `SELKIES_ENABLE_DUAL_MODE=false` (клиент не может переключить медиа на websockets/TCP),
 `SELKIES_WAYLAND_X11_FALLBACK=false`, `SELKIES_MANUAL_WIDTH=1920`, `SELKIES_MANUAL_HEIGHT=1080`,
 `SELKIES_WAYLAND_COMPOSITOR=cg-labwc`,
+`SELKIES_JS_SOCKET_PATH=/tmp/runtime-ubuntu` (сокеты геймпада: рантайм Steam подменяет
+`XDG_RUNTIME_DIR`, и без явного пути Linux-игра геймпада не видит),
 `SELKIES_ENABLE_CLIPBOARD=false`, `SELKIES_FILE_TRANSFERS=none`, `SELKIES_PRINTING_ENABLED=false`
 (в `base` все три включены по умолчанию), `TZ=Europe/Moscow`, `PATH` с `/usr/local/games:/usr/games`.
 
