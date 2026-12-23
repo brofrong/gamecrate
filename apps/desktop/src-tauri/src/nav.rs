@@ -50,13 +50,15 @@ pub fn is_internal(url: &Url, public: &Url) -> bool {
 }
 
 /// Страница из бандла (заглушка без сети): `tauri://localhost` на macOS и Linux,
-/// `http(s)://tauri.localhost` на Windows. На macOS и Linux `tauri.localhost` — обычный
-/// loopback, там это был бы чужой локальный сервер, поэтому только Windows и без порта.
+/// `http(s)://tauri.localhost` на Windows и Android. На macOS и Linux `tauri.localhost` — обычный
+/// loopback, там это был бы чужой локальный сервер, поэтому только они и без порта.
 fn is_bundled(url: &Url) -> bool {
     match url.scheme() {
         "tauri" => url.host_str() == Some("localhost"),
         "http" | "https" => {
-            cfg!(windows) && url.host_str() == Some("tauri.localhost") && url.port().is_none()
+            cfg!(any(windows, target_os = "android"))
+                && url.host_str() == Some("tauri.localhost")
+                && url.port().is_none()
         }
         _ => false,
     }

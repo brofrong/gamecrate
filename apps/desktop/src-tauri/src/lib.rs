@@ -3,21 +3,29 @@ mod app_menu;
 mod commands;
 mod deep_link;
 mod fullscreen;
+#[cfg(mobile)]
+mod mobile;
 mod nav;
 mod status;
+#[cfg(desktop)]
 mod tray;
+#[cfg(desktop)]
 mod update;
 
 use nav::Nav;
-use status::{close_action, hidden_notice, AppState, CloseAction};
+#[cfg(desktop)]
+use status::{close_action, hidden_notice, CloseAction};
+use status::{AppState, Status};
+#[cfg(desktop)]
 use std::sync::atomic::Ordering;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::window::Color;
-use tauri::{
-    AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
-};
+use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder};
+#[cfg(desktop)]
+use tauri::{Window, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
+#[cfg(desktop)]
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -63,6 +71,7 @@ fn open_external(app: &AppHandle, url: &Url) {
 /// Показать и сфокусировать главное окно (второй запуск, трей, клик по уведомлению, Dock).
 pub(crate) fn show_main<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(MAIN) {
+        #[cfg(desktop)]
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -92,10 +101,6 @@ fn build_main(app: &AppHandle, start: Url) -> tauri::Result<()> {
         MAIN,
         WebviewUrl::App(nav::offline_query(&start).into()),
     )
-    .title("GameCrate")
-    .inner_size(1280.0, 800.0)
-    .min_inner_size(960.0, 600.0)
-    .center()
     .background_color(BACKGROUND)
     // Окно в трее не должно засыпать: heartbeat очереди (`QueueWatcher`) идёт со страницы.
     // Работает на macOS 14+ (WKWebView); на Windows/Linux Tauri этого не умеет — проверка там
@@ -125,6 +130,15 @@ fn build_main(app: &AppHandle, start: Url) -> tauri::Result<()> {
         }
         NewWindowResponse::Deny
     });
+
+    #[cfg(desktop)]
+    {
+        builder = builder
+            .title("GameCrate")
+            .inner_size(1280.0, 800.0)
+            .min_inner_size(960.0, 600.0)
+            .center();
+    }
 
     if let Some(ua) = user_agent() {
         builder = builder.user_agent(&ua);
@@ -179,12 +193,24 @@ fn open_link<R: Runtime>(app: &AppHandle<R>, urls: &[Url]) {
     show_main(app);
 }
 
+/// Статус сменился.
+#[cfg(desktop)]
+pub(crate) fn on_status<R: Runtime>(app: &AppHandle<R>, status: &Status) {
+    tray::update(app, status);
+    // игра кончилась — можно предложить скачанное обновление
+    update::on_status(app, status);
+}
+
+#[cfg(mobile)]
+pub(crate) fn on_status<R: Runtime>(app: &AppHandle<R>, status: &Status) {
+    mobile::keep_awake(app, *status != Status::Idle);
+}
+
 /// Статус — в `Idle` (и трей, если он был другим).
 fn reset_status<R: Runtime>(app: &AppHandle<R>) {
-    let idle = status::Status::Idle;
+    let idle = Status::Idle;
     if app.state::<AppState>().replace_status(idle.clone()) != idle {
-        tray::update(app, &idle);
-        update::on_status(app, &idle);
+        on_status(app, &idle);
     }
 }
 
@@ -196,6 +222,7 @@ pub(crate) fn context<R: tauri::Runtime>() -> tauri::Context<R> {
 
 /// Крестик главного окна: в очереди и в игре — спрятать в трей (уведомить один раз за запуск),
 /// иначе закрыть (последнее окно — приложение выходит).
+#[cfg(desktop)]
 fn on_close_requested<R: Runtime>(window: &Window<R>, api: &tauri::CloseRequestApi) {
     let state = window.state::<AppState>();
     let status = state.status();
@@ -218,8 +245,9 @@ fn on_close_requested<R: Runtime>(window: &Window<R>, api: &tauri::CloseRequestA
     }
 }
 
-pub fn run() {
-    let builder = tauri::Builder::default();
+/// То, что есть только на компьютере: трей, второй запуск, уведомления, обновления, крестик окна.
+#[cfg(desktop)]
+fn platform_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     // macOS: своё меню приложения — Cmd+Q через подтверждение, в игре Cmd+Q/Cmd+W не работают
     #[cfg(target_os = "macos")]
     let builder = builder
@@ -231,15 +259,11 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app)
         }))
-        .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         // адрес latest.json задаёт update.rs из GAMECRATE_URL, в конфиге — только ключ
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(AppState::default())
         .manage(update::UpdateState::default())
-        .invoke_handler(commands::handler())
         .on_window_event(|window, event| {
             if window.label() != MAIN {
                 return;
@@ -249,17 +273,38 @@ pub fn run() {
             }
             fullscreen::on_window_event(window, event);
         })
+}
+
+#[cfg(mobile)]
+fn platform_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder.plugin(mobile::init())
+}
+
+#[cfg(desktop)]
+fn platform_setup(handle: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    // клик по уведомлению («Сервер готов») — показать окно; до первого уведомления,
+    // иначе клик по нему не придёт
+    let on_click = handle.clone();
+    handle
+        .notification()
+        .on_action(move |_| show_main(&on_click))?;
+    tray::create(handle)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    platform_plugins(tauri::Builder::default())
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(AppState::default())
+        .invoke_handler(commands::handler())
         .setup(|app| {
             let handle = app.handle().clone();
             // права страниц сайта — до первого окна; адрес — тот, что зашит в сборку
             handle.add_capability(commands::site_capability(nav::public_base()))?;
-            // клик по уведомлению («Сервер готов») — показать окно; до первого уведомления,
-            // иначе клик по нему не придёт
-            let on_click = handle.clone();
-            handle
-                .notification()
-                .on_action(move |_| show_main(&on_click))?;
-            tray::create(&handle)?;
+            #[cfg(desktop)]
+            platform_setup(&handle)?;
             // запуск ссылкой (Windows/Linux: ссылка в argv) — сразу на её страницу
             let launched = handle
                 .deep_link()
@@ -280,6 +325,7 @@ pub fn run() {
             if let Err(err) = handle.deep_link().register_all() {
                 eprintln!("gamecrate: схема gamecrate:// не зарегистрирована: {err}");
             }
+            #[cfg(desktop)]
             update::start(&handle);
             Ok(())
         })
