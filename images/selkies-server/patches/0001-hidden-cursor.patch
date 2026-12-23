@@ -1,0 +1,100 @@
+diff --git a/crates/pixelflux/src/wayland/cursor.rs b/crates/pixelflux/src/wayland/cursor.rs
+index da0550e8..4f2f3758 100644
+--- a/crates/pixelflux/src/wayland/cursor.rs
++++ b/crates/pixelflux/src/wayland/cursor.rs
+@@ -220,15 +220,24 @@ fn capped_job(
+         Entry::Occupied(e) => e.into_mut(),
+         // An unreadable sprite yields an empty payload, which the worker suppresses so the
+         // consumer keeps the cursor it already has.
+-        Entry::Vacant(e) => match decode().and_then(|img| cap_and_encode(img, cap)) {
+-            Some(sprite) => e.insert(sprite),
+-            None => return ("png", Vec::new(), 0, 0),
++        Entry::Vacant(e) => match decode() {
++            Some(img) if is_blank(&img) => return ("hide", Vec::new(), 0, 0),
++            img => match img.and_then(|img| cap_and_encode(img, cap)) {
++                Some(sprite) => e.insert(sprite),
++                None => return ("png", Vec::new(), 0, 0),
++            },
+         },
+     };
+     let (sx, sy) = scaled_hotspot(sprite, hot_x, hot_y);
+     ("png", sprite.png.clone(), sx, sy)
+ }
+ 
++/// Whether a sprite has no visible pixel: Wine and SDL hide the pointer with one, and the X11
++/// capture reads it as a hide too (GameCrate patch).
++fn is_blank(img: &RgbaImage) -> bool {
++    img.pixels().all(|pixel| pixel.0[3] == 0)
++}
++
+ /// Longest side of a cursor surface still read: an application's own pointer can be
+ /// well past what is delivered (the cap downscales it), but a surface this large is not
+ /// a cursor at all and its copy is skipped.
+@@ -479,6 +488,27 @@ mod tests {
+         assert!(decode_gles_cursor(2048, 2048, &raw).is_none());
+     }
+ 
++    #[test]
++    fn a_transparent_sprite_is_a_hide() {
++        let mut cache = HashMap::new();
++        let mut job = |hash, pixels: &[u8]| {
++            let width = (pixels.len() / 4) as i32;
++            capped_job(&mut cache, hash, 128, 0, 0, || {
++                decode_shm_cursor(width, 1, width * 4, 0, false, pixels)
++            })
++        };
++        assert_eq!(job(1, &[0, 0, 0, 0]).0, "hide");
++        let (kind, png, _, _) = job(2, &[0, 0, 0, 0, 9, 9, 9, 255]);
++        assert_eq!(kind, "png");
++        assert!(!png.is_empty(), "one visible pixel is a cursor");
++        let (kind, png, _, _) = job(3, &[]);
++        assert_eq!(
++            (kind, png.len()),
++            ("png", 0),
++            "an unreadable sprite keeps the last cursor"
++        );
++    }
++
+     #[test]
+     fn cap_keeps_a_sprite_within_it_and_shrinks_one_past_it() {
+         let whole = RgbaImage::from_pixel(128, 128, image::Rgba([0, 0, 0, 255]));
+diff --git a/crates/pixelflux/src/wayland/frontend.rs b/crates/pixelflux/src/wayland/frontend.rs
+index 7da001f6..9e6f9dc6 100644
+--- a/crates/pixelflux/src/wayland/frontend.rs
++++ b/crates/pixelflux/src/wayland/frontend.rs
+@@ -2727,7 +2727,7 @@ impl AppState {
+     ///    - **dmabuf** (`NotManaged`): bind it to the GLES renderer, copy the framebuffer to
+     ///      `Abgr8888`, map it back (calloop-affine), and ship the raw RGBA readback.
+     ///
+-    ///    A sprite whose buffer could not be read is dropped by the worker, preserving the
++    ///    A surface with no buffer is a hide. A sprite whose buffer could not be read is dropped by the worker, preserving the
+     ///    consumer's last cursor instead of blanking it (only "hide" carries empty data).
+     pub(crate) fn send_cursor_image(&mut self, image: &CursorImageStatus) {
+         if !self.cursor_callback_set {
+@@ -2790,7 +2790,13 @@ impl AppState {
+                     None
+                 });
+ 
+-                let Some(buffer) = buffer_found else { return };
++                // A cursor surface with no buffer attached shows nothing: this is how a nested
++                // compositor hides the pointer (GameCrate patch).
++                let Some(buffer) = buffer_found else {
++                    self.cursor_buffer = None;
++                    let _ = self.cursor_tx.send(CursorJob::Hide);
++                    return;
++                };
+ 
+                 let shm_result = with_buffer_contents(&buffer, |ptr, len, spec| {
+                     // SAFETY: smithay maps the pool for `len` bytes for the span of this closure.
+diff --git a/web/selkies-dashboard/index.html b/web/selkies-dashboard/index.html
+index 03034b25..3e712af7 100644
+--- a/web/selkies-dashboard/index.html
++++ b/web/selkies-dashboard/index.html
+@@ -7,6 +7,7 @@
+ 
+ <html lang="en">
+   <head>
++    <meta name="cg-hidden-cursor">
+     <meta charset="utf-8">
+     <!-- A URL carrying user:pass@ keeps them in document.URL, where every relative fetch() throws and Chrome
+          and Safari run a module imported back by a chunk a second time. The browser holds the login, so the page

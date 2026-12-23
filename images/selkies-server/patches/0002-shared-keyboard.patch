@@ -1,0 +1,562 @@
+diff --git a/crates/selkies/src/http/tokens.rs b/crates/selkies/src/http/tokens.rs
+index 0b6b3db6..684fb558 100644
+--- a/crates/selkies/src/http/tokens.rs
++++ b/crates/selkies/src/http/tokens.rs
+@@ -51,6 +51,8 @@ pub struct TokenEntry {
+     pub slots: Vec<u8>,
+     /// Whether the entry asks for the keyboard and mouse (the JSON `true` alone).
+     pub mk_control: bool,
++    /// Whether the entry shares the keyboard (the JSON `true` alone; GameCrate patch).
++    pub kb_control: bool,
+     /// Whether the entry named `controller` or `viewer` at all.
+     pub named_role: bool,
+ }
+@@ -67,6 +69,7 @@ impl TokenEntry {
+             },
+             slots: perms.get("slot").map(token_slots).unwrap_or_default(),
+             mk_control: perms.get("mk_control") == Some(&Json::Bool(true)),
++            kb_control: perms.get("kb_control") == Some(&Json::Bool(true)),
+             named_role: matches!(role_text, Some("controller") | Some("viewer")),
+         }
+     }
+@@ -194,6 +197,29 @@ impl TokenTable {
+         self.0.state.read().active_mk_token.clone()
+     }
+ 
++    /// How many tokens may type where the table shares the keyboard, 0 where no entry names
++    /// `kb_control`: those entries, the mk token's holder, and any controller while no mk token
++    /// is active. A viewer counts only with `enable_collab`.
++    pub fn keyboard_holders(&self, enable_collab: bool) -> usize {
++        let state = self.0.state.read();
++        if !state.tokens.values().any(|entry| entry.kb_control) {
++            return 0;
++        }
++        state
++            .tokens
++            .iter()
++            .filter(|(token, entry)| {
++                let controller = entry.role == Role::Controller;
++                (controller || enable_collab)
++                    && (entry.kb_control
++                        || match &state.active_mk_token {
++                            Some(mk) => mk == *token,
++                            None => controller,
++                        })
++            })
++            .count()
++    }
++
+     /// Every provisioned token with its entry.
+     pub fn snapshot(&self) -> HashMap<String, TokenEntry> {
+         self.0.state.read().tokens.clone()
+@@ -445,6 +471,34 @@ mod tests {
+         assert!(t.is_gate_open(), "the first table opens the gate");
+     }
+ 
++    #[tokio::test]
++    async fn kb_control_counts_who_may_type() {
++        let t = TokenTable::new();
++        t.provision(&table(json!({
++            "own": {"role": "controller", "slot": 1, "mk_control": false},
++            "g1": {"role": "viewer", "slot": null, "mk_control": true},
++        })));
++        assert_eq!(
++            t.keyboard_holders(true),
++            0,
++            "no kb_control: upstream's rule"
++        );
++        t.provision(&table(json!({
++            "own": {"role": "controller", "slot": 1, "mk_control": false, "kb_control": true},
++            "g1": {"role": "viewer", "slot": null, "mk_control": true},
++            "g2": {"role": "viewer", "slot": null, "kb_control": true},
++            "g3": {"role": "viewer", "slot": 2, "kb_control": "true"},
++        })));
++        assert_eq!(t.keyboard_holders(true), 3);
++        assert_eq!(t.keyboard_holders(false), 1, "collab off: the owner alone");
++        assert!(t.lookup("g2").unwrap().kb_control);
++        assert!(!t.lookup("g3").unwrap().kb_control, "a string is no grant");
++        t.provision(&table(
++            json!({"own": {"role": "controller", "slot": 1, "kb_control": true}}),
++        ));
++        assert_eq!(t.keyboard_holders(true), 1);
++    }
++
+     #[test]
+     fn slots_normalize() {
+         assert_eq!(token_slots(&json!(1)), vec![1]);
+diff --git a/crates/selkies/src/input/authority.rs b/crates/selkies/src/input/authority.rs
+index 9414dc25..67e39079 100644
+--- a/crates/selkies/src/input/authority.rs
++++ b/crates/selkies/src/input/authority.rs
+@@ -20,6 +20,10 @@
+ //! request are normal operation and are dropped without a warning. A `js,` message names its own
+ //! gamepad index, so `gamepad::slot_denied` decides separately whether its sender holds that
+ //! slot.
++//!
++//! Shared keyboard (GameCrate patch): a token entry's `kb_control` hands its holder the keyboard
++//! beside the mk token's, so several pages type while one holds the pointer. A table naming no
++//! `kb_control` behaves as upstream's.
+ 
+ use serde_json::Value as Json;
+ 
+@@ -131,6 +135,22 @@ pub const VERBS: &[Verb] = &[
+     verb("STOP_AUDIO", Need::Controller),
+ ];
+ 
++/// Shared keyboard: the verbs a keyboard holder sends without the mk token.
++const KEYBOARD_VERBS: &[&str] = &["kd", "ku", "kh", "kr", "co"];
++/// Shared keyboard: what a page with an attached input context sends about its pointer; from a
++/// holder of the keyboard alone it is normal operation, dropped without a warning.
++const POINTER_VERBS: &[&str] = &["m", "m2", "pn", "sf", "sfe", "_pointer_echo"];
++
++/// What a departing input holder leaves behind to let go of.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Release {
++    /// Every pointer button and key.
++    All,
++    /// The pointer buttons: others still hold keys.
++    Pointer,
++    Nothing,
++}
++
+ /// The entry of the verb `msg` opens with, its text up to the first comma or space.
+ pub fn verb_of(msg: &str) -> Option<&'static Verb> {
+     let name = msg.split([',', ' ']).next().unwrap_or("");
+@@ -167,6 +187,10 @@ pub struct Sender {
+     /// Secure mode's token-level input authority: the active mk-token holder, or a
+     /// controller-role token while no mk token is provisioned.
+     pub input_authorized: bool,
++    /// Shared keyboard: whether the sender may type under a table that names `kb_control`.
++    pub holds_keyboard: bool,
++    /// Shared keyboard: whether more than one token may type.
++    pub keyboard_shared: bool,
+     /// The slot a `js,` message is held to, as `gamepad::token_slots` reads it; None when the
+     /// sender holds none.
+     pub slot: Option<Json>,
+@@ -242,6 +266,19 @@ pub fn admit(msg: &str, sender: &Sender, is_secure: bool, collab_enabled: bool)
+         return Admission::UnknownVerb;
+     };
+     let role = sender.role.unwrap_or(Role::Viewer);
++    if is_secure && sender.holds_keyboard {
++        if KEYBOARD_VERBS.contains(&verb.name) {
++            // One player's blur must not release the keys another holds.
++            return if verb.name == "kr" && sender.keyboard_shared {
++                Admission::DroppedSilently
++            } else {
++                Admission::Allowed
++            };
++        }
++        if POINTER_VERBS.contains(&verb.name) && !sender.input_authorized {
++            return Admission::DroppedSilently;
++        }
++    }
+     if !permits(verb.need, sender, collab_enabled) {
+         return if verb.viewer_noise {
+             Admission::DroppedSilently
+@@ -494,6 +531,63 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn a_keyboard_holder_types_and_leaves_the_pointer_alone() {
++        for role in [Role::Viewer, Role::Controller] {
++            let typist = Sender {
++                role: Some(role),
++                holds_keyboard: true,
++                keyboard_shared: true,
++                ..Default::default()
++            };
++            for msg in ["kd,97", "ku,97", "kh,97", "co,end,x"] {
++                assert_eq!(admit(msg, &typist, true, true), Admission::Allowed, "{msg}");
++            }
++            for msg in ["m,1,1,0,0", "m2,1,1,0,0", "_pointer_echo,1", "kr"] {
++                assert_eq!(
++                    admit(msg, &typist, true, true),
++                    Admission::DroppedSilently,
++                    "{msg}"
++                );
++            }
++            assert_ne!(admit("cmd,ls", &typist, true, true), Admission::Allowed);
++            assert_ne!(admit("cw,x", &typist, true, true), Admission::Allowed);
++            assert_eq!(
++                admit("js,c,0", &typist, true, true),
++                Admission::GamepadSlot,
++                "the keyboard brings no gamepad slot"
++            );
++            let sole = Sender {
++                keyboard_shared: false,
++                ..typist
++            };
++            assert_eq!(admit("kr", &sole, true, true), Admission::Allowed);
++        }
++    }
++
++    #[test]
++    fn the_pointer_holder_keeps_everything_but_the_shared_blur() {
++        let pointer = Sender {
++            role: Some(Role::Viewer),
++            holds_mk_token: true,
++            input_authorized: true,
++            holds_keyboard: true,
++            keyboard_shared: true,
++            ..Default::default()
++        };
++        for msg in ["m,1,1,0,0", "m2,1,1,0,0", "kd,97"] {
++            assert_eq!(
++                admit(msg, &pointer, true, true),
++                Admission::Allowed,
++                "{msg}"
++            );
++        }
++        assert_eq!(
++            admit("kr", &pointer, true, true),
++            Admission::DroppedSilently
++        );
++    }
++
+     #[test]
+     fn an_unnamed_verb_is_refused_from_everyone() {
+         let controller = Sender {
+diff --git a/crates/selkies/src/webrtc/engine.rs b/crates/selkies/src/webrtc/engine.rs
+index c5693cdd..6db3bab1 100644
+--- a/crates/selkies/src/webrtc/engine.rs
++++ b/crates/selkies/src/webrtc/engine.rs
+@@ -70,7 +70,7 @@ use tokio::sync::mpsc;
+ use tokio::task::JoinHandle;
+ 
+ use crate::display::capture::CommonFrames;
+-use crate::input::authority::{Admission, Sender, admit};
++use crate::input::authority::{Admission, Release, Sender, admit};
+ use crate::settings::{WEBRTC_ENCODER_CHOICES, settings, software_encoders, software_video_path};
+ use crate::stats::stats_request;
+ use crate::webrtc::bridge::{BridgeHooks, PipelineBridge};
+@@ -1487,8 +1487,39 @@ impl RtcEngine {
+             .is_some_and(|entry| entry.role == "controller")
+     }
+ 
+-    /// Whether a peer may drive keyboard and mouse, composing both gates; deliberately fail-safe.
++    /// Whether a peer may type or point: the pointer's holder, or with a shared keyboard any
++    /// holder of it (GameCrate patch).
+     pub fn peer_holds_input_authority(&self, client_type: ClientType, token: Option<&str>) -> bool {
++        self.peer_holds_pointer(client_type, token)
++            || (self.tokens.is_secure()
++                && (client_type == ClientType::Controller || settings().enable_collab().on)
++                && token.is_some_and(|t| self.tokens.shares_keyboard(t)))
++    }
++
++    /// What a departing holder of input leaves to let go of. With a shared keyboard the keys are
++    /// others' as well, so they come up only once nobody left may type.
++    pub fn departure_release(
++        &self,
++        client_type: ClientType,
++        token: Option<&str>,
++        survivors: &[(ClientType, Option<String>)],
++    ) -> Release {
++        let shared = self.tokens.keyboard_holders(settings().enable_collab().on) > 0;
++        if !shared
++            || !survivors
++                .iter()
++                .any(|(c, t)| self.peer_holds_input_authority(*c, t.as_deref()))
++        {
++            Release::All
++        } else if self.peer_holds_pointer(client_type, token) {
++            Release::Pointer
++        } else {
++            Release::Nothing
++        }
++    }
++
++    /// Whether a peer may drive keyboard and mouse, composing both gates; deliberately fail-safe.
++    pub fn peer_holds_pointer(&self, client_type: ClientType, token: Option<&str>) -> bool {
+         if client_type == ClientType::Viewer && !self.viewer_is_collaborator(token) {
+             return false;
+         }
+@@ -1509,6 +1540,7 @@ impl RtcEngine {
+         slot: &Json,
+     ) -> Sender {
+         let controller = client_type == ClientType::Controller;
++        let holders = self.tokens.keyboard_holders(settings().enable_collab().on);
+         let held = if self.tokens.is_secure() {
+             token.and_then(|t| self.tokens.lookup(t)).map(|e| e.slot)
+         } else if controller {
+@@ -1525,6 +1557,8 @@ impl RtcEngine {
+             holds_mk_token: token
+                 .is_some_and(|t| self.tokens.active_mk_token().as_deref() == Some(t)),
+             input_authorized: self.mk_input_authorized(token),
++            holds_keyboard: holders > 0 && self.peer_holds_input_authority(client_type, token),
++            keyboard_shared: holders > 1,
+             slot: held.filter(|s| !s.is_null()),
+             co_controller: false,
+         }
+@@ -1884,11 +1918,7 @@ impl RtcEngine {
+         if !self.tokens.is_secure() {
+             return;
+         }
+-        let granted = if client_type == ClientType::Viewer {
+-            self.viewer_is_collaborator(token)
+-        } else {
+-            self.mk_input_authorized(token)
+-        };
++        let granted = self.peer_holds_input_authority(client_type, token);
+         channel.send_system(&format!("mk_access,{}", i32::from(granted)));
+     }
+ 
+diff --git a/crates/selkies/src/webrtc/service.rs b/crates/selkies/src/webrtc/service.rs
+index 039e088b..605ecf66 100644
+--- a/crates/selkies/src/webrtc/service.rs
++++ b/crates/selkies/src/webrtc/service.rs
+@@ -50,6 +50,7 @@ use tokio::task::JoinHandle;
+ use crate::display::capture::format_cursor;
+ use crate::display::geometry::cursor_size_for_dpi;
+ use crate::display::{Layouts, wayland_output_id};
++use crate::input::authority::Release;
+ use crate::settings::{STREAM_SETTINGS, settings};
+ use crate::webrtc::channel::ChannelTx;
+ use crate::webrtc::engine::{EngineHost, PeerRequest, PeerSnapshot, RtcEngine};
+@@ -1889,23 +1890,30 @@ impl EngineHost for WebRtcService {
+         {
+             return;
+         }
+-        if display != "primary" {
+-            // The departing peer is already out of the table: survivors only.
+-            let survivors: Vec<(ClientType, Option<String>)> = self
+-                .engine
+-                .peers
+-                .lock()
+-                .iter()
+-                .map(|(_, p)| (p.client_type, p.client_token.clone()))
+-                .collect();
+-            if survivors
++        // The departing peer is already out of the table: survivors only.
++        let survivors: Vec<(ClientType, Option<String>)> = self
++            .engine
++            .peers
++            .lock()
++            .iter()
++            .map(|(_, p)| (p.client_type, p.client_token.clone()))
++            .collect();
++        if display != "primary"
++            && survivors
+                 .iter()
+                 .any(|(c, t)| self.engine.peer_holds_input_authority(*c, t.as_deref()))
+-            {
+-                return;
+-            }
++        {
++            return;
++        }
++        match self.engine.departure_release(
++            entry.client_type,
++            entry.client_token.as_deref(),
++            &survivors,
++        ) {
++            Release::All => input.release_held_input().await,
++            Release::Pointer => input.release_pointer().await,
++            Release::Nothing => {}
+         }
+-        input.release_held_input().await;
+     }
+ 
+     async fn request_idr(&self, display: &str) {
+diff --git a/crates/selkies/src/webrtc/tests.rs b/crates/selkies/src/webrtc/tests.rs
+index ae8bada0..9a8e2aeb 100644
+--- a/crates/selkies/src/webrtc/tests.rs
++++ b/crates/selkies/src/webrtc/tests.rs
+@@ -26,6 +26,7 @@ use crate::audio::AudioPacket;
+ use crate::clipboard::outbound::ClipboardHost;
+ use crate::clipboard::{Clipboard, Payload, Policy as ClipboardPolicy, Session};
+ use crate::display::{Layout, Layouts};
++use crate::input::authority::Release;
+ use crate::stats::StreamWatch;
+ use crate::webrtc::channel::{ChannelOut, ChannelTx};
+ use crate::webrtc::engine::{EngineHost, PeerRequest, RtcEngine};
+@@ -2600,6 +2601,85 @@ async fn gates_secure_mode_reads_the_live_table() {
+     engine.stop_all_rtc_connections().await;
+ }
+ 
++#[tokio::test]
++async fn gates_a_shared_keyboard_lets_several_type_and_one_point() {
++    settings_installed();
++    let host = Arc::new(RecordingHost::default());
++    let tokens = Arc::new(FakeTokens::default());
++    let entry = |role: &str| crate::ws::host::TokenEntry {
++        role: role.into(),
++        slot: Json::Null,
++    };
++    *tokens.table.lock() = Some(vec![
++        ("own".to_string(), entry("controller")),
++        ("mouse".to_string(), entry("viewer")),
++        ("keys".to_string(), entry("viewer")),
++        ("watch".to_string(), entry("viewer")),
++    ]);
++    *tokens.mk.lock() = Some("mouse".to_string());
++    *tokens.keyboard.lock() = vec!["own".into(), "mouse".into(), "keys".into()];
++    let engine = RtcEngine::new(tokens.clone(), host.clone(), IceTopology::default()).unwrap();
++    let peers = [
++        ("own", ClientType::Controller),
++        ("mouse", ClientType::Viewer),
++        ("keys", ClientType::Viewer),
++        ("watch", ClientType::Viewer),
++    ];
++    for (token, client_type) in peers {
++        engine
++            .start_rtc_connection(PeerRequest {
++                client_token: Some(token.into()),
++                ..PeerRequest::new(token, client_type, "primary")
++            })
++            .await;
++    }
++    for msg in ["kd,65", "m,1,1,0,0", "kr"] {
++        for (peer, _) in peers {
++            engine
++                .on_input_channel_message(Message::Text(msg.into()), ChannelKind::Input, peer)
++                .await;
++        }
++    }
++    let sent = |peer: &str, msg: &str| (peer.to_string(), msg.to_string());
++    assert_eq!(
++        *host.messages.lock(),
++        [
++            sent("own", "kd,65"),
++            sent("mouse", "kd,65"),
++            sent("keys", "kd,65"),
++            sent("mouse", "m,1,1,0,0"),
++        ]
++    );
++
++    let left = |tokens: &[&str]| -> Vec<(ClientType, Option<String>)> {
++        peers
++            .iter()
++            .filter(|(t, _)| tokens.contains(t))
++            .map(|(t, c)| (*c, Some(t.to_string())))
++            .collect()
++    };
++    let release = |client_type, token, survivors: &[&str]| {
++        engine.departure_release(client_type, Some(token), &left(survivors))
++    };
++    let (viewer, controller) = (ClientType::Viewer, ClientType::Controller);
++    assert_eq!(release(viewer, "keys", &["own"]), Release::Nothing);
++    assert_eq!(release(viewer, "mouse", &["own", "keys"]), Release::Pointer);
++    assert_eq!(release(viewer, "keys", &["watch"]), Release::All);
++    *tokens.mk.lock() = None;
++    assert_eq!(
++        release(controller, "own", &["keys"]),
++        Release::Pointer,
++        "with no mk token the owner held the pointer"
++    );
++    tokens.keyboard.lock().clear();
++    assert_eq!(
++        release(controller, "own", &["keys"]),
++        Release::All,
++        "an unshared table keeps upstream's rule"
++    );
++    engine.stop_all_rtc_connections().await;
++}
++
+ // The owner model, over real peers.
+ 
+ #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+diff --git a/crates/selkies/src/ws/host.rs b/crates/selkies/src/ws/host.rs
+index 0a5d5574..6fb5201e 100644
+--- a/crates/selkies/src/ws/host.rs
++++ b/crates/selkies/src/ws/host.rs
+@@ -59,6 +59,12 @@ pub trait Tokens: Send + Sync {
+ 
+     /// The token whose holder alone drives keyboard and mouse while one is named.
+     fn active_mk_token(&self) -> Option<String>;
++
++    /// Shared keyboard: whether the table hands `token` the keyboard (`kb_control`).
++    fn shares_keyboard(&self, token: &str) -> bool;
++
++    /// Shared keyboard: how many tokens may type, 0 where no entry names `kb_control`.
++    fn keyboard_holders(&self, enable_collab: bool) -> usize;
+ }
+ 
+ /// The input stack: dispatch of the shared input dialect and the state it holds for a
+@@ -74,6 +80,9 @@ pub trait Input: Send + Sync {
+     /// Let go of every pointer button and key a departing input holder left down.
+     async fn release_held_input(&self);
+ 
++    /// Shared keyboard: let go of the pointer buttons alone, others still holding keys.
++    async fn release_pointer(&self);
++
+     /// Release the virtual gamepads a connection drove; a tab that dies mid-press never
+     /// sends `js,d`.
+     async fn release_gamepads_for_conn(&self, conn_id: ClientId);
+diff --git a/crates/selkies/src/ws/server.rs b/crates/selkies/src/ws/server.rs
+index 007adfd4..fc144c25 100644
+--- a/crates/selkies/src/ws/server.rs
++++ b/crates/selkies/src/ws/server.rs
+@@ -302,6 +302,9 @@ impl WsService {
+                 .active_mk_token()
+                 .is_some_and(|mk| perms.token.as_deref() == Some(mk.as_str())),
+             input_authorized: self.holds_input_authority(&perms.role, perms.token.as_deref()),
++            // The keyboard is shared over WebRTC alone.
++            holds_keyboard: false,
++            keyboard_shared: false,
+             slot: Some(slot).filter(|s| !s.is_null()),
+             co_controller: self.reg.lock().is_beside(client.id),
+         }
+diff --git a/crates/selkies/src/ws/testkit.rs b/crates/selkies/src/ws/testkit.rs
+index 03a87ab3..0d964b4c 100644
+--- a/crates/selkies/src/ws/testkit.rs
++++ b/crates/selkies/src/ws/testkit.rs
+@@ -520,6 +520,7 @@ impl Supervisor for FakeSupervisor {
+ pub struct FakeTokens {
+     pub table: Mutex<Option<Vec<(String, TokenEntry)>>>,
+     pub mk: Mutex<Option<String>>,
++    pub keyboard: Mutex<Vec<String>>,
+ }
+ 
+ #[async_trait]
+@@ -539,6 +540,12 @@ impl Tokens for FakeTokens {
+     fn active_mk_token(&self) -> Option<String> {
+         self.mk.lock().clone()
+     }
++    fn shares_keyboard(&self, token: &str) -> bool {
++        self.keyboard.lock().iter().any(|t| t == token)
++    }
++    fn keyboard_holders(&self, _enable_collab: bool) -> usize {
++        self.keyboard.lock().len()
++    }
+ }
+ 
+ #[derive(Default)]
+@@ -561,6 +568,7 @@ impl Input for FakeInput {
+     async fn release_held_input(&self) {
+         *self.released.lock() += 1;
+     }
++    async fn release_pointer(&self) {}
+     async fn release_gamepads_for_conn(&self, conn_id: ClientId) {
+         self.gamepads.lock().push(conn_id);
+     }
+diff --git a/crates/selkies/src/ws/wiring.rs b/crates/selkies/src/ws/wiring.rs
+index 9d7be6e4..914c0241 100644
+--- a/crates/selkies/src/ws/wiring.rs
++++ b/crates/selkies/src/ws/wiring.rs
+@@ -481,6 +481,14 @@ impl Tokens for crate::http::tokens::TokenTable {
+     fn active_mk_token(&self) -> Option<String> {
+         crate::http::tokens::TokenTable::active_mk_token(self)
+     }
++
++    fn shares_keyboard(&self, token: &str) -> bool {
++        crate::http::tokens::TokenTable::lookup(self, token).is_some_and(|e| e.kb_control)
++    }
++
++    fn keyboard_holders(&self, enable_collab: bool) -> usize {
++        crate::http::tokens::TokenTable::keyboard_holders(self, enable_collab)
++    }
+ }
+ 
+ /// The input stack as the plane drives it.
+@@ -497,6 +505,10 @@ impl Input for DispatcherInput {
+         self.0.reset_keyboard().await;
+     }
+ 
++    async fn release_pointer(&self) {
++        self.0.release_mouse_buttons().await;
++    }
++
+     async fn release_gamepads_for_conn(&self, conn_id: ClientId) {
+         self.0.release_conn(conn_id);
+     }

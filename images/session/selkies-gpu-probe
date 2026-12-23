@@ -1,5 +1,5 @@
 #!/bin/bash
-# Обёртка /usr/local/bin/selkies-gpu-probe (в PATH раньше неё): проба GPU идёт 2 с и до неё entrypoint
+# Обёртка `selkies gpu-probe`, её зовёт entrypoint базы: проба GPU идёт 2 с и до неё он
 # не поднимает стол, а ответ у воркера всегда один. CG_GPU_FACTS (от агента, из прошлой сессии)
 # печатается сразу, настоящая проба идёт в фоне и пишет итог в лог контейнера: `GPU: facts verified`,
 # `GPU: facts changed` или ту же строку об отказе, что и entrypoint. Без CG_GPU_FACTS годный ответ
@@ -7,13 +7,13 @@
 # CG_GPU_PROBE, CG_GPU_FACTS_FILE — подмены для тестов.
 set -u
 
-probe="${CG_GPU_PROBE:-/usr/local/bin/selkies-gpu-probe}"
+read -ra probe <<<"${CG_GPU_PROBE:-selkies gpu-probe}"
 file="${CG_GPU_FACTS_FILE:-/tmp/cg-gpu-facts}"
 known="${CG_GPU_FACTS:-}"
 
 verify() {
   local facts
-  if ! facts="$(timeout 60 "${probe}")" ||
+  if ! facts="$(timeout 60 "${probe[@]}")" ||
     [[ $'\n'"${facts}"$'\n' == *$'\nSELKIES_GPU_ACCELERATED=false\n'* ]]; then
     echo 'GPU: the compositor cannot reach it; found by the background probe' >&2
   elif [ "${facts}" = "${known}" ]; then
@@ -30,7 +30,7 @@ if [ -n "${known}" ]; then
   exit 0
 fi
 
-facts="$("${probe}")"
+facts="$("${probe[@]}")"
 status=$?
 printf '%s\n' "${facts}"
 if [ "${status}" -eq 0 ] &&

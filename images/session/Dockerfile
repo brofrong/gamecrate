@@ -3,6 +3,8 @@
 # Общий ARG для стадии ge-proton-builder и основного образа объявляется до первого FROM.
 ARG GE_PROTON=GE-Proton11-17
 ARG LEGENDARY=0.21.1
+# Сервер Selkies с нашими патчами, собирается отдельно (images/selkies-server/README.md).
+ARG SELKIES_SERVER=registry.imtechnologies.ru/gamecrate/imt-cloud-gaming/selkies-server:2.3.1-cg1
 
 # GE-Proton — отдельной стадией: архив ~600 МБ иначе остался бы в истории образа. Верхний каталог
 # архива — с суффиксом -x86_64, поэтому --strip-components=1, а не путь по версии.
@@ -45,7 +47,13 @@ RUN set -eu; \
       sh test.sh "/tmp/test$bits" "/out/$bits/cg-overlay-guard.so"; \
     done
 
-# Образ сессии — киоск: Selkies 2.0 base + labwc + Steam; игра стартует из автостарта labwc.
+FROM ${SELKIES_SERVER} AS selkies-server
+
+# База Selkies 2.0.0 — только ради labwc 0.9.7 и его wlroots: в базе 2.3 композитора нет, а в Ubuntu
+# 26.04 лежит 0.9.3. Ubuntu та же, поэтому остальные библиотеки даёт пакет labwc.
+FROM ghcr.io/selkies-project/selkies/base@sha256:191428b47ee11e6670547a5012a2a939c1b4df257a0a5293c226ab337c8a4723 AS labwc
+
+# Образ сессии — киоск: Selkies 2.3 base + labwc + Steam; игра стартует из автостарта labwc.
 # Собирается под версию драйвера хоста (deploy/build-session-image.sh) → cg-session:<NV_VER>[-<суффикс>].
 # Контекст сборки: этот каталог + nv/x — распакованный NVIDIA-Linux-x86_64-<NV_VER>.run (--extract-only).
 #
@@ -64,32 +72,53 @@ RUN set -eu; \
 # агент кладёт в созданный контейнер до старта и снимает cg-profile-pack при остановке.
 # На Debian в контейнер пробрасывается GBM-бэкенд NVIDIA (libnvidia-allocator), см. README.md.
 #
-# База по digest: ghcr.io/selkies-project/selkies/base:2.0.0-ubuntu26.04 — без рабочего стола и Steam.
-FROM ghcr.io/selkies-project/selkies/base@sha256:191428b47ee11e6670547a5012a2a939c1b4df257a0a5293c226ab337c8a4723
+# База по digest: ghcr.io/selkies-project/selkies/base:2.3.1-ubuntu26.04 — без рабочего стола и Steam.
+FROM ghcr.io/selkies-project/selkies/base@sha256:970397e7e12b1cc79d9fc33a5559b0942f17989695fdebc34ac679d17a014c18
 ARG NV_VER=550.163.01
 # Глобальный ARG не виден стадии без повторного объявления.
 ARG GE_PROTON
 ARG LEGENDARY
 USER root
 
-# Наши патчи Selkies 2.0.0: клавиатура у нескольких токенов (`kb_control`), мышь у одного
-# (`mk_control`); сигнал клиенту «игра спрятала курсор». По <meta> сайт узнаёт, что сигнал есть: без
-# него он отпустил бы мышь и камера в играх не крутилась бы. Не наложился или тест упал — сборка падает. `git apply`: patch в базе нет, а git
-# apply без fuzz и атомарный. При смене base патч надо перенести (README.md, «selkies/»).
-COPY selkies/ /tmp/selkies-patch/
+# Сервер с нашими патчами: клавиатура у нескольких токенов (`kb_control`), мышь у одного
+# (`mk_control`); сигнал клиенту «игра спрятала курсор». Версия обязана совпасть с базой: рядом
+# лежат её библиотеки и скрипты запуска.
+COPY --from=selkies-server --chmod=0755 /selkies /tmp/selkies
 RUN set -eu; \
-    pkg="$(python3 -B -c 'import os, selkies; print(os.path.dirname(selkies.__file__))')"; \
-    cd "$pkg"; \
-    git apply -p3 --verbose /tmp/selkies-patch/shared-keyboard.patch; \
-    git apply -p3 --verbose /tmp/selkies-patch/hidden-cursor.patch; \
-    install -m 0644 /tmp/selkies-patch/hidden_cursor.py hidden_cursor.py; \
-    sed -i 's#<head>#<head><meta name="cg-hidden-cursor">#' selkies_web/index.html; \
-    grep -q '<meta name="cg-hidden-cursor">' selkies_web/index.html; \
-    cd /; \
-    SELKIES_PATH="$(dirname "$pkg")" python3 -I -B /tmp/selkies-patch/test_shared_keyboard.py; \
-    SELKIES_PATH="$(dirname "$pkg")" python3 -I -B /tmp/selkies-patch/test_hidden_cursor.py; \
-    rm -rf /tmp/selkies-patch
+    base="$(selkies --version | head -n 1)"; \
+    ours="$(/tmp/selkies --version | head -n 1)"; \
+    [ "$base" = "$ours" ] || { echo "сервер «$ours», база «$base»" >&2; exit 1; }; \
+    install -m 0755 /tmp/selkies /usr/local/bin/selkies; \
+    rm /tmp/selkies; \
+    ! ldd /usr/local/bin/selkies | grep 'not found'; \
+    selkies --version | grep -F 'web client: embedded ('
 LABEL ru.gamecrate.selkies.shared-keyboard="1"
+
+# Композитор сессии и 32-битная графика: клиент Steam и часть игр 32-битные, в базе её нет.
+RUN dpkg --add-architecture i386 \
+    && apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+         labwc xwayland \
+         libgl1:i386 libglx-mesa0:i386 libgl1-mesa-dri:i386 \
+         libegl1:i386 libgles2:i386 libglu1-mesa:i386 \
+         libvulkan1:i386 mesa-vulkan-drivers:i386 \
+         libva2:i386 libva-drm2:i386 libva-x11-2:i386 \
+         libvdpau1:i386 \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=labwc /usr/bin/labwc /usr/bin/labwc
+COPY --from=labwc /usr/lib/libwlroots-0.19.so /usr/lib/libwlroots-0.19.so
+# База кладёт интерпозеры одним 64-битным путём. Копии по путям архитектур нужны cg-labwc: `$LIB` в
+# LD_PRELOAD даёт геймпад и 32-битному Steam.
+RUN set -eu; \
+    labwc --version | grep -F 'labwc 0.9.7'; \
+    ! ldd /usr/bin/labwc | grep 'not found'; \
+    for lib in selkies_input_interposer selkies_v4l2_interposer; do \
+      cp "/usr/lib/$lib.so" "/usr/lib/x86_64-linux-gnu/$lib.so"; \
+      cp "/usr/lib/${lib}_32.so" "/usr/lib/i386-linux-gnu/$lib.so"; \
+    done; \
+    cp /opt/lib/libudev.so.1.0.0-fake /usr/lib/x86_64-linux-gnu/; \
+    cp /opt/lib/libudev.so.1.0.0-fake_32 /usr/lib/i386-linux-gnu/libudev.so.1.0.0-fake
 
 # Steam из репозитория Valve: steam-installer из multiverse висит на диалоге zenity и ставит клиент
 # в ~/.steam/debian-installation, а не в ~/.local/share/Steam.
@@ -138,8 +167,10 @@ RUN for name in bin pressure-vessel run VERSIONS.txt; do \
         "/opt/cg-steamrt/$name" || exit 1; \
     done
 
-# /usr/local/sbin в PATH раньше /usr/local/bin, где настоящая проба базы.
-COPY --chmod=0755 selkies-gpu-probe /usr/local/sbin/selkies-gpu-probe
+# Обёртка пробы GPU; без неё старт стола ждёт пробу каждую сессию.
+COPY --chmod=0755 selkies-gpu-probe /usr/local/bin/selkies-gpu-probe
+RUN sed -i 's/timeout 60 selkies gpu-probe/timeout 60 selkies-gpu-probe/' /etc/container-entrypoint.sh \
+    && grep -q 'timeout 60 selkies-gpu-probe' /etc/container-entrypoint.sh
 # Службы ждут друг друга опросом; на старте стола это складывается в секунды.
 RUN sed -i 's/sleep 0\.5/sleep 0.05/' /etc/service/*/run
 
@@ -165,7 +196,7 @@ RUN ldconfig && ls -l /usr/lib/i386-linux-gnu/libGLX_nvidia.so.0
 # Игра стартует из автостарта labwc: только там есть LD_PRELOAD интерпозера ввода Selkies (без него
 # Steam не видит геймпад) и DISPLAY Xwayland. Сессионная шина — по фиксированному адресу
 # ${XDG_RUNTIME_DIR}/bus, его же ставит cg-session-exec. Конфиг — в /etc/xdg, ~/.config — профиль игрока.
-COPY --chmod=0755 cg-launch /usr/local/bin/cg-launch
+COPY --chmod=0755 cg-launch cg-labwc /usr/local/bin/
 COPY --chmod=0755 labwc/autostart /etc/xdg/labwc/autostart
 COPY --chmod=0644 labwc/rc.xml /etc/xdg/labwc/rc.xml
 
@@ -239,6 +270,8 @@ ENV PATH="${PATH}:/usr/local/games:/usr/games"
 # «Zero-copy capture ... encoded in place on NVENC».
 # Битрейт: `SELKIES_CONGESTION_CONTROL=true` — подстройка под сеть по отчётам WebRTC, цена —
 # постоянный потолок из меню сессии; «Авто» устанавливает фиксированные 20 Мбит/с.
+# `SELKIES_VIDEO_STREAMING_MODE=true` — кодировать каждый кадр, даже повторный. Иначе на неподвижной
+# картинке кадров почти нет, и диагностика лагов на сайте (`lag.ts`) считает это тормозами сервера.
 ENV TZ=Europe/Moscow \
     NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=all \
@@ -246,13 +279,14 @@ ENV TZ=Europe/Moscow \
     DISPLAY_SIZEH=1080 \
     SELKIES_MODE=webrtc \
     SELKIES_WAYLAND=true \
-    SELKIES_WAYLAND_COMPOSITOR=labwc \
+    SELKIES_WAYLAND_COMPOSITOR=cg-labwc \
     SELKIES_ENCODER=h264enc \
     SELKIES_RATE_CONTROL_MODE=cbr \
     SELKIES_VIDEO_BITRATE=10000,2000-40000 \
     SELKIES_CONGESTION_CONTROL=true \
     SELKIES_FRAMERATE=60,30-120 \
     SELKIES_KEYFRAME_INTERVAL=2 \
+    SELKIES_VIDEO_STREAMING_MODE=true \
     SELKIES_WEBRTC_ICE_LITE=true \
     SELKIES_ENABLE_HTTPS=false \
     SELKIES_ENABLE_BASIC_AUTH=false \
