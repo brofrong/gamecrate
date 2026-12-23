@@ -12,6 +12,7 @@ mod tray;
 #[cfg(desktop)]
 mod update;
 
+use deep_link::EarlyLink;
 use nav::Nav;
 #[cfg(desktop)]
 use status::{close_action, hidden_notice, CloseAction};
@@ -165,6 +166,8 @@ fn build_main(app: &AppHandle, start: Url) -> tauri::Result<()> {
         }
         if !nav::is_internal(payload.url(), &load_public) {
             reset_status(webview.app_handle());
+        } else if let Some(target) = webview.state::<EarlyLink>().site_opened(&start) {
+            navigate(webview.app_handle(), target);
         }
     });
 
@@ -185,12 +188,18 @@ fn open_link<R: Runtime>(app: &AppHandle<R>, urls: &[Url]) {
     let Some(target) = link_target(urls) else {
         return;
     };
+    if let Some(target) = app.state::<EarlyLink>().open_or_keep(target) {
+        navigate(app, target);
+    }
+    show_main(app);
+}
+
+fn navigate<R: Runtime>(app: &AppHandle<R>, target: Url) {
     if let Some(window) = app.get_webview_window(MAIN) {
         if let Err(err) = window.navigate(target) {
             eprintln!("gamecrate: не открыть ссылку в окне: {err}");
         }
     }
-    show_main(app);
 }
 
 /// Статус сменился.
@@ -204,6 +213,7 @@ pub(crate) fn on_status<R: Runtime>(app: &AppHandle<R>, status: &Status) {
 #[cfg(mobile)]
 pub(crate) fn on_status<R: Runtime>(app: &AppHandle<R>, status: &Status) {
     mobile::keep_awake(app, *status != Status::Idle);
+    mobile::server_status(app, status);
 }
 
 /// Статус — в `Idle` (и трей, если он был другим).
@@ -298,6 +308,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
+        .manage(EarlyLink::default())
         .invoke_handler(commands::handler())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -305,6 +316,12 @@ pub fn run() {
             handle.add_capability(commands::site_capability(nav::public_base()))?;
             #[cfg(desktop)]
             platform_setup(&handle)?;
+            // Ссылки в запущенное приложение; macOS присылает и ссылку запуска — уже событием.
+            // До `launch_link`: ссылка, пришедшая между ними, иначе пропала бы.
+            let on_link = handle.clone();
+            handle
+                .deep_link()
+                .on_open_url(move |event| open_link(&on_link, &event.urls()));
             // запуск ссылкой (Windows/Linux: ссылка в argv, Android: в intent) — сразу на её страницу
             #[cfg(desktop)]
             let launched = handle
@@ -318,11 +335,6 @@ pub fn run() {
             let start =
                 link_target(&launched).unwrap_or_else(|| nav::start_url(nav::public_base()));
             build_main(&handle, start)?;
-            // ссылки в запущенное приложение; macOS присылает и ссылку запуска — уже событием
-            let on_link = handle.clone();
-            handle
-                .deep_link()
-                .on_open_url(move |event| open_link(&on_link, &event.urls()));
             // в релизе схему регистрирует установщик; dev-сборке — самим (на macOS только из .app)
             #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
             if let Err(err) = handle.deep_link().register_all() {

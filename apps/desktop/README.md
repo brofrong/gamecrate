@@ -61,7 +61,10 @@ bun run tauri android build --debug --apk --target aarch64
 - `src-tauri/gen/android` лежит в git: `tauri android init` создаёт его один раз, дальше это наш код.
   Своё там — `MainActivity.kt` (отступы, полный экран, «назад») и `ScreenPlugin.kt`; его зовёт
   только Rust (`src/mobile.rs`), сайту плагин не виден.
-- Трея, автообновления, уведомлений и single-instance на Android нет (`cfg(desktop)` в `lib.rs`).
+- Очередь в свёрнутом приложении: `ServerWait.kt` решает, ждать ли сервер в фоне и что сообщить,
+  `QueueService.kt` не даёт Android усыпить процесс. Статус приходит с сайта обычным `set_status`.
+- Трея, автообновления и single-instance на Android нет (`cfg(desktop)` в `lib.rs`). О новой версии
+  говорит плашка сайта (`apps/web/src/features/download/AppUpdatePopup.tsx`).
 - «Could not find com.android.tools.build:…» при живой сети — `dl.google.com` временами отдаёт 404
   на существующие файлы; Gradle это запоминает, спросить заново — `./gradlew --refresh-dependencies help`.
 - Версия APK — тоже из `Cargo.toml`: `0.1.2` → versionName `0.1.2`, versionCode `1002`

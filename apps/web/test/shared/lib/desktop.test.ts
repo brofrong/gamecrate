@@ -102,6 +102,9 @@ describe("desktop bridge inside the app", () => {
     setBridge(async () => ({ version: "0.1.0", os: "macos" }));
     expect(await desktopAppInfo()).toEqual({ version: "0.1.0", os: "macos" });
 
+    setBridge(async () => ({ version: "0.1.3", os: "android" }));
+    expect(await desktopAppInfo()).toEqual({ version: "0.1.3", os: "android" });
+
     for (const bad of [
       null,
       "x",

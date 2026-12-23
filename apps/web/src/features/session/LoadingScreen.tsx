@@ -26,6 +26,7 @@ import {
 } from "@/features/session/loadingSteps";
 import { useDownloadSample } from "@/features/session/downloadSample";
 import { steamDialogHint } from "@/features/session/steamDialog";
+import { isNewerVersion, useAndroidVersion } from "@/shared/lib/androidApp";
 import { cn } from "@/shared/lib/utils";
 
 /** «Отменить» с подтверждением: случайный клик не должен обрывать долгую установку. */
@@ -165,6 +166,18 @@ function NotifyWhenReady() {
       <Bell />
       Сообщить, когда подойдёт очередь
     </Button>
+  );
+}
+
+/** Приложение старше 0.1.3 свёрнутым теряет место в очереди. */
+function CanMinimize() {
+  const version = useAndroidVersion();
+  if (version === null || !isNewerVersion(version, "0.1.2")) return null;
+  return (
+    <p className="text-sm text-brand-text/60">
+      Приложение можно свернуть: место в очереди сохранится, а когда сервер
+      будет готов, придёт уведомление
+    </p>
   );
 }
 
@@ -364,6 +377,7 @@ export function LoadingScreen({
                   </Link>
                 )}
                 <NotifyWhenReady />
+                <CanMinimize />
               </div>
             )}
           </div>

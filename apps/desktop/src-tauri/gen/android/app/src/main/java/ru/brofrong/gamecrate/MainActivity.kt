@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 class MainActivity : TauriActivity() {
     private var webView: WebView? = null
     private var inGame = false
+    val serverWait = ServerWait(this)
 
     /** Ссылка `gamecrate://`, которой запустили приложение. */
     var launchLink: String? = null
@@ -39,7 +40,18 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    /**
+     * «Назад» с первой страницы закрыло бы окно, а с ним пропало бы место в очереди. Добавлен
+     * раньше обработчика Tauri (назад по истории), поэтому срабатывает последним.
+     */
+    private val minimize = object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            moveTaskToBack(true)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        onBackPressedDispatcher.addCallback(this, minimize)
         val dark = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(dark, dark)
         takeLaunchLink(savedInstanceState)
@@ -66,8 +78,33 @@ class MainActivity : TauriActivity() {
         intent = Intent(this, MainActivity::class.java)
     }
 
+    /**
+     * Выгруженное приложение Android запускает прежним intent, а ссылку отдаёт сюда — иногда
+     * раньше, чем её начал слушать плагин.
+     */
+    override fun onNewIntent(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) launchLink = intent.dataString
+        super.onNewIntent(intent)
+    }
+
     override fun onWebViewCreate(webView: WebView) {
         this.webView = webView
+        serverWait.webView = webView
+    }
+
+    override fun onStart() {
+        super.onStart()
+        serverWait.onStart()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        serverWait.onStop()
+    }
+
+    override fun onDestroy() {
+        serverWait.onDestroy()
+        super.onDestroy()
     }
 
     fun setGameScreen(on: Boolean) {

@@ -1,8 +1,7 @@
 // `/login/desktop` (системный браузер): вошедшему токен выдаётся только по клику — `done=1`
 // можно подделать ссылкой, а Chrome без жеста может не открыть свою схему.
 // `/login/desktop/finish` (окно приложения): токен во фрагменте, на сервер он не уходит. Домой —
-// полной навигацией, сокет RPC привязан к cookie. Чужой или потерянный `state` (холодный старт
-// по ссылке) — `/login?error=DESKTOP_TOKEN` без обмена.
+// полной навигацией, сокет RPC привязан к cookie. Чужой, просроченный или потерянный `state` — `/login?error=DESKTOP_TOKEN` без обмена.
 import { useAtomValue } from "@effect/atom-react";
 import { createRoute } from "@tanstack/react-router";
 import type { AuthProviders } from "@cg/rpc";

@@ -80,10 +80,11 @@ pub fn notify<R: Runtime>(app: AppHandle<R>, title: String, body: String) -> Res
         .map_err(|err| err.to_string())
 }
 
-/// Свёрнутое приложение спит и показать уведомление не успевает, а открытому оно не нужно.
 #[cfg(mobile)]
 #[tauri::command]
-pub fn notify(_title: String, _body: String) {}
+pub fn notify<R: Runtime>(app: AppHandle<R>, title: String, body: String) {
+    crate::mobile::server_ready(&app, title, body);
+}
 
 #[tauri::command]
 pub fn set_status<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, status: Status) {

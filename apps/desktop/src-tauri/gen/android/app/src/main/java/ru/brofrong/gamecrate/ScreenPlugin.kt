@@ -13,6 +13,19 @@ class ToggleArgs {
     var on: Boolean = false
 }
 
+@InvokeArg
+class StatusArgs {
+    var text: String? = null
+    var queued: Boolean = false
+    var playing: Boolean = false
+}
+
+@InvokeArg
+class ReadyArgs {
+    lateinit var title: String
+    lateinit var body: String
+}
+
 /** Зовёт только Rust (`src/mobile.rs`): страницам сайта плагин не виден. */
 @TauriPlugin
 class ScreenPlugin(private val activity: Activity) : Plugin(activity) {
@@ -21,6 +34,18 @@ class ScreenPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun keepAwake(invoke: Invoke) = toggle(invoke) { main, on -> main.setKeepAwake(on) }
+
+    @Command
+    fun serverStatus(invoke: Invoke) {
+        val status = invoke.parseArgs(StatusArgs::class.java)
+        onMain(invoke) { it.serverWait.onStatus(status.text, status.queued, status.playing) }
+    }
+
+    @Command
+    fun serverReady(invoke: Invoke) {
+        val ready = invoke.parseArgs(ReadyArgs::class.java)
+        onMain(invoke) { it.serverWait.onReady(ready.title, ready.body) }
+    }
 
     /** Без `runOnUiThread`: Rust ждёт ответа в главном потоке. */
     @Command
@@ -32,9 +57,11 @@ class ScreenPlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun toggle(invoke: Invoke, apply: (MainActivity, Boolean) -> Unit) {
         val on = invoke.parseArgs(ToggleArgs::class.java).on
-        activity.runOnUiThread {
-            apply(activity as MainActivity, on)
-            invoke.resolve()
-        }
+        onMain(invoke) { apply(it, on) }
+    }
+
+    private fun onMain(invoke: Invoke, action: (MainActivity) -> Unit) = activity.runOnUiThread {
+        action(activity as MainActivity)
+        invoke.resolve()
     }
 }

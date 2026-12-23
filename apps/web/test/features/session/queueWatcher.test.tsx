@@ -398,8 +398,8 @@ describe("QueueWatcher in the desktop app", () => {
     act(() => apiRef.set?.(view("starting")));
 
     expect(invoke).toHaveBeenCalledWith("notify", {
-      title: "Сервер готов — возвращайтесь в игру",
-      body: "Portal 2",
+      title: "Сервер готов",
+      body: "Portal 2 — возвращайтесь в игру",
     });
     expect(notifyCtor).not.toHaveBeenCalled();
   });

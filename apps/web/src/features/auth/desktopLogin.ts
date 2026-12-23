@@ -3,7 +3,8 @@
 // (`apps/desktop/src-tauri/src/deep_link.rs`).
 //
 // `state` привязывает вход к окну, которое его начало: окно кладёт случайный `state` в свой
-// `sessionStorage`, он идёт через браузер (и OAuth) обратно в ссылке `gamecrate://auth`, и
+// `localStorage` (не `sessionStorage`: Android выгружает приложение, пока человек входит в
+// браузере), он идёт через браузер (и OAuth) обратно в ссылке `gamecrate://auth`, и
 // `/login/desktop/finish` меняет токен, только если `state` совпал. Иначе чужой сайт мог бы
 // отдать приложению токен своей учётки (login CSRF).
 import type { AuthProviders } from "@cg/rpc";
@@ -19,6 +20,8 @@ const PROVIDER_KEY: Readonly<Record<SocialProvider, keyof AuthProviders>> = {
   telegram: "telegram",
   "pocket-id": "pocketId",
 };
+
+const STATE_TTL_MS = 30 * 60 * 1000;
 
 /** Тот же формат, что пропускает приложение. */
 const TOKEN = /^[A-Za-z0-9_-]{16,256}$/;
@@ -41,24 +44,29 @@ export const newDesktopState = (): string => {
 /** Хранилище недоступно — исключение: вход без `state` не завершится, браузер открывать незачем. */
 export const rememberDesktopState = (): string => {
   const state = newDesktopState();
-  window.sessionStorage.setItem(DESKTOP_STATE_KEY, state);
+  window.localStorage.setItem(
+    DESKTOP_STATE_KEY,
+    `${Date.now() + STATE_TTL_MS}.${state}`,
+  );
   return state;
 };
 
-/** Из хранилища `state` удаляется в любом случае. */
+/** Из хранилища `state` удаляется в любом случае; просроченный — `null`. */
 export const takeDesktopState = (): string | null => {
   let saved: string | null = null;
   try {
-    saved = window.sessionStorage.getItem(DESKTOP_STATE_KEY);
+    saved = window.localStorage.getItem(DESKTOP_STATE_KEY);
   } catch {
     // хранилище недоступно — значит, и сохранённого нет
   }
   try {
-    window.sessionStorage.removeItem(DESKTOP_STATE_KEY);
+    window.localStorage.removeItem(DESKTOP_STATE_KEY);
   } catch {
     // нечего удалять
   }
-  return saved;
+  if (saved === null) return null;
+  const [until, state] = saved.split(".");
+  return Date.now() < Number(until) ? validState(state) : null;
 };
 
 /** Адрес — сайт, открытый в окне приложения. */

@@ -57,7 +57,7 @@ export function LoginPanel({
   const [now, setNow] = useState(() => Date.now());
   const autoSubmitted = useRef<string | null>(null);
   // приложение: OAuth открыт в системном браузере — ждём ссылку `gamecrate://auth` с этим
-  // `state` (он же в `sessionStorage` окна, его сверит `/login/desktop/finish`)
+  // `state` (он же в `localStorage` окна, его сверит `/login/desktop/finish`)
   const [browser, setBrowser] = useState<{
     provider: SocialProvider;
     state: string;
@@ -110,7 +110,7 @@ export function LoginPanel({
     }
   };
 
-  /** Без `sessionStorage` вход не начинаем. */
+  /** Без `localStorage` вход не начинаем. */
   const startBrowserLogin = (provider: SocialProvider) => {
     let state: string;
     try {
