@@ -6,6 +6,11 @@ export const VIRTUAL_PAD_INDEX = 3;
 
 const BUTTONS = 17;
 
+const SCREEN_GAMEPAD_ID = "GameCrate Screen Gamepad";
+
+export const isScreenGamepad = (pad: Gamepad): boolean =>
+  pad.id === SCREEN_GAMEPAD_ID;
+
 type ButtonState = { pressed: boolean; touched: boolean; value: number };
 
 export type VirtualPad = {
@@ -30,7 +35,7 @@ export function createVirtualPad(): VirtualPad {
   const pressedAt = new Map<number, number>();
   const pending = new Map<number, ReturnType<typeof setTimeout>>();
   const gamepad = {
-    id: "GameCrate Screen Gamepad",
+    id: SCREEN_GAMEPAD_ID,
     index: VIRTUAL_PAD_INDEX,
     connected: true,
     mapping: "standard" as const,

@@ -236,6 +236,7 @@ export function Player({
   windows,
   reportStream,
   toast,
+  onTutorialDone,
   owner = unknownOwner,
   earlierTodaySeconds = 0,
 }: {
@@ -265,6 +266,8 @@ export function Player({
   reportStream?: ReportStream;
   /** Плашка поверх игры, пока идёт стрим. */
   toast?: React.ReactNode;
+  /** Обучение или обход меню пройдены до последнего шага. */
+  onTutorialDone?: () => void;
   /** Аватар на нижней панели. */
   owner?: StripOwner;
   /** Сколько секунд сегодня играли в эту игру до этой сессии. */
@@ -460,6 +463,7 @@ export function Player({
           game={{ appId: view.appId, owner, earlierTodaySeconds }}
           desk={desk}
           stream={{ bridge, frameGeneration, causes, captured }}
+          {...(onTutorialDone !== undefined ? { onTutorialDone } : {})}
           {...(share !== undefined ? { share } : {})}
           {...(windows !== undefined ? { windows } : {})}
         />

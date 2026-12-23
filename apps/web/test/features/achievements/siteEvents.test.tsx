@@ -192,6 +192,19 @@ describe("плашка на сайте", () => {
     expect(await screen.findByText("Новые ачивки: 2")).toBeTruthy();
   });
 
+  it("в игре молчит: там своя плашка", async () => {
+    function Quiet() {
+      const found = useSiteEvent({ quiet: true });
+      return <button onClick={() => void found("tour")}>прошёл</button>;
+    }
+    answer = Effect.succeed(1);
+    await open("/session/abc", <Quiet />);
+    fireEvent.click(screen.getByRole("button", { name: "прошёл" }));
+    await waitFor(() => expect(events).toEqual(["tour"]));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByText(/ачивк/i)).toBeNull();
+  });
+
   it("уже была или нет входа — тишина", async () => {
     await find(Effect.succeed(0));
     expect(screen.queryByText(/ачивк/i)).toBeNull();

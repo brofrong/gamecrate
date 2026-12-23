@@ -5,3 +5,4 @@ export {
   type ScreenGamepadController,
   useScreenGamepad,
 } from "./useScreenGamepad";
+export { isScreenGamepad } from "./virtualPad";

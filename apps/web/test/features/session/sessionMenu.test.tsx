@@ -83,6 +83,7 @@ type Props = {
   onFrameLoad?: (frame: HTMLIFrameElement) => void;
   qualityLimits?: { maxResolution: StreamResolution; maxBitrateMbps: number };
   share?: ShareController;
+  onTutorialDone?: () => void;
 };
 
 const ui = (props: Props) => (
@@ -97,6 +98,7 @@ const ui = (props: Props) => (
     {...(props.onFrameLoad ? { onFrameLoad: props.onFrameLoad } : {})}
     {...(props.qualityLimits ? { qualityLimits: props.qualityLimits } : {})}
     {...(props.share ? { share: props.share } : {})}
+    {...(props.onTutorialDone ? { onTutorialDone: props.onTutorialDone } : {})}
   />
 );
 
@@ -1173,5 +1175,115 @@ describe("шаг 3 обучения: подсказка у меню и обхо�
     expect(tourCallout()).toBeTruthy();
     expect(hintShown()).toBe(false);
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe("обучение пройдено до конца", () => {
+  const seen = { fullscreenTutorialSeen: true, menuTourSeen: true };
+  const done = mock(() => {});
+  beforeEach(() => {
+    done.mockClear();
+    setKeyboard(keyboardStub());
+  });
+
+  it("подсказка «зажми Esc» показана до конца", () => {
+    jest.useFakeTimers();
+    try {
+      const player = renderPlayer({
+        streamSettings: control(),
+        onTutorialDone: done,
+      });
+      setFullscreen(player.main());
+      act(() => jest.advanceTimersByTime(5_900));
+      expect(done).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(100));
+      expect(done).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("Esc по подсказке — тоже, один раз", () => {
+    jest.useFakeTimers();
+    try {
+      const player = renderPlayer({
+        streamSettings: control(),
+        onTutorialDone: done,
+      });
+      const win = frameWindow(player.frame());
+      setFullscreen(player.main());
+      escape(win, "keydown");
+      escape(win, "keyup");
+      escape(win, "keydown");
+      act(() => jest.advanceTimersByTime(7_000));
+      expect(done).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("ранний выход, × и Esc без обучения — нет", () => {
+    jest.useFakeTimers();
+    try {
+      const player = renderPlayer({
+        streamSettings: control(),
+        onTutorialDone: done,
+      });
+      setFullscreen(player.main());
+      setFullscreen(null);
+      act(() => jest.advanceTimersByTime(10_000));
+      player.unmount();
+
+      const closed = renderPlayer({
+        streamSettings: control(),
+        onTutorialDone: done,
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Скрыть подсказку" }));
+      closed.unmount();
+
+      const old = renderPlayer({
+        streamSettings: control(seen),
+        onTutorialDone: done,
+      });
+      const win = frameWindow(old.frame());
+      setFullscreen(old.main());
+      escape(win, "keydown");
+      act(() => jest.advanceTimersByTime(10_000));
+      expect(done).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("обход меню: «Понятно» — да, «Пропустить» — нет", async () => {
+    const shown = renderPlayer({
+      streamSettings: control({ fullscreenTutorialSeen: true }),
+      onTutorialDone: done,
+    });
+    await clickMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Пропустить" }));
+    expect(done).not.toHaveBeenCalled();
+    shown.unmount();
+
+    renderPlayer({
+      streamSettings: control({ fullscreenTutorialSeen: true }),
+      onTutorialDone: done,
+    });
+    await clickMenu();
+    for (let i = 0; i < 3; i++)
+      fireEvent.click(screen.getByRole("button", { name: "Дальше" }));
+    expect(done).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Понятно" }));
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("«Пройти обучение ещё раз» в меню начинает обход с первого шага", async () => {
+    renderPlayer({ streamSettings: control(seen), onTutorialDone: done });
+    await clickMenu();
+    const again = () =>
+      screen.queryByRole("button", { name: "Пройти обучение ещё раз" });
+    fireEvent.click(again() ?? document.body);
+    expect(tourCallout()?.textContent).toContain("1 из 4");
+    expect(again()).toBeNull();
   });
 });

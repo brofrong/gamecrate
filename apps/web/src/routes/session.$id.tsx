@@ -22,7 +22,11 @@ import {
   useStreamSettings,
 } from "@/features/session";
 import { ServerUnreachable } from "@/shared/ui/ServerUnreachable";
-import { AchievementToast } from "@/features/achievements";
+import {
+  AchievementToast,
+  usePlayReport,
+  useSiteEvent,
+} from "@/features/achievements";
 import { useShare } from "@/features/share";
 import { Button } from "@/shared/ui/button";
 import { homePath } from "@/shared/lib/desktop";
@@ -130,7 +134,6 @@ function SessionPage() {
   const resubscribe = useAtomRefresh(watchAtom);
   const stop = useAtomSet(stopSessionAtom, { mode: "promiseExit" });
   const start = useAtomSet(startSessionAtom, { mode: "promiseExit" });
-  const input = useInputActivity();
   const streamSettings = useStreamSettings();
   const share = useShare(id);
   const windows = useSessionWindows(id);
@@ -151,6 +154,9 @@ function SessionPage() {
     showHigherTariffHint(monetization, plan.value);
 
   const view = Option.getOrUndefined(AsyncResult.value(watch));
+  const { onGamepad } = usePlayReport(id, view?.state === "playing");
+  const input = useInputActivity({ onGamepad });
+  const found = useSiteEvent({ quiet: true });
   const tag = resultErrorTag(watch);
   const notFound = tag === "SessionNotFound";
   const unauthorized = isUnauthorized(watch);
@@ -239,6 +245,7 @@ function SessionPage() {
         windows={windows}
         reportStream={reportStream}
         toast={<AchievementToast />}
+        onTutorialDone={() => void found("tour")}
         {...(AsyncResult.isSuccess(me) ? { owner: me.value } : {})}
         {...(AsyncResult.isSuccess(month)
           ? {

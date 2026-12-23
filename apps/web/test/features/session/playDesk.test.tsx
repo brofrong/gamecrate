@@ -209,6 +209,45 @@ describe("экран игры с панелями", () => {
     expect(screen.queryByRole("button", { name: /Раскладка/ })).toBeNull();
   });
 
+  it("«Пройти обучение ещё раз» разворачивает игру и снова показывает подсказку", async () => {
+    const { container } = await open({
+      settings: { fullscreenTutorialSeen: true, menuTourSeen: true },
+    });
+    const main = container.querySelector("main") as HTMLElement;
+    let element: Element | null = null;
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      get: () => element,
+    });
+    main.requestFullscreen = async () => {
+      element = main;
+      document.dispatchEvent(new Event("fullscreenchange"));
+    };
+    try {
+      await click(button("Настройки"));
+      await click(button("Пройти обучение ещё раз"));
+      expect(desk()).toBeNull();
+      expect(screen.getByText(/Чтобы выйти/)).toBeTruthy();
+      element = null;
+      act(() => void document.dispatchEvent(new Event("fullscreenchange")));
+      element = main;
+      act(() => void document.dispatchEvent(new Event("fullscreenchange")));
+      expect(screen.queryByText(/Чтобы выйти/)).toBeNull();
+    } finally {
+      Reflect.deleteProperty(document, "fullscreenElement");
+    }
+  });
+
+  it("пальцем Esc не зажать — повторять обучение не предлагаем", async () => {
+    media(DESK_QUERY, "(pointer: coarse)");
+    await open();
+    await click(button("Настройки"));
+    expect(button(/Раскладка/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Пройти обучение ещё раз" }),
+    ).toBeNull();
+  });
+
   it("клик мышью по панели возвращает фокус игре, клавиатурой — нет", async () => {
     const { focus, windows } = await open();
     await click(button("Steam"));

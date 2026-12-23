@@ -48,6 +48,7 @@ export function PlayDesk({
   rootRef,
   frameRef,
   onFullscreen,
+  onTutorial,
   onEndGame,
 }: {
   game: DeskGame;
@@ -63,6 +64,7 @@ export function PlayDesk({
   rootRef: RefObject<HTMLElement | null>;
   frameRef: RefObject<HTMLIFrameElement | null>;
   onFullscreen: () => void;
+  onTutorial: (() => void) | undefined;
   onEndGame: () => void;
 }) {
   const { captured } = stream;
@@ -118,6 +120,7 @@ export function PlayDesk({
                 onChange={onChange}
                 limits={limits}
                 gamepad={gamepad?.available === true ? gamepad : undefined}
+                onTutorial={onTutorial}
               />
             </div>
           )}

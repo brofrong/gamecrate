@@ -2,6 +2,7 @@
 // отдаёт только окну с фокусом, а во время игры фокус в iframe.
 // Часы монотонные (`performance.now()`): часам клиента сервер не доверяет.
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { isScreenGamepad } from "@/features/gamepad";
 
 export const inputEvents = [
   "keydown",
@@ -88,12 +89,33 @@ const readGamepads = (
   }
 };
 
-/** Первый опрос окна (например, после перезагрузки iframe) только запоминает положение. */
-export function createGamepadWatcher(onInput: () => void) {
+/** Нажали кнопку настоящего геймпада; зажатая с самого начала не считается. */
+const realPadPressed = (
+  pads: ReadonlyArray<Gamepad | null>,
+  before: ReadonlyArray<PadSnapshot>,
+  after: ReadonlyArray<PadSnapshot>,
+): boolean =>
+  pads.some((pad, i) => {
+    const prev = before[i];
+    if (pad == null || prev == null || isScreenGamepad(pad)) return false;
+    return (after[i]?.buttons ?? []).some(
+      (value, button) => value >= 1 && (prev.buttons[button] ?? 1) < 1,
+    );
+  });
+
+/**
+ * Первый опрос окна (например, после перезагрузки iframe) только запоминает положение.
+ * `onPadPress` — нажали кнопку настоящего геймпада.
+ */
+export function createGamepadWatcher(
+  onInput: () => void,
+  onPadPress: () => void = () => {},
+) {
   const baselines = new Map<GamepadWindow, ReadonlyArray<PadSnapshot>>();
   return {
     poll(windows: ReadonlyArray<GamepadWindow | null | undefined>) {
       let input = false;
+      let pressed = false;
       const seen = new Set<GamepadWindow>();
       for (const win of windows) {
         if (win == null) continue;
@@ -106,6 +128,7 @@ export function createGamepadWatcher(onInput: () => void) {
           baselines.set(win, next);
         } else if (gamepadsChanged(baseline, next)) {
           input = true;
+          pressed ||= realPadPressed(pads, baseline, next);
           baselines.set(win, next);
         } else {
           // Сравниваем с положением при последнем засчитанном вводе, а не с прошлым
@@ -121,6 +144,7 @@ export function createGamepadWatcher(onInput: () => void) {
         if (!seen.has(win)) baselines.delete(win);
       }
       if (input) onInput();
+      if (pressed) onPadPress();
     },
   };
 }
@@ -134,7 +158,14 @@ export type InputActivity = {
   readonly attachFrame: (frame: HTMLIFrameElement) => void;
 };
 
-export function useInputActivity(): InputActivity {
+export function useInputActivity({
+  onGamepad,
+}: {
+  /** Нажали кнопку настоящего геймпада. */
+  onGamepad?: () => void;
+} = {}): InputActivity {
+  const onGamepadRef = useRef(onGamepad);
+  onGamepadRef.current = onGamepad;
   const lastInput = useRef(performance.now());
   const detachFrame = useRef<(() => void) | undefined>(undefined);
   const frameWindow = useRef<GamepadWindow | null>(null);
@@ -145,7 +176,7 @@ export function useInputActivity(): InputActivity {
 
   useEffect(() => {
     const detach = listenForInput(document, touch);
-    const watcher = createGamepadWatcher(touch);
+    const watcher = createGamepadWatcher(touch, () => onGamepadRef.current?.());
     const pollGamepads = () => watcher.poll([window, frameWindow.current]);
     pollGamepads();
     const poll = setInterval(pollGamepads, GAMEPAD_POLL_MS);

@@ -47,3 +47,6 @@ export const siteEventArgs = (what: SiteEvent) =>
 
 /** Нажал цену игры, которой у него нет. */
 export const wantedAtom = Atom.keepAlive(Api.mutation("achievements.wanted"));
+
+/** С чего играют; что из этого засчитать, решает сервер. */
+export const playReportAtom = Api.mutation("achievements.playing");

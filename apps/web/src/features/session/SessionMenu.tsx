@@ -1,7 +1,7 @@
 // Правки применяются сразу через `onChange`, ползунок — по отпусканию; разрешение только
 // сохраняется и применится со следующего запуска. Шаг обхода меню ведёт `SessionControls`.
 import type { DebugMode, StreamSettings } from "@cg/rpc";
-import { LogOut } from "lucide-react";
+import { GraduationCap, LogOut } from "lucide-react";
 import { useId } from "react";
 import { Button } from "@/shared/ui/button";
 import { Switch } from "@/shared/ui/switch";
@@ -56,9 +56,11 @@ export const menuTour: ReadonlyArray<{ section: TourSection; text: string }> = [
 function TourCallout({
   step,
   onStep,
+  onDone,
 }: {
   step: number;
   onStep: (next: number | null) => void;
+  onDone: (() => void) | undefined;
 }) {
   const last = step === menuTour.length - 1;
   return (
@@ -88,7 +90,10 @@ function TourCallout({
             className="h-7 px-3"
             // biome-ignore lint/a11y/noAutofocus: шаг сменился — фокус на следующей кнопке обхода.
             autoFocus
-            onClick={() => onStep(last ? null : step + 1)}
+            onClick={() => {
+              onStep(last ? null : step + 1);
+              if (last) onDone?.();
+            }}
           >
             {last ? "Понятно" : "Дальше"}
           </Button>
@@ -113,6 +118,8 @@ export function SessionMenu({
   limits = noQualityLimits,
   tourStep = null,
   onTourStep = () => {},
+  onTourDone,
+  onTutorial,
   share,
   windows,
   gamepad,
@@ -129,6 +136,10 @@ export function SessionMenu({
   tourStep?: number | null;
   /** Следующий шаг; `null` — обход закончен («Пропустить», «Понятно»). */
   onTourStep?: (next: number | null) => void;
+  /** Дошли до «Понятно». */
+  onTourDone?: (() => void) | undefined;
+  /** «Пройти обучение ещё раз»; нет — кнопки нет. */
+  onTutorial?: () => void;
   /** «Поделиться»; нет (или представление ещё не пришло) — раздела нет. */
   share?: ShareController;
   /** «Окна»; нет — раздела нет. */
@@ -158,7 +169,12 @@ export function SessionMenu({
   const callout = (section: TourSection) =>
     touring === section &&
     tourStep !== null && (
-      <TourCallout key={tourStep} step={tourStep} onStep={onTourStep} />
+      <TourCallout
+        key={tourStep}
+        step={tourStep}
+        onStep={onTourStep}
+        onDone={onTourDone}
+      />
     );
 
   return (
@@ -334,6 +350,17 @@ export function SessionMenu({
         </Button>
         {callout("end")}
       </div>
+      {onTutorial !== undefined && touring === null && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="w-full text-muted-foreground"
+          onClick={onTutorial}
+        >
+          <GraduationCap />
+          Пройти обучение ещё раз
+        </Button>
+      )}
     </div>
   );
 }

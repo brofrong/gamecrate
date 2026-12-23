@@ -73,6 +73,7 @@ export const rpcStubs = {
       reactivityKeys: achievementKeys,
     }),
     wantedAtom: mutation(),
+    playReportAtom: mutation(),
   }),
   plans: () => ({
     accountPlanAtom: query(),

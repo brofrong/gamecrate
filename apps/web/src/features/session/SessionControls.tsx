@@ -9,7 +9,13 @@
 // В приложении уход с экрана сессии в игровом полном экране — выход из него: иначе на macOS Dock
 // и Cmd+Tab остаются выключенными.
 import { Maximize, Menu, Minimize, X } from "lucide-react";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -101,6 +107,7 @@ export function SessionControls({
   game,
   desk,
   stream,
+  onTutorialDone,
 }: {
   control: StreamSettingsControl;
   gameName: string;
@@ -125,6 +132,8 @@ export function SessionControls({
   desk: DeskMode | null;
   game: DeskGame;
   stream: DeskStream;
+  /** Дошли до конца: последний шаг обхода меню или подсказка «зажми Esc». */
+  onTutorialDone?: () => void;
 }) {
   const { settings, loaded, update } = control;
   const touch = gamepad?.available ?? false;
@@ -139,13 +148,15 @@ export function SessionControls({
   // даже если признак ещё не записан или игрок вернулся после перерыва.
   const [tutorialDone, setTutorialDone] = useState(false);
   // На iPhone полного экрана нет — и учить ему нечему.
+  const [replay, setReplay] = useState(false);
   const tutorial =
     loaded &&
-    !tutorialDone &&
     (!touch || canFullscreen()) &&
-    (!settings.fullscreenTutorialSeen || returning);
+    (replay ||
+      (!tutorialDone && (!settings.fullscreenTutorialSeen || returning)));
   const finishTutorial = () => {
     setTutorialDone(true);
+    setReplay(false);
     if (!settings.fullscreenTutorialSeen)
       update({ fullscreenTutorialSeen: true });
   };
@@ -180,6 +191,16 @@ export function SessionControls({
   tutorialRef.current = tutorial;
   const finishRef = useRef(finishTutorial);
   finishRef.current = finishTutorial;
+  const doneRef = useRef(onTutorialDone);
+  doneRef.current = onTutorialDone;
+  // Ref, а не состояние: Esc по подсказке и таймер не должны засчитать её дважды.
+  const stepTwoShown = useRef(false);
+  const completeStepTwo = useCallback(() => {
+    if (!stepTwoShown.current) return;
+    stepTwoShown.current = false;
+    setTutorialStep2(false);
+    doneRef.current?.();
+  }, []);
   useEffect(() => {
     if (!fullscreen) {
       setTutorialStep2(false);
@@ -189,9 +210,13 @@ export function SessionControls({
     finishRef.current();
     if (touchOnly()) return;
     setTutorialStep2(true);
-    const timer = setTimeout(() => setTutorialStep2(false), TUTORIAL_STEP2_MS);
-    return () => clearTimeout(timer);
-  }, [fullscreen]);
+    stepTwoShown.current = true;
+    const timer = setTimeout(completeStepTwo, TUTORIAL_STEP2_MS);
+    return () => {
+      clearTimeout(timer);
+      stepTwoShown.current = false;
+    };
+  }, [fullscreen, completeStepTwo]);
 
   // Без захвата клавиш Esc выходит сразу — полоске не успеть. Выход по удержанию в приложении —
   // наш `escHold`, в браузере его делает сам Chrome.
@@ -206,7 +231,7 @@ export function SessionControls({
       onDown: () => {
         hold?.down();
         clearTimeout(hide);
-        setTutorialStep2(false);
+        completeStepTwo();
         setEsc((prev) => ({
           mode: "pressed",
           holding: true,
@@ -228,7 +253,7 @@ export function SessionControls({
       clearTimeout(hide);
       setEsc(null);
     };
-  }, [fullscreen, holdable, frameRef]);
+  }, [fullscreen, holdable, frameRef, completeStepTwo]);
 
   // Через ref: выход нужен только при размонтировании, а не при каждой смене `fullscreen`.
   const fullscreenRef = useRef(fullscreen);
@@ -247,6 +272,11 @@ export function SessionControls({
     enterFullscreen(root, frameRef.current, {
       lockMouse: !gamepadVisible && desk !== "phone",
     }).catch(() => {});
+  };
+
+  const replayTutorial = () => {
+    setReplay(true);
+    goFullscreen();
   };
 
   const escPrompt: EscPromptState | null = !fullscreen
@@ -436,6 +466,8 @@ export function SessionControls({
                   }}
                   tourStep={tourStep}
                   onTourStep={setTourStep}
+                  onTourDone={onTutorialDone}
+                  onTutorial={() => setTourStep(0)}
                   {...(share !== undefined ? { share } : {})}
                   {...(windows !== undefined ? { windows } : {})}
                   {...(touch && gamepad !== undefined
@@ -537,6 +569,8 @@ export function SessionControls({
           stream={stream}
           frameRef={frameRef}
           onFullscreen={goFullscreen}
+          // Обучение — про Esc: без клавиатуры его не показать.
+          onTutorial={touchOnly() ? undefined : replayTutorial}
           onEndGame={() => setConfirmOpen(true)}
         />
       )}

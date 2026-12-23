@@ -32,6 +32,7 @@ import {
   snapshotGamepads,
   useInputActivity,
 } from "../../../src/features/session/inputActivity";
+import { createVirtualPad } from "../../../src/features/gamepad/virtualPad";
 import { exitSession, playAgain } from "../../../src/routes/session.$id";
 import { startSessionArgs } from "../../../src/features/session/rpc";
 
@@ -803,6 +804,43 @@ describe("session", () => {
     const reloaded = padWindow(() => [pad([0.9, 0])]);
     watcher.poll([pageWindow, reloaded]);
     expect(onInput).toHaveBeenCalledTimes(1);
+  });
+
+  it("нажатие на настоящем геймпаде — отдельное событие, на экранном нет", () => {
+    const named = (id: string, axes: number[], pressed: boolean[]) =>
+      Object.assign(pad(axes, pressed), { id });
+    const real = "Xbox Wireless Controller";
+    let pads = [named(real, [0, 0], [false])];
+    const onPress = mock(() => {});
+    const watcher = createGamepadWatcher(() => {}, onPress);
+    const frame = padWindow(() => pads);
+    const step = (next: Gamepad) => {
+      pads = [next as (typeof pads)[number]];
+      watcher.poll([frame]);
+      return onPress.mock.calls.length;
+    };
+    watcher.poll([frame]);
+    expect(step(named(real, [0.9, 0], [false]))).toBe(0);
+    expect(step(named(real, [0.9, 0], [true]))).toBe(1);
+    expect(step(named(real, [0.9, 0], [true]))).toBe(1);
+    expect(step(named(real, [0.9, 0], [false]))).toBe(1);
+
+    const screenPad = createVirtualPad();
+    pads = [screenPad.gamepad as (typeof pads)[number]];
+    const own = padWindow(() => pads);
+    watcher.poll([own]);
+    screenPad.press(0);
+    watcher.poll([own]);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it("геймпад с залипшей кнопкой нажатием не считается", () => {
+    const onPress = mock(() => {});
+    const watcher = createGamepadWatcher(() => {}, onPress);
+    const stuck = padWindow(() => [pad([0, 0], [true])]);
+    watcher.poll([stuck]);
+    watcher.poll([stuck]);
+    expect(onPress).not.toHaveBeenCalled();
   });
 
   it("useInputActivity polls gamepads of the attached iframe window", async () => {

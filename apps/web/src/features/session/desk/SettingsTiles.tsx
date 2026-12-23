@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   Gamepad2,
   Gauge,
+  GraduationCap,
   Languages,
   type LucideIcon,
   MousePointer2,
@@ -88,6 +89,7 @@ export function SettingsTiles({
   onChange,
   limits,
   gamepad,
+  onTutorial,
 }: {
   /** `mouse` — компьютер; остальные — телефон: без плиток про мышь. */
   look?: "mouse" | "portrait" | "landscape";
@@ -96,6 +98,8 @@ export function SettingsTiles({
   limits: QualityLimits;
   /** Нет — экран не сенсорный. */
   gamepad?: ScreenGamepadController | undefined;
+  /** «Пройти обучение ещё раз»; только для `mouse`. Нет — кнопки нет. */
+  onTutorial?: (() => void) | undefined;
 }) {
   const [quality, setQuality] = useState(false);
 
@@ -242,6 +246,19 @@ export function SettingsTiles({
           pressed={gamepad.on}
           onClick={gamepad.toggle}
         />
+      )}
+      {onTutorial !== undefined && (
+        <button
+          type="button"
+          onClick={onTutorial}
+          className={cn(
+            tile,
+            "col-span-2 h-11 items-center gap-3 text-[12.5px] text-brand-muted",
+          )}
+        >
+          <GraduationCap aria-hidden className="size-[19px]" />
+          Пройти обучение ещё раз
+        </button>
       )}
     </div>
   );
