@@ -96,6 +96,24 @@ const setGeometry = (winId: string, width: number, height: number) =>
 const setWindowName = (winId: string, name: string) =>
   writeFileSync(join(xdotoolDir, `getwindowname-${winId}`), name);
 
+/** Окна в списке композитора: `pid` нет — игра его окну не проставила. */
+const setClientList = (
+  windows: ReadonlyArray<{ id: number; pid?: string; wmClass: string }>,
+) => {
+  writeFileSync(
+    join(xdotoolDir, "xprop-root"),
+    `_NET_CLIENT_LIST(WINDOW): window id # ${windows
+      .map(({ id }) => `0x${id.toString(16)}`)
+      .join(", ")}\n`,
+  );
+  for (const { id, pid, wmClass } of windows)
+    writeFileSync(
+      join(xdotoolDir, `xprop-0x${id.toString(16)}`),
+      `${pid === undefined ? "_NET_WM_PID:  not found." : `_NET_WM_PID(CARDINAL) = ${pid}`}\n` +
+        `WM_CLASS(STRING) = "${wmClass}", "${wmClass}"\n`,
+    );
+};
+
 const setLoginLog = (hasEntry: boolean) => {
   const logDir = join(home, ".local/share/Steam/logs");
   mkdirSync(logDir, { recursive: true });
@@ -305,6 +323,16 @@ exit 1
 `,
   );
 
+  writeExecutable(
+    join(bin, "xprop"),
+    `#!/bin/bash
+set -u
+[ -n "\${DISPLAY:-}" ] || exit 1
+case "$1" in -root) f=root ;; -id) f="$2" ;; esac
+cat "\${FAKE_XDOTOOL_DIR:?}/xprop-\${f}" 2>/dev/null
+`,
+  );
+
   // На этой машине нет ни GNU, ни BSD `timeout` (в образе сессии — coreutils, есть всегда):
   // как и xdotool/xwininfo, подменяем для теста. Поведение — как у настоящего: не успел за
   // "$1" секунд — SIGTERM и ненулевой код, а не зависание.
@@ -437,6 +465,33 @@ describe("cg-session-stage", () => {
 
     expect(result).toEqual({ stdout: "prepare", exitCode: 0 });
     expect(elapsedMs).toBeLessThan(5000);
+  });
+
+  it("visible when the game window does not name its process (Java games)", () => {
+    setLoginLog(true);
+    addClient();
+    setClientEnviron(CLIENT_PID);
+    setClientList([{ id: 0x3600002, wmClass: "Slay the Spire" }]);
+    setGeometry("0x3600002", 1920, 1080);
+    // Игра ещё не запущена — чужое окно не её.
+    expect(stage().stdout).toBe("login");
+    addReaper();
+    expect(stage().stdout).toBe("visible");
+    setGeometry("0x3600002", 6, 26);
+    expect(stage().stdout).toBe("prepare");
+  });
+
+  it("Steam windows and windows of other processes are not the game's", () => {
+    addClient();
+    addReaper();
+    setClientEnviron(CLIENT_PID);
+    setClientList([
+      { id: 0x10, wmClass: "steam" },
+      { id: 0x20, wmClass: "steamwebhelper" },
+      { id: 0x30, pid: "4242", wmClass: "helper" },
+    ]);
+    for (const id of ["0x10", "0x20", "0x30"]) setGeometry(id, 800, 600);
+    expect(stage().stdout).toBe("prepare");
   });
 
   it("own stage without wrapper prints computer", () => {

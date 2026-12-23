@@ -10,7 +10,7 @@
 #
 # Steam-игра — проверки от последнего этапа к первому, первое совпадение и есть ответ:
 #   visible  — у reaper с AppId=<appid> видимое окно ≥ 64×64: класс steam_app_<appid> (Proton) или
-#              окно потомка reaper (нативная игра);
+#              окно потомка reaper (нативная игра), или окно без номера процесса;
 #   loading  — командная строка начинается с «<буква>:\common\» — так Proton запускает exe игры;
 #              служебные exe Proton (\\?\S:\common\Proton…) и Windows так не начинаются;
 #   prepare  — reaper с AppId=<appid> есть, exe игры ещё нет;
@@ -86,6 +86,22 @@ use_x11_env_of() {
   load_x11_env "${pid}"
 }
 
+# Окно без _NET_WM_PID (Java-игры на LWJGL) по процессу не найти. Служебные окна у Steam и Wine
+# процесс называют, поэтому при запущенной игре большое окно без него — её. Только явный «not
+# found»: сбой xprop за окно игры не считаем.
+ownerless_window_visible() {
+  local ids win info
+  ids=$(timeout "${x11_timeout_sec}" xprop -root _NET_CLIENT_LIST 2>/dev/null) || return 1
+  case "${ids}" in *'# '*) ids="${ids##*\# }" ;; *) return 1 ;; esac
+  for win in ${ids//,/ }; do
+    info=$(timeout "${x11_timeout_sec}" xprop -id "${win}" _NET_WM_PID WM_CLASS 2>/dev/null) || continue
+    case "${info}" in *_NET_WM_PID:*'not found'*) ;; *) continue ;; esac
+    case "${info}" in *'"steam"'* | *'"steamwebhelper"'*) continue ;; esac
+    window_big_enough "${win}" && return 0
+  done
+  return 1
+}
+
 descendant_window_visible() {
   local tree_pid="$1"
   [ -n "${tree_pid}" ] || return 1
@@ -97,7 +113,7 @@ descendant_window_visible() {
       window_big_enough "${win}" && return 0
     done
   done
-  return 1
+  ownerless_window_visible
 }
 
 # Процесс может умереть между сканированием и чтением environ — тогда пустая строка, без падения.
