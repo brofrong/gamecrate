@@ -3,7 +3,8 @@
 import { Check, Eye, Gamepad2, Keyboard } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/shared/lib/utils";
-import { coopAppIds, coverUrl } from "./data";
+import { coopAppIds } from "./data";
+import { GameCard } from "./GameCard";
 import { SectionHead } from "./SectionHead";
 
 type Friend = {
@@ -97,9 +98,9 @@ export function Friends() {
           Нажми на друга, чтобы дать ему управление или забрать.
         </p>
 
-        <div className="mt-14 grid items-center gap-8 min-[900px]:grid-cols-[1fr_1.15fr] min-[900px]:gap-14">
-          <div>
-            <h3 className="mb-3 text-[26px] leading-tight font-extrabold tracking-[-0.03em]">
+        <div className="mt-16">
+          <div className="grid gap-x-14 gap-y-3 min-[900px]:grid-cols-[1fr_1.15fr]">
+            <h3 className="text-[26px] leading-tight font-extrabold tracking-[-0.03em] text-balance">
               Подойдёт любая игра на одном экране
             </h3>
             <p className="text-[17px] leading-[1.55] text-brand-muted">
@@ -111,16 +112,9 @@ export function Friends() {
               .
             </p>
           </div>
-          <div className="grid grid-cols-3 gap-2.5 min-[560px]:grid-cols-6">
+          <div className="mt-9 grid grid-cols-3 gap-3 min-[720px]:grid-cols-6 min-[720px]:gap-4">
             {coopAppIds.map((id) => (
-              <img
-                key={id}
-                src={coverUrl(id)}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                className="aspect-[2/3] w-full rounded-lg bg-brand-card object-cover"
-              />
+              <GameCard key={id} appId={id} />
             ))}
           </div>
         </div>
