@@ -1,5 +1,5 @@
 // Суммы и выборки поверх отрезков игрового времени; все времена — местные (`localTime.ts`).
-import { DAY, dayOf, MINUTE, overlapMs } from "./localTime";
+import { DAY, dayOf, MINUTE, overlapMs, weekOf } from "./localTime";
 
 export type Play = {
   readonly sessionId: string;
@@ -46,9 +46,7 @@ export const msByDay = (
 };
 
 /** Дни, в которых набралась хотя бы минута, по возрастанию. */
-export const playedDays = (
-  plays: ReadonlyArray<Play>,
-): ReadonlyArray<number> =>
+export const playedDays = (plays: ReadonlyArray<Play>): ReadonlyArray<number> =>
   [...msByDay(plays)]
     .filter(([, ms]) => ms >= MINUTE)
     .map(([day]) => day)
@@ -64,3 +62,40 @@ export const touches = (
     (sum, { start, end }) => sum + overlapMs(start, end, from, to),
     0,
   ) >= MINUTE;
+
+/** «Сыграл» — в сессии набралась хотя бы минута. */
+export const playedSessions = (
+  plays: ReadonlyArray<Play>,
+): ReadonlyArray<SessionPlay> =>
+  sessionPlays(plays).filter((session) => session.ms >= MINUTE);
+
+export const playedApps = (plays: ReadonlyArray<Play>): ReadonlySet<number> =>
+  new Set(playedSessions(plays).map((session) => session.appId));
+
+/** Суммы по ключу отрезка: игре, сессии, неделе. */
+export const sumBy = <K>(
+  plays: ReadonlyArray<Play>,
+  keyOf: (play: Play) => K,
+): ReadonlyMap<K, number> => {
+  const sums = new Map<K, number>();
+  for (const play of plays) {
+    const key = keyOf(play);
+    sums.set(key, (sums.get(key) ?? 0) + (play.end - play.start));
+  }
+  return sums;
+};
+
+export const largest = (values: Iterable<number>): number =>
+  Math.max(0, ...values);
+
+/** Игровое время по неделям с понедельника; отрезок через полночь воскресенья делится. */
+export const weekMs = (
+  plays: ReadonlyArray<Play>,
+): ReadonlyMap<number, number> => {
+  const weeks = new Map<number, number>();
+  for (const [day, ms] of msByDay(plays)) {
+    const week = weekOf(day * DAY);
+    weeks.set(week, (weeks.get(week) ?? 0) + ms);
+  }
+  return weeks;
+};

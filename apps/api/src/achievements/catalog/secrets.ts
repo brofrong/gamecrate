@@ -1,0 +1,128 @@
+import { MINUTE } from "../localTime";
+import { playedSessions, sessionPlays } from "../play";
+import { type Rule, when } from "../Rule";
+
+const section = "secrets" as const;
+const secret = true as const;
+
+const inARow = 10;
+
+export const secrets = {
+  "cold-feet": {
+    section,
+    secret,
+    name: "Передумал",
+    how: "Отмени запуск три раза подряд",
+    rarity: "rare",
+    check: ({ plays, sessions }) => {
+      const started = new Set(plays.map(({ sessionId }) => sessionId));
+      const last = sessions.slice(-3);
+      return when(
+        last.length === 3 &&
+          last.every(
+            ({ id, stopRequested }) => stopRequested && !started.has(id),
+          ),
+      );
+    },
+  },
+  oops: {
+    section,
+    secret,
+    name: "Упс",
+    how: "Зайди в игру и выйди меньше чем через минуту",
+    rarity: "common",
+    check: ({ plays, sessions }) => {
+      const short = new Set(
+        sessionPlays(plays)
+          .filter(({ ms }) => ms < MINUTE)
+          .map(({ sessionId }) => sessionId),
+      );
+      return when(
+        sessions.some(
+          ({ id, ended, stopRequested, quit }) =>
+            ended && (stopRequested || quit) && short.has(id),
+        ),
+      );
+    },
+  },
+  asleep: {
+    section,
+    secret,
+    name: "Уснул",
+    how: "Дай игре закрыться, пока тебя нет",
+    rarity: "common",
+    check: ({ sessions }) => when(sessions.some(({ idledOut }) => idledOut)),
+  },
+  "answer-42": {
+    section,
+    secret,
+    name: "Главный ответ",
+    how: "Сыграй ровно 42 минуты",
+    rarity: "epic",
+    check: ({ plays, activeSessionId }) =>
+      when(
+        sessionPlays(plays).some(
+          ({ sessionId, ms }) =>
+            sessionId !== activeSessionId && Math.floor(ms / MINUTE) === 42,
+        ),
+      ),
+  },
+  fuse: {
+    section,
+    secret,
+    name: "Сапёр",
+    how: "Выйди из игры в последние 5 минут лимита",
+    rarity: "epic",
+    available: ({ minutesLeftMs, maxSessionMinutes }) =>
+      minutesLeftMs !== null || maxSessionMinutes !== null,
+    check: ({ plays, sessions }) => {
+      const started = new Set(plays.map(({ sessionId }) => sessionId));
+      return when(
+        sessions.some(
+          ({ id, ended, stopRequested, quit, limitLeftMs }) =>
+            ended &&
+            (stopRequested || quit) &&
+            started.has(id) &&
+            limitLeftMs !== null &&
+            limitLeftMs >= 0 &&
+            limitLeftMs <= 5 * MINUTE,
+        ),
+      );
+    },
+  },
+  "deja-vu": {
+    section,
+    secret,
+    name: "Дежавю",
+    how: "Запусти одну и ту же игру 10 раз подряд",
+    rarity: "rare",
+    check: ({ plays }) => {
+      const last = playedSessions(plays).slice(-inARow);
+      return when(
+        last.length === inARow &&
+          new Set(last.map(({ appId }) => appId)).size === 1,
+      );
+    },
+  },
+  "off-and-on": {
+    section,
+    secret,
+    name: "Выключить и включить",
+    how: "Перезапусти игру три раза за полчаса",
+    rarity: "common",
+    check: ({ plays }) => {
+      const sessions = sessionPlays(plays);
+      return when(
+        sessions.some(
+          (first) =>
+            sessions.filter(
+              ({ appId, start }) =>
+                appId === first.appId &&
+                start >= first.start &&
+                start <= first.start + 30 * MINUTE,
+            ).length >= 4,
+        ),
+      );
+    },
+  },
+} satisfies Record<string, Rule>;
