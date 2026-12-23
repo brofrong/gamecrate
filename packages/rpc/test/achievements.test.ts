@@ -3,9 +3,9 @@ import { AppRpcs } from "../src";
 import { achievementIds, achievementSections } from "../src/literals";
 
 describe("achievements", () => {
-  it("в первом заходе 114 ачивок без повторов", () => {
-    expect(achievementIds).toHaveLength(114);
-    expect(new Set(achievementIds).size).toBe(114);
+  it("133 ачивки без повторов", () => {
+    expect(achievementIds).toHaveLength(133);
+    expect(new Set(achievementIds).size).toBe(133);
   });
 
   it("разделов одиннадцать", () => {
