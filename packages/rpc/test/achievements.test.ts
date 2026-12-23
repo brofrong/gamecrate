@@ -17,8 +17,11 @@ describe("achievements", () => {
       name.startsWith("achievements."),
     );
     expect(methods.toSorted()).toEqual([
+      "achievements.done",
       "achievements.list",
       "achievements.open",
+      "achievements.playing",
+      "achievements.wanted",
       "achievements.watchUnopened",
     ]);
   });

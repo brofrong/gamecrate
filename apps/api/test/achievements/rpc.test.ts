@@ -7,7 +7,9 @@ import { AchievementsRpcHandlers } from "../../src/achievements/rpc";
 import { Achievements } from "../../src/achievements/Achievements";
 import { BetterAuth } from "../../src/auth/auth";
 import { RpcMiddlewares } from "../../src/auth/currentUser";
-import { seedUser } from "./seed";
+import * as AchievementRepo from "../../src/achievements/AchievementRepo";
+import { noSteamCharts } from "../library/steamCharts";
+import { seedSession, seedUser } from "./seed";
 
 const player: CurrentUserShape = {
   id: "u1",
@@ -27,6 +29,7 @@ const env = Layer.mergeAll(AchievementsRpcHandlers, RpcMiddlewares).pipe(
     }),
   ),
   Layer.provide(Achievements.layer),
+  Layer.provide(noSteamCharts),
   Layer.provideMerge(DbTest),
 );
 
@@ -71,5 +74,41 @@ describe("achievements.*", () => {
       after: "Opened",
       missing: "AchievementNotFound",
     });
+  });
+
+  it("пасхалка: сколько ачивок добавилось, во второй раз — ноль", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        yield* seedUser("u1");
+        const client = yield* RpcTest.makeClient(AchievementsRpcs);
+        const done = client["achievements.done"]({ what: "konami" });
+        return [yield* done, yield* done];
+      }),
+    );
+    expect(result).toEqual([1, 0]);
+  });
+
+  it("с чего играют: ачивка приходит сразу", async () => {
+    const unopened = await run(
+      Effect.gen(function* () {
+        yield* seedUser("u1");
+        yield* seedSession({
+          id: "s",
+          userId: "u1",
+          appId: 1,
+          state: "playing",
+          createdAt: new Date(),
+        });
+        const client = yield* RpcTest.makeClient(AchievementsRpcs);
+        yield* client["achievements.playing"]({
+          ...TZ,
+          sessionId: "s",
+          deviceId: null,
+          with: "gamepad",
+        });
+        return yield* AchievementRepo.earned("u1");
+      }),
+    );
+    expect([...unopened.keys()]).toEqual(["sofa"]);
   });
 });

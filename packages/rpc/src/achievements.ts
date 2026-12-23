@@ -5,6 +5,8 @@ import {
   achievementIds,
   achievementRarities,
   achievementSections,
+  playedWith,
+  siteEvents,
 } from "./literals";
 
 export { achievementIds };
@@ -22,6 +24,12 @@ export const AchievementProgress = Schema.Struct({
   unit: Schema.Literals(["count", "minutes"]),
 });
 export type AchievementProgress = typeof AchievementProgress.Type;
+
+export const PlayedWith = Schema.Literals(playedWith);
+export type PlayedWith = typeof PlayedWith.Type;
+
+export const SiteEvent = Schema.Literals(siteEvents);
+export type SiteEvent = typeof SiteEvent.Type;
 
 const place = { section: AchievementSection, rarity: AchievementRarity };
 
@@ -72,9 +80,8 @@ export class AchievementNotFound extends Schema.TaggedError<AchievementNotFound>
 ) {}
 
 /** Часовой пояс игрока, имя IANA; непонятное сервер заменит на Москву. */
-const PlayerClock = Schema.Struct({
-  timeZone: Schema.String.check(Schema.isMaxLength(64)),
-});
+const clock = { timeZone: Schema.String.check(Schema.isMaxLength(64)) };
+const PlayerClock = Schema.Struct(clock);
 
 export const AchievementsRpcs = RpcGroup.make(
   Rpc.make("achievements.list", {
@@ -90,5 +97,26 @@ export const AchievementsRpcs = RpcGroup.make(
     payload: PlayerClock,
     success: Schema.Int,
     stream: true,
+  }),
+  /** Игра идёт минуту (`gamepad` — на нём нажали). Чужую и законченную сервер молча пропускает. */
+  Rpc.make("achievements.playing", {
+    payload: Schema.Struct({
+      ...clock,
+      sessionId: Schema.String,
+      /** Случайный номер браузера; `null` — хранилище закрыто. */
+      deviceId: Schema.NullOr(
+        Schema.String.check(Schema.isPattern(/^[\w-]{8,64}$/)),
+      ),
+      with: PlayedWith,
+    }),
+  }),
+  /** Ответ — сколько ачивок добавилось. */
+  Rpc.make("achievements.done", {
+    payload: Schema.Struct({ what: SiteEvent }),
+    success: Schema.Int,
+  }),
+  /** Нажал цену в «В тренде». */
+  Rpc.make("achievements.wanted", {
+    payload: Schema.Struct({ appId: Schema.Int }),
   }),
 ).middleware(AuthMiddleware);
