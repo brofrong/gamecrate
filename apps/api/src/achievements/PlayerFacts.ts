@@ -30,10 +30,16 @@ export type PlayReport = {
 
 const running: ReadonlyArray<SessionState> = ["playing", "idle_warning"];
 
-/** Номер придумывает клиент: без предела одна игра записала бы сколько угодно строк. */
+/** Номер и пояс называет клиент: без предела он записал бы сколько угодно строк. */
 const DEVICES_PER_SESSION = 10;
+const ZONES_PER_PLAYER = 20;
 
-const hasRoom = (userId: string, sessionId: string) =>
+const hasRoom = (
+  userId: string,
+  kind: AchievementRepo.Fact["kind"],
+  prefix: string,
+  limit: number,
+) =>
   Db.use((db) =>
     db
       .select({ value: count() })
@@ -41,11 +47,11 @@ const hasRoom = (userId: string, sessionId: string) =>
       .where(
         and(
           eq(achievementFacts.userId, userId),
-          eq(achievementFacts.kind, "play-device"),
-          like(achievementFacts.item, `${sessionId}:%`),
+          eq(achievementFacts.kind, kind),
+          like(achievementFacts.item, `${prefix}%`),
         ),
       ),
-  ).pipe(Effect.map(([row]) => (row?.value ?? 0) < DEVICES_PER_SESSION));
+  ).pipe(Effect.map(([row]) => (row?.value ?? 0) < limit));
 
 /** `false` — не его игра или она не идёт: ничего не записали. */
 export const playing = (
@@ -67,6 +73,8 @@ export const playing = (
         ),
       );
     if (own === undefined) return false;
+    // О геймпаде говорит первое нажатие, остальное — после минуты игры.
+    const minute = report.with !== "gamepad";
     const fact = (kind: AchievementRepo.Fact["kind"], item: string) => ({
       userId,
       kind,
@@ -75,10 +83,19 @@ export const playing = (
     });
     yield* AchievementRepo.addFacts([
       fact("played-with", report.with),
-      ...(deviceId !== null && (yield* hasRoom(userId, sessionId))
+      ...(minute &&
+      deviceId !== null &&
+      (yield* hasRoom(
+        userId,
+        "play-device",
+        `${sessionId}:`,
+        DEVICES_PER_SESSION,
+      ))
         ? [fact("play-device", `${sessionId}:${deviceId}`)]
         : []),
-      ...(safeTimeZone(timeZone) === timeZone
+      ...(minute &&
+      safeTimeZone(timeZone) === timeZone &&
+      (yield* hasRoom(userId, "play-zone", "", ZONES_PER_PLAYER))
         ? [fact("play-zone", timeZone)]
         : []),
     ]);

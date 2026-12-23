@@ -163,6 +163,17 @@ export type JoinResult =
   /** Адрес исчерпал лимит новых входов (`allowNewGuest`). */
   | { readonly _tag: "busy" };
 
+/** Гость вошёл в аккаунт: прошлые визиты этого браузера — тоже его, если не чужого аккаунта. */
+const claimVisits = (friendKey: string | null | undefined, userId: string) =>
+  friendKey == null || friendKey.startsWith(USER_KEY)
+    ? Effect.void
+    : Db.use((db) =>
+        db
+          .update(sessionGuests)
+          .set({ friendKey: userKey(userId) })
+          .where(eq(sessionGuests.friendKey, friendKey)),
+      );
+
 /**
  * `for update` строки сессии синхронизирует конкурентные входы. Повторный вход по живой
  * cookie разрешён всегда: лимит адреса бьёт только по новым гостям.
@@ -193,6 +204,7 @@ export const join = (
           return { _tag: "ended" as const };
 
         const existing = cookie === null ? null : yield* guestByCookie(cookie);
+        if (userId !== null) yield* claimVisits(existing?.friendKey, userId);
         if (cookie !== null && existing?.sessionId === session.id) {
           if (yield* isGuestKicked(existing.id))
             return { _tag: "kicked" as const };
@@ -264,10 +276,7 @@ export const creditInviter = (
       .where(eq(sessions.id, guest.sessionId));
     if (session === undefined) return;
     yield* PlayerFacts.done(session.ownerId, "invited", now);
-    yield* db
-      .update(sessionGuests)
-      .set({ friendKey: userKey(newUserId) })
-      .where(eq(sessionGuests.friendKey, guest.friendKey));
+    yield* claimVisits(guest.friendKey, newUserId);
   }).pipe(Effect.orDie);
 
 /**

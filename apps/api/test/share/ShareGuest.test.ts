@@ -678,6 +678,14 @@ describe("share guest http", () => {
     expect(before.friendKey).toBe(later.friendKey);
   });
 
+  it("гость вошёл в старый аккаунт: прошлые визиты — его, но никто никого не привёл", async () => {
+    const guest = await visit();
+    const later = await visit(`sid=bob; ${guest.cookie}`);
+    const before = await run(guestRow(guestIdOf(guest.cookie)));
+    expect(before.friendKey).toBe(later.friendKey);
+    expect(await doneOf(guest.ownerId)).toEqual([]);
+  });
+
   it("регистрация без cookie, с поддельной и с cookie уже вошедшего — никто не привёл", async () => {
     const guest = await visit();
     await register(null);

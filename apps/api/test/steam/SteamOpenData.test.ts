@@ -89,14 +89,14 @@ describe("SteamOpenData.rarities", () => {
       (data) =>
         Effect.gen(function* () {
           const fiber = yield* Effect.forkChild(data.rarities(7));
-          yield* TestClock.adjust("20 seconds");
+          yield* TestClock.adjust("5 seconds");
           return yield* Fiber.join(fiber);
         }),
     );
     expect(rarities).toBeNull();
   });
 
-  it("сутки помнит ответ, но не молчание", async () => {
+  it("ответ помнит сутки, молчание — пять минут", async () => {
     let down = true;
     const counts = await withSteam(
       () =>
@@ -111,6 +111,9 @@ describe("SteamOpenData.rarities", () => {
             .pipe(Effect.tap(() => Effect.sync(() => seen.push(calls.length))));
           yield* ask;
           down = false;
+          yield* TestClock.adjust("4 minutes");
+          yield* ask;
+          yield* TestClock.adjust("1 minute");
           yield* ask;
           yield* TestClock.adjust("23 hours");
           yield* ask;
@@ -121,7 +124,7 @@ describe("SteamOpenData.rarities", () => {
           return seen;
         }),
     );
-    expect(counts).toEqual([1, 2, 2, 3, 4]);
+    expect(counts).toEqual([1, 1, 2, 2, 3, 4]);
   });
 });
 

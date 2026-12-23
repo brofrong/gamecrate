@@ -1,5 +1,5 @@
 // Открытые данные Steam для ачивок, ключ не нужен. Никогда не падает: `null` — Steam не ответил
-// или ответил не тем; такое не кэшируется.
+// или ответил не тем; о молчании помним недолго.
 import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
@@ -9,6 +9,9 @@ const itemsUrl =
   "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/";
 
 const CACHE_MS = 24 * 60 * 60_000;
+
+/** Иначе в сбой каждая игра в проходе ждала бы Steam заново, и минутный проход опаздывал бы. */
+const SILENCE_MS = 5 * 60_000;
 
 const HORROR_TAG = 1667;
 
@@ -39,14 +42,21 @@ const TagsResponse = Schema.Struct({
 const cached = <A>(
   lookup: (appId: number) => Effect.Effect<A | null>,
 ): ((appId: number) => Effect.Effect<A | null>) => {
-  const known = new Map<number, { readonly at: number; readonly value: A }>();
+  const known = new Map<
+    number,
+    { readonly at: number; readonly value: A | null }
+  >();
   return (appId) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const hit = known.get(appId);
-      if (hit !== undefined && now - hit.at < CACHE_MS) return hit.value;
+      if (
+        hit !== undefined &&
+        now - hit.at < (hit.value === null ? SILENCE_MS : CACHE_MS)
+      )
+        return hit.value;
       const value = yield* lookup(appId);
-      if (value !== null) known.set(appId, { at: now, value });
+      known.set(appId, { at: now, value });
       return value;
     });
 };
@@ -78,7 +88,7 @@ export class SteamOpenData extends Context.Service<
         client.get(url, { urlParams }).pipe(
           Effect.flatMap(HttpClientResponse.filterStatusOk),
           Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
-          Effect.timeout("15 seconds"),
+          Effect.timeout("5 seconds"),
           Effect.catch((error) =>
             Effect.logWarning("Steam open data unavailable", error._tag).pipe(
               Effect.as(null),

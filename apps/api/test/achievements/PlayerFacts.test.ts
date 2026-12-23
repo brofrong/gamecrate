@@ -69,6 +69,31 @@ describe("с чего играют", () => {
     ]);
   });
 
+  it("нажатие на геймпаде — не минута: ни устройства, ни пояса", async () => {
+    const facts = await run(
+      Effect.gen(function* () {
+        yield* seed("playing");
+        yield* PlayerFacts.playing("u1", report({ with: "gamepad" }), NOW);
+        return yield* saved;
+      }),
+    );
+    expect(facts).toEqual(["u1 played-with gamepad"]);
+  });
+
+  it("поясов не больше двадцати: их тоже называет клиент", async () => {
+    const facts = await run(
+      Effect.gen(function* () {
+        yield* seed("playing");
+        yield* Effect.forEach(
+          Intl.supportedValuesOf("timeZone").slice(0, 25),
+          (timeZone) => PlayerFacts.playing("u1", report({ timeZone }), NOW),
+        );
+        return yield* saved;
+      }),
+    );
+    expect(facts.filter((fact) => fact.includes("play-zone"))).toHaveLength(20);
+  });
+
   it("чужая, законченная и ещё не начатая игра — ничего", async () => {
     for (const [state, userId] of [
       ["playing", "u2"],
