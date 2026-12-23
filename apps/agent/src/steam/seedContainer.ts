@@ -87,6 +87,24 @@ const readLoginFiles = (
     return { current, unreadable };
   }).pipe(Effect.mapError(toSeedError));
 
+/**
+ * Вход Steam в доме контейнера: обновлённый токен Steam пишет в этот же файл и без нового
+ * токена его не трогает. Нет файла — `undefined`.
+ */
+export const readSteamLogin = (
+  container: string,
+): Effect.Effect<
+  Redacted.Redacted<string> | undefined,
+  SeedError,
+  DockerClient
+> =>
+  readHomeFile(container, LOGIN_FILES.localVdf).pipe(
+    Effect.map((text) =>
+      text === undefined ? undefined : Redacted.make(text),
+    ),
+    Effect.mapError(toSeedError),
+  );
+
 /** Нечитаемый `config.vdf` в архив не попадает: в нём и прочие настройки клиента. */
 export const seedSteamLogin = (options: {
   readonly container: string;

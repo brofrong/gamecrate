@@ -60,6 +60,7 @@ describe("Installer", () => {
           "start cg-i-j1-hold",
           "store.get profiles/u1/v7.cgp",
           "putArchive cg-install-j1 /home/ubuntu",
+          "getArchive cg-install-j1 /home/ubuntu/.local/share/Steam/local.vdf",
           `putArchive cg-install-j1 ${STEAMAPPS}`,
           `archiveSize cg-install-j1 ${CONNECTION_LOG}`,
           "start cg-install-j1",
@@ -182,6 +183,54 @@ describe("Installer", () => {
             bytesTotal: 88,
           },
         ]);
+      }),
+    ));
+
+  const LOCAL_VDF_PATH = "/home/ubuntu/.local/share/Steam/local.vdf";
+  const installWithLogin = (
+    h: Harness,
+    after: string,
+    command: Partial<typeof install> = {},
+  ) =>
+    Effect.gen(function* () {
+      h.fake.state.home[LOCAL_VDF_PATH] = LOCAL_VDF;
+      yield* h.installer.install({ ...install, ...command });
+      yield* h.tick("0 seconds");
+      h.fake.state.home[LOCAL_VDF_PATH] = after;
+      steamInstalls(h.fake);
+      yield* h.tick("2 seconds");
+      expect((yield* h.drain).map((r) => r._tag)).toEqual(["InstallFinished"]);
+    });
+  const LOCAL_VDF = '"MachineUserConfigStore"\n{\n}\n';
+
+  it("the profile is not uploaded when the Steam login did not change", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* installWithLogin(h, LOCAL_VDF);
+        expect(h.fake.state.commits).toEqual([]);
+        expect(h.fake.state.calls).not.toContain("store.put u1");
+        // Steam дописывает вход при закрытии: сравнивают только после него.
+        expect(h.fake.state.calls).toContain(
+          "exec cg-install-j1 /usr/local/bin/cg-steam-shutdown",
+        );
+      }),
+    ));
+
+  it("a login token renewed by Steam during the install is saved", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* installWithLogin(h, `${LOCAL_VDF}// renewed`);
+        expect(h.fake.state.commits.length).toBe(1);
+      }),
+    ));
+
+  it("a login seeded for the install is saved even if Steam kept it as is", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        yield* installWithLogin(h, LOCAL_VDF, {
+          steamLogin: testSteamLogin(),
+        });
+        expect(h.fake.state.commits.length).toBe(1);
       }),
     ));
 
