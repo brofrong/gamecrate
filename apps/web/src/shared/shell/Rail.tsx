@@ -53,10 +53,12 @@ const linkClassName =
 export function Rail({
   user,
   onReportBug,
+  onLogoClick,
   newAchievements = false,
 }: {
   user: CurrentUserShape;
   onReportBug?: (() => void) | undefined;
+  onLogoClick?: (() => void) | undefined;
   /** Есть нераспечатанные ачивки — точка у раздела. */
   newAchievements?: boolean | undefined;
 }) {
@@ -66,7 +68,12 @@ export function Rail({
       aria-label="Разделы"
       className="flex h-[calc(100dvh-3rem)] w-[84px] flex-col items-center gap-2 rounded-[40px] bg-[#13161d] py-5"
     >
-      <Link to="/app" aria-label={brand.name} className="mb-6">
+      <Link
+        to="/app"
+        aria-label={brand.name}
+        onClick={onLogoClick}
+        className="mb-6"
+      >
         {brand.LiveMark ? (
           <brand.LiveMark height={36} title={brand.name} />
         ) : (

@@ -2,7 +2,7 @@
 // `RouterProvider` резолвит первый матч асинхронно, поэтому первый запрос в каждом тесте —
 // через `findBy*`, остальные синхронно.
 import { describe, expect, it } from "bun:test";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -81,6 +81,21 @@ describe("Rail", () => {
     const home = await screen.findByRole("link", { name: "GameCrate" });
     expect(home.getAttribute("href")).toBe("/app");
     expect(home.querySelector('svg[role="img"]')).not.toBeNull();
+  });
+
+  it("о нажатии на логотип узнаёт страница", async () => {
+    let clicks = 0;
+    render(
+      <RouterProvider
+        router={testRouter(
+          <AppShell user={gamer} onLogoClick={() => clicks++}>
+            страница
+          </AppShell>,
+        )}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("link", { name: "GameCrate" }));
+    expect(clicks).toBe(1);
   });
 
   it("внизу — фото пользователя ссылкой на /profile", async () => {

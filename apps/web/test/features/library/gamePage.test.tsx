@@ -89,7 +89,14 @@ const updateSessionSettingsAtom = Atom.fn((_arg: unknown) =>
   Effect.succeed(undefined),
 );
 
+const wanted: Array<number> = [];
+
 mockRpc(() => ({
+  wantedAtom: Atom.fn((arg: { payload: { appId: number } }) =>
+    Effect.sync(() => {
+      wanted.push(arg.payload.appId);
+    }),
+  ),
   meAtom,
   providersAtom,
   libraryAtom,
@@ -482,6 +489,9 @@ describe("GamePage", () => {
     expect(buy[0]?.getAttribute("href")).toBe(
       "https://store.steampowered.com/app/1086940",
     );
+    wanted.length = 0;
+    if (buy[0]) fireEvent.click(buy[0]);
+    expect(wanted).toEqual([1086940]);
     expect(
       screen.getByRole("link", { name: "← В тренде" }).getAttribute("href"),
     ).toBe("/app/trending");

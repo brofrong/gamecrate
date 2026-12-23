@@ -7,9 +7,14 @@ import {
   useMatches,
 } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { AppShell } from "@/shared/shell/AppShell";
-import { AchievementsPage, useNewAchievements } from "@/features/achievements";
+import {
+  AchievementsPage,
+  useKnock,
+  useNewAchievements,
+  useSiteEvent,
+} from "@/features/achievements";
 import {
   CratePage,
   GamePage,
@@ -37,6 +42,8 @@ function AppLayout() {
   });
   const [bugOpen, setBugOpen] = useState(false);
   const newAchievements = useNewAchievements();
+  const found = useSiteEvent();
+  const onLogoClick = useKnock(useCallback(() => void found("knock"), [found]));
 
   const guard = authGuard(me, { login: window.location.pathname });
   if (guard) return guard;
@@ -52,6 +59,7 @@ function AppLayout() {
       user={me.value}
       stage={<GameStage page={page} />}
       onReportBug={() => setBugOpen(true)}
+      onLogoClick={onLogoClick}
       newAchievements={newAchievements}
     >
       <Outlet />

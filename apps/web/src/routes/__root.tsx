@@ -1,4 +1,6 @@
 import { createRootRoute, Link, Outlet } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { KonamiCode, useSiteEvent } from "@/features/achievements";
 import { FeedbackPopup } from "@/features/feedback";
 import { QueueWatcher } from "@/features/session";
 import { Button } from "@/shared/ui/button";
@@ -12,6 +14,7 @@ function RootLayout() {
           Гостю и без активной сессии ничего не делает. */}
       <QueueWatcher />
       <FeedbackPopup />
+      <KonamiCode />
       <Outlet />
       <Toaster position="bottom-right" richColors />
     </>
@@ -19,6 +22,8 @@ function RootLayout() {
 }
 
 function NotFound() {
+  const found = useSiteEvent();
+  useEffect(() => void found("lost"), [found]);
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-4">
       <p className="text-lg">Страница не найдена</p>

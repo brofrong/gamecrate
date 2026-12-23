@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import type {
   CurrentUserShape,
   MonthAchievements,
@@ -42,7 +42,15 @@ const monthAchievementsAtom = Atom.family((_month: string) =>
 );
 const started: number[] = [];
 
+const siteEvents: Array<string> = [];
+
 mockRpc(() => ({
+  siteEventAtom: Atom.fn((arg: { payload: { what: string } }) =>
+    Effect.sync(() => {
+      siteEvents.push(arg.payload.what);
+      return 0;
+    }),
+  ),
   meAtom,
   activeSessionAtom,
   timeSummaryAtom,
@@ -305,5 +313,51 @@ describe("TimePage", () => {
     expect(
       await screen.findByText(/Не получилось собрать картинку/),
     ).toBeTruthy();
+  });
+
+  it("скачал или отправил картинку — ачивка", async () => {
+    // Рисовать в тестах нечем: любой вызов контекста ничего не делает, PNG пустой.
+    const context: unknown = new Proxy(
+      {},
+      {
+        get: (_, name) =>
+          name === "measureText"
+            ? () => ({ width: 10 })
+            : () => ({ addColorStop: () => undefined }),
+        set: () => true,
+      },
+    );
+    // И обложки в тестах не грузятся: каждая сразу «не нашлась».
+    const RealImage = globalThis.Image;
+    globalThis.Image = class extends RealImage {
+      override set src(_: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event("error")));
+      }
+    };
+    const canvas = HTMLCanvasElement.prototype;
+    const spies = [
+      spyOn(canvas, "getContext").mockReturnValue(context as null),
+      spyOn(canvas, "toBlob").mockImplementation((done) =>
+        done(new Blob(["png"], { type: "image/png" })),
+      ),
+    ];
+    const share = { canShare: () => true, share: () => Promise.resolve() };
+    Object.assign(navigator, share);
+    try {
+      renderTime(`/app/time?month=${past}`, { summaries: [played] });
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Поделиться месяцем" }),
+      );
+      siteEvents.length = 0;
+      fireEvent.click(await screen.findByRole("link", { name: "Скачать" }));
+      expect(siteEvents).toEqual(["month-card"]);
+      fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
+      expect(siteEvents).toEqual(["month-card", "month-card"]);
+    } finally {
+      globalThis.Image = RealImage;
+      for (const spy of spies) spy.mockRestore();
+      for (const key of Object.keys(share))
+        Reflect.deleteProperty(navigator, key);
+    }
   });
 });

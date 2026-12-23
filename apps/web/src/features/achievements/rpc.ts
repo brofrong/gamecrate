@@ -1,3 +1,4 @@
+import type { SiteEvent } from "@cg/rpc";
 import { Effect, Stream } from "effect";
 import { Atom } from "effect/reactivity";
 import { retryStreamUnless } from "@/shared/lib/retryStream";
@@ -35,3 +36,14 @@ export const unopenedAtom = Atom.keepAlive(
 export const openAchievementAtom = Api.mutation("achievements.open");
 export const openAchievementArgs = (id: string) =>
   ({ payload: { id }, reactivityKeys: achievementKeys }) as const;
+
+/**
+ * Пасхалка или действие на сайте; ответ — сколько ачивок добавилось. `keepAlive`: страница, где
+ * сработало, часто закрывается раньше ответа, и запрос бы прервался.
+ */
+export const siteEventAtom = Atom.keepAlive(Api.mutation("achievements.done"));
+export const siteEventArgs = (what: SiteEvent) =>
+  ({ payload: { what }, reactivityKeys: achievementKeys }) as const;
+
+/** Нажал цену игры, которой у него нет. */
+export const wantedAtom = Atom.keepAlive(Api.mutation("achievements.wanted"));

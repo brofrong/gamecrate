@@ -1,4 +1,5 @@
 import { isEgsAppId, isOwnAppId, type TrendingEntry } from "@cg/rpc";
+import { useWanted } from "@/features/achievements";
 import { ArrowUpRight } from "lucide-react";
 import { storeUrl } from "@/shared/lib/gameHero";
 
@@ -14,6 +15,7 @@ export const canBuy = (
 
 /** Цена-ссылка на магазин; покупать нечего — почему. */
 export function BuyLink({ entry }: { entry: TrendingEntry }) {
+  const wanted = useWanted();
   if (entry.risk !== undefined)
     return (
       <span className="shrink-0 text-xs font-medium text-brand-warn">
@@ -34,6 +36,7 @@ export function BuyLink({ entry }: { entry: TrendingEntry }) {
       href={storeUrl(entry.appId)}
       target="_blank"
       rel="noreferrer"
+      onClick={free ? undefined : () => wanted(entry.appId)}
       aria-label={
         free
           ? `Забрать бесплатно в Steam: ${entry.name}`

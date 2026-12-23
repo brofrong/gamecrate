@@ -67,6 +67,12 @@ export const rpcStubs = {
       payload: { id },
       reactivityKeys: achievementKeys,
     }),
+    siteEventAtom: mutation(),
+    siteEventArgs: (what: string) => ({
+      payload: { what },
+      reactivityKeys: achievementKeys,
+    }),
+    wantedAtom: mutation(),
   }),
   plans: () => ({
     accountPlanAtom: query(),

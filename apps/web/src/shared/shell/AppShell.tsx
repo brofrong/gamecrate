@@ -59,9 +59,11 @@ export function AppShell(props: {
   stage?: React.ReactNode;
   /** Жучок у аватара; диалог рисует маршрут — `shared/` не знает о фиче отзывов. */
   onReportBug?: () => void;
+  onLogoClick?: () => void;
   newAchievements?: boolean;
 }) {
-  const { user, children, stage, onReportBug, newAchievements } = props;
+  const { user, children, stage, onReportBug, onLogoClick, newAchievements } =
+    props;
   const [headerEl, setHeaderEl] = useState<HTMLDivElement | null>(null);
   const [stickyEl, setStickyEl] = useState<HTMLDivElement | null>(null);
   const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
@@ -74,6 +76,7 @@ export function AppShell(props: {
           <Rail
             user={user}
             onReportBug={onReportBug}
+            onLogoClick={onLogoClick}
             newAchievements={newAchievements}
           />
         </div>

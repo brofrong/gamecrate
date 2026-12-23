@@ -5,6 +5,7 @@ import { isEgsAppId } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, ThumbsUp } from "lucide-react";
 import { useState } from "react";
+import { useWanted } from "@/features/achievements";
 import { Artwork } from "@/shared/ui/Artwork";
 import { canBuy } from "@/features/library/trending/BuyLink";
 import { ClipVideo, clipsAllowed } from "@/features/library/trending/ClipVideo";
@@ -17,6 +18,7 @@ import { Button } from "@/shared/ui/button";
 export function Spotlight({ slides }: { slides: ReadonlyArray<Slide> }) {
   // Игра, а не номер: опрос раз в 30 секунд может поменять состав слайдов.
   const [currentId, setCurrentId] = useState<number | null>(null);
+  const wanted = useWanted();
   const [withClips] = useState(clipsAllowed);
   const found = slides.findIndex((slide) => slide.entry.appId === currentId);
   const index = found === -1 ? 0 : found;
@@ -84,7 +86,14 @@ export function Spotlight({ slides }: { slides: ReadonlyArray<Slide> }) {
         <div className="mt-1 flex flex-wrap items-center gap-3">
           {canBuy(entry) && price !== null && (
             <Button asChild size="lg">
-              <a href={storeUrl(entry.appId)} target="_blank" rel="noreferrer">
+              <a
+                href={storeUrl(entry.appId)}
+                target="_blank"
+                rel="noreferrer"
+                onClick={
+                  price._tag === "Free" ? undefined : () => wanted(entry.appId)
+                }
+              >
                 {price._tag === "Free"
                   ? "Забрать бесплатно в Steam"
                   : `Купить в Steam за ${price.text}`}

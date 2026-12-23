@@ -4,6 +4,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { ArrowUpRight, LoaderCircle } from "lucide-react";
+import { useWanted } from "@/features/achievements";
 import { meAtom } from "@/features/auth/rpc";
 import { useRefreshLibrary } from "@/features/library/useRefreshLibrary";
 import { storeUrl } from "@/shared/lib/gameHero";
@@ -26,10 +27,16 @@ export function BuyButton({
   game: GameView;
   className?: string;
 }) {
+  const wanted = useWanted();
   const price = game.store?.price ?? null;
   return (
     <Button asChild size="lg" className={className}>
-      <a href={storeUrl(game.appId)} target="_blank" rel="noreferrer">
+      <a
+        href={storeUrl(game.appId)}
+        target="_blank"
+        rel="noreferrer"
+        onClick={price?._tag === "Paid" ? () => wanted(game.appId) : undefined}
+      >
         {price === null
           ? "Открыть в Steam"
           : price._tag === "Free"

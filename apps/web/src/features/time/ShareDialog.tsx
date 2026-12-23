@@ -1,5 +1,6 @@
 import { Download, Share2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useSiteEvent } from "@/features/achievements";
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
@@ -34,6 +35,7 @@ function CardPicture({
   card: ShareCard;
   fileName: string;
 }) {
+  const done = useSiteEvent();
   const [picture, setPicture] = useState<Picture>({ _tag: "Drawing" });
 
   // Картинка — снимок на момент открытия: обновление сводки под открытым диалогом её не меняет.
@@ -89,7 +91,11 @@ function CardPicture({
           asChild
           variant={canShare(picture.file) ? "secondary" : "default"}
         >
-          <a href={picture.url} download={fileName}>
+          <a
+            href={picture.url}
+            download={fileName}
+            onClick={() => void done("month-card")}
+          >
             <Download />
             Скачать
           </a>
@@ -97,6 +103,7 @@ function CardPicture({
         {canShare(picture.file) && (
           <Button
             onClick={() => {
+              void done("month-card");
               // Отказ — это закрытое пользователем системное окно.
               navigator.share({ files: [picture.file] }).catch(() => undefined);
             }}

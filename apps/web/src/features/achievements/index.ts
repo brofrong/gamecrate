@@ -2,4 +2,8 @@
 export { AchievementsPage } from "./AchievementsPage";
 export { AchievementToast } from "./AchievementToast";
 export { Badge } from "./Badge";
+export { KonamiCode } from "./KonamiCode";
+export { useKnock } from "./useKnock";
 export { useNewAchievements } from "./useNewAchievements";
+export { useSiteEvent } from "./useSiteEvent";
+export { useWanted } from "./useWanted";

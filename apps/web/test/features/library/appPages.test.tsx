@@ -124,7 +124,21 @@ const updateSessionSettingsAtom = Atom.fn((_arg: unknown) =>
   Effect.succeed(undefined),
 );
 
+const wanted: Array<number> = [];
+const siteEvents: Array<string> = [];
+
 mockRpc(() => ({
+  wantedAtom: Atom.fn((arg: { payload: { appId: number } }) =>
+    Effect.sync(() => {
+      wanted.push(arg.payload.appId);
+    }),
+  ),
+  siteEventAtom: Atom.fn((arg: { payload: { what: string } }) =>
+    Effect.sync(() => {
+      siteEvents.push(arg.payload.what);
+      return 0;
+    }),
+  ),
   meAtom,
   providersAtom,
   libraryAtom,
@@ -311,6 +325,12 @@ describe("TrendingPage", () => {
       "https://store.steampowered.com/app/10",
     );
     expect(paid?.getByText("−25%")).toBeTruthy();
+    wanted.length = 0;
+    if (buy) fireEvent.click(buy);
+    fireEvent.click(
+      free?.getByRole("link", { name: /^Забрать/ }) ?? document.body,
+    );
+    expect(wanted).toEqual([10]);
     expect(
       paid?.getByRole("link", { name: "Игра: Paid" }).getAttribute("href"),
     ).toBe("/app/game/10");
@@ -350,6 +370,9 @@ describe("TrendingPage", () => {
         .getByRole("link", { name: "Купить в Steam за 900 ₽" })
         .getAttribute("href"),
     ).toBe("https://store.steampowered.com/app/2");
+    wanted.length = 0;
+    fireEvent.click(spot.getByRole("link", { name: /^Купить/ }));
+    expect(wanted).toEqual([2]);
 
     fireEvent.animationEnd(spot.getByTestId("spotlight-progress"));
     expect(spot.getByRole("heading").textContent).toBe("First");
@@ -357,6 +380,21 @@ describe("TrendingPage", () => {
       spot.getByRole("button", { name: "Популярная новинка: Second" }),
     );
     expect(spot.getByRole("heading").textContent).toBe("Second");
+  });
+
+  it("десять ударов по знаку в меню — пасхалка", async () => {
+    siteEvents.length = 0;
+    renderApp("/app/trending", { trending: trendingView() });
+    const mark = await screen.findByRole("link", { name: "GameCrate" });
+    for (let i = 0; i < 10; i++) fireEvent.click(mark);
+    expect(siteEvents).toEqual(["knock"]);
+  });
+
+  it("несуществующая страница — пасхалка", async () => {
+    siteEvents.length = 0;
+    renderApp("/app/no-such-page", { trending: trendingView() });
+    expect(await screen.findByText("Страница не найдена")).toBeTruthy();
+    expect(siteEvents).toEqual(["lost"]);
   });
 
   it("shows the empty state when all lists are empty", async () => {
