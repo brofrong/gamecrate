@@ -1,5 +1,6 @@
 // Контракт RPC, общий для сервера и SPA. `AgentRpcs` — протокол агента, только для
 // оркестратора, в `AppRpcs` не входит.
+import { AchievementsRpcs } from "./achievements";
 import { AdminRpcs } from "./admin";
 import { AuthRpcs, PublicAuthRpcs } from "./auth";
 import { EpicRpcs } from "./egs";
@@ -12,6 +13,7 @@ import { StreamSettingsRpcs } from "./streamSettings";
 import { AccountRpcs } from "./tariffs";
 import { TimeRpcs } from "./time";
 
+export * from "./achievements";
 export * from "./admin";
 export * from "./agent";
 export * from "./auth";
@@ -41,6 +43,7 @@ export * from "./runtime/wsBridge";
 export const AppRpcs = AuthRpcs.merge(
   PublicAuthRpcs,
   AccountRpcs,
+  AchievementsRpcs,
   AdminRpcs,
   EpicRpcs,
   LibraryRpcs,
