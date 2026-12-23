@@ -2,7 +2,7 @@
 // а не место: на русской раскладке A — «ф», на сервере (us) кириллицы нет, Selkies вешает её на
 // запасной код клавиши, и игра не узнаёт WASD. Поэтому в окне iframe подменяем геттер `key` на
 // символ того же места в us. Selkies читает только `key` в `keydown`/`keyup` (проверено по
-// `selkies-core.js`). `localLayout` выключает.
+// `lib/input.ts`). `localLayout` выключает.
 
 /** Символы мест основного блока на английской раскладке: [без Shift, с Shift]. */
 const usKeys: Record<string, readonly [string, string]> = {

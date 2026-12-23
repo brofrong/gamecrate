@@ -1,4 +1,4 @@
-// Доступ к стриму через персональные токены Selkies 2.0.0 (secure mode).
+// Доступ к стриму через персональные токены Selkies (secure mode).
 import { Schema } from "effect";
 
 /** Имя способности в `AgentConnect.capabilities`: агент умеет `SetStreamAccess`. */

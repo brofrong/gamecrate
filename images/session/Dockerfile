@@ -95,10 +95,11 @@ RUN set -eu; \
 LABEL ru.gamecrate.selkies.shared-keyboard="1"
 
 # Композитор сессии и 32-битная графика: клиент Steam и часть игр 32-битные, в базе её нет.
+# libopusfile0 и libquadmath0 — своим играм (Ship of Harkinian): собраны под библиотеки образа.
 RUN dpkg --add-architecture i386 \
     && apt-get update -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-         labwc xwayland \
+         labwc xwayland libopusfile0 libquadmath0 \
          libgl1:i386 libglx-mesa0:i386 libgl1-mesa-dri:i386 \
          libegl1:i386 libgles2:i386 libglu1-mesa:i386 \
          libvulkan1:i386 mesa-vulkan-drivers:i386 \

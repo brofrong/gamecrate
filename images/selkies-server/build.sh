@@ -32,15 +32,14 @@ for patch in "${HERE}"/patches/*.patch; do
 done
 
 TOOLCHAIN="ghcr.io/selkies-project/selkies/bundle-toolchain:glibc-${ARCH}-$(sh "${SRC}/infra/bundle/toolchain.sh" key)"
-mkdir -p "${WORK}/build" "${WORK}/test" "${WORK}/cargo" "${WORK}/cargo-git" "${WORK}/out" "${WORK}/sources"
+mkdir -p "${WORK}/build" "${WORK}/test" "${WORK}/cargo" "${WORK}/cargo-git" "${WORK}/out"
 
 in_toolchain() {
   local build="$1"
   shift
   docker run --rm "${LIMITS[@]}" -v "${SRC}:/repo:ro" -v "${build}:/build" -v "${WORK}/out:/out" \
     -v "${WORK}/cargo:/opt/rust/cargo/registry" -v "${WORK}/cargo-git:/opt/rust/cargo/git" \
-    -v "${WORK}/sources:/sources" \
-    -e SELKIES_SOURCE_CACHE=/sources -e SELKIES_VERSION="${SELKIES_VERSION}" \
+    -e SELKIES_VERSION="${SELKIES_VERSION}" \
     "${TOOLCHAIN}" sh -euc "$1"
 }
 
@@ -68,11 +67,30 @@ docker run --rm "${LIMITS[@]}" -v "${SRC}:/build" -w /build "${NODE_IMAGE}" sh s
 grep -q 'name="cg-hidden-cursor"' "${SRC}/dist/web/index.html"
 
 echo "==> сервер"
-in_toolchain "${WORK}/build" 'sh /repo/infra/bundle/build-in-image.sh /out'
+# Штатный build-in-image.sh собирает ещё X-серверы, CUPS и D-Bus, а они уже есть в базе. Здесь — его
+# шаги для самого сервера: libgbm, pixman и libpulse статически (libpulse — через загрузчик), среда C++
+# из архивов компилятора, RUNPATH на /usr/local/lib/selkies базы.
+in_toolchain "${WORK}/build" '
+  export SELKIES_CODECS="${SELKIES_TOOLCHAIN}/codecs" SELKIES_BUILD_DIR=/build
+  . /repo/infra/packaging/xkbcommon.sh
+  static=/build/static-link runtime=/build/static-runtime
+  mkdir -p "${static}" "${runtime}"
+  cp "${SELKIES_TOOLCHAIN}/xservers/deps/lib/libgbm.a" "${SELKIES_TOOLCHAIN}/xservers/deps/lib/libpixman-1.a" "${static}/"
+  cc -O2 -fPIC -Wall -Werror -c /repo/infra/bundle/pulse-loader.c -o /build/pulse-loader.o
+  ar rcs "${static}/libpulse.a" /build/pulse-loader.o
+  export LIBRARY_PATH="${static}:${LIBRARY_PATH}"
+  rm -f /usr/lib64/libgbm.so /usr/lib64/libpixman-1.so /usr/lib64/libpulse.so
+  for archive in libstdc++.a libgcc_eh.a libgcc.a; do
+    ln -sf "$(readlink -f "$(g++ -print-file-name="${archive}")")" "${runtime}/${archive}"
+  done
+  echo "INPUT(${runtime}/libgcc_eh.a ${runtime}/libgcc.a)" > "${runtime}/libgcc_s.so"
+  export RUSTFLAGS="-L native=${runtime} -C link-arg=-Wl,--enable-new-dtags -C link-arg=-Wl,-rpath,\$ORIGIN/../lib/selkies"
+  sh /repo/infra/packaging/server.sh /build/server-root
+  install -m755 /build/server-root/usr/bin/selkies /out/selkies
+'
 rm -rf "${WORK}/image"
 mkdir -p "${WORK}/image"
-tar -xzf "${WORK}/out/selkies-${SELKIES_VERSION}-x86_64-linux-gnu.tar.gz" -C "${WORK}/image" \
-  --strip-components=2 "selkies-${SELKIES_VERSION}-x86_64-linux-gnu/bin/selkies"
+cp "${WORK}/out/selkies" "${WORK}/image/selkies"
 
 TAG="${REPOSITORY}:${SELKIES_VERSION}-cg${CG_REVISION}"
 echo "==> ${TAG}"
