@@ -2,11 +2,12 @@ import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AuthMiddleware } from "./auth";
 import {
-  type achievementIds,
+  achievementIds,
   achievementRarities,
   achievementSections,
 } from "./literals";
 
+export { achievementIds };
 export type AchievementId = (typeof achievementIds)[number];
 
 export const AchievementSection = Schema.Literals(achievementSections);

@@ -28,12 +28,12 @@ import {
 } from "@cg/db";
 import {
   type AchievementId,
+  achievementIds,
   decodeStreamSettings,
   defaultStreamSettings,
   isEgsAppId,
   isOwnAppId,
 } from "@cg/rpc";
-import { achievementIds } from "@cg/rpc/literals";
 import {
   and,
   asc,

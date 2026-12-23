@@ -1,7 +1,6 @@
 // Граница каждого правила: «получена» и рядом «ещё нет».
 import { describe, expect, it } from "bun:test";
-import type { AchievementId } from "@cg/rpc";
-import { achievementIds } from "@cg/rpc/literals";
+import { type AchievementId, achievementIds } from "@cg/rpc";
 import { catalog } from "../../src/achievements/catalog";
 import type { Facts } from "../../src/achievements/Facts";
 import { HOUR, MINUTE } from "../../src/achievements/localTime";

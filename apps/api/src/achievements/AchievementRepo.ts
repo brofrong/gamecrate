@@ -10,8 +10,7 @@ import {
   user,
   userAchievements,
 } from "@cg/db";
-import type { AchievementId } from "@cg/rpc";
-import { achievementIds } from "@cg/rpc/literals";
+import { type AchievementId, achievementIds } from "@cg/rpc";
 import {
   and,
   count,
