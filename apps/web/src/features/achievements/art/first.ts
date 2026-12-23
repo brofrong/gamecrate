@@ -89,4 +89,21 @@ export const first = {
     ],
     o: `${pad("translate(3 13) scale(1.15)")}${[25, 75].map((x, i) => `<g transform="translate(${x} 79) rotate(${i ? -9 : 9})"><path d="M-15-9c0-22 30-22 30 0l4 17c0 22-38 22-38 0z" fill="#fff"/><path d="M0-25.5c8 0 15 5.5 15 16.5l4 17c0 11-9 16.5-19 16.5z" fill="#d5dbf5"/><path d="M-10-8c0-16 20-16 20 0v10h-20z" fill="#5a1c5c"/><path d="M-17-2c10-6 24-6 34 0l3 11c0 21-40 21-40 0z" fill="#ff5a8a"/><path d="M0-6.5c6 0 12 1.5 17 4.5l3 11c0 10.5-10 16-20 16z" fill="#d93a70"/><circle cy="4" r="7" fill="#ffe08a"/><path d="M0-3a7 7 0 0 1 0 14z" fill="#ffc02e"/></g>`).join("")}`,
   },
+  sofa: {
+    bg: [
+      "#1f8a8a",
+      "#7fd6b8",
+      '<rect x="98" y="34" width="34" height="28" rx="2" fill="#fff" opacity=".35"/><path d="M98 62l12-14 8 8 6-5 8 11z" fill="#fff" opacity=".5"/>' +
+        floor("#0e5560", "#167078"),
+    ],
+    o: `<path d="M18 84h8v10h-8zM74 84h8v10h-8z" fill="#5b3420"/><rect x="18" y="10" width="64" height="66" rx="20" fill="#ff7f6b"/><path d="M50 10h12a20 20 0 0 1 20 20v46H50z" fill="#dd5a55"/><circle cx="38" cy="26" r="2" fill="#b73f45"/><circle cx="62" cy="26" r="2" fill="#a5353f"/><rect x="22" y="64" width="56" height="22" rx="8" fill="#ff9a84"/>${pad("translate(20 34) scale(.75)")}<path d="M4 54c0-14 20-14 20 0v4c10 0 14 10 6 13v17H12c-6 0-8-4-8-9z" fill="#ff8f7a"/><path d="M96 54c0-14-20-14-20 0v4c-10 0-14 10-6 13v17h18c6 0 8-4 8-9z" fill="#c94a4c"/>`,
+  },
+  "desktop-app": {
+    bg: [
+      "#ffc861",
+      "#ff8a4c",
+      '<circle cx="80" cy="84" r="58" fill="#fff" opacity=".16"/><circle cx="80" cy="84" r="38" fill="#fff" opacity=".16"/>',
+    ],
+    o: `<circle cx="50" cy="20" r="13" fill="none" stroke="#eef1ff" stroke-width="6"/><path d="M42 30a13 13 0 0 0 18 0" fill="none" stroke="#b8c0e0" stroke-width="6"/><g transform="rotate(28 46 32)"><circle cx="46" cy="42" r="12" fill="#5b6cff"/><circle cx="46" cy="39" r="4" fill="#ffb05a"/><path d="M42 52h8v36h-8z" fill="#5b6cff"/><path d="M46 52h4v36h-4z" fill="#3a45c4"/><path d="M50 70h8v6h-8zM50 80h6v6h-6z" fill="#3a45c4"/></g><path d="M58 32l8 14" stroke="#26315f" stroke-width="4" stroke-linecap="round"/>${cube("translate(70 68) scale(1.250)")}`,
+  },
 } satisfies Record<string, Art>;

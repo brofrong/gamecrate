@@ -142,4 +142,13 @@ export const holidays = {
     ],
     o: `<path d="M36 46C24 66 2 66 6 50S-2 38 4 30M64 46c12 20 34 20 30 4s8-12 2-20" fill="none" stroke="#1c2a5e" stroke-width="4.500" stroke-linecap="round"/>${pad("translate(-12 18) rotate(-12) scale(.45)", "#ffd166", "#e89a2e")}${pad("translate(76 10) rotate(12) scale(.45)", "#ff7a8a", "#d83a58")}<circle cx="50" cy="74" r="25" fill="#fff"/><path d="M50 49a25 25 0 0 1 0 50z" fill="#c3d4f7"/><circle cx="50" cy="46" r="19" fill="#fff"/><path d="M50 27a19 19 0 0 1 0 38z" fill="#c3d4f7"/><circle cx="50" cy="20" r="16" fill="#fff"/><path d="M50 4a16 16 0 0 1 0 32z" fill="#d9e4fb"/><path d="M34 29c10 7 22 7 32 0l2 7c-11 8-25 8-36 0z" fill="#3ddc97"/><path d="M56 36l10-3 4 19-10 2z" fill="#22a878"/><path d="M34 10l4-20h24l4 20z" fill="#ff5a6e"/><path d="M50-10h12l4 20H50z" fill="#c93350"/><path d="M34 5h32l1 5H33z" fill="#8a1f3a"/><circle cx="43" cy="17" r="2.800" fill="#160f2b"/><circle cx="58" cy="17" r="2.800" fill="#160f2b"/><path d="M50 19l19 5-19 3z" fill="#ff8a2e"/><circle cx="50" cy="66" r="3.500" fill="#26315f"/><circle cx="50" cy="79" r="3.500" fill="#26315f"/><path d="M10 100c8-10 18-6 24-6s12 4 20 1 20-5 36 5z" fill="#fff"/>`,
   },
+  pumpkin: {
+    bg: [
+      "#3b1457",
+      "#c2415a",
+      stars +
+        '<circle cx="52" cy="54" r="20" fill="#ffd9a0"/><path d="M112 128V84c0-16 26-16 26 0v44zM18 130V98c0-12 20-12 20 0v32z" fill="#2a0f42"/><path d="M8 132c40-12 100-12 144 0v46H8z" fill="#1b0a2e"/>',
+    ],
+    o: `<path d="M46 32c0-10-2-14-8-18l9-5c6 6 8 12 8 22z" fill="#4f9a4a"/><ellipse cx="24" cy="61" rx="17" ry="26" fill="#e8701c"/><ellipse cx="76" cy="61" rx="17" ry="26" fill="#b94d10"/><ellipse cx="36" cy="61" rx="17" ry="30" fill="#ff8f2e"/><ellipse cx="64" cy="61" rx="17" ry="30" fill="#e06a1a"/><ellipse cx="50" cy="61" rx="15" ry="31" fill="#ff9f3f"/><path d="M27 56l9-13 9 13zM55 56l9-13 9 13zM46 65l4-7 4 7z" fill="#fff09a"/><path d="M24 67l9 4 3-3 6 5 5-3 3 3 3-3 5 3 6-5 3 3 9-4c-4 14-14 20-26 20s-22-6-26-20z" fill="#ffe36b"/>`,
+  },
 } satisfies Record<string, Art>;

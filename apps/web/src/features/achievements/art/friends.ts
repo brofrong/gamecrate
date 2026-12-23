@@ -31,6 +31,17 @@ const keys = (x: number, n: number, h: number) =>
     )
     .join("");
 
+/** Тапочек-пёсик сверху, носком к зрителю; `eye` — правый глаз. */
+const puppy = (t: string, eye: string) =>
+  `<g transform="${t}"><path d="M0-48c15 0 22 10 22 25 0 10 2 18 2 30 0 24-9 39-24 39S-24 31-24 7c0-12 2-20 2-30 0-15 7-25 22-25z" fill="#ffb04a"/><path d="M0-48c15 0 22 10 22 25 0 10 2 18 2 30 0 24-9 39-24 39z" fill="#e07f24"/><path d="M0-41c10 0 15 7 15 18 0 9 2 16 2 27h-34c0-11 2-18 2-27 0-11 5-18 15-18z" fill="#fff0d0"/><path d="M0-35c6 0 9 4 9 10s-3 11-9 11-9-5-9-11 3-10 9-10z" fill="#f2cf9c"/><path d="M-17 4c2-18 32-18 34 0z" fill="#5a2418"/><path d="M-20 4C-10-4 10-4 20 4v12h-40z" fill="#ffb04a"/><path d="M0-2C8-2 15 0 20 4v12H0z" fill="#e07f24"/><path d="M-15 1c-10-2-14 8-13 18 1 9 9 11 11 3 1-7 1-14 5-19z" fill="#8a3f1e"/><path d="M15 1c10-2 14 8 13 18-1 9-9 11-11 3-1-7-1-14-5-19z" fill="#6a2c14"/><circle cx="-8" cy="13" r="4" fill="#26315f"/>${eye}<path d="M-4 33h8v5c0 5-8 5-8 0z" fill="#ff5a7e"/><path d="M0 20c8 0 13 4 13 9 0 7-10 8-13 4-3 4-13 3-13-4 0-5 5-9 13-9z" fill="#fff"/><path d="M-6 21c0-4 12-4 12 0 0 3-4 6-6 6s-6-3-6-6z" fill="#26315f"/></g>`;
+
+/** Улыбка кубика на передней грани. */
+const GRIN = '<path d="M-5 8c2 6 9 6 11 0z" fill="#160f2b"/>';
+
+/** Кулак костяшками вправо, рука уходит влево вниз. */
+const fist = (t: string, c: string) =>
+  `<g transform="${t}"><path d="M-20 14L-6 3" stroke="#26315f" stroke-width="8" stroke-linecap="round"/><path d="M-10-5c0-5 3-8 8-8h6c3 0 5 1 5 3 3 1 3 4 2 6 2 2 2 5 0 6 1 3 0 5-3 6 0 3-2 4-5 4h-6c-4 0-7-3-7-7z" fill="${c}" stroke="#26315f" stroke-width="2.6"/><path d="M3-5h7M3 1h7M3 7h5M-9-2c5-2 8 0 7 4" fill="none" stroke="#26315f" stroke-width="2.4" stroke-linecap="round"/></g>`;
+
 export const friends = {
   "open-door": {
     bg: [
@@ -140,6 +151,14 @@ export const friends = {
     ],
     o: `<path d="M2 8h96v52H2z" fill="#4a2f8a"/><path d="M50 8h48v52H50z" fill="#35206a"/><path d="M-4 0h108v10H-4z" fill="#6a48b8"/><path d="M50 0h54v10H50z" fill="#4a2f8a"/><path d="M30 14h40v30H30z" fill="#fff4e0"/><path d="M50 14h20v30H50z" fill="#ecd6bb"/><path d="M38 34V22l10-2v12M54 34V22l10-2v12" stroke="#26315f" stroke-width="3" fill="none"/><path d="M35 35h1M45 33h1M51 35h1M61 33h1" stroke="#26315f" stroke-width="6.5" stroke-linecap="round"/><path d="M-10 42h120v32H-10z" fill="#f3f4ff"/><path d="M50 42h60v32H50z" fill="#d3daf5"/><path d="M-12 72h124v8H-12z" fill="#35206a"/>${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `<circle cx="${1.5 + i * 13.8}" cy="51" r="6.2" fill="${["#ff5a6e", "#ffc83d", "#2fc98a", "#3cb0ff"][i % 4]}"/>`).join("")}${hand("translate(9 70)", "#ffcf9e", "#ff5a6e", "#fff")}${hand("translate(37 74) scale(-1 1)", "#ffcf9e", "#ff5a6e", "#fff")}${hand("translate(63 74)", "#b8733f", "#ffd166", "#fff")}${hand("translate(91 70) scale(-1 1)", "#b8733f", "#ffd166", "#fff")}`,
   },
+  slippers: {
+    bg: [
+      "#4456c8",
+      "#7c90ff",
+      '<path d="M44 8h72v56H44z" fill="#f3f4ff"/><path d="M51 8h58v56H51z" fill="#ffe27a"/><path d="M0 64h160v112H0z" fill="#2c7f96"/><path d="M0 100h160v4H0zM0 138h160v4H0z" fill="#216a80"/><path d="M51 64h58l38 112H13z" fill="#8fe0c8" opacity=".55"/><path d="M40 60h80v8H40z" fill="#26315f"/>',
+    ],
+    o: `${puppy("translate(23 55) rotate(-4) scale(1.05)", '<circle cx="8" cy="13" r="4" fill="#26315f"/>')}${puppy("translate(77 55) rotate(4) scale(1.05)", '<path d="M4 14c2-5 7-5 9 0" fill="none" stroke="#26315f" stroke-width="3" stroke-linecap="round"/>')}`,
+  },
   "party-soul": {
     bg: [
       "#0c2238",
@@ -148,6 +167,15 @@ export const friends = {
         floor("#14352c", "#1f4c3c"),
     ],
     o: `<g transform="translate(9 10) scale(.88)"><path d="M50-10c4 16 24 34 22 60-2 26-42 26-44 0-1-12 6-18 8-28 4 3 6 6 7 10 6-8 8-24 7-42z" fill="#ff7a2e"/><path d="M50-10c4 16 24 34 22 60-1 13-12 20-22 20z" fill="#e8502a"/><path d="M52 22c2 10 12 14 11 29-1 16-25 16-26 1 0-8 5-10 6-17 3 2 4 4 5 6 3-5 4-12 4-19z" fill="#ffd166"/><path d="M50 46c5 5 7 8 6 13-1 6-12 6-13 0 0-5 5-7 7-13z" fill="#fff6d0"/><path d="M28 88l44-18M72 88L28 70" stroke="#7a4528" stroke-width="10" stroke-linecap="round"/></g>${hero("translate(12 62) scale(1.2)", "#a8ecff", "#4aa8ff", "#3a5ae0")}${hero("translate(90 62) scale(1.15)", "#ffb8d8", "#ff6aa8", "#c93a88", '<path d="M-3 9c2 5 8 4 9-1z" fill="#160f2b"/>')}<g transform="translate(20 80) rotate(20)"><path d="M-36-3h34v6h-34z" fill="#7a4528"/><path d="M-41-5h9v10h-9z" fill="#4a2814"/><circle cx="-4" r="8.5" fill="#ffc83d"/><circle cx="8" r="11.5" fill="#ffc83d"/><path d="M18-6a11.5 11.5 0 0 1-20 11.5l-4 2.5A8.5 8.5 0 0 0 2 6a11.5 11.5 0 0 0 16-12z" fill="#e08a1c"/><circle cx="2" r="4.5" fill="#4a2814"/></g><path d="M12 28V12l14-4v15" fill="none" stroke="#fff" stroke-width="3"/><circle cx="9" cy="28" r="4.2" fill="#fff"/><circle cx="23" cy="23" r="4.2" fill="#fff"/>`,
+  },
+  partner: {
+    bg: [
+      "#ff9a2e",
+      "#ffd84a",
+      '<path d="M80 92L30 0h26zM80 92l50-92h-26zM80 92L0 60V30zM80 92l80-32V30zM80 92L0 116V92zM80 92l80 24V92z" fill="#fff" opacity=".28"/><path transform="translate(24 20) scale(1.12)" d="M50 2l6 20 14-12-5 19 19-3-14 15 12 11-18 1 2 20-16-13-16 13 2-20-18-1 12-11-14-15 19 3-5-19 14 12z" fill="#fff"/>' +
+        floor("#c8502a", "#e87038"),
+    ],
+    o: `${hero("translate(12 56) scale(1.45)", "#8fe8ff", "#2f8cff", "#3a48d8", GRIN)}${hero("translate(88 56) scale(-1.45 1.45)", "#ffb0c8", "#c4286e", "#ff4f86", GRIN)}${fist("translate(39 60) rotate(-10)", "#c8f4ff")}${fist("translate(61 60) scale(-1 1) rotate(-10)", "#ffd9e4")}`,
   },
   sleepover: {
     bg: [
@@ -166,5 +194,21 @@ export const friends = {
         floor("#6a1c60", "#8a2a78"),
     ],
     o: `<path d="M36 70v24M64 70v24" stroke="#160f2b" stroke-width="11" stroke-linecap="round"/><path d="M50-8l40 15-40 15L10 7z" fill="#a8ecff"/><path d="M10 7l40 15v56L10 63z" fill="#4a9cff"/><path d="M90 7L50 22v56l40-15z" fill="#4a30d8"/><path d="M10 45l40 15v18L10 63z" fill="#2a3060"/><path d="M90 45L50 60v18l40-15z" fill="#160f2b"/><path d="M42 57l8 3 8-3-8 21z" fill="#fff"/><path d="M50 63l-11-7v13zM50 63l11-7v13z" fill="#ff3d5a"/><path d="M8 10l42 15.5L92 10v7l-7 3c-1 11-5 16-15 19-9 2-13-1-15-8l-5 1-5-1c-2 7-6 10-15 8-10-3-14-8-15-19l-7-3z" fill="#0b0920"/><path d="M21 22l9 3-5 9zM60 32l9-4-3 10z" fill="#8a94d8"/><path d="M42 47h16" stroke="#160f2b" stroke-width="4" stroke-linecap="round"/><path d="M89 22c7 2 1 6 4 9s0 6 2 10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M0 52v42M100 52v42" stroke="#eda31c" stroke-width="7"/><path d="M-9 96h18M91 96h18" stroke="#ffd866" stroke-width="7" stroke-linecap="round"/><path d="M0 60c14 34 86 34 100 0" fill="none" stroke="#ff3d5a" stroke-width="8"/><path d="M8 69c12 16 32 17 42 17" fill="none" stroke="#ff9aaa" stroke-width="2.5"/><circle cx="0" cy="50" r="8" fill="#ffd866"/><circle cx="100" cy="50" r="8" fill="#ffd866"/>`,
+  },
+  "word-of-mouth": {
+    bg: [
+      "#45c4e0",
+      "#d4f8e4",
+      '<path d="M24 0h13v140H24z" fill="#fff"/><path d="M24 52h8v5h-8zM29 84h8v5h-8zM24 112h7v5h-7z" fill="#26315f"/><path d="M0 128q80-16 160 0v48H0z" fill="#3fae62"/>',
+    ],
+    o: `<path d="M38 92v8M62 92v8" stroke="#26315f" stroke-width="8" stroke-linecap="round"/><path d="M36 58L15 67" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M64 58l21 9" fill="none" stroke="#cfd8f5" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M34 50h32l20 42c-12 7-60 7-72 0z" fill="#f0384e"/><path d="M50 50h16l20 42c-6 4-20 5-36 5z" fill="#bf2148"/><path d="M13 71l15 9M87 71l-15 9" stroke="#ffb84a" stroke-width="7" stroke-linecap="round"/><path d="M45 50h10v47H45z" fill="#ffd166"/><path d="M18 83c16 6 48 6 64 0l4 8c-12 7-60 7-72 0z" fill="#ffd166"/><path d="M50 57v1M50 66v1M50 75v1" stroke="#f0384e" stroke-width="5" stroke-linecap="round"/><path d="M90 42l15-23" stroke="#26315f" stroke-width="4.5"/><circle cx="105" cy="19" r="5.5" fill="#f0384e"/><path d="M16 18C14-2 34-2 50-16 66-2 86-2 84 18z" fill="#ffd166"/><path d="M22 18C22 4 38 4 50-7 62 4 78 4 78 18z" fill="#f0384e"/><path d="M50-7C62 4 78 4 78 18H50z" fill="#bf2148"/><path d="M50 0l5 6-5 6-5-6z" fill="#7ce6ff"/><rect x="6" y="14" width="88" height="44" rx="9" fill="#ffb84a"/><path d="M50 14h35c5 0 9 4 9 9v26c0 5-4 9-9 9H50z" fill="#e88a2a"/><path d="M15 19h70v9H15z" fill="#fff6d0"/><path d="M22 19v5M31 19v5M40 19v5M49 19v5M58 19v5M77 19v5" stroke="#5a2c24" stroke-width="2.2"/><path d="M68 18v11" stroke="#f0384e" stroke-width="4"/><circle cx="23" cy="43" r="11" fill="#5a2c24"/><circle cx="77" cy="43" r="11" fill="#5a2c24"/><circle cx="23" cy="43" r="8" fill="#fff"/><circle cx="77" cy="43" r="8" fill="#fff"/><circle cx="25" cy="44" r="4.5" fill="#26315f"/><circle cx="75" cy="44" r="4.5" fill="#26315f"/><path d="M37 37h26c1 20-27 20-26 0z" fill="#5a2c24"/><path d="M39.5 42h21M42 47h16" stroke="#ffd166" stroke-width="2.2"/>`,
+  },
+  "show-off": {
+    bg: [
+      "#f0483e",
+      "#ffb27a",
+      '<path d="M80 70L10 20v34zM80 70l70-50v34zM80 70L52 0h20zM80 70l28-70H88z" fill="#fff" opacity=".22"/>',
+    ],
+    o: `<g transform="rotate(-5 50 50)"><path d="M23 50h54v56H23z" fill="#fff"/><path d="M50 50h27v56H50z" fill="#dfe4fa"/><path d="M28 50h44v43H28z" fill="#5b3fd6"/><path d="M50 50h22v43H50z" fill="#4730b4"/><path d="M39 63c-10-2-9 11 3 11M61 63c10-2 9 11-3 11" fill="none" stroke="#ffc83d" stroke-width="3.5"/><path d="M38 60h24c0 13-4 19-9 20v5h7v5H40v-5h7v-5c-5-1-9-7-9-20z" fill="#ffd866"/><path d="M50 60h12c0 13-4 19-9 20v5h7v5H50z" fill="#eda31c"/><path d="M22-6h34v14H22z" fill="#26315f"/><path d="M12 2h76c5 0 7 3 8 7l5 38c1 6-2 9-7 9H6c-5 0-8-3-7-9L4 9c1-4 3-7 8-7z" fill="#5fe0d0"/><path d="M50 2h38c5 0 7 3 8 7l5 38c1 6-2 9-7 9H50z" fill="#2fb0b0"/><path d="M12 47h76v7H12z" fill="#26315f"/><circle cx="50" cy="24" r="20" fill="#fff"/><circle cx="50" cy="24" r="15" fill="#26315f"/><circle cx="50" cy="24" r="9" fill="#4a6cff"/><circle cx="46" cy="20" r="4" fill="#fff"/><path d="M11 9h16v12H11z" fill="#fff6b0"/><circle cx="83" cy="15" r="6" fill="#ff4f68"/></g>`,
   },
 } satisfies Record<string, Art>;
