@@ -37,6 +37,8 @@ const launch = (env: Record<string, string>) =>
       PATH: `${join(dir, "bin")}:${process.env.PATH ?? "/usr/bin:/bin"}`,
       CG_LAUNCH_LOCK: join(dir, "lock"),
       CG_WATCH_SEC: "0.05",
+      // Фейковый Steam выходит сразу: без метки закрытия это выглядит падением.
+      CG_STEAM_STOPPING: dir,
       HOME: dir,
       ...env,
     },
@@ -114,6 +116,7 @@ describe("cg-launch", () => {
         CG_APP_ID: "1794680",
         CG_HOME_GATE: gate,
         CG_WATCH_SEC: "0.05",
+        CG_STEAM_STOPPING: dir,
         HOME: dir,
       },
       stderr: "ignore",
@@ -155,6 +158,32 @@ describe("cg-launch", () => {
     );
   });
 
+  describe("Steam that dies before the game starts", () => {
+    const crash = { CG_APP_ID: "105600", CG_STEAM_STOPPING: "/nonexistent" };
+    const run = "-silent -applaunch 105600";
+
+    it("is started again, but only once", () => {
+      launch(crash);
+      expect(steamRuns()).toEqual([run, run]);
+    });
+
+    it("is not started again when the session closes it", () => {
+      launch({ ...crash, CG_STEAM_STOPPING: dir });
+      expect(steamRuns()).toEqual([run]);
+    });
+
+    it("is not started again once the game process was created", () => {
+      const logs = join(dir, ".local/share/Steam/logs");
+      mkdirSync(logs, { recursive: true });
+      writeFileSync(
+        join(logs, "console_log.txt"),
+        `[t] GameAction [AppID 105600, ActionID 1] : LaunchApp changed task to CreatingProcess with ""\n`,
+      );
+      launch(crash);
+      expect(steamRuns()).toEqual([run]);
+    });
+  });
+
   describe("a launch Steam lost after an update", () => {
     const APP = "2379780";
     const steamDir = () => join(dir, ".local/share/Steam");
@@ -164,17 +193,26 @@ describe("cg-launch", () => {
     const QUEUED = `[t] AppID ${APP} scheduler update : Priority First, not played for 1 seconds\n`;
 
     /** Steam живёт `aliveSec`; повторный запуск идёт мимо обёртки, прямо в клиент. */
-    const watch = (logs: { console: string; content: string }) => {
+    const watch = (
+      logs: {
+        console: string;
+        content?: string;
+        cloud?: string;
+      },
+      steam = "sleep 1",
+      client = `echo "again $*" >> "${join(dir, "steam.log")}"`,
+    ) => {
       mkdirSync(join(steamDir(), "logs"), { recursive: true });
       mkdirSync(join(steamDir(), "ubuntu12_32"), { recursive: true });
       writeFileSync(join(steamDir(), "logs/console_log.txt"), logs.console);
-      writeFileSync(join(steamDir(), "logs/content_log.txt"), logs.content);
+      writeFileSync(
+        join(steamDir(), "logs/content_log.txt"),
+        logs.content ?? "",
+      );
+      writeFileSync(join(steamDir(), "logs/cloud_log.txt"), logs.cloud ?? "");
       for (const [path, body] of [
-        [join(dir, "bin/steam"), "sleep 1"],
-        [
-          join(steamDir(), "ubuntu12_32/steam"),
-          `echo "again $*" >> "${join(dir, "steam.log")}"`,
-        ],
+        [join(dir, "bin/steam"), steam],
+        [join(steamDir(), "ubuntu12_32/steam"), client],
       ] as const) {
         writeFileSync(path, `#!/bin/bash\n${body}\n`);
         chmodSync(path, 0o755);
@@ -205,6 +243,88 @@ describe("cg-launch", () => {
           content: QUEUED + FINISHED,
         }),
       ).toEqual([]);
+    });
+
+    // Запуск отменяет фоновую сверку сохранений и получает её ошибку, хотя свои скачал.
+    const SYNC_FAILED =
+      action("RunningInstallScript") +
+      action("SynchronizingCloud") +
+      `[t] GameAction [AppID ${APP}, ActionID 1] : LaunchApp waiting for user response to SynchronizingCloud "syncfailed"\n`;
+    const cloud = (line: string, app = APP) => `[t] [AppID ${app}] ${line}\n`;
+    const SYNCING =
+      cloud("Starting sync (eval,)") +
+      cloud("Job Canceled") +
+      cloud("Starting sync (AC Launch,down,)");
+    const SYNCED = cloud("Successfully synced to ChangeNumber 0");
+
+    /**
+     * Окно «Unable to Sync»: пока оно открыто, Steam пропускает повторную команду.
+     * `onSecondKey` — что делает второе нажатие: первое уходит до появления окна.
+     */
+    const dialog = (onSecondKey: string) => {
+      const closed = join(dir, "closed");
+      const log = join(steamDir(), "logs/console_log.txt");
+      const started = `printf '%s' '${action("CreatingProcess")}' >> "${log}"`;
+      const write = (path: string, body: string) => {
+        mkdirSync(join(path, ".."), { recursive: true });
+        writeFileSync(path, `#!/bin/bash\n${body}\n`);
+        chmodSync(path, 0o755);
+      };
+      write(
+        join(dir, "bin/xdotool"),
+        `echo "$*" >> "${join(dir, "keys.log")}"
+[ "$(wc -l < "${join(dir, "keys.log")}")" -eq 2 ] || exit 0
+${onSecondKey === "Cancel" ? `touch "${closed}"` : started}`,
+      );
+      return `echo "again $*" >> "${join(dir, "steam.log")}"; [ ! -e "${closed}" ] || ${started}`;
+    };
+    const keys = () =>
+      readFileSync(join(dir, "keys.log"), "utf8").split("\n").filter(Boolean);
+
+    it("is sent again after closing the refusal, once the cloud saves are here", () => {
+      const runs = watch(
+        { console: SYNC_FAILED, cloud: SYNCING + SYNCED },
+        "sleep 2",
+        dialog("Cancel"),
+      );
+      expect(keys()).toHaveLength(2);
+      expect(runs).toEqual(Array(2).fill(`again -applaunch ${APP}`));
+    });
+
+    it("is not sent again when the refusal was answered with «Play anyway»", () => {
+      const runs = watch(
+        { console: SYNC_FAILED, cloud: SYNCING + SYNCED },
+        "sleep 2",
+        dialog("Play anyway"),
+      );
+      expect(keys()).toHaveLength(2);
+      expect(runs).toEqual([`again -applaunch ${APP}`]);
+    });
+
+    it("is left to the player while the cloud saves are not here", () => {
+      for (const [index, log] of [
+        SYNCING,
+        SYNCED + SYNCING,
+        SYNCING + cloud("Successfully synced to ChangeNumber 7", "570"),
+      ].entries()) {
+        rmSync(join(dir, "lock"), { recursive: true, force: true });
+        expect([index, watch({ console: SYNC_FAILED, cloud: log })]).toEqual([
+          index,
+          [],
+        ]);
+      }
+    });
+
+    it("is watched until the game process starts", () => {
+      const consoleLog = join(steamDir(), "logs/console_log.txt");
+      const later = join(dir, "later");
+      writeFileSync(later, SYNC_FAILED);
+      watch(
+        { console: action("RunningInstallScript"), cloud: SYNCING + SYNCED },
+        `sleep 0.4; cp "${later}" "${consoleLog}"; sleep 2`,
+        dialog("Cancel"),
+      );
+      expect(keys()).toHaveLength(2);
     });
   });
 

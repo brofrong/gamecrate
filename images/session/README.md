@@ -27,7 +27,10 @@
   клиенте уже распакован его собственный рантайм, и заменяет `_v2-entry-point`
   рантаймов Proton на `cg-proton-entry`. Steam иногда теряет запуск, если перед игрой
   обновлялись её зависимости: действие навсегда остаётся в `DownloadingDepots`. Фоновый сторож видит это
-  по `console_log.txt`/`content_log.txt` и один раз повторяет `-applaunch`. Непустой `CG_GAME` (план «свои игры») — своя игра вместо Steam:
+  по `console_log.txt`/`content_log.txt` и один раз повторяет `-applaunch`. Он же закрывает окно
+  «Unable to Sync» и повторяет запуск, если сохранения на самом деле скачаны (`Successfully synced`
+  в `cloud_log.txt`): запуск отменяет фоновую сверку Steam и получает её ошибку. Не скачаны — решает
+  игрок. Steam умер раньше игры — поднимается ещё раз, один. Непустой `CG_GAME` (план «свои игры») — своя игра вместо Steam:
   `exec /usr/local/bin/cg-game-exit "$CG_GAME"` (`CG_GAME_EXIT` — другой путь обёртки, тесты); не
   исполняемый файл — ошибка (exit 1); проверяется раньше `CG_APP_ID`, тем же замком. `CG_MODE=install`
   (установщик) — `steam -silent` без игры, `CG_APP_ID`/`CG_GAME` не нужны. Запускает Steam/игру не
@@ -131,7 +134,8 @@
   видит обычный выход и выгружает сохранения. Код 0 — игры нет, 1 — пережила всё.
 - `cg-steam-shutdown` — `steam -shutdown` через `cg-session-exec` (без `DISPLAY` и т.п. —
   «Unable to open X11 display»), ждёт выхода `ubuntu12_32/steam` до 30 с. Клиент не запущен — 0;
-  не вышел — 1.
+  не вышел — 1. Ставит метку `/tmp/cg-steam-stopping`: по ней `cg-launch` не принимает закрытие за
+  падение Steam.
 - `cg-nm-stub` → `/usr/local/bin/`: заглушка `org.freedesktop.NetworkManager` на системной шине
   контейнера (python3 + dbus-python из базового образа). Отвечает «сеть есть»: одно активное
   ethernet-устройство `eth0` (`State=100`), активное соединение, `State=70`, `Connectivity=4`;

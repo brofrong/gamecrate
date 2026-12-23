@@ -7,7 +7,9 @@
 # (слой контейнера, не том дома), mkdir атомарен.
 # CG_HOME_GATE — файл, до появления которого игру и Steam запускать нельзя: стол поднимается, пока
 # агент ещё распаковывает профиль игрока. Таймаута нет: не дождавшийся контейнер удаляет агент.
-# CG_GAME_EXIT, CG_LAUNCH_LOCK, CG_STEAMRT, CG_PROTON_ENTRY, CG_WATCH_SEC — подмены для тестов.
+# CG_STEAM_AGAIN — внутренняя: второй запуск Steam после падения первого.
+# CG_GAME_EXIT, CG_LAUNCH_LOCK, CG_STEAMRT, CG_PROTON_ENTRY, CG_WATCH_SEC, CG_STEAM_STOPPING —
+# подмены для тестов.
 set -u
 
 mode="${CG_MODE:-}"
@@ -73,30 +75,71 @@ for entry in "${steam_dir}"/steamapps/common/SteamLinuxRuntime*/_v2-entry-point;
   fi
 done
 
-# Если перед игрой обновлялись её зависимости (Proton, рантайм, redist), Steam иногда теряет запуск:
-# всё скачано, а действие навсегда остаётся в DownloadingDepots. Повторная команда идёт дальше сразу.
+# Два случая, когда Steam бросает запуск сам, а повторная команда сразу идёт дальше:
+# - перед игрой обновлялись её зависимости (Proton, рантайм, redist): всё скачано, а действие
+#   навсегда остаётся в DownloadingDepots;
+# - запуск отменил фоновую сверку облачных сохранений и получил её ошибку («Unable to Sync»), хотя
+#   свои скачал. Пока облако не ответило «Successfully synced», решает игрок: без сохранений нельзя.
+last_action() {
+  grep -F "GameAction [AppID ${app_id}," "${steam_dir}/logs/console_log.txt" 2>/dev/null | tail -n 1
+}
+sync_refused() {
+  case "$(last_action)" in *'waiting for user response to SynchronizingCloud "syncfailed"'*) ;; *) return 1 ;; esac
+}
+ask_again() {
+  echo "[cg-launch] Steam dropped the launch, asking again: ${1##* : }" >&2
+  "${steam_dir}/ubuntu12_32/steam" -applaunch "${app_id}" >/dev/null 2>&1
+}
+# Steam изредка падает на входе в аккаунт; без него сессия осталась бы на загрузке навсегда. Метку
+# ставит cg-steam-shutdown: сессию закрывают, поднимать нечего.
+start_again() {
+  [ -z "${CG_STEAM_AGAIN:-}" ] || return
+  [ ! -e "${CG_STEAM_STOPPING:-/tmp/cg-steam-stopping}" ] || return
+  echo "[cg-launch] Steam died before the game started, starting it again" >&2
+  CG_STEAM_AGAIN=1 CG_LAUNCH_LOCK="${lock}.again" exec bash "${BASH_SOURCE[0]}"
+}
 watch_launch() {
-  local step="${CG_WATCH_SEC:-1}" idle=0 try action queue
+  local step="${CG_WATCH_SEC:-1}" stuck=0 presses=0 try action last
   for ((try = 0; try < 1800; try++)); do
     sleep "${step}"
-    # `$$` — будущий Steam: без него ждать нечего.
-    kill -0 $$ 2>/dev/null || return
-    action=$(grep -F "GameAction [AppID ${app_id}," "${steam_dir}/logs/console_log.txt" 2>/dev/null | tail -n 1)
+    action=$(last_action)
+    last=""
     case "${action}" in
-      "") continue ;;
-      *"changed task to DownloadingDepots"*) ;;
-      *) return ;;
+      *"changed task to DownloadingDepots"*)
+        last=$(grep -F "AppID ${app_id} scheduler " "${steam_dir}/logs/content_log.txt" 2>/dev/null | tail -n 1)
+        ;;
+      *'SynchronizingCloud "syncfailed"'*)
+        last=$(grep -E "\[AppID ${app_id}\] (Starting sync|Successfully synced)" "${steam_dir}/logs/cloud_log.txt" 2>/dev/null | tail -n 1)
+        ;;
+      *CreatingProcess* | *WaitingGameWindow* | *"changed task to Completed"*) return ;;
     esac
-    queue=$(grep -F "AppID ${app_id} scheduler " "${steam_dir}/logs/content_log.txt" 2>/dev/null | tail -n 1)
-    case "${queue}" in
-      *"scheduler finished : removed from schedule"*) idle=$((idle + 1)) ;;
-      *) idle=0 ;;
-    esac
-    if [ "${idle}" -ge 4 ]; then
-      echo "[cg-launch] Steam lost the launch after an update, asking again" >&2
-      "${steam_dir}/ubuntu12_32/steam" -applaunch "${app_id}" >/dev/null 2>&1
+    # `$$` — будущий Steam.
+    if ! kill -0 $$ 2>/dev/null; then
+      start_again
       return
     fi
+    case "${last}" in
+      *"scheduler finished : removed from schedule"*)
+        # Между проверками очередь загрузки бывает пустой на мгновение.
+        stuck=$((stuck + 1))
+        [ "${stuck}" -ge 4 ] || continue
+        ask_again "${action}"
+        return
+        ;;
+      *"] Successfully synced"*)
+        # Пока окно открыто, Steam пропускает повторную команду. Кнопку выбирает фокус окна: и
+        # «Cancel», и «Play anyway» здесь годятся — сохранения уже на месте.
+        stuck=$((stuck + 1))
+        [ "${stuck}" -ge 2 ] || continue
+        stuck=0
+        [ "${presses}" -lt 10 ] || return
+        presses=$((presses + 1))
+        xdotool key --delay 150 Tab space 2>/dev/null
+        sleep "${step}"
+        if sync_refused; then ask_again "${action}"; fi
+        ;;
+      *) stuck=0 ;;
+    esac
   done
 }
 watch_launch &

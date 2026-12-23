@@ -89,6 +89,7 @@ const run = () =>
       PATH: `${bin}:${sessionDir}:${process.env.PATH ?? "/usr/bin:/bin"}`,
       FAKE_PGREP_DIR: pgrepDir,
       CG_PROC_DIR: procDir,
+      CG_STEAM_STOPPING: join(dir, "stopping"),
     },
   });
 
@@ -157,6 +158,12 @@ describe("cg-steam-shutdown", () => {
     // Фейковый steam убирает клиента из таблицы процессов почти мгновенно — ждать все 30 с
     // (цикл опроса) скрипт не должен.
     expect(elapsedMs).toBeLessThan(10000);
+  });
+
+  // По метке cg-launch отличает закрытие от падения Steam.
+  it("marks the shutdown even when the client is already gone", () => {
+    run();
+    expect(existsSync(join(dir, "stopping"))).toBe(true);
   });
 
   it("finds the 64-bit client (steamrt64/steam) and shuts it down", () => {
