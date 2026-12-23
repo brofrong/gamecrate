@@ -20,6 +20,9 @@ const { StreamVideo } =
 const { achievements, faq, headerUrl, heroAppIds, plans, platforms, steps } =
   await import("../../../src/features/landing/data");
 
+const activeStep = () =>
+  document.querySelector("[data-active] h3")?.textContent;
+
 // happy-dom объявляет IntersectionObserver, но не вызывает колбэк — подменяем
 // наблюдателем, который сразу сообщает «виден» (как в `canvasLoop.test.tsx`).
 class VisibleObserver {
@@ -108,33 +111,50 @@ describe("landing sections", () => {
     expect(document.body.textContent).not.toMatch(/бесплатно|4090/);
   });
 
-  it("how it works lists three steps and jumps on click", () => {
+  it("шаги «Комнаты игр» переключаются по клику", () => {
     stubMotion(false);
     render(<HowItWorks />);
-    for (const s of steps) {
-      // `level: 3` отличает заголовок шага от заголовка демо-фазы «Привяжи Steam»
-      // (у фазы QR тот же текст, но это `h4` внутри демо-сцены).
+    for (const s of steps)
       expect(
         screen.getByRole("heading", { name: s.title, level: 3 }),
       ).toBeTruthy();
-    }
+    expect(activeStep()).toBe("Привяжи Steam");
+    expect(document.querySelector("video")).toBeNull();
     fireEvent.click(screen.getByRole("heading", { name: "Нажми Играть" }));
-    expect(screen.getByText("Поднимаем облако…")).toBeTruthy();
-    expect(document.querySelector('[aria-hidden="false"] video')).toBeTruthy();
+    expect(activeStep()).toBe("Нажми Играть");
+    const video = document.querySelector("video");
+    expect(video).toBeTruthy();
+    fireEvent.playing(video as HTMLVideoElement);
+    expect(screen.getByText("● 60 FPS · 14 ms")).toBeTruthy();
   });
 
-  it("reduced motion shows the final frame", () => {
+  it("нажатая обложка запускает именно эту игру", async () => {
+    stubMotion(false);
+    const native = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver =
+      VisibleObserver as unknown as typeof IntersectionObserver;
+    try {
+      render(<HowItWorks />);
+      fireEvent.click(screen.getByRole("heading", { name: "Выбери игру" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Запустить Cyberpunk 2077" }),
+      );
+      await waitFor(() => expect(activeStep()).toBe("Нажми Играть"));
+      expect(document.querySelector("video")?.getAttribute("src")).toContain(
+        "cyberpunk",
+      );
+    } finally {
+      globalThis.IntersectionObserver = native;
+    }
+  });
+
+  it("reduced motion: сразу кадр игры, ролик не грузится", () => {
     stubMotion(true);
     render(<HowItWorks />);
-    expect(document.querySelector("[data-active] h3")?.textContent).toBe(
-      "Нажми Играть",
-    );
-    expect(
-      document.querySelector('[aria-hidden="false"] .aspect-video'),
-    ).toBeTruthy();
-    expect(
-      document.querySelector('[aria-hidden="true"] .aspect-video'),
-    ).toBeNull();
+    expect(activeStep()).toBe("Нажми Играть");
+    const video = document.querySelector("video");
+    expect(video?.getAttribute("poster")).toBeTruthy();
+    expect(video?.hasAttribute("src")).toBe(false);
   });
 
   it("plans show three tiers with placeholder badge", async () => {
@@ -174,21 +194,6 @@ describe("landing sections", () => {
     expect(
       document.querySelector("[data-msg]")?.parentElement?.className,
     ).toContain("mx-auto");
-  });
-
-  it("stream video fills the demo's last phase", () => {
-    // Контекст-заглушка: любой метод — no-op, возвращающий её же (градиенты и т.п.).
-    const fakeCtx: object = new Proxy(() => fakeCtx, {
-      get: (_, key) => (key === "then" ? undefined : fakeCtx),
-      set: () => true,
-    });
-    HTMLCanvasElement.prototype.getContext = (() => fakeCtx) as never;
-    stubMotion(true);
-    render(<HowItWorks />);
-    expect(
-      document.querySelector('[aria-hidden="false"] .aspect-video video'),
-    ).toBeTruthy();
-    expect(screen.queryByText("здесь будет живое видео стрима")).toBeNull();
   });
 
   it("stream video is a muted loop with a poster", () => {

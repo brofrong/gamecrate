@@ -23,4 +23,20 @@ describe("блок «С друзьями»", () => {
     render(<Friends />);
     expect(screen.getByText("«Общий/разделённый экран»")).toBeTruthy();
   });
+
+  it("обложка наклоняется к курсору и возвращается, когда он ушёл", () => {
+    const { container } = render(<Friends />);
+    const card = container.querySelector<HTMLElement>(".game-card");
+    if (!card) throw new Error("нет карточки");
+    card.getBoundingClientRect = () => new DOMRect(100, 100, 200, 300);
+
+    fireEvent.pointerMove(card, { clientX: 150, clientY: 400 });
+    expect(card.dataset.lit).toBe("");
+    expect(card.style.getPropertyValue("--x")).toBe("0.250");
+    expect(card.style.getPropertyValue("--y")).toBe("1.000");
+
+    fireEvent.pointerLeave(card);
+    expect(card.dataset.lit).toBeUndefined();
+    expect(card.style.getPropertyValue("--x")).toBe("");
+  });
 });
