@@ -45,6 +45,14 @@ RUN set -eu; \
       sh test.sh "/tmp/test$bits" "/out/$bits/cg-overlay-guard.so"; \
     done
 
+# Обои с анимацией (labwc/autostart). Тест рисует на тех же слоях, что идут в образ.
+FROM debian:bookworm-slim AS wallpaper
+RUN apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+         gcc libc6-dev libcairo2-dev libwayland-dev pkg-config wayland-protocols
+COPY wallpaper/ /src/
+RUN sh /src/build.sh /out/cg-wallpaper
+
 # Образ сессии — киоск: Selkies 2.0 base + labwc + Steam; игра стартует из автостарта labwc.
 # Собирается под версию драйвера хоста (deploy/build-session-image.sh) → cg-session:<NV_VER>[-<суффикс>].
 # Контекст сборки: этот каталог + nv/x — распакованный NVIDIA-Linux-x86_64-<NV_VER>.run (--extract-only).
@@ -107,7 +115,7 @@ COPY --chmod=0755 vendor/proot vendor/proot-bwrap /usr/local/bin/
 # steam-launcher, удаляется с --force-depends: apt в готовом образе никто не запускает.
 # libibus … libxres1 — для steamwebhelper на библиотеках образа (steamrt/_v2-entry-point).
 # nftables — помощнику агента, который закрывает установке медленный сервер Steam.
-# swaybg — обои рабочего стола (labwc/autostart).
+# swaybg — неподвижные обои на случай, если упадёт cg-wallpaper (labwc/autostart).
 # Остальное — библиотеки, которые Wine открывает по имени: Proton идёт на библиотеках образа
 # (cg-proton-entry), и без них 32-битные игры теряют звук, геймпад, шрифты и видео.
 RUN apt-get update -qq \
@@ -180,7 +188,10 @@ RUN ldconfig && ls -l /usr/lib/i386-linux-gnu/libGLX_nvidia.so.0
 COPY --chmod=0755 cg-launch /usr/local/bin/cg-launch
 COPY --chmod=0755 labwc/autostart /etc/xdg/labwc/autostart
 COPY --chmod=0644 labwc/rc.xml /etc/xdg/labwc/rc.xml
-COPY --chmod=0644 wallpaper/wallpaper.png /usr/local/share/cg-wallpaper.png
+COPY --from=wallpaper /out/cg-wallpaper /usr/local/bin/
+# Без --chmod=0644: он достался бы и созданному каталогу, и слои было бы не прочитать.
+COPY wallpaper/wallpaper.png wallpaper/wallpaper-lit.png wallpaper/wallpaper-map.png \
+     /usr/local/share/cg-wallpaper/
 
 # Агент зовёт их `docker exec`: штатное закрытие Steam, затем снятие профиля.
 COPY --chmod=0755 cg-profile-pack cg-steam-shutdown cg-session-exec /usr/local/bin/

@@ -9,9 +9,14 @@
 # CG_LAUNCH — подмена для тестов.
 
 # Обои видны, пока нет окна игры. Первыми и в фоне: стол виден сразу, а их сбой игру не держит.
-# Интерпозер ввода им не нужен. Установку никто не смотрит.
+# Упала анимация — остаётся та же картинка, но неподвижная. Интерпозер ввода обоям не нужен.
+# Установку никто не смотрит.
 if [ "${CG_MODE:-}" != "install" ]; then
-  env -u LD_PRELOAD swaybg -m fill -i /usr/local/share/cg-wallpaper.png &
+  (
+    unset LD_PRELOAD
+    cg-wallpaper /usr/local/share/cg-wallpaper ||
+      exec swaybg -m fill -i /usr/local/share/cg-wallpaper/wallpaper.png
+  ) &
 fi
 
 runtime_dir="${XDG_RUNTIME_DIR:-/tmp/runtime-ubuntu}"

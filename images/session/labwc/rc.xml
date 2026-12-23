@@ -42,9 +42,10 @@
   </mouse>
 
   <!-- Свойства (labwc 0.9.7, labwc-config(5) «WINDOW RULES»): у каждого окна — без декораций
-       композитора, не в «панели задач» (её и так нет). Свойства «во весь экран» у labwc нет
-       (атрибут fullscreenForced он молча пропускает), а ignoreConfigureRequest не нужен:
-       развёрнутому окну labwc сам не даёт менять геометрию (на запрос отвечает своей).
+       композитора. skipTaskbar не ставим: он прячет окна и от cg-wallpaper, который под игрой
+       должен остановиться. Свойства «во весь экран» у labwc нет (атрибут fullscreenForced он
+       молча пропускает), а ignoreConfigureRequest не нужен: развёрнутому окну labwc сам не даёт
+       менять геометрию (на запрос отвечает своей).
 
        Действие при первом показе окна: развернуть на весь экран 1920x1080 (gap 0, рамок нет).
        Maximize, а не ToggleFullscreen: окно, которое уже само попросилось во весь экран (игры),
@@ -54,7 +55,7 @@
        управляет вовсе. Окно входа Steam (NORMAL, min = max 700x440) тоже разворачивается — Steam
        растягивает его разметку (проверено на brofrong). -->
   <windowRules>
-    <windowRule identifier="*" serverDecoration="no" skipTaskbar="yes" />
+    <windowRule identifier="*" serverDecoration="no" />
     <windowRule identifier="*">
       <action name="If">
         <query type="dialog" />

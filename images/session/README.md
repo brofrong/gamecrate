@@ -47,16 +47,23 @@
   геймпад, спека §7.3), `DISPLAY=:0` (Xwayland), `WAYLAND_DISPLAY=wayland-0`. Служба
   `/etc/service/wayland` базы запускает labwc напрямую, без systemd user, поэтому
   `/etc/xdg/autostart/*.desktop` здесь не работает.
-- `wallpaper/wallpaper.png` → `/usr/local/share/cg-wallpaper.png` — обои «Игра загружается»: видны, пока
-  в сессии нет окна игры. Рисует `swaybg` (пакет Ubuntu, 54 КБ на диске), его первым запускает
-  `labwc/autostart`, кроме `CG_MODE=install`. Это поверхность фона Wayland, а не окно X11: в
-  `_NET_CLIENT_LIST` её нет, поэтому `cg-session-stage` и `cg-session-windows` её не видят. Упал
-  `swaybg` — фон снова чёрный, игра идёт. `WARNING: Glycin running without sandbox` в логе — норма: PNG
-  читает glycin, а его песочнице нужны user namespaces. Образ один на все витрины и бренда не знает,
-  поэтому картинка по умолчанию без имени и логотипа. Варианты — `wallpaper/variants/` (`logo.png` — с
-  логотипом GameCrate, партнёрам не подходит), рисует их `cd apps/web && bun run session-wallpaper`.
-  Сменить обои — скопировать вариант поверх `wallpaper.png`.
-- `labwc/rc.xml` → `/etc/xdg/labwc/rc.xml` (заменяет штатный): без рамок, зазора и панели задач;
+- `wallpaper/` → `/usr/local/bin/cg-wallpaper` и слои в `/usr/local/share/cg-wallpaper/` — обои «Игра
+  загружается»: видны, пока в сессии нет окна игры. По контейнерам вокруг светящегося бежит огонёк —
+  движение без процента: сколько осталось, в контейнере не знают. Первым их запускает
+  `labwc/autostart`, кроме `CG_MODE=install`.
+  - `cg-wallpaper.c` — фоновая поверхность Wayland на `wl_shm`, без видеокарты; `picture.c` — слои и
+    яркость огоньков. Меняются только прямоугольники огоньков, 20 раз в секунду. Под окном во весь
+    экран процесс спит: композитор не шлёт кадры закрытой поверхности, а окна с альфа-каналом видны
+    через `wlr-foreign-toplevel` (поэтому в `rc.xml` нет `skipTaskbar`).
+  - Это не окно X11: в `_NET_CLIENT_LIST` её нет, `cg-session-stage` и `cg-session-windows` её не видят.
+  - Упал `cg-wallpaper` — `swaybg` (пакет Ubuntu, 54 КБ) ставит ту же картинку неподвижной; тогда
+    `WARNING: Glycin running without sandbox` в логе — норма. Упал и он — фон чёрный, игра идёт.
+  - Слои рисует `cd apps/web && bun run session-wallpaper`. Имени и логотипа на них нет: образ один на
+    все витрины и бренда не знает.
+  - `build.sh` — сборка в стадии `wallpaper` Dockerfile, сначала гоняет `test.c` на настоящих слоях.
+    `*.xml` — протоколы wlroots из `gitlab.freedesktop.org/wlroots/wlr-protocols`: в Debian 12 такого
+    пакета нет.
+- `labwc/rc.xml` → `/etc/xdg/labwc/rc.xml` (заменяет штатный): без рамок и зазора;
   правило окна при первом показе — `Maximize` (1920x1080 в 0,0) для всех окон, кроме служебных
   типов `_NET_WM_WINDOW_TYPE` (диалоги, utility, меню, подсказки… — через `If`/`else`); окна без
   типа считаются обычными. Свойства «во весь экран» у labwc 0.9.7 нет (`fullscreenForced` он молча
@@ -207,8 +214,8 @@
   поднимает Proton ради `iscriptevaluator.exe`, даже если ставить нечего. Скрипт сверяет сценарий
   Steam с отметками в `system.reg` префикса: всё на месте — Proton не запускается; незнакомый
   сценарий или нет отметки — обычный путь.
-- `.dockerignore` — в контекст сборки идут только эти файлы, `labwc/`, `wallpaper/wallpaper.png`, `vendor/`
-  и `nv/x/32/`.
+- `.dockerignore` — в контекст сборки идут только эти файлы, `labwc/`, `wallpaper/`, `vendor/` и
+  `nv/x/32/`.
 
 ## Сборка
 
