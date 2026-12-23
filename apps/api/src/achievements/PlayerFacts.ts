@@ -85,7 +85,7 @@ export const playing = (
     return true;
   }).pipe(Effect.orDie);
 
-/** `guest-visit`, `own-link` и `invited` пишет `share/ShareGuest.ts`. */
+/** Последние три пишет `share/ShareGuest.ts`. */
 export type Done = SiteEvent | "guest-visit" | "own-link" | "invited";
 
 export const done = (

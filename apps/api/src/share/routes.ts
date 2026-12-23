@@ -104,12 +104,14 @@ export const ShareRoute = HttpRouter.use((router) =>
         if (misses.blocked(ip)) return json({ state: "revoked" }, 409);
         const code = codeFromUrl(request, joinPath);
         const cookie = parseGuestCookie(request.headers.cookie ?? null);
+        const user = yield* auth.currentUser(request.headers);
         const name = yield* readJoinName(request);
         const result = yield* ShareRepo.join(
           code,
           name,
           cookie,
           !joins.blocked(ip),
+          Option.isSome(user) ? user.value.id : null,
         );
         if (result._tag === "revoked") misses.miss(ip);
         if (result._tag === "ok") {

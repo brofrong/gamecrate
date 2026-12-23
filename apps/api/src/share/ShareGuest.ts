@@ -3,22 +3,30 @@ import { Db, games, sessionGuests, sessions } from "@cg/db";
 import { GUEST_NAME_MAX, isShareCode, type ShareGuestView } from "@cg/rpc";
 import { count, eq, sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
+import * as PlayerFacts from "../achievements/PlayerFacts";
 import { coverUrl } from "../library/LibraryService";
 import { terminalStates } from "../session/SessionRepo";
 import { bumpAccessVersion } from "./accessVersion";
-import type { GuestCookie } from "./guestCookie";
+import { type GuestCookie, parseGuestCookie } from "./guestCookie";
 import { newGuestSecret, newStreamToken, sha256Hex } from "./tokens";
 
 const guestSecretCols = {
   id: sessionGuests.id,
   sessionId: sessionGuests.sessionId,
   secretHash: sessionGuests.secretHash,
+  friendKey: sessionGuests.friendKey,
 };
 
 export type GuestRow = {
   readonly id: string;
   readonly sessionId: string;
+  readonly friendKey: string | null;
 };
+
+const USER_KEY = "user:";
+
+/** Хеш, а не id: чужая строка гостя не должна помнить удалённый аккаунт. */
+const userKey = (userId: string) => `${USER_KEY}${sha256Hex(userId)}`;
 
 /**
  * Сравнение за постоянное время; длины сверяются заранее, чтобы кривая cookie не бросала
@@ -38,7 +46,11 @@ export const guestByCookie = (
     const actual = Buffer.from(sha256Hex(cookie.secret), "hex");
     if (expected.length !== actual.length) return null;
     if (!timingSafeEqual(expected, actual)) return null;
-    return { id: row.id, sessionId: row.sessionId };
+    return {
+      id: row.id,
+      sessionId: row.sessionId,
+      friendKey: row.friendKey,
+    };
   }).pipe(Effect.orDie);
 
 /** Включая выгнанных — для имени «Гость N». */
@@ -102,6 +114,12 @@ export const shareInfo = (
       .where(eq(sessions.shareCode, code));
     if (row === undefined) return revokedInfo;
     const ownerSessionId = row.userId === userId ? row.id : null;
+    if (ownerSessionId !== null)
+      yield* PlayerFacts.done(
+        row.userId,
+        "own-link",
+        yield* DateTime.nowAsDate,
+      );
     const game = { title: row.gameName, cover: coverUrl(row.appId) };
     if (terminalStates.includes(row.state))
       return {
@@ -154,6 +172,7 @@ export const join = (
   name: string,
   cookie: GuestCookie | null,
   allowNewGuest: boolean,
+  userId: string | null,
 ): Effect.Effect<JoinResult, never, Db> =>
   Effect.gen(function* () {
     if (!isShareCode(code)) return { _tag: "revoked" as const };
@@ -161,7 +180,11 @@ export const join = (
     return yield* db.transaction(() =>
       Effect.gen(function* () {
         const [session] = yield* db
-          .select({ id: sessions.id, state: sessions.state })
+          .select({
+            id: sessions.id,
+            state: sessions.state,
+            ownerId: sessions.userId,
+          })
           .from(sessions)
           .where(eq(sessions.shareCode, code))
           .for("update");
@@ -169,19 +192,17 @@ export const join = (
         if (terminalStates.includes(session.state))
           return { _tag: "ended" as const };
 
-        if (cookie !== null) {
-          const existing = yield* guestByCookie(cookie);
-          if (existing !== null && existing.sessionId === session.id) {
-            if (yield* isGuestKicked(existing.id))
-              return { _tag: "kicked" as const };
-            return {
-              _tag: "ok" as const,
-              sessionId: session.id,
-              guestId: existing.id,
-              secret: cookie.secret,
-              created: false,
-            };
-          }
+        const existing = cookie === null ? null : yield* guestByCookie(cookie);
+        if (cookie !== null && existing?.sessionId === session.id) {
+          if (yield* isGuestKicked(existing.id))
+            return { _tag: "kicked" as const };
+          return {
+            _tag: "ok" as const,
+            sessionId: session.id,
+            guestId: existing.id,
+            secret: cookie.secret,
+            created: false,
+          };
         }
 
         if (!allowNewGuest) return { _tag: "busy" as const };
@@ -196,14 +217,20 @@ export const join = (
         const now = yield* DateTime.nowAsDate;
         const guestId = randomUUID();
         const secret = newGuestSecret();
+        const isOwner = session.ownerId === userId;
+        const friendKey =
+          userId === null ? (existing?.friendKey ?? guestId) : userKey(userId);
         yield* db.insert(sessionGuests).values({
           id: guestId,
           sessionId: session.id,
           name: guestName,
           secretHash: sha256Hex(secret),
           streamToken: newStreamToken(),
+          friendKey: isOwner ? null : friendKey,
           lastSeenAt: now,
         });
+        if (userId !== null && !isOwner)
+          yield* PlayerFacts.done(userId, "guest-visit", now);
         yield* bumpAccessVersion(session.id);
         return {
           _tag: "ok" as const,
@@ -214,6 +241,33 @@ export const join = (
         };
       }),
     );
+  }).pipe(Effect.orDie);
+
+/**
+ * Гость завёл аккаунт: хозяину — приглашённый друг, а прошлые визиты гостя теперь его. Метка
+ * аккаунта у гостя значит, что в тот раз он входил уже зарегистрированным.
+ */
+export const creditInviter = (
+  newUserId: string,
+  cookieHeader: string | null,
+  now: Date,
+): Effect.Effect<void, never, Db> =>
+  Effect.gen(function* () {
+    const cookie = parseGuestCookie(cookieHeader);
+    const guest = cookie === null ? null : yield* guestByCookie(cookie);
+    if (guest === null || guest.friendKey === null) return;
+    if (guest.friendKey.startsWith(USER_KEY)) return;
+    const db = yield* Db;
+    const [session] = yield* db
+      .select({ ownerId: sessions.userId })
+      .from(sessions)
+      .where(eq(sessions.id, guest.sessionId));
+    if (session === undefined) return;
+    yield* PlayerFacts.done(session.ownerId, "invited", now);
+    yield* db
+      .update(sessionGuests)
+      .set({ friendKey: userKey(newUserId) })
+      .where(eq(sessionGuests.friendKey, guest.friendKey));
   }).pipe(Effect.orDie);
 
 /**

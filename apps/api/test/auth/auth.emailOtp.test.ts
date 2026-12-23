@@ -22,6 +22,7 @@ let admin: SQL;
 let db: SQL;
 let auth: Auth;
 let sent: Array<Mail>;
+const registered: Array<{ userId: string; cookie: string | null }> = [];
 
 /** Базовый конфиг `makeAuth`, как в `auth.steamLogin.test.ts`. */
 const baseConfig = () => ({
@@ -69,6 +70,10 @@ beforeAll(async () => {
   await migrate(drizzle({ client: db }), { migrationsFolder });
   sent = [];
   auth = makeAuth(baseConfig(), {
+    onUserCreated: (userId, cookie) => {
+      registered.push({ userId, cookie });
+      throw new Error("не записалось");
+    },
     sendMail: async (mail) => {
       sent.push(mail);
     },
@@ -108,16 +113,40 @@ const sendOtpFromHost = (
     }),
   );
 
-const signInOtp = (email: string, otp: string) =>
+const signInOtp = (email: string, otp: string, cookie?: string) =>
   auth.handler(
     new Request(`${origin}/api/auth/sign-in/email-otp`, {
       method: "POST",
-      headers: { origin, "content-type": "application/json" },
+      headers: {
+        origin,
+        "content-type": "application/json",
+        ...(cookie === undefined ? {} : { cookie }),
+      },
       body: JSON.stringify({ email, otp }),
     }),
   );
 
 describe("email otp sign-in", () => {
+  it("о новом игроке сообщает один раз и с его cookie; сбой там не мешает войти", async () => {
+    const email = "invited@example.com";
+    const cookie = "cg_guest=g1.secret";
+    const signIn = async () => {
+      sent.length = 0;
+      await sendOtp(email);
+      const code = sent[0]?.text.match(/\b\d{6}\b/)?.[0] ?? "";
+      return (await signInOtp(email, code, cookie)).status;
+    };
+    registered.length = 0;
+    expect(await signIn()).toBe(200);
+    const [created] = await drizzle({ client: db })
+      .select({ id: user.id })
+      .from(user)
+      .where(eq(user.email, email));
+    expect(registered).toEqual([{ userId: created?.id ?? "", cookie }]);
+    expect(await signIn()).toBe(200);
+    expect(registered).toHaveLength(1);
+  });
+
   it("send-verification-otp mails a 6-digit code and sign-in creates a verified user", async () => {
     const email = "ivan@example.com";
     sent.length = 0;

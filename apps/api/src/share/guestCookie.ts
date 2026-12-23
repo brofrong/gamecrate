@@ -5,8 +5,8 @@ import { GUEST_COOKIE } from "@cg/rpc";
 
 export type GuestCookie = { readonly guestId: string; readonly secret: string };
 
-/** Секунды (сутки). */
-const GUEST_COOKIE_MAX_AGE = 24 * 60 * 60;
+/** Секунды (полгода): по ней узнаём друга в следующей игре. В чужую сессию она не пускает. */
+const GUEST_COOKIE_MAX_AGE = 180 * 24 * 60 * 60;
 
 /** `null` — нет `cg_guest` или значение не `<id>.<секрет>` с непустыми частями. */
 export const parseGuestCookie = (

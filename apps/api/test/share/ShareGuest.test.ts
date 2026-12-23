@@ -2,7 +2,15 @@
 // на реальном Bun-сервере, как в `session/streamProxy.test.ts`, и RPC `share.watchGuest`/
 // `share.guestHeartbeat` через `RpcTest.makeClient`.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { Db, games, sessionGuests, sessions, sha256Hex, user } from "@cg/db";
+import {
+  achievementFacts,
+  Db,
+  games,
+  sessionGuests,
+  sessions,
+  sha256Hex,
+  user,
+} from "@cg/db";
 import { DbTest } from "@cg/db/test";
 import {
   type CurrentUserShape,
@@ -34,6 +42,7 @@ import {
   SHARE_MISS_LIMIT,
 } from "../../src/share/missLimiter";
 import { ShareRoute } from "../../src/share/routes";
+import * as ShareRepo from "../../src/share/ShareRepo";
 
 const player = (id: string): CurrentUserShape => ({
   id,
@@ -351,7 +360,9 @@ describe("share guest http", () => {
     const match = /^cg_guest=([^.]+)\.([^;]+); (.+)$/.exec(setCookie ?? "");
     expect(match).not.toBeNull();
     const [, guestId, secret, attrs] = match!;
-    expect(attrs).toBe("HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400");
+    expect(attrs).toBe(
+      "HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=15552000",
+    );
 
     const row = await run(guestRow(guestId!));
     expect(row.name).toBe("Vasya");
@@ -577,6 +588,107 @@ describe("share guest http", () => {
     const getResponse = await get(code, { cookie: "sid=alice" });
     const body = (await getResponse.json()) as Record<string, unknown>;
     expect(body.ownerSessionId).toBe(sid);
+  });
+
+  const cookieOf = (response: Response) =>
+    (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  const guestIdOf = (cookie: string) =>
+    /^cg_guest=([^.]+)\./.exec(cookie)?.[1] ?? "";
+  const doneOf = (userId: string) =>
+    run(
+      Effect.gen(function* () {
+        const db = yield* Db;
+        const rows = yield* db
+          .select({ item: achievementFacts.item })
+          .from(achievementFacts)
+          .where(eq(achievementFacts.userId, userId));
+        return rows.map(({ item }) => item).toSorted();
+      }),
+    );
+
+  /** Новая игра нового хозяина, гость входит с этими cookie. */
+  const visit = async (cookie = "") => {
+    const sid = nextSession();
+    const code = nextCode();
+    const ownerId = await run(newOwner());
+    await run(newSession(sid, { shareCode: code, userId: ownerId }));
+    const joined = cookieOf(
+      await join(code, {}, { origin: publicOrigin, cookie }),
+    );
+    const { friendKey } = await run(guestRow(guestIdOf(joined)));
+    return { cookie: joined, friendKey, ownerId, code };
+  };
+
+  it("друг: тот же браузер в другой игре — та же метка, чужой и поддельный — другая", async () => {
+    const first = await visit();
+    const second = await visit(first.cookie);
+    const third = await visit(second.cookie);
+    expect(first.friendKey).not.toBeNull();
+    expect([second.friendKey, third.friendKey]).toEqual([
+      first.friendKey,
+      first.friendKey,
+    ]);
+    expect((await visit()).friendKey).not.toBe(first.friendKey);
+    expect((await visit(`${first.cookie}x`)).friendKey).not.toBe(
+      first.friendKey,
+    );
+  });
+
+  it("друг: вошедший узнаётся по аккаунту в любом браузере, сам id в метке не виден", async () => {
+    const pc = await visit("sid=bob");
+    const phone = await visit("sid=bob");
+    expect(phone.friendKey).toBe(pc.friendKey);
+    expect(pc.friendKey).not.toContain(bob.id);
+    expect(await doneOf(bob.id)).toEqual(["guest-visit"]);
+  });
+
+  it("хозяин у себя — не друг и не гость; открыл свою ссылку — отметка", async () => {
+    const sid = nextSession();
+    const code = nextCode();
+    const ownerId = await run(newOwner());
+    await run(newSession(sid, { shareCode: code, userId: ownerId }));
+    users["sid=owner"] = player(ownerId);
+    await get(code);
+    await get(code, { cookie: "sid=bob" });
+    expect(await doneOf(ownerId)).toEqual([]);
+    await get(code, { cookie: "sid=owner" });
+    const joined = await join(
+      code,
+      {},
+      { origin: publicOrigin, cookie: "sid=owner" },
+    );
+    const row = await run(guestRow(guestIdOf(cookieOf(joined))));
+    expect(row.friendKey).toBeNull();
+    expect(await doneOf(ownerId)).toEqual(["own-link"]);
+  });
+
+  const register = async (cookie: string | null) => {
+    const newUser = await run(newOwner());
+    await run(ShareRepo.creditInviter(newUser, cookie, new Date()));
+    return newUser;
+  };
+
+  it("гость зарегистрировался: хозяину — отметка, прошлые визиты — уже его", async () => {
+    const guest = await visit();
+    const newUser = await register(`other=1; ${guest.cookie}`);
+    expect(await doneOf(guest.ownerId)).toEqual(["invited"]);
+    users["sid=new"] = player(newUser);
+    const later = await visit("sid=new");
+    const before = await run(guestRow(guestIdOf(guest.cookie)));
+    expect(before.friendKey).toBe(later.friendKey);
+  });
+
+  it("регистрация без cookie, с поддельной и с cookie уже вошедшего — никто не привёл", async () => {
+    const guest = await visit();
+    await register(null);
+    await register(`${guest.cookie}x`);
+    expect(await doneOf(guest.ownerId)).toEqual([]);
+    const known = await visit("sid=bob");
+    await register(known.cookie);
+    expect(await doneOf(known.ownerId)).toEqual([]);
+    expect((await run(guestRow(guestIdOf(known.cookie)))).friendKey).toBe(
+      known.friendKey,
+    );
   });
 });
 

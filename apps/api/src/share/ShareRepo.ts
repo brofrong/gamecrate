@@ -8,6 +8,7 @@ export {
   takeBackInput,
 } from "./ShareOwner";
 export {
+  creditInviter,
   type GuestRow,
   guestByCookie,
   guestHeartbeat,

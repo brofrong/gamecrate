@@ -9,7 +9,15 @@ import { oneTimeToken } from "better-auth/plugins/one-time-token";
 import { steamOpenID } from "better-auth-steam";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sql";
-import { Context, Effect, FiberSet, Layer, Option, Redacted } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  FiberSet,
+  Layer,
+  Option,
+  Redacted,
+} from "effect";
 import type { Headers } from "effect/http/Headers";
 import { brandOfRequest } from "../brand/requestBrand";
 import {
@@ -21,6 +29,7 @@ import {
 import { syncOnLogin } from "../library/LibraryService";
 import { Mailer, type Mail } from "../mail/Mailer";
 import { changeEmailCodeMail, loginCodeMail } from "../mail/templates";
+import { creditInviter } from "../share/ShareRepo";
 import type { ProtonDb } from "../steam/ProtonDb";
 import type { SteamApi } from "../steam/SteamApi";
 import { authHooks } from "./hooks";
@@ -54,6 +63,9 @@ export interface MakeAuthOptions {
   readonly sendMail?: (mail: Mail) => Promise<void>;
   /** Синхронизация библиотеки после привязки Steam (`after` на `/steam/callback`). */
   readonly onSteamLinked?: ((userId: string) => void) | undefined;
+  /** Новый аккаунт и cookie запроса, в котором он появился. */
+  readonly onUserCreated?:
+    ((userId: string, cookieHeader: string | null) => void) | undefined;
 }
 
 export const makeAuth = (
@@ -146,6 +158,23 @@ export const makeAuth = (
               }
             }
             return result;
+          },
+          after: async (newUser, context) => {
+            await hooks.user?.create?.after?.(newUser, context);
+            const headers = context?.request?.headers ?? context?.headers;
+            try {
+              options.onUserCreated?.(
+                newUser.id,
+                headers?.get("cookie") ?? null,
+              );
+            } catch (cause) {
+              Effect.runFork(
+                Effect.logError("Failed to handle a new user", {
+                  userId: newUser.id,
+                  cause: String(cause),
+                }),
+              );
+            }
           },
         },
       },
@@ -334,6 +363,14 @@ export class BetterAuth extends Context.Service<
           databaseHooks,
           sendMail,
           onSteamLinked: startSync,
+          onUserCreated: (userId, cookieHeader) =>
+            void runFork(
+              DateTime.nowAsDate.pipe(
+                Effect.flatMap((now) =>
+                  creditInviter(userId, cookieHeader, now),
+                ),
+              ),
+            ),
         }),
       );
     }),
