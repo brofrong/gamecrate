@@ -15,6 +15,7 @@ import {
   type SortKey,
   type StatusFilter,
 } from "@/features/library/libraryFilters";
+import { ProtonHeading } from "@/features/library/ProtonHeading";
 import { cn } from "@/shared/lib/utils";
 import {
   chipActiveClassName,
@@ -203,9 +204,7 @@ function FilterSheetContent({
           </>
         )}
 
-        <h3 className="mb-2 text-[11px] font-semibold tracking-wider text-[#8a90a8] uppercase">
-          Proton
-        </h3>
+        <ProtonHeading className="mb-2" />
         <div className="mb-3 flex flex-wrap gap-1.5">
           {PROTON_OPTIONS.map((chip) => (
             <button
@@ -245,16 +244,19 @@ function FilterSheetContent({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            onApply(draft);
-            onClose();
-          }}
-          className="sticky bottom-0 h-[46px] w-full rounded-full bg-gradient-to-br from-brand-accent via-brand-accent-2 to-brand-accent-3 text-sm font-bold text-brand-on-accent"
-        >
-          Показать {countFor(draft)} игр
-        </button>
+        {/* Подложка закрывает и нижний отступ шторки: иначе под кнопкой видно список. */}
+        <div className="sticky -bottom-7 -mx-4 -mb-7 bg-[#13161d] px-4 pt-3 pb-7">
+          <button
+            type="button"
+            onClick={() => {
+              onApply(draft);
+              onClose();
+            }}
+            className="h-[46px] w-full rounded-full bg-gradient-to-br from-brand-accent via-brand-accent-2 to-brand-accent-3 text-sm font-bold text-brand-on-accent"
+          >
+            Показать {countFor(draft)} игр
+          </button>
+        </div>
       </div>
     </div>
   );

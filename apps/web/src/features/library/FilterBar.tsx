@@ -20,6 +20,7 @@ import {
   type SortKey,
   type StatusFilter,
 } from "@/features/library/libraryFilters";
+import { ProtonHeading } from "@/features/library/ProtonHeading";
 import { cn } from "@/shared/lib/utils";
 import {
   chipActiveClassName,
@@ -225,7 +226,7 @@ function FilterPanel({
           );
         })}
       </div>
-      <GroupTitle>ProtonDB</GroupTitle>
+      <ProtonHeading className="mb-1.5" />
       <OptionRow<ProtonFilter>
         options={PROTON_OPTIONS}
         selected={filters.proton}
