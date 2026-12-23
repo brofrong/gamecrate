@@ -11,6 +11,20 @@ const INSPECT_MS = 250;
 
 const NOTICE_MS = 3_000;
 
+/**
+ * Без сети Selkies перезагружает свой документ, и в iframe оказывается страница ошибки браузера —
+ * чужой origin, любое чтение бросает. Ждём следующего `load`.
+ */
+const attachOrNull = (
+  ...args: Parameters<typeof attachFrameGamepads>
+): FrameGamepads | null => {
+  try {
+    return attachFrameGamepads(...args);
+  } catch {
+    return null;
+  }
+};
+
 export type LayoutScope = "all" | "game";
 
 export type ScreenGamepadController = {
@@ -99,12 +113,13 @@ export function useScreenGamepad({
 
   useEffect(() => {
     if (!touch || frame === null) return;
-    const attached = attachFrameGamepads(frame.win, pad.gamepad, (active) => {
+    const attached = attachOrNull(frame.win, pad.gamepad, (active) => {
       if (active && visibleRef.current)
         say("Геймпад подключён — экранные кнопки скрыты");
       setRealActive(active);
       setForced(false);
     });
+    if (attached === null) return;
     link.current = attached;
     const stopListening = pad.listen(attached.flush);
     if (everShown.current) attached.announce();

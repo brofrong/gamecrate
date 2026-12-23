@@ -88,9 +88,13 @@ export function attachFrameGamepads(
   };
 
   const sendConnected = () => {
-    const event = new target.Event("gamepadconnected");
-    Object.defineProperty(event, "gamepad", { value: pad });
-    target.dispatchEvent(event);
+    try {
+      const event = new target.Event("gamepadconnected");
+      Object.defineProperty(event, "gamepad", { value: pad });
+      target.dispatchEvent(event);
+    } catch {
+      // окно iframe выгружается/недоступно.
+    }
   };
 
   // На отключение любого геймпада Selkies освобождает слот игрока целиком. Следующим тиком —

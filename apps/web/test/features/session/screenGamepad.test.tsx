@@ -197,6 +197,15 @@ describe("экранный геймпад в игре", () => {
     expect(button("Меню")).not.toBeNull();
   });
 
+  it("телефон со стилусом: скрыли геймпад в полном экране — ряд остаётся", async () => {
+    start("stylusPhone");
+    await goFullscreen();
+    fireEvent.click(screen.getByRole("button", { name: "Скрыть геймпад" }));
+    await act(async () => {});
+    expect(button("Показать геймпад")).not.toBeNull();
+    expect(button("Меню")).not.toBeNull();
+  });
+
   it("ноутбук с сенсорным экраном: геймпад виден — ряд остаётся, мышь свободна", async () => {
     const { frame } = start("touchLaptop");
     fireEvent.click(screen.getByRole("button", { name: "Показать геймпад" }));

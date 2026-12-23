@@ -7,7 +7,7 @@ import {
 } from "../../../src/features/gamepad/layout";
 import type { GameKey } from "../../../src/features/gamepad/storage";
 import { useScreenGamepad } from "../../../src/features/gamepad/useScreenGamepad";
-import { type Device, fakeFrame, setDevice } from "./helpers";
+import { type Device, fakeFrame, foreignFrame, setDevice } from "./helpers";
 
 beforeEach(() => {
   localStorage.clear();
@@ -157,6 +157,33 @@ describe("видимость экранного геймпада", () => {
     expect(seen).toEqual([true]);
     act(() => t.now().toggle());
     expect(seen.at(-1)).toBe(false);
+  });
+
+  it("окно потеряло фокус — всё отпущено; фокус в iframe не считается", () => {
+    const t = start("phone");
+    const pressed = () => t.frame.virtual()?.buttons[0]?.pressed;
+    const hasFocus = document.hasFocus;
+    try {
+      act(() => t.now().pad.press(0));
+      document.hasFocus = () => true;
+      act(() => void window.dispatchEvent(new Event("blur")));
+      expect(pressed()).toBe(true);
+      document.hasFocus = () => false;
+      act(() => void window.dispatchEvent(new Event("blur")));
+      expect(pressed()).toBe(false);
+    } finally {
+      document.hasFocus = hasFocus;
+    }
+  });
+
+  it("iframe перезагрузился без сети — страница жива, со следующей загрузкой геймпад вернулся", () => {
+    const t = start("phone");
+    expect(() => act(() => t.now().attachFrame(foreignFrame()))).not.toThrow();
+    expect(t.now().visible).toBe(true);
+    expect(() => act(() => t.now().pad.press(0))).not.toThrow();
+    const next = fakeFrame();
+    act(() => t.now().attachFrame(next.frame));
+    expect(next.virtual()?.id).toBe("GameCrate Screen Gamepad");
   });
 
   it("новый документ iframe — геймпад подключаем снова, кнопки отпущены", () => {

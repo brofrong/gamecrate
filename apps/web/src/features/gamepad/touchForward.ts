@@ -19,36 +19,48 @@ type TouchWindow = {
   readonly TouchEvent?: typeof TouchEvent;
 };
 
+type Held = {
+  readonly target: Element;
+  /** Кнопка самого Selkies («Play Stream»): ждёт `click`, а из наших касаний он не родится. */
+  readonly button: HTMLElement | null;
+  last: TouchPoint;
+};
+
 export function createTouchForwarder(
   frame: () => HTMLIFrameElement | null,
 ): TouchForwarder {
   /** Один палец за раз: два Selkies принял бы за прокрутку колесом. */
-  let held: { target: EventTarget; last: TouchPoint } | null = null;
+  let held: Held | null = null;
 
-  const send = (type: string, target: EventTarget, point: TouchPoint) => {
+  const send = (type: string, { target, button, last }: Held) => {
+    if (button !== null) return;
     const element = frame();
-    const win = element?.contentWindow as TouchWindow | null | undefined;
-    if (element === null || !win?.Touch || !win.TouchEvent) return;
-    const { left, top } = element.getBoundingClientRect();
-    const touch = new win.Touch({
-      identifier: point.pointerId,
-      target,
-      clientX: point.clientX - left,
-      clientY: point.clientY - top,
-    });
-    const active = type === "touchstart" || type === "touchmove";
-    target.dispatchEvent(
-      new win.TouchEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        changedTouches: [touch],
-        touches: active ? [touch] : [],
-        targetTouches: active ? [touch] : [],
-      }),
-    );
+    try {
+      const win = element?.contentWindow as TouchWindow | null | undefined;
+      if (element === null || !win?.Touch || !win.TouchEvent) return;
+      const { left, top } = element.getBoundingClientRect();
+      const touch = new win.Touch({
+        identifier: last.pointerId,
+        target,
+        clientX: last.clientX - left,
+        clientY: last.clientY - top,
+      });
+      const active = type === "touchstart" || type === "touchmove";
+      target.dispatchEvent(
+        new win.TouchEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          changedTouches: [touch],
+          touches: active ? [touch] : [],
+          targetTouches: active ? [touch] : [],
+        }),
+      );
+    } catch {
+      // окно iframe выгружается/недоступно.
+    }
   };
 
-  const targetAt = (point: TouchPoint): EventTarget | null => {
+  const targetAt = (point: TouchPoint): Element | null => {
     const element = frame();
     if (element === null) return null;
     try {
@@ -65,31 +77,39 @@ export function createTouchForwarder(
     }
   };
 
-  const finish = (type: string, point: TouchPoint) => {
-    if (held === null) return;
-    const { target } = held;
-    held = null;
-    send(type, target, point);
-  };
+  const buttonOf = (target: Element | null) =>
+    target?.closest<HTMLElement>("button") ?? null;
 
   return {
     down(point) {
       if (held !== null) return;
       const target = targetAt(point);
       if (target === null) return;
-      held = { target, last: point };
-      send("touchstart", target, point);
+      held = { target, button: buttonOf(target), last: point };
+      send("touchstart", held);
     },
     move(point) {
       if (held?.last.pointerId !== point.pointerId) return;
       held.last = point;
-      send("touchmove", held.target, point);
+      send("touchmove", held);
     },
     up(point) {
-      if (held?.last.pointerId === point.pointerId) finish("touchend", point);
+      if (held?.last.pointerId !== point.pointerId) return;
+      const released = held;
+      held = null;
+      released.last = point;
+      send("touchend", released);
+      if (
+        released.button !== null &&
+        buttonOf(targetAt(point)) === released.button
+      )
+        released.button.click();
     },
     cancel() {
-      if (held !== null) finish("touchcancel", held.last);
+      if (held === null) return;
+      const released = held;
+      held = null;
+      send("touchcancel", released);
     },
   };
 }

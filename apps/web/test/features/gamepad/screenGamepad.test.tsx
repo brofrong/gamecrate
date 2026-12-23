@@ -15,10 +15,11 @@ import {
   useScreenGamepad,
 } from "../../../src/features/gamepad";
 import type { GameKey } from "../../../src/features/gamepad/storage";
-import { type Device, fakeFrame, setDevice } from "./helpers";
+import { type Device, fakeFrame, fakeTouchFrame, setDevice } from "./helpers";
 
 const stage = { width: 844, height: 390 };
 const originalRect = Element.prototype.getBoundingClientRect;
+const captured: number[] = [];
 const originalCapture = Element.prototype.setPointerCapture;
 
 beforeEach(() => {
@@ -32,7 +33,8 @@ beforeEach(() => {
         : { width: 100, height: 100 };
     return new DOMRect(0, 0, width, height);
   };
-  Element.prototype.setPointerCapture = () => {};
+  captured.length = 0;
+  Element.prototype.setPointerCapture = (id) => void captured.push(id);
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -49,6 +51,7 @@ const start = (
 ) => {
   const device_ = setDevice(device, orientation);
   const frame = fakeFrame();
+  const game = fakeTouchFrame();
   let controller: ScreenGamepadController | null = null;
   const now = () => {
     if (controller === null) throw new Error("нет геймпада");
@@ -57,7 +60,7 @@ const start = (
   function Host() {
     const gamepad = useScreenGamepad({ gameKey, enabled: true });
     controller = gamepad;
-    const frameRef = useRef<HTMLIFrameElement | null>(null);
+    const frameRef = useRef(game.frame as unknown as HTMLIFrameElement);
     const { attachFrame } = gamepad;
     useEffect(() => attachFrame(frame.frame), [attachFrame]);
     return (
@@ -71,7 +74,14 @@ const start = (
   render(<Host />);
   const buttons = () =>
     (frame.virtual()?.buttons ?? []).flatMap((b, i) => (b.pressed ? [i] : []));
-  return { frame, now, buttons, axes: () => frame.virtual()?.axes, device_ };
+  return {
+    frame,
+    game,
+    now,
+    buttons,
+    axes: () => frame.virtual()?.axes,
+    device_,
+  };
 };
 
 const touch = (id: number, x = 50, y = 50) => ({
@@ -133,6 +143,44 @@ describe("кнопки экранного геймпада", () => {
     fireEvent.pointerMove(stick, touch(1, 95, 50));
     expect(t.axes()).toEqual([0, 0, 0, 0]);
     expect(screen.queryByLabelText("Левый стик")).toBeNull();
+  });
+
+  it("захват потерян без pointerup — кнопка отпущена", () => {
+    const t = start();
+    fireEvent.pointerDown(control("A"), touch(4));
+    expect(captured).toEqual([4]);
+    fireEvent.lostPointerCapture(control("A"), touch(4));
+    act(() => jest.advanceTimersByTime(40));
+    expect(t.buttons()).toEqual([]);
+  });
+
+  it("касание не уводит фокус из игры", () => {
+    start();
+    // `false` — событие отменено.
+    expect(fireEvent.pointerDown(control("A"), touch(1))).toBe(false);
+    expect(
+      fireEvent.pointerDown(
+        screen.getByTestId("gamepad-touch-layer"),
+        touch(2),
+      ),
+    ).toBe(false);
+  });
+
+  it("палец на пустом месте доходит до игры; отмена и скрытие его снимают", () => {
+    const t = start();
+    const layer = screen.getByTestId("gamepad-touch-layer");
+    const types = () => t.game.sent.splice(0).map((s) => s.type);
+    fireEvent.pointerDown(layer, touch(1));
+    fireEvent.pointerMove(layer, touch(1, 60, 60));
+    fireEvent.pointerUp(layer, touch(1, 60, 60));
+    expect(captured).toEqual([1]);
+    expect(types()).toEqual(["touchstart", "touchmove", "touchend"]);
+    fireEvent.pointerDown(layer, touch(2));
+    fireEvent.pointerCancel(layer, touch(2));
+    expect(types()).toEqual(["touchstart", "touchcancel"]);
+    fireEvent.pointerDown(layer, touch(3));
+    act(() => t.now().toggle());
+    expect(types()).toEqual(["touchstart", "touchcancel"]);
   });
 
   it("мышь над слоем — он пропускает её в игру, касание кнопки возвращает", () => {

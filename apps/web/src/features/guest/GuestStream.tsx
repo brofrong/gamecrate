@@ -205,7 +205,7 @@ function RightsLabel({
 }: {
   view: ShareGuestView;
   grantedSlot: number | null;
-  /** Есть экранный геймпад. */
+  /** Экранный геймпад включён. */
   touch: boolean;
 }) {
   const slot = grantedSlot ?? view.slot;
@@ -360,7 +360,7 @@ function GuestPlayer({
               <RightsLabel
                 view={view}
                 grantedSlot={grantedSlot}
-                touch={touch}
+                touch={touch && gamepad.on}
               />
               {!touch && !fullscreen && (
                 <Button

@@ -655,6 +655,14 @@ describe("страница гостя /w/$code: экранный геймпад"
     expect(screen.getByRole("button", { name: "Выйти" })).toBeTruthy();
   });
 
+  it("ноутбук с сенсорным экраном: геймпад скрыт — зовём взять обычный", async () => {
+    setDevice("touchLaptop");
+    await renderJoined(view({ slot: 2 }));
+    expect(
+      screen.getByText("Вы игрок 2 — нажмите любую кнопку геймпада"),
+    ).toBeTruthy();
+  });
+
   it("компьютер с местом — без экранного геймпада", async () => {
     setDevice("desktop");
     await renderJoined(view({ slot: 2 }));

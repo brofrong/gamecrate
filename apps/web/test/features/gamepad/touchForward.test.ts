@@ -1,49 +1,14 @@
 // Selkies слушает `TouchEvent` в своём документе; касание пустого места слой пересылает туда.
-import { beforeEach, describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { createTouchForwarder } from "../../../src/features/gamepad/touchForward";
-
-type Sent = { type: string; x: number; y: number; active: number };
+import { fakeTouchFrame, foreignFrame } from "./helpers";
 
 const setup = () => {
-  const sent: Sent[] = [];
-  const target = new EventTarget();
-  for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"])
-    target.addEventListener(type, (event) => {
-      const touch = event as unknown as {
-        changedTouches: Array<{ clientX: number; clientY: number }>;
-        touches: unknown[];
-      };
-      sent.push({
-        type,
-        x: touch.changedTouches[0]?.clientX ?? -1,
-        y: touch.changedTouches[0]?.clientY ?? -1,
-        active: touch.touches.length,
-      });
-    });
-  class FakeTouch {
-    constructor(init: object) {
-      Object.assign(this, init);
-    }
-  }
-  class FakeTouchEvent extends Event {
-    constructor(type: string, init: EventInit & Record<string, unknown>) {
-      super(type, init);
-      Object.assign(this, {
-        changedTouches: init["changedTouches"],
-        touches: init["touches"],
-      });
-    }
-  }
-  const win = { Touch: FakeTouch, TouchEvent: FakeTouchEvent };
-  const frame = {
-    contentWindow: win as unknown,
-    contentDocument: { elementFromPoint: () => target },
-    getBoundingClientRect: () => ({ left: 10, top: 5 }),
-  };
+  const fake = fakeTouchFrame();
   const forward = createTouchForwarder(
-    () => frame as unknown as HTMLIFrameElement,
+    () => fake.frame as unknown as HTMLIFrameElement,
   );
-  return { sent, forward, frame };
+  return { ...fake, forward };
 };
 
 const at = (pointerId: number, clientX: number, clientY: number) => ({
@@ -108,6 +73,37 @@ describe("касание пустого места", () => {
       },
     });
     t.forward.down(at(1, 110, 55));
+    expect(t.sent).toEqual([]);
+  });
+
+  it("iframe ушёл на чужой origin, пока палец на игре, — без ошибки", () => {
+    t.forward.down(at(1, 110, 55));
+    t.frame.contentWindow = foreignFrame().contentWindow;
+    expect(() => t.forward.move(at(1, 120, 55))).not.toThrow();
+    expect(() => t.forward.cancel()).not.toThrow();
+  });
+
+  // Браузер не дал включить видео со звуком — Selkies ждёт `click` по «Play Stream».
+  it("кнопку Selkies нажимает: сам `click` из наших касаний не родится", () => {
+    const button = { click: mock(() => {}) };
+    t.under.button = button;
+    t.forward.down(at(1, 110, 55));
+    expect(button.click).not.toHaveBeenCalled();
+    t.forward.up(at(1, 110, 55));
+    expect(button.click).toHaveBeenCalledTimes(1);
+    expect(t.sent).toEqual([]);
+  });
+
+  it("палец ушёл с кнопки Selkies или касание отменено — не нажимает", () => {
+    const button = { click: mock(() => {}) };
+    t.under.button = button;
+    t.forward.down(at(1, 110, 55));
+    t.under.button = null;
+    t.forward.up(at(1, 300, 55));
+    t.under.button = button;
+    t.forward.down(at(2, 110, 55));
+    t.forward.cancel();
+    expect(button.click).not.toHaveBeenCalled();
     expect(t.sent).toEqual([]);
   });
 });

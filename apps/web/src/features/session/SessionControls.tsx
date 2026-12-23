@@ -26,6 +26,7 @@ import { isDesktop } from "@/shared/lib/desktop";
 import {
   GamepadToggle,
   type ScreenGamepadController,
+  primaryTouch,
   touchOnly,
 } from "@/features/gamepad";
 import {
@@ -146,7 +147,7 @@ export function SessionControls({
   const gamepadVisible = gamepad?.visible ?? false;
   const editingGamepad = gamepad?.editing ?? false;
   const menuHidden =
-    editingGamepad || (fullscreen && !touchOnly() && !gamepadVisible);
+    editingGamepad || (fullscreen && !primaryTouch() && !gamepadVisible);
   const holdable = escHoldExits();
   const [tutorialStep2, setTutorialStep2] = useState(false);
   const [esc, setEsc] = useState<EscPromptState | null>(null);
