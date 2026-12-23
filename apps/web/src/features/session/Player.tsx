@@ -12,6 +12,7 @@ import {
   enterFullscreen,
   focusStream,
   focusStreamOnClick,
+  useIsFullscreen,
 } from "@/features/session/fullscreen";
 import {
   createSelkiesBridge,
@@ -24,16 +25,20 @@ import {
 import { useStreamStats } from "@/features/session/useStreamStats";
 import type { StreamSettingsControl } from "@/features/session/useStreamSettings";
 import { revealDue, showsLoading } from "@/features/session/loadingSteps";
+import { usePointerCaptured } from "@/features/session/usePointerCaptured";
 import { useStreamPreview } from "@/features/session/streamPreview";
 import { streamFrameSrc } from "@/features/session/streamSrc";
+import { cn } from "@/shared/lib/utils";
 import { IdlePrompt } from "./IdlePrompt";
 import { LoadingScreen } from "./LoadingScreen";
 import { afterBreak, SessionControls } from "./SessionControls";
 import { InputTakenBar } from "./InputTakenBar";
 import { LimitWarning } from "./LimitWarning";
-import { noQualityLimits, type QualityLimits } from "./SessionMenu";
+import { CapturedHint } from "./desk/CapturedHint";
+import { useDeskFits } from "./desk/useDesk";
+import { noQualityLimits, type QualityLimits } from "./QualityControls";
 import { StatsOverlay } from "./StatsOverlay";
-import type { ShareController } from "@/features/share";
+import type { ShareController, StripOwner } from "@/features/share";
 import type { WindowsController } from "./useSessionWindows";
 import { SessionStatus } from "./SessionStatus";
 import { SteamQrLogin, type SteamQrLoginComponent } from "@/features/account";
@@ -212,6 +217,9 @@ function useSelkiesBridge(
   return { frameGeneration, onLoad };
 }
 
+/** Профиль ещё не пришёл. */
+const unknownOwner: StripOwner = { name: "Ты", email: null, image: null };
+
 export function Player({
   view,
   onExit,
@@ -227,6 +235,9 @@ export function Player({
   share,
   windows,
   reportStream,
+  toast,
+  owner = unknownOwner,
+  earlierTodaySeconds = 0,
 }: {
   view: SessionView;
   /** И «Отменить» на экране загрузки. */
@@ -252,6 +263,12 @@ export function Player({
   windows?: WindowsController;
   /** Отправка замеров стрима; нет — причина лага считается только по данным браузера. */
   reportStream?: ReportStream;
+  /** Плашка поверх игры, пока идёт стрим. */
+  toast?: React.ReactNode;
+  /** Аватар на нижней панели. */
+  owner?: StripOwner;
+  /** Сколько секунд сегодня играли в эту игру до этой сессии. */
+  earlierTodaySeconds?: number;
 }) {
   const { settings } = streamSettings;
   const settingsRef = useRef(settings);
@@ -273,7 +290,10 @@ export function Player({
   const rootRef = useRef<HTMLElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const previewRef = useRef<HTMLButtonElement>(null);
-  useStreamPreview(rootRef, frameRef, previewRef);
+  const gameRef = useRef<HTMLDivElement>(null);
+  useStreamPreview(rootRef, frameRef, previewRef, gameRef);
+  const fullscreen = useIsFullscreen();
+  const deskFits = useDeskFits();
 
   // «Показать экран» — до конца сессии. Хранится id: «Играть снова» уводит на новую сессию в том же `Player`.
   const [revealedId, setRevealedId] = useState<string | null>(null);
@@ -308,6 +328,14 @@ export function Player({
     gameKey: view.appId,
     enabled: stream && !loading,
   });
+  const showsDesk =
+    deskFits &&
+    stream &&
+    !loading &&
+    !fullscreen &&
+    !gamepad.visible &&
+    !gamepad.editing;
+  const captured = usePointerCaptured(frameRef, stream);
   const onStreamLoad = (frame: HTMLIFrameElement) => {
     onLoad(frame);
     gamepad.attachFrame(frame);
@@ -333,7 +361,13 @@ export function Player({
   // Порядок детей постоянный: iframe первым — React не пересоздаёт его при смене
   // состояния и при снятии экрана загрузки, и стрим не переподключается.
   return (
-    <main ref={rootRef} className="fixed inset-0 bg-black">
+    <main
+      ref={rootRef}
+      className={cn(
+        "fixed inset-0",
+        showsDesk ? "play-desk bg-[#0f1218] text-brand-text" : "bg-black",
+      )}
+    >
       {stream && (
         <StreamFrame
           ref={frameRef}
@@ -362,22 +396,40 @@ export function Player({
         )}
       {/* Внутри `<main>`: полный экран запрашивается на нём — снаружи плашку не видно. */}
       {!loading && view.limit !== null && <LimitWarning limit={view.limit} />}
-      {!loading && debug !== "off" && (
-        <StatsOverlay
-          mode={debug}
-          snapshot={stats}
-          causes={causes}
-          wideControls={gamepad.available}
-        />
-      )}
       <ScreenGamepad
         gamepad={gamepad}
         frameRef={frameRef}
         {...(canFullscreen() ? { onFullscreen: portraitFullscreen } : {})}
       />
-      {!loading && share !== undefined && (
-        <InputTakenBar share={share} frameRef={frameRef} />
-      )}
+      {/* Место игры между панелями и то, что лежит поверх неё; без панелей — весь экран. */}
+      <div
+        ref={showsDesk ? gameRef : undefined}
+        data-testid={showsDesk ? "desk-game" : undefined}
+        className={
+          showsDesk
+            ? cn(
+                "pointer-events-none absolute top-(--desk-y) left-[calc(var(--desk-x)+var(--side-w))] h-(--game-h) w-(--game-w) rounded-[14px] ring-2 transition-shadow",
+                captured ? "ring-brand-cyan" : "ring-transparent",
+              )
+            : "contents"
+        }
+      >
+        {/* «Коротко» на панелях есть и так. */}
+        {!loading && debug !== "off" && !(showsDesk && debug === "short") && (
+          <StatsOverlay
+            mode={debug}
+            snapshot={stats}
+            causes={causes}
+            wideControls={gamepad.available}
+            corner={showsDesk}
+          />
+        )}
+        {!loading && share !== undefined && (
+          <InputTakenBar share={share} frameRef={frameRef} />
+        )}
+        {showsDesk && <CapturedHint captured={captured} />}
+        {!loading && toast}
+      </div>
       {!loading && (
         <SessionControls
           control={streamSettings}
@@ -393,6 +445,20 @@ export function Player({
           returning={afterBreak(view.previousPlayedAt, Date.now())}
           limits={qualityLimits}
           gamepad={gamepad}
+          fullscreen={fullscreen}
+          desk={
+            showsDesk
+              ? {
+                  appId: view.appId,
+                  owner,
+                  earlierTodaySeconds,
+                  bridge,
+                  frameGeneration,
+                  causes,
+                  captured,
+                }
+              : null
+          }
           {...(share !== undefined ? { share } : {})}
           {...(windows !== undefined ? { windows } : {})}
         />

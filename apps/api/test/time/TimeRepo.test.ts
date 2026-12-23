@@ -174,6 +174,7 @@ describe("monthAchievements", () => {
           {
             1: {
               _tag: "Ready",
+              total: 4,
               unlocked: [
                 { apiName: "old", unlockedAt: "2026-11-20T10:00:00.000Z" },
                 { apiName: "first", unlockedAt: "2026-12-02T10:10:00.000Z" },

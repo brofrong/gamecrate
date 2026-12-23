@@ -43,6 +43,11 @@ export type WebBrand = BrandMeta & {
   }>;
   /** Знак, который сам изредка анимируется; нет — в боковой панели обычный `Logo`. */
   readonly LiveMark?: React.ComponentType<{ height?: number; title?: string }>;
+  /** Половинки знака на створках запечатанной ачивки; нет — разрезанный пополам `Logo`. */
+  readonly sealMark?: {
+    readonly left: React.ReactNode;
+    readonly right: React.ReactNode;
+  };
   /** Слоган рядом с названием (футер); `null` — без слогана. */
   readonly tagline: string | null;
   readonly monetization: Monetization;

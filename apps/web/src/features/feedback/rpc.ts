@@ -4,7 +4,7 @@ import { Api } from "@/shared/rpc";
 /** Ключ реактивности отзывов: ответ на опрос и отказ перезапрашивают `feedback.pending`. */
 const feedbackKeys = ["feedback"] as const;
 
-/** Последняя кончившаяся сессия без отзыва; `null` — плашку не показываем. */
+/** Последняя кончившаяся сессия без отзыва; `null` — карточку не показываем. */
 export const feedbackPendingAtom = Api.query("feedback.pending", undefined, {
   reactivityKeys: feedbackKeys,
 });

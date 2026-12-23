@@ -109,6 +109,21 @@ Effect; в проде это один исполняемый файл `cg-app` (
 4. `InstallRepo.finish`: игра записывается в библиотеку сервера (`gamestore_apps`), задача —
    `done`, ждавшие её сессии снова `queued`, и планировщик размещает их как в шаге 3 запуска.
 
+## Ачивки
+
+Правила 114 ачивок — чистые функции от `Facts` в `apps/api/src/achievements/catalog/`; список id и
+порядок — `achievementIds` в `packages/rpc/src/literals.ts`, рисунки —
+`apps/web/src/features/achievements/art/`. Все начинают с нуля: игра до `achievementsStartedAt`
+(`settings`) не считается.
+
+1. `AchievementSweep.ts` раз в минуту берёт играющих и доигравших с прошлой проверки, собирает
+   факты, которых в базе нет (гости онлайн, топ «В тренде», достижения Steam), и вызывает
+   `Achievements.check`. Библиотеку Steam до запуска он смотрит раз в 10 с: через несколько минут
+   Steam досчитает в неё эту сессию.
+2. `Achievements.check` грузит факты (`FactsRepo.ts`), проверяет правила и записывает новые.
+3. Сайт держит поток `achievements.watchUnopened`: точка в меню и плашка во время игры. Название
+   секретной или запечатанной ачивки клиент узнаёт только из `achievements.open`.
+
 ## Игры «Из ящика»
 
 Свои сборки вне Steam и Epic ведёт админка («Игры» → «Свои сборки»).
@@ -147,7 +162,7 @@ Effect; в проде это один исполняемый файл `cg-app` (
 
 ### `apps/web/src`
 
-- `features/` — `account`, `admin`, `auth`, `download`, `guest`, `landing`, `library`,
+- `features/` — `account`, `achievements`, `admin`, `auth`, `download`, `guest`, `landing`, `library`,
   `plans`, `session`, `share`. Что в какой фиче и правила импортов —
   `apps/web/src/features/README.md`.
 - `shared/` — `ui/` (примитивы), `shell/` (оболочка `/app`), `brand/` (логотип, слоты витрин),
@@ -157,7 +172,7 @@ Effect; в проде это один исполняемый файл `cg-app` (
 
 ### `apps/api/src`
 
-- `account/`, `antiCheat/` (список игр, чей античит не пускает с Linux: раз в сутки из
+- `account/`, `achievements/` (правила, выдача и фоновый проход ачивок), `antiCheat/` (список игр, чей античит не пускает с Linux: раз в сутки из
   AreWeAntiCheatYet), `auth/` (Better Auth, провайдеры входа), `brand/` (витрина по домену, SPA),
   `download/` (релизы десктопа), `epic/`, `feedback/` (опрос после сессии, баг-репорты, скриншоты
   для админки), `library/` (библиотека, свои игры, Epic, облачная

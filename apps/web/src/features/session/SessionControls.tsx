@@ -37,7 +37,6 @@ import {
   exitGameFullscreen,
   focusStream,
   lockPointerOnClick,
-  useIsFullscreen,
   watchEscape,
 } from "@/features/session/fullscreen";
 import {
@@ -49,12 +48,10 @@ import { usePrefersReducedMotion } from "@/shared/lib/usePrefersReducedMotion";
 import type { StreamSettingsControl } from "@/features/session/useStreamSettings";
 import { cn } from "@/shared/lib/utils";
 import { EscPrompt, type EscPromptState } from "./EscPrompt";
-import {
-  noQualityLimits,
-  type PlayedClock,
-  type QualityLimits,
-  SessionMenu,
-} from "./SessionMenu";
+import { type DeskView, PlayDesk } from "./desk/PlayDesk";
+import type { PlayedClock } from "./PlayedTime";
+import { noQualityLimits, type QualityLimits } from "./QualityControls";
+import { SessionMenu } from "./SessionMenu";
 import type { ShareController } from "@/features/share";
 import type { WindowsController } from "./useSessionWindows";
 
@@ -96,6 +93,8 @@ export function SessionControls({
   share,
   windows,
   gamepad,
+  fullscreen,
+  desk = null,
 }: {
   control: StreamSettingsControl;
   gameName: string;
@@ -114,10 +113,13 @@ export function SessionControls({
   windows?: WindowsController;
   /** Нет или недоступен (не сенсорный экран) — ни кнопки, ни раздела меню. */
   gamepad?: ScreenGamepadController;
+  /** Из `useIsFullscreen` экрана: второй такой хук выходил бы из полного экрана дважды. */
+  fullscreen: boolean;
+  /** Панели вокруг игры вместо кнопок поверх неё; `null` — не помещаются или полный экран. */
+  desk?: DeskView | null;
 }) {
   const { settings, loaded, update } = control;
   const touch = gamepad?.available ?? false;
-  const fullscreen = useIsFullscreen();
   const reducedMotion = usePrefersReducedMotion();
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -147,7 +149,9 @@ export function SessionControls({
   const gamepadVisible = gamepad?.visible ?? false;
   const editingGamepad = gamepad?.editing ?? false;
   const menuHidden =
-    editingGamepad || (fullscreen && !primaryTouch() && !gamepadVisible);
+    desk !== null ||
+    editingGamepad ||
+    (fullscreen && !primaryTouch() && !gamepadVisible);
   const holdable = escHoldExits();
   const [tutorialStep2, setTutorialStep2] = useState(false);
   const [esc, setEsc] = useState<EscPromptState | null>(null);
@@ -240,14 +244,24 @@ export function SessionControls({
     ? null
     : (esc ?? (tutorialStep2 ? { mode: "tutorial" } : null));
 
-  // Вышли из полного экрана или показали экранный геймпад — мышь отпускаем.
+  // Сменился режим или показали экранный геймпад — мышь отпускаем.
   useEffect(() => {
     const frame = frameRef.current;
-    if (!fullscreen || gamepadVisible || frame === null) return;
+    if (gamepadVisible || frame === null) return;
+    if (!fullscreen) {
+      if (!settings.windowMouseCapture || primaryTouch()) return;
+      return followGameCursor(frame, { afterClick: true });
+    }
     return settings.browserCursor && reportsHiddenCursor(frame)
       ? followGameCursor(frame)
       : lockPointerOnClick(frame);
-  }, [fullscreen, gamepadVisible, frameRef, settings.browserCursor]);
+  }, [
+    fullscreen,
+    gamepadVisible,
+    frameRef,
+    settings.browserCursor,
+    settings.windowMouseCapture,
+  ]);
 
   // Переключатель читается на каждое нажатие — переподписываться на его смену не нужно.
   const localLayoutRef = useRef(settings.localLayout);
@@ -417,7 +431,7 @@ export function SessionControls({
             </Popover>
           )}
         </div>
-        {!fullscreen && !touch && (
+        {!fullscreen && !touch && desk === null && (
           <div data-testid="fullscreen-row" className="flex items-center gap-2">
             {tutorialChip}
             <Button
@@ -466,6 +480,23 @@ export function SessionControls({
           </AlertDialogContent>
         </AlertDialog>
       </div>
+      {desk !== null && (
+        <PlayDesk
+          desk={desk}
+          gameName={gameName}
+          played={played}
+          settings={settings}
+          onChange={update}
+          limits={limits}
+          share={share}
+          windows={windows}
+          gamepad={gamepad}
+          rootRef={rootRef}
+          frameRef={frameRef}
+          onFullscreen={goFullscreen}
+          onEndGame={() => setConfirmOpen(true)}
+        />
+      )}
       {escPrompt !== null && (
         <EscPrompt
           state={escPrompt}

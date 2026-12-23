@@ -35,6 +35,15 @@ describe("previewStyle", () => {
     });
   });
 
+  it("game between panels: stays below the overlays, corners keep their size", () => {
+    expect(
+      previewStyle({ left: 0, top: 0, width: 1280, height: 720 }, slot, {
+        radiusPx: 14,
+        zIndex: "",
+      }),
+    ).toMatchObject({ clipPath: "inset(0px 0px round 56px)", zIndex: "" });
+  });
+
   it("no layout yet: no preview", () => {
     const empty = { left: 0, top: 0, width: 0, height: 0 };
     expect(previewStyle(empty, slot)).toBeNull();

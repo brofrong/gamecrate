@@ -2,6 +2,8 @@ import { Db, runMigrations } from "@cg/db";
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
+import { Achievements } from "./achievements/Achievements";
+import { AchievementSweep } from "./achievements/AchievementSweep";
 import { AntiCheatSync } from "./antiCheat/AntiCheatSync";
 import { BetterAuth } from "./auth/auth";
 import { serverMaxRequestBodySize } from "./bodyLimit";
@@ -39,9 +41,12 @@ const Services = Layer.mergeAll(
 const Server = Layer.mergeAll(
   HttpRouter.serve(HttpApp),
   PackageVerifier.layer,
+  AchievementSweep.layer,
   AntiCheatSync.layer.pipe(Layer.provide(FetchHttpClient.layer)),
 ).pipe(
   Layer.provide(BetterAuth.layer),
+  // Один на сайт и проход: выданное проходом сразу уходит в открытую вкладку.
+  Layer.provide(Achievements.layer),
   Layer.provide(SteamCharts.layer),
   Layer.provide(Services),
   Layer.provide(BunServer),

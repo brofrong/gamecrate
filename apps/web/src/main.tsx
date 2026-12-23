@@ -13,6 +13,7 @@ import {
   appPlansRoute,
   appRoute,
   appTimeRoute,
+  appAchievementsRoute,
   appGameRoute,
   appTrendingRoute,
 } from "./routes/app";
@@ -47,6 +48,7 @@ const routeTree = rootRoute.addChildren([
     appTrendingRoute,
     appCrateRoute,
     appTimeRoute,
+    appAchievementsRoute,
     appPlansRoute,
     appGameRoute,
   ]),

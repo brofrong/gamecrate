@@ -4,8 +4,8 @@ export {
   BugReportButton,
   BugReportDialog,
 } from "./BugReport";
-export { feedbackBannerHiddenOn } from "./bannerPages";
-export { FeedbackBanner } from "./FeedbackBanner";
+export { feedbackPopupHiddenOn } from "./popupPages";
+export { FeedbackPopup } from "./FeedbackPopup";
 export { Stars } from "./formParts";
 export {
   problemLabel,

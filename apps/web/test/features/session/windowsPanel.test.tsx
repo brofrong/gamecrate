@@ -84,6 +84,22 @@ describe("WindowsPanel", () => {
     expect(pressed()).toEqual(["Launcher"]);
   });
 
+  it("на список не смотрят — не опрашиваем, посмотрели снова — сразу перечитываем", async () => {
+    jest.useFakeTimers();
+    const windows = {
+      list: mock(async (): Promise<List> => [game]),
+      focus: async () => null,
+    };
+    const panel = await renderPanel(windows);
+    panel.rerender(<WindowsPanel windows={windows} paused />);
+    act(() => jest.advanceTimersByTime(30_000));
+    expect(windows.list).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Launcher" })).toBeTruthy();
+    panel.rerender(<WindowsPanel windows={windows} />);
+    await act(async () => {});
+    expect(windows.list).toHaveBeenCalledTimes(2);
+  });
+
   it("закрытое меню список больше не просит", async () => {
     jest.useFakeTimers();
     const list = mock(async (): Promise<List> => [game]);

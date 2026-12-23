@@ -9,6 +9,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 import { AppShell } from "@/shared/shell/AppShell";
+import { AchievementsPage, useNewAchievements } from "@/features/achievements";
 import {
   CratePage,
   GamePage,
@@ -35,6 +36,7 @@ function AppLayout() {
     select: (matches) => matches.at(-1)?.pathname ?? "/app",
   });
   const [bugOpen, setBugOpen] = useState(false);
+  const newAchievements = useNewAchievements();
 
   const guard = authGuard(me, { login: window.location.pathname });
   if (guard) return guard;
@@ -50,6 +52,7 @@ function AppLayout() {
       user={me.value}
       stage={<GameStage page={page} />}
       onReportBug={() => setBugOpen(true)}
+      newAchievements={newAchievements}
     >
       <Outlet />
       <BugReportDialog open={bugOpen} onOpenChange={setBugOpen} />
@@ -117,6 +120,12 @@ export const appTimeRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): { month?: string } =>
     typeof search.month === "string" ? { month: search.month } : {},
   component: TimePage,
+});
+
+export const appAchievementsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/achievements",
+  component: AchievementsPage,
 });
 
 /** Заглушка; у партнёрской витрины — подписка у партнёра (`PlansRouteView` выбирает по витрине). */

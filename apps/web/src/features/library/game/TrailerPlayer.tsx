@@ -26,13 +26,17 @@ export function TrailerPlayer({
     }
     let cancelled = false;
     let player: { destroy: () => void } | null = null;
-    void import("hls.js").then(({ default: Hls }) => {
-      if (cancelled || !Hls.isSupported()) return;
-      const instance = new Hls();
-      instance.loadSource(hls);
-      instance.attachMedia(video);
-      player = instance;
-    });
+    void import("hls.js").then(
+      ({ default: Hls }) => {
+        if (cancelled || !Hls.isSupported()) return;
+        const instance = new Hls();
+        instance.loadSource(hls);
+        instance.attachMedia(video);
+        player = instance;
+      },
+      // После выкладки у старой вкладки этого файла на сервере нет: вернуть обложку трейлера.
+      () => setPlaying(false),
+    );
     return () => {
       cancelled = true;
       player?.destroy();
