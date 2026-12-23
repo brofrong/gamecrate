@@ -156,7 +156,7 @@ export function GamePage({ appId }: { appId: number }) {
           {game.inLibrary && <SessionsPanel game={game} now={now} />}
         </div>
       </div>
-      {/* «Вернуться» уже есть в полосе сверху. */}
+      {/* «Вернуться» есть в полосе сверху; пустой слот оставил бы отступ. */}
       {action !== null && action.kind !== "resume" && (
         <StickySlot>
           <div className="px-3 pb-2">

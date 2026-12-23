@@ -8,7 +8,7 @@ import {
 const input = (patch: Partial<StageInput> = {}): StageInput => ({
   width: 1124,
   labelWidth: 150,
-  hasValue: true,
+  valueWidth: 106,
   longStop: false,
   natural: 82,
   pin: 12,
@@ -78,10 +78,20 @@ describe("stageGeometry", () => {
             expect(stop.x + stop.width).toBeLessThanOrEqual(width + 0.001);
             expect(open.x + open.width).toBeLessThanOrEqual(stop.x);
           }
-          if (progress === 1)
-            expect(title.x + title.room).toBeLessThanOrEqual(open.x);
+          if (progress === 1 && title.opacity > 0)
+            expect(title.x + title.room).toBeLessThanOrEqual(
+              items.value.x > title.x + 1 ? items.value.x - 106 : open.x,
+            );
         }
       }
     }
+  });
+
+  it("в полосе нет места названию — его нет, а не каша поверх таймера", () => {
+    const strip = { width: 700, strip: 1, natural: 24, valueWidth: 132 };
+    const at = (labelWidth: number) =>
+      stageGeometry(input({ ...strip, labelWidth })).items.title.opacity;
+    expect(at(260)).toBe(0);
+    expect(at(90)).toBe(1);
   });
 });

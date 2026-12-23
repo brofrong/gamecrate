@@ -809,16 +809,15 @@ describe("appGameRoute", () => {
     ).toHaveLength(2);
   });
 
-  it("игра уже запущена — «Вернуться» есть в сцене, вторая закреплённая кнопка не нужна", async () => {
+  it("игра уже запущена — «Вернуться» одна, в сцене", async () => {
     renderAt(
       "/app/game/620",
       AsyncResult.success(view({ appId: 620, name: "Portal 2" })),
       { ...playing, appId: 620, gameName: "Portal 2" },
     );
     await screen.findByRole("heading", { name: "Portal 2", level: 1 });
-    // Сцена и шапка страницы; под нижней панелью — ничего.
     expect(screen.getAllByRole("button", { name: /^Вернуться/ })).toHaveLength(
-      2,
+      1,
     );
   });
 

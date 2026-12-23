@@ -301,6 +301,10 @@ export function MyGamesPage() {
               syncedAt={readyLibrary?.syncedAt ?? null}
               onRefresh={() => void onRefresh()}
               refreshing={refreshing}
+              isPrivate={
+                AsyncResult.isSuccess(library) &&
+                library.value._tag === "Private"
+              }
               onConnected={() => {
                 reloadMe();
                 void onRefresh();

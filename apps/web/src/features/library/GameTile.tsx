@@ -50,7 +50,7 @@ export function GameTile({
       to="/app/game/$appId"
       params={{ appId: game.appId }}
       aria-label={`Игра: ${game.name}`}
-      className="group flex flex-col gap-2 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+      className="group flex scroll-mt-[calc(var(--stage-dock,0px)+4.5rem)] flex-col gap-2 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
     >
       <article
         className={cn(

@@ -7,10 +7,10 @@ import {
   type RecentEntry,
   type SessionView,
 } from "@cg/rpc";
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useGameAction } from "@/features/library/game/useGameAction";
 import { gameAtom, recentAtom } from "@/features/library/rpc";
 import { StageArt } from "@/features/library/stage/StageArt";
@@ -28,12 +28,15 @@ import {
   useSessionCard,
   useStopSession,
 } from "@/features/session";
-import { formatMinutes, formatRelativeDate } from "@/shared/lib/formatTime";
+import { formatRelativeDate } from "@/shared/lib/formatTime";
+import { usePolling } from "@/shared/lib/usePolling";
 import { cn } from "@/shared/lib/utils";
 
 const noGameAtom = Atom.make<Atom.Type<ReturnType<typeof gameAtom>>>(
   AsyncResult.initial(),
 );
+
+const PLAN_POLL_MS = 60_000;
 
 /** Сколько «Завершить» ждёт второго нажатия. */
 const SURE_MS = 3_000;
@@ -56,12 +59,9 @@ type Content =
 
 const sameKind = (content: Content | null) => content?.kind ?? "none";
 
-function lastPlayed(entry: RecentEntry): string {
-  const when = `Играли ${formatRelativeDate(entry.lastPlayedAt, new Date())}`;
-  return entry.lastDurationMinutes > 0
-    ? `${when}, ${formatMinutes(entry.lastDurationMinutes)}`
-    : when;
-}
+/** Не «играли» и без минут: в недавние попадает и сессия, которая не дождалась очереди. */
+const lastPlayed = (entry: RecentEntry): string =>
+  `Запускали ${formatRelativeDate(entry.lastPlayedAt, new Date())}`;
 
 /** На полосе телефона помещается только первое слово. */
 function ButtonText({ children }: { children: string }) {
@@ -111,7 +111,7 @@ function StopButton({
         "grid size-full place-items-center overflow-hidden rounded-2xl px-2 font-semibold whitespace-nowrap text-white transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-60",
         sure
           ? "bg-[#d6373d] hover:bg-[#e5484d]"
-          : "bg-white/17 hover:bg-white/27",
+          : "bg-(--stage-button) hover:brightness-125",
       )}
     >
       {sure ? "Точно?" : label}
@@ -167,7 +167,7 @@ export function GameStage({
   const home = page === "/app" || page === "/app/";
   const { active, activeSession, play } = usePlaySession();
   const recent = useAtomValue(recentAtom);
-  const reloadRecent = useAtomRefresh(recentAtom);
+  const registry = useContext(RegistryContext);
   const plan = useAtomValue(accountPlanAtom);
   const { stoppingId, stop } = useStopSession();
 
@@ -195,12 +195,22 @@ export function GameStage({
   if (content !== null) kept.current = content;
   const shown = content ?? kept.current;
 
-  // Сыгранная только что игра должна стать последней.
-  const hadSession = useRef(false);
+  // Сыгранная только что игра должна стать последней и, если её скачали, уже установленной.
+  const playedAppId = useRef<number | null>(null);
   useEffect(() => {
-    if (hadSession.current && session === null) reloadRecent();
-    hadSession.current = session !== null;
-  }, [session, reloadRecent]);
+    if (session === null && playedAppId.current !== null) {
+      registry.refresh(recentAtom);
+      registry.refresh(gameAtom(playedAppId.current));
+    }
+    playedAppId.current = session?.appId ?? null;
+  }, [session, registry]);
+
+  // Остаток часов стоит рядом с идущим таймером, а сам меняется только на сервере.
+  const playing = session !== null;
+  useEffect(() => {
+    registry.refresh(accountPlanAtom);
+  }, [playing, registry]);
+  usePolling(accountPlanAtom, PLAN_POLL_MS, playing);
 
   const appId =
     shown?.kind === "session"
@@ -268,9 +278,8 @@ export function GameStage({
       strip: home ? 0 : 1,
       shown: content === null ? 0 : 1,
     },
-    hasValue: card !== null && card.value !== null,
     longStop: (card?.stop?.length ?? 0) > 10,
-    label: `${sameKind(content)}:${label}`,
+    label: `${sameKind(content)}:${label}:${card?.value?.length ?? 0}`,
   });
 
   const textClassName =
@@ -293,7 +302,7 @@ export function GameStage({
               (card?.tone === "alert"
                 ? "shadow-[0_0_48px_#ff7a6b80]"
                 : "shadow-[0_0_48px_rgb(var(--brand-accent-2-rgb)/.5)]"),
-            shown?.kind === "pending" && "animate-pulse",
+            shown?.kind === "pending" && "motion-safe:animate-pulse",
           )}
         >
           {appId !== null && (

@@ -86,13 +86,8 @@ export function HeroButton({
         </Button>
       );
     }
+    // «Вернуться» уже есть в полосе прямо над шапкой.
     case "resume":
-      return (
-        <Button size="lg" className={className} onClick={action.onResume}>
-          <Play />
-          Вернуться в игру
-        </Button>
-      );
     case "blocked":
       return null;
     case "unavailable": {

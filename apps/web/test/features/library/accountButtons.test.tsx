@@ -138,8 +138,12 @@ describe("SteamButton", () => {
     ).toBe("/profile");
   });
 
-  it("библиотека закрыта — без числа и нулей", async () => {
-    showSteam({ entries: null });
+  it("игры закрыты настройками Steam — видно по кнопке, в карточке без нулей", async () => {
+    showSteam({ entries: null, isPrivate: true });
+    const button = await screen.findByRole("button", {
+      name: "Steam: игры скрыты",
+    });
+    expect(button.className).toContain("ring-[#ffd166]");
     const card = await openSteam();
     expect(screen.queryByText("0")).toBeNull();
     expect(stat(card, "игр")).toBe("—");

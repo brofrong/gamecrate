@@ -65,6 +65,7 @@
     var(--brand-accent-2) 50%,
     var(--brand-accent-3) 100%
   );
+  --stage-button: rgb(255 255 255 / 0.17);
   --stage-gradient: linear-gradient(
     100deg,
     #1687e6 0%,
@@ -97,6 +98,7 @@
   --brand-on-accent: #14161c;
   --brand-on-accent-soft: #14161c;
   --brand-gradient: linear-gradient(135deg, #ffc800 0%, #ff9f00 100%);
+  --stage-button: rgb(0 0 0 / 0.42);
   --stage-gradient: linear-gradient(
     100deg,
     #8f5f00 0%,

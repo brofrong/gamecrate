@@ -28,6 +28,11 @@ const recentAtom = Atom.make(
 const gameAtom = Atom.family((_appId: number) =>
   Atom.make(AsyncResult.initial<GameView, Fails>()),
 );
+let planFetches = 0;
+const accountPlanAtom = Atom.make(() => {
+  planFetches += 1;
+  return AsyncResult.initial();
+});
 let stopped: Array<unknown> = [];
 let started: Array<unknown> = [];
 const stopSessionAtom = Atom.fn((arg: unknown) => {
@@ -43,6 +48,7 @@ mockRpc(() => ({
   activeSessionAtom,
   recentAtom,
   gameAtom,
+  accountPlanAtom,
   stopSessionAtom,
   startSessionAtom,
   startSessionArgs: (appId: number) => ({ payload: { appId } }),
@@ -215,6 +221,30 @@ describe("GameStage: идёт сессия", () => {
     const stage = await running();
     expect(within(stage).getByText("Завершается…")).toBeTruthy();
     expect(within(stage).queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("новая загрузка не едет назад от полной заливки: слой свой", async () => {
+    show("/app", { active: session({ state: "queued", stage: null }) });
+    const stage = await running();
+    const fill = () => within(stage).getByTestId("stage-fill");
+    const queued = fill();
+    act(() => setActive(session({ state: "installing", stage: null })));
+    const loading = fill();
+    expect(loading).not.toBe(queued);
+    // Готово — тот же слой, заливка растворяется.
+    act(() => setActive(session()));
+    expect(fill()).toBe(loading);
+  });
+
+  it("остаток часов перезапрашивается, когда игра началась и закончилась", async () => {
+    planFetches = 0;
+    show("/app", { active: null, recent: [hades] });
+    await screen.findByRole("region", { name: "Последняя игра" });
+    const before = planFetches;
+    act(() => setActive(session()));
+    expect(planFetches).toBe(before + 1);
+    act(() => setActive(null));
+    expect(planFetches).toBe(before + 2);
   });
 
   it("название ведёт на страницу игры", async () => {

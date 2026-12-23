@@ -124,6 +124,24 @@ describe("sessionCard", () => {
     expect(installing.open).toBe("Открыть загрузку");
   });
 
+  it("оценки ещё нет — вместо неё процент или место: в полосе пояснения не видно", () => {
+    const installing = card({
+      state: "installing",
+      stage: null,
+      installStage: "downloading",
+      installPercent: 63,
+    });
+    expect(installing.value).toBe("63 %");
+    const queue = {
+      position: 2,
+      total: 5,
+      etaMinutes: null,
+      cloudStartingSince: null,
+      cloudStage: null,
+    };
+    expect(card({ state: "queued", stage: null, queue }).value).toBe("2-й");
+  });
+
   it("запуск — оценка, этап и заливка", () => {
     const starting = card({
       state: "starting",

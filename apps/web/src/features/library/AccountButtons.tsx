@@ -117,15 +117,18 @@ export function SteamButton({
   syncedAt,
   onRefresh,
   refreshing,
+  isPrivate = false,
   onConnected,
   QrLogin = SteamQrLogin,
 }: {
   user: CurrentUserShape;
-  /** `null` — библиотека не загружена или закрыта настройками Steam. */
+  /** `null` — библиотека не загружена или закрыта. */
   entries: ReadonlyArray<LibraryEntry> | null;
   syncedAt: string | null;
   onRefresh: () => void;
   refreshing: boolean;
+  /** Steam не показывает список игр: «Сведения об играх» закрыты. */
+  isPrivate?: boolean;
   onConnected: () => void;
   /** Только для тестов. */
   QrLogin?: SteamQrLoginComponent;
@@ -170,7 +173,14 @@ export function SteamButton({
   return (
     <HeaderPill
       title="Steam"
-      label={<StoreLabel name="Steam" total={counts?.total ?? null} />}
+      warn={isPrivate}
+      label={
+        isPrivate ? (
+          "Steam: игры скрыты"
+        ) : (
+          <StoreLabel name="Steam" total={counts?.total ?? null} />
+        )
+      }
     >
       <StoreCard
         name={user.name}

@@ -105,13 +105,12 @@ export function useStageMotion(
   input: {
     readonly page: string;
     readonly target: Targets;
-    readonly hasValue: boolean;
     readonly longStop: boolean;
-    /** Меняется вместе с подписью: от её ширины зависит место названия. */
+    /** Меняется вместе с подписью и длиной таймера: от их ширины зависит место названия. */
     readonly label: string;
   },
 ) {
-  const { page, target, hasValue, longStop, label } = input;
+  const { page, target, longStop, label } = input;
   const now = useRef<Targets | null>(null);
   const lift = useRef<Lift>({ from: 0, at: 0 });
   /** Место сцены без `lift` и её сжатие в прошлом кадре. */
@@ -134,7 +133,7 @@ export function useStageMotion(
     const g = stageGeometry({
       width,
       labelWidth: refs.label.current?.offsetWidth ?? 0,
-      hasValue,
+      valueWidth: refs.value.current?.offsetWidth ?? 0,
       longStop,
       natural,
       pin,
@@ -221,5 +220,5 @@ export function useStageMotion(
   }, [idle, strip, shown, page]);
 
   // Текст сменился — перемерить подпись.
-  useLayoutEffect(() => draw.current(), [label, hasValue, longStop]);
+  useLayoutEffect(() => draw.current(), [label, longStop]);
 }

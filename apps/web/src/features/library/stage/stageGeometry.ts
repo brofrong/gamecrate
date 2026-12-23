@@ -38,7 +38,8 @@ export type StageInput = {
   readonly width: number;
   /** Ширина подписи состояния без масштаба: название в полосе встаёт сразу за ней. */
   readonly labelWidth: number;
-  readonly hasValue: boolean;
+  /** Ширина таймера полосы; 0 — показать нечего. */
+  readonly valueWidth: number;
   /** «Выйти из очереди» длиннее «Завершить». */
   readonly longStop: boolean;
   /** Верх места сцены относительно экрана и отступ, на котором сцена прилипает. */
@@ -69,7 +70,7 @@ const mix = <T extends Record<string, number>>(a: T, b: T, t: number): T =>
   ) as T;
 
 function layouts(input: StageInput, sizes: StageSizes) {
-  const { width, labelWidth, hasValue, longStop } = input;
+  const { width, labelWidth, valueWidth, longStop } = input;
   const { full, idle, strip, phone } = sizes;
   const pad = phone ? 18 : 36;
   const fullStop = longStop ? (phone ? 150 : 190) : phone ? 116 : 136;
@@ -80,13 +81,16 @@ function layouts(input: StageInput, sizes: StageSizes) {
 
   const edge = phone ? 10 : 12;
   const stripH = strip - edge * 2;
-  const stripStop = longStop ? 160 : 124;
-  const stripOpen = phone ? 116 : 196;
+  // В узком окне кнопки уступают место подписи, названию и таймеру.
+  const narrow = width < 900;
+  const stripStop = longStop ? (narrow ? 144 : 160) : narrow ? 104 : 124;
+  const stripOpen = phone ? 116 : narrow ? 160 : 196;
   // На телефоне «Завершить» в полосе нет места: оно остаётся в развёрнутой сцене.
   const stopX = phone ? width - edge : width - edge - stripStop;
   const openX = phone ? width - edge - stripOpen : stopX - 10 - stripOpen;
   const stripTitleX = phone ? 16 : 24 + labelWidth * 0.86 + 22;
-  const valueRoom = hasValue && !phone ? 150 : 0;
+  const valueRoom = valueWidth > 0 && !phone ? valueWidth + 22 : 0;
+  const titleRoom = openX - 16 - valueRoom - stripTitleX;
 
   return {
     full: {
@@ -122,21 +126,22 @@ function layouts(input: StageInput, sizes: StageSizes) {
     },
     strip: {
       label: phone
-        ? { x: 16, y: 33, scale: 0.72, opacity: hasValue ? 0 : 1 }
+        ? { x: 16, y: 33, scale: 0.72, opacity: valueWidth > 0 ? 0 : 1 }
         : { x: 24, y: strip / 2 - 11, scale: 0.86, opacity: 1 },
       title: {
         x: stripTitleX,
         y: phone ? 9 : strip / 2 - 12,
         scale: phone ? 0.36 : 0.42,
-        opacity: 1,
-        room: Math.max(60, openX - 16 - valueRoom - stripTitleX),
+        // От названия уцелели бы две буквы: состояние и таймер важнее.
+        opacity: titleRoom < 60 ? 0 : 1,
+        room: Math.max(60, titleRoom),
       },
       open: {
         x: openX,
         y: edge,
         width: stripOpen,
         height: stripH,
-        font: phone ? 14 : 16,
+        font: phone ? 14 : narrow ? 15 : 16,
         opacity: 1,
       },
       stop: {

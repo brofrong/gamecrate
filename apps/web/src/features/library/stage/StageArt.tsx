@@ -17,6 +17,11 @@ export function StageArt({
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const src = images.find((url) => !failed.has(url));
   const loading = fill !== null;
+  // Без загрузки цвет открыт целиком. Новая загрузка начинает со своего слоя: иначе заливка
+  // поехала бы назад, от полной к нулю.
+  const [layer, setLayer] = useState({ run: 0, loading });
+  if (layer.loading !== loading)
+    setLayer({ run: layer.run + (loading ? 1 : 0), loading });
   const percent = (fill ?? 1) * 100;
   const onError = () => {
     if (src !== undefined) setFailed((prev) => new Set(prev).add(src));
@@ -31,20 +36,21 @@ export function StageArt({
           onError={onError}
           className={cn(
             artClassName,
-            "transition-[filter] duration-700",
+            "transition-[filter] duration-700 motion-reduce:transition-none",
             loading && "brightness-[.42] grayscale",
           )}
         />
       )}
       <div
+        key={layer.run}
         data-testid="stage-fill"
-        className="absolute inset-0 transition-[clip-path] duration-1000 ease-linear"
+        className="motion-reduce:transition-none absolute inset-0 transition-[clip-path] duration-1000 ease-linear"
         style={{ clipPath: `inset(0 ${100 - percent}% 0 0)` }}
       >
         {src !== undefined && <img src={src} alt="" className={artClassName} />}
         <div
           className={cn(
-            "stage-gradient absolute inset-0 transition-opacity duration-700",
+            "stage-gradient absolute inset-0 transition-opacity duration-700 motion-reduce:transition-none",
             src === undefined
               ? "opacity-100"
               : loading
@@ -55,7 +61,7 @@ export function StageArt({
       </div>
       {loading && (
         <div
-          className="absolute inset-y-0 w-[3px] -translate-x-full bg-white shadow-[0_0_22px_5px_rgb(var(--brand-glow-rgb)/.7)] transition-[left] duration-1000 ease-linear"
+          className="absolute inset-y-0 w-[3px] -translate-x-full bg-white shadow-[0_0_22px_5px_rgb(var(--brand-glow-rgb)/.7)] transition-[left] duration-1000 ease-linear motion-reduce:transition-none"
           style={{ left: `${percent}%` }}
         />
       )}

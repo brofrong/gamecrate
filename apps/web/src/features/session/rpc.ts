@@ -1,6 +1,7 @@
 import type { StreamSettings } from "@cg/rpc";
 import { Effect, Stream } from "effect";
 import { Atom } from "effect/reactivity";
+import { serverOffset } from "@/shared/lib/serverClock";
 import { markReceived } from "@/shared/lib/receivedAt";
 import { retryStreamUnless } from "@/shared/lib/retryStream";
 import { Api, sessionKeys } from "@/shared/rpc";
@@ -22,7 +23,9 @@ export const activeSessionAtom = Atom.keepAlive(
         ).pipe(
           Stream.tap((view) =>
             Effect.sync(() => {
-              if (view !== null) markReceived(view);
+              if (view === null) return;
+              markReceived(view);
+              serverOffset(view);
             }),
           ),
         ),

@@ -55,6 +55,12 @@ function loadingCard(view: SessionView, clock: SessionClock): SessionCard {
   if (view.state === "installing") {
     return {
       ...base,
+      // Пока время не посчитано, в полосе был бы пустой угол.
+      value:
+        base.value ??
+        (view.installStage === "downloading" && view.installPercent !== null
+          ? `${view.installPercent} %`
+          : null),
       label: "Устанавливается",
       hint: currentStepLabel(view),
     };
@@ -87,7 +93,8 @@ export function sessionCard(
     return {
       tone: "busy",
       label: "В очереди",
-      value: queue?.eta ?? null,
+      value:
+        queue?.eta ?? (view.queue === null ? null : `${view.queue.position}-й`),
       hint: queue?.place ?? "Ждём свободный сервер",
       fill: null,
       open: "Открыть",

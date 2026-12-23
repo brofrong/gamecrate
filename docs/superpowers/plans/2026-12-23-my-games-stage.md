@@ -49,7 +49,7 @@
 - `useSessionCard(view: SessionView | null): SessionCard | null` — тик раз в секунду
 - `useStopSession(): { stopping: boolean; stop: (sessionId: string) => void }`
 
-- [ ] Тесты: каждая строка таблицы спеки, лимит только за 10 минут, `playing` до окна игры, таймер
+- [x] Тесты: каждая строка таблицы спеки, лимит только за 10 минут, `playing` до окна игры, таймер
   с давно полученным значением → падают → реализация → проходят → коммит.
 
 ### Task 2: геометрия сцены
@@ -59,7 +59,7 @@
 
 **Produces:** `stageSizes(width)`, `stageGeometry({ width, labelWidth, natural, pin, idle, strip, shown }): { slot; height; shift; progress; items }`.
 
-- [ ] Тесты: без прокрутки 372; за прокруткой высота убывает ровно на сдвиг и не ниже 76; без игры
+- [x] Тесты: без прокрутки 372; за прокруткой высота убывает ровно на сдвиг и не ниже 76; без игры
   не сжимается, а уезжает; полоса в другом разделе 76; кнопки не выходят за ширину на 360, 768,
   1124 → реализация → коммит.
 
@@ -71,7 +71,7 @@
 `library/index.ts`. Tests: `test/features/library/stage/gameStage.test.tsx`, `appShell.test.tsx`,
 `gamePage.test.tsx`.
 
-- [ ] Тесты: вернуться/открыть/ответить ведут в `/session/$id`; «Завершить» шлёт `session.stop`
+- [x] Тесты: вернуться/открыть/ответить ведут в `/session/$id`; «Завершить» шлёт `session.stop`
   только со второго нажатия; завершается — без кнопок; полоса есть в `/app/trending` и
   `/app/time`; без сессии «Играть» на `/app` с вопросом о риске, в других разделах сцены нет;
   смена картинки при ошибке → реализация → коммит.
@@ -83,12 +83,12 @@ modify `MyGamesPage.tsx`, `FilterBar.tsx`, `FilterSheet.tsx`, `libraryFilters.ts
 `SteamPanel.tsx`, `EpicPanel.tsx`, `Rail.tsx`, `BottomTabs.tsx`; delete `ActiveSessionPanel.tsx`,
 `InstallsPanel.tsx`, `SummaryStrip.tsx`, `ComingSoonPanel.tsx`, `TimePanel.tsx` и их тесты.
 
-- [ ] Тесты: кнопки Steam и Epic во всех состояниях, карточки по клику, тариф и безлимит, магазин
+- [x] Тесты: кнопки Steam и Epic во всех состояниях, карточки по клику, тариф и безлимит, магазин
   в «Фильтрах» и шторке, счётчик и «Сбросить», подпись «Запущена» на плитке, нет «Из ящика» в
   меню, страница `/app/crate` открывается → реализация → коммит.
 
 ### Task 5: проверка в браузере
 
-- [ ] Собрать страницу с подставными данными, снять 1280, 1440, 768, 390 px, обе витрины, все
+- [x] Собрать страницу с подставными данными, снять 1280, 1440, 768, 390 px, обе витрины, все
   состояния, свёрнуто/наполовину/развёрнуто; измерить, что прокрутка не двигает список.
-- [ ] `bun run check`, `bun run lint`, `bun run fmt:check`, тесты web; ревью ветки; правки; README фич.
+- [x] `bun run check`, `bun run lint`, `bun run fmt:check`, тесты web; ревью ветки; правки; README фич.

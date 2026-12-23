@@ -2,6 +2,7 @@ import type { SessionView } from "@cg/rpc";
 import { useEffect, useState } from "react";
 import { useDownloadSample } from "@/features/session/downloadSample";
 import { type SessionCard, sessionCard } from "@/features/session/sessionCard";
+import { serverOffset } from "@/shared/lib/serverClock";
 import { receivedAt } from "@/shared/lib/receivedAt";
 
 const TICK_MS = 1_000;
@@ -18,9 +19,7 @@ export function useSessionCard(view: SessionView | null): SessionCard | null {
 
   const now = Date.now();
   const received = view === null ? now : receivedAt(view);
-  const serverNow = view?.timing?.serverNow;
-  const nowServerMs =
-    serverNow === undefined ? now : now + (Date.parse(serverNow) - received);
+  const nowServerMs = now + serverOffset(view);
   const sample = useDownloadSample(
     view?.installStage === "downloading" ? view.installPercent : null,
     nowServerMs,

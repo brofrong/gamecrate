@@ -4,7 +4,7 @@ import {
   Navigate,
   Outlet,
   redirect,
-  useLocation,
+  useMatches,
 } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
@@ -30,7 +30,10 @@ import { rootRoute } from "./__root";
 function AppLayout() {
   const me = useAtomValue(meAtom);
   const [stalled, restartWait] = useStalled(AsyncResult.isInitial(me));
-  const { pathname } = useLocation();
+  // Не `useLocation`: адрес меняется раньше страницы, и сцена сжалась бы ещё над старой.
+  const page = useMatches({
+    select: (matches) => matches.at(-1)?.pathname ?? "/app",
+  });
   const [bugOpen, setBugOpen] = useState(false);
 
   const guard = authGuard(me, { login: window.location.pathname });
@@ -45,7 +48,7 @@ function AppLayout() {
   return (
     <AppShell
       user={me.value}
-      stage={<GameStage page={pathname} />}
+      stage={<GameStage page={page} />}
       onReportBug={() => setBugOpen(true)}
     >
       <Outlet />
