@@ -134,6 +134,10 @@ export const installed = (appId: number, installdir: string, extra = {}) =>
     ...extra,
   });
 
+/** Манифест игры в библиотеке: Steam обновляет её только при запуске. */
+export const updatedOnLaunch = (manifest = "") =>
+  manifest.replace(/\}\n$/, '\t"AutoUpdateBehavior"\t\t"1"\n}\n');
+
 /** `rm -rf` от root: права каталогов не мешают (агенту, uid 1000, — мешают). */
 export const rootRm = (path: string) => {
   const unlock = (dir: string) => {

@@ -23,6 +23,7 @@ import {
   bytes,
   STEAMAPPS,
   acf,
+  updatedOnLaunch,
   installed,
   tree,
   write,
@@ -245,7 +246,7 @@ describe("Installer", () => {
         expect(tree(h.fake.state.lower)).toEqual(
           [
             `appmanifest_1628350.acf=${installed(1628350, "SteamLinuxRuntime_sniper")}`,
-            `appmanifest_736260.acf=${h.fake.state.manifest}`,
+            `appmanifest_736260.acf=${updatedOnLaunch(h.fake.state.manifest)}`,
             "common/",
             "common/Baba Is You/",
             "common/Baba Is You/Chowdren=game",
@@ -336,7 +337,7 @@ describe("Installer", () => {
           expect(tree(h.fake.state.lower)).toEqual(
             [
               ...before,
-              `appmanifest_736260.acf=${h.fake.state.manifest}`,
+              `appmanifest_736260.acf=${updatedOnLaunch(h.fake.state.manifest)}`,
               "common/Baba Is You/",
               "common/Baba Is You/Chowdren=game",
               "common/Baba Is You/Data/",
@@ -1054,7 +1055,7 @@ describe("Installer", () => {
           ]);
           // Манифест цели уже перенесён в библиотеку, когда спрашивают шаблон.
           expect(libraryAtEnsure).toContain(
-            `appmanifest_736260.acf=${h.fake.state.manifest}`,
+            `appmanifest_736260.acf=${updatedOnLaunch(h.fake.state.manifest)}`,
           );
           expect(yield* h.drain).toEqual([
             {
@@ -1485,7 +1486,7 @@ describe("Installer shared library", () => {
           steamInstalls(h.fake);
           yield* h.tick("2 seconds");
           const needed = bytesOf(
-            h.fake.state.manifest ?? "",
+            updatedOnLaunch(h.fake.state.manifest),
             "game",
             "levels",
             SNIPER_MANIFEST,
@@ -1513,7 +1514,11 @@ describe("Installer shared library", () => {
             {
               _tag: "InstallFinished",
               jobId: "j1",
-              sizeBytes: bytesOf(h.fake.state.manifest ?? "", "game", "levels"),
+              sizeBytes: bytesOf(
+                updatedOnLaunch(h.fake.state.manifest),
+                "game",
+                "levels",
+              ),
               buildId: "12345",
               shared: {
                 path: "games/736260/12345",
@@ -1559,7 +1564,7 @@ describe("Installer shared library", () => {
           });
           yield* h.tick("2 seconds");
           const versionBytes = bytesOf(
-            h.fake.state.manifest ?? "",
+            updatedOnLaunch(h.fake.state.manifest),
             "game",
             "levels",
             `${PROTON_BUILD}\n`,
@@ -1627,7 +1632,7 @@ describe("Installer shared library", () => {
             `prefix/compatdata/736260/cg-template=${PROTON_BUILD}\n`,
             "prefix/compatdata/736260/system.reg=reg",
             "steamapps/",
-            `steamapps/appmanifest_736260.acf=${h.fake.state.manifest}`,
+            `steamapps/appmanifest_736260.acf=${updatedOnLaunch(h.fake.state.manifest)}`,
             "steamapps/common/",
             "steamapps/common/Baba Is You/",
             "steamapps/common/Baba Is You/Chowdren=game",

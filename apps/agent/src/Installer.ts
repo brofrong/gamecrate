@@ -1,5 +1,6 @@
 // Роль gamestore. Одна установка за раз; установка и удаление одной игры не идут
 // одновременно.
+import { join } from "node:path";
 import type { AgentReport } from "@cg/rpc";
 import { Context, Deferred, Effect, Layer, Queue } from "effect";
 import { AgentConfig } from "./config";
@@ -17,7 +18,7 @@ import {
   type InstallState,
   installReasons,
 } from "./installer/common";
-import { DownloadingBytes } from "./installer/disk";
+import { DownloadingBytes, updateLibraryOnLaunch } from "./installer/disk";
 import { makeEgsPipeline } from "./installer/egs";
 import { makePipeline, type Services } from "./installer/pipeline";
 import { makeReconcile } from "./installer/reconcile";
@@ -218,6 +219,22 @@ const make = Effect.gen(function* () {
   });
 
   yield* reconcile;
+  yield* Effect.try(() =>
+    updateLibraryOnLaunch(join(config.libraryDir, "steamapps")),
+  ).pipe(
+    Effect.flatMap((appIds) =>
+      appIds.length === 0
+        ? Effect.void
+        : Effect.logInfo("Library games are now updated on launch only", {
+            appIds,
+          }),
+    ),
+    Effect.catch((error) =>
+      Effect.logWarning("Changing the library update behaviour failed", {
+        error: String(error),
+      }),
+    ),
+  );
   // Корзина прошлого запуска (агент упал посреди очистки) — в фоне: удаление
   // десятков ГБ не должно задерживать подключение агента.
   yield* Effect.forkIn(clearLeftoverTrash, scope);
