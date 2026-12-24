@@ -471,6 +471,23 @@ describe("session menu", () => {
     expect(onExit).toHaveBeenCalledTimes(1);
   });
 
+  it("end game of a non-Steam game does not promise Steam Cloud", async () => {
+    // Epic и своя игра.
+    for (const appId of [1800000001, 2000000001]) {
+      const player = renderPlayer({
+        streamSettings: control(),
+        view: view({ appId }),
+      });
+      await clickMenu();
+      fireEvent.click(screen.getByRole("button", { name: "Закончить игру" }));
+      expect(
+        await screen.findByText("Игра закроется, сохранения останутся у нас."),
+      ).toBeTruthy();
+      expect(screen.queryByText(/Steam Cloud/)).toBeNull();
+      player.unmount();
+    }
+  });
+
   it("closing the menu returns focus to the stream", async () => {
     const player = renderPlayer({ streamSettings: control() });
     await clickMenu();

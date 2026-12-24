@@ -8,6 +8,7 @@
 // полноэкранного элемента. Закрылись — фокус обратно в стрим.
 // В приложении уход с экрана сессии в игровом полном экране — выход из него: иначе на macOS Dock
 // и Cmd+Tab остаются выключенными.
+import { isEgsAppId, isOwnAppId } from "@cg/rpc";
 import { Maximize, Menu, Minimize, X } from "lucide-react";
 import {
   type RefObject,
@@ -525,7 +526,9 @@ export function SessionControls({
                 Закончить игру? Прогресс сохранится.
               </AlertDialogTitle>
               <AlertDialogDescription>
-                Игра закроется, сохранения синхронизируются со Steam Cloud.
+                {isEgsAppId(game.appId) || isOwnAppId(game.appId)
+                  ? "Игра закроется, сохранения останутся у нас."
+                  : "Игра закроется, сохранения синхронизируются со Steam Cloud."}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
