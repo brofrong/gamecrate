@@ -15,7 +15,7 @@ export {
 } from "./fullscreen";
 export { useInputActivity, type InputActivity } from "./inputActivity";
 export { LoadingScreen } from "./LoadingScreen";
-export { installSteps, launchSteps } from "./loadingSteps";
+export { installStepsOf, launchSteps } from "./loadingSteps";
 export { earlierTodaySeconds } from "./playedToday";
 export { Player, StreamFrame } from "./Player";
 export { ManualQuality } from "./QualityControls";

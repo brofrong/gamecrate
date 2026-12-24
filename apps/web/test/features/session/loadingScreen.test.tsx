@@ -1415,6 +1415,30 @@ describe("EGS game loading screen", () => {
     expect(screen.queryByText(qrHint)).toBeNull();
     expect(reveal()).toBeTruthy();
   });
+
+  it("installing an EGS game names Epic, not Steam", () => {
+    expect(
+      stepsOf(egs("installing", { installStage: "login" }), "install"),
+    ).toEqual([
+      { label: "Готовим установщик", status: "done" },
+      { label: "Входим в Epic Games", status: "now" },
+      { label: "Скачиваем игру", status: "next" },
+      { label: "Переносим игру в библиотеку", status: "next" },
+    ]);
+    expect(
+      stepsOf(
+        egs("installing", { installStage: "downloading", installPercent: 40 }),
+        "install",
+      )[2],
+    ).toEqual({ label: "Скачиваем игру · 40 %", status: "now" });
+    expect(
+      stepsOf(egs("installing", { installStage: "publishing" }), "install")[3],
+    ).toEqual({ label: "Сохраняем игру в библиотеку", status: "now" });
+
+    renderPlayer(egs("installing", { installStage: "login" }));
+    expect(screen.getByText("Входим в Epic Games")).toBeTruthy();
+    expect(screen.queryByText(/Steam/)).toBeNull();
+  });
 });
 
 describe("queue in the Android app", () => {

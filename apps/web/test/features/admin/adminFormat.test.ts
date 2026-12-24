@@ -116,20 +116,29 @@ describe("sessionStageLabel", () => {
 
 describe("installStageLabel", () => {
   it("queued — «В очереди», иначе этап как на экране загрузки установки", () => {
-    expect(installStageLabel("queued", null)).toBe("В очереди");
-    expect(installStageLabel("running", "downloading")).toBe("Скачиваем игру");
-    expect(installStageLabel("running", "moving")).toBe(
+    expect(installStageLabel("queued", null, 620)).toBe("В очереди");
+    expect(installStageLabel("running", "downloading", 620)).toBe(
+      "Скачиваем игру",
+    );
+    expect(installStageLabel("running", "moving", 620)).toBe(
       "Переносим игру в библиотеку",
     );
-    expect(installStageLabel("running", null)).toBe("—");
+    expect(installStageLabel("running", null, 620)).toBe("—");
   });
 
   it("этапы общей библиотеки — подписи админки, а не экрана игрока", () => {
-    expect(installStageLabel("running", "space")).toBe(
+    expect(installStageLabel("running", "space", 620)).toBe(
       "Ждёт место в общей библиотеке",
     );
-    expect(installStageLabel("running", "publishing")).toBe(
+    expect(installStageLabel("running", "publishing", 620)).toBe(
       "Копирует в общую библиотеку",
+    );
+  });
+
+  it("вход при установке — в магазин игры", () => {
+    expect(installStageLabel("running", "login", 620)).toBe("Входим в Steam");
+    expect(installStageLabel("running", "login", 1800000001)).toBe(
+      "Входим в Epic Games",
     );
   });
 });
@@ -165,6 +174,12 @@ describe("launchStepLabel", () => {
     );
     expect(launchStepLabel("launch", "steam")).toBe(
       "Запуск игры → Запускаем Steam",
+    );
+    expect(launchStepLabel("install", "login", 620)).toBe(
+      "Установка → Входим в Steam",
+    );
+    expect(launchStepLabel("install", "login", 1800000001)).toBe(
+      "Установка → Входим в Epic Games",
     );
     expect(launchStepLabel("launch", "visible")).toBe("Запуск игры → visible");
     expect(launchStepLabel("afterInstall", null)).toBe("После установки");

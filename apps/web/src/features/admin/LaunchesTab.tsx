@@ -319,7 +319,7 @@ function Outcome({ launch }: { launch: AdminLaunch }) {
         <span className="text-muted-foreground">
           {launch.brokeAt === null
             ? "не дождался"
-            : `не дождался · ${launchStepLabel(launch.brokeAt.phase, launch.brokeAt.stage)}`}
+            : `не дождался · ${launchStepLabel(launch.brokeAt.phase, launch.brokeAt.stage, launch.appId)}`}
         </span>
       );
     case "failed":
@@ -331,7 +331,11 @@ function Outcome({ launch }: { launch: AdminLaunch }) {
           {launch.brokeAt !== null && (
             <span className="text-xs text-muted-foreground">
               на шаге:{" "}
-              {launchStepLabel(launch.brokeAt.phase, launch.brokeAt.stage)}
+              {launchStepLabel(
+                launch.brokeAt.phase,
+                launch.brokeAt.stage,
+                launch.appId,
+              )}
             </span>
           )}
         </span>
@@ -375,7 +379,9 @@ function PhaseDetails({ launch }: { launch: AdminLaunch }) {
                     key={s.stage}
                     className="grid grid-cols-[1fr_5rem_5rem] gap-2 pl-4"
                   >
-                    <span>{launchStageLabel(p.phase, s.stage)}</span>
+                    <span>
+                      {launchStageLabel(p.phase, s.stage, launch.appId)}
+                    </span>
                     <span />
                     <span className="tabular-nums">{formatClock(s.ms)}</span>
                   </li>

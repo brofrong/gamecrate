@@ -94,8 +94,8 @@ const launchStepsOf = (view: SessionView) =>
       ? egsLaunchSteps
       : launchSteps;
 
-/** Подписи этапов установки по порядку (переиспользует и админка — столбец «Этап»). */
-export const installSteps: ReadonlyArray<readonly [InstallStage, string]> = [
+/** Подписи этапов установки из Steam по порядку. */
+const steamInstallSteps: ReadonlyArray<readonly [InstallStage, string]> = [
   ["preparing", "Готовим установщик"],
   ["login", "Входим в Steam"],
   ["library", "Steam готовит загрузку"],
@@ -103,6 +103,18 @@ export const installSteps: ReadonlyArray<readonly [InstallStage, string]> = [
   ["downloading", "Скачиваем игру"],
   ["moving", "Переносим игру в библиотеку"],
 ];
+
+/** EGS: Legendary сразу после входа качает игру — `library` и `components` агент не шлёт. */
+const egsInstallSteps: ReadonlyArray<readonly [InstallStage, string]> = [
+  ["preparing", "Готовим установщик"],
+  ["login", "Входим в Epic Games"],
+  ["downloading", "Скачиваем игру"],
+  ["moving", "Переносим игру в библиотеку"],
+];
+
+/** Этапы установки игры (их же показывает админка). Своих игр тут нет: они уже на сервере. */
+export const installStepsOf = (appId: number) =>
+  isEgsAppId(appId) ? egsInstallSteps : steamInstallSteps;
 
 /**
  * Отрезки общей полоски: «Сервер» `[0, SERVER_END]`, «Установка» `[SERVER_END, INSTALL_END]`,
@@ -212,6 +224,7 @@ function groupPlans(
     view.hadInstall || view.installExpected || view.state === "installing";
   // Этап ещё не пришёл — установщик только создаётся.
   const installStage = view.installStage ?? "preparing";
+  const installSteps = installStepsOf(view.appId);
   const percent = view.installPercent ?? 0;
   const installing = view.state === "installing";
   const install: GroupPlan = {

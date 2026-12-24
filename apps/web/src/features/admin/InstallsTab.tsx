@@ -89,7 +89,7 @@ function ActiveTable({
                 {install.workerId ?? "—"}
               </td>
               <td className={td}>
-                {installStageLabel(install.state, install.stage)}
+                {installStageLabel(install.state, install.stage, install.appId)}
               </td>
               <td className={cn(td, "whitespace-nowrap")}>
                 {installProgressLabel(

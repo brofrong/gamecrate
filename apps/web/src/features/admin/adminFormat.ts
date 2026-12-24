@@ -10,7 +10,7 @@ import type {
   WorkerHardware,
   WorkerStats,
 } from "@cg/rpc";
-import { installSteps, launchSteps } from "@/features/session";
+import { installStepsOf, launchSteps } from "@/features/session";
 
 type Disk = WorkerHardware["disks"][number];
 type Purposes = WorkerStats["filesystems"][number]["purposes"];
@@ -225,12 +225,13 @@ const ADMIN_INSTALL_STAGES: Partial<Record<InstallStage, string>> = {
 export function installStageLabel(
   state: AdminInstall["state"],
   stage: InstallStage | null,
+  appId: number,
 ): string {
   if (state === "queued") return "В очереди";
   if (stage === null) return "—";
   return (
     ADMIN_INSTALL_STAGES[stage] ??
-    installSteps.find(([key]) => key === stage)?.[1] ??
+    installStepsOf(appId).find(([key]) => key === stage)?.[1] ??
     "—"
   );
 }
@@ -262,16 +263,17 @@ export function launchPhaseLabel(phase: AdminLaunchPhase): string {
 
 /**
  * Этап внутри фазы: у `login` разный смысл в установке и запуске, поэтому подпись ищем по фазе;
- * этап без подписи — как прислал агент.
+ * этап без подписи — как прислал агент. Без `appId` (сводка по всем играм) — подписи Steam.
  */
 export function launchStageLabel(
   phase: AdminLaunchPhase,
   stage: AdminLaunchStage,
+  appId = 0,
 ): string {
   const label =
     phase === "install"
       ? (ADMIN_INSTALL_STAGES[stage as InstallStage] ??
-        installSteps.find(([key]) => key === stage)?.[1])
+        installStepsOf(appId).find(([key]) => key === stage)?.[1])
       : launchSteps.find(([key]) => key === stage)?.[1];
   return label ?? stage;
 }
@@ -280,7 +282,10 @@ export function launchStageLabel(
 export function launchStepLabel(
   phase: AdminLaunchPhase,
   stage: AdminLaunchStage | null,
+  appId?: number,
 ): string {
   const base = launchPhaseLabel(phase);
-  return stage === null ? base : `${base} → ${launchStageLabel(phase, stage)}`;
+  return stage === null
+    ? base
+    : `${base} → ${launchStageLabel(phase, stage, appId)}`;
 }
