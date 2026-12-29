@@ -15,7 +15,8 @@ import {
   AlertDialogTrigger,
 } from "@/shared/ui/alert-dialog";
 import { Button } from "@/shared/ui/button";
-import { coverUrl, heroUrl } from "@/shared/lib/gameHero";
+import { coverUrls, heroUrls } from "@/shared/lib/gameHero";
+import { useFirstImage } from "@/shared/lib/useFirstImage";
 import {
   type LoadingGroup,
   type LoadingStep,
@@ -207,12 +208,9 @@ export function LoadingScreen({
   /** Ждём конца прошлой сессии игрока; `view` тогда синтетическая `queued`. */
   waitingPrevious?: boolean;
 }) {
-  // CDN не ответил — тёмный фон бренда без значка битой картинки. У EGS (искусственный appId)
-  // картинки нет вовсе: `heroUrl`/`coverUrl` — `null`.
-  const [backdropOk, setBackdropOk] = useState(true);
-  const [coverOk, setCoverOk] = useState(true);
-  const backdrop = heroUrl(view.appId);
-  const cover = coverUrl(view.appId);
+  // Ни одна не загрузилась (у EGS адресов нет вовсе) — тёмный фон бренда без битой картинки.
+  const backdrop = useFirstImage(heroUrls(view.appId));
+  const cover = useFirstImage(coverUrls(view.appId));
   const groups = loadingGroups(view, nowServerMs, { waitingPrevious });
   const downloadSample = useDownloadSample(
     view.state === "installing" && view.installStage === "downloading"
@@ -240,11 +238,11 @@ export function LoadingScreen({
       className="absolute inset-0 z-20 overflow-y-auto bg-brand-bg text-brand-text"
     >
       <div aria-hidden className="absolute inset-0 overflow-hidden">
-        {backdropOk && backdrop !== null && (
+        {backdrop.src !== undefined && (
           <img
-            src={backdrop}
+            src={backdrop.src}
             alt=""
-            onError={() => setBackdropOk(false)}
+            onError={backdrop.onError}
             className="absolute -inset-5 size-[calc(100%+2.5rem)] max-w-none object-cover blur-[14px] saturate-[1.2]"
           />
         )}
@@ -318,11 +316,11 @@ export function LoadingScreen({
               )}
             </div>
           )}
-          {coverOk && cover !== null && (
+          {cover.src !== undefined && (
             <img
-              src={cover}
+              src={cover.src}
               alt=""
-              onError={() => setCoverOk(false)}
+              onError={cover.onError}
               className={cn(
                 "aspect-[2/3] h-24 max-h-54 flex-none grow rounded-lg object-cover shadow-[0_8px_30px_rgba(0,0,0,0.6)] sm:h-[min(60vh,28rem)] sm:max-h-none sm:grow-0",
                 onReveal && "max-[1500px]:hidden",

@@ -1,6 +1,6 @@
 // Карточка ленты. Ссылка на магазин лежит рядом со ссылкой на страницу игры, а не внутри неё:
 // вложенные `<a>` запрещены.
-import { isEgsAppId, type TrendingEntry } from "@cg/rpc";
+import type { TrendingEntry } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Artwork } from "@/shared/ui/Artwork";
@@ -8,7 +8,7 @@ import { BuyLink } from "@/features/library/trending/BuyLink";
 import { ClipVideo, clipsAllowed } from "@/features/library/trending/ClipVideo";
 import { Movement } from "@/features/library/trending/Movement";
 import { statText } from "@/features/library/trending/stat";
-import { headerUrl } from "@/shared/lib/gameHero";
+import { headerUrls } from "@/shared/lib/gameHero";
 import { cn } from "@/shared/lib/utils";
 
 /** Курсор, который просто проезжает над лентой, ролики не качает. */
@@ -38,10 +38,7 @@ export function TrendingCard({
     };
   }, [hovered, clip]);
 
-  const wideArt = [
-    entry.store?.headerUrl,
-    isEgsAppId(entry.appId) ? null : headerUrl(entry.appId),
-  ];
+  const wideArt = [entry.store?.headerUrl, ...headerUrls(entry.appId)];
   const tallArt = [entry.store?.capsuleUrl, entry.coverUrl];
   const live = entry.stat?._tag === "Crate" && entry.stat.playing > 0;
 

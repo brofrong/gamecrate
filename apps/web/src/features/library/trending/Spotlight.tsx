@@ -11,7 +11,7 @@ import { canBuy } from "@/features/library/trending/BuyLink";
 import { ClipVideo, clipsAllowed } from "@/features/library/trending/ClipVideo";
 import type { Slide } from "@/features/library/trending/slides";
 import { statText } from "@/features/library/trending/stat";
-import { headerUrl, heroUrl, storeUrl } from "@/shared/lib/gameHero";
+import { headerUrls, heroUrls, storeUrl } from "@/shared/lib/gameHero";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 
@@ -43,9 +43,10 @@ export function Spotlight({ slides }: { slides: ReadonlyArray<Slide> }) {
         <Artwork
           sources={[
             store?.heroUrl,
-            heroUrl(entry.appId),
+            ...heroUrls(entry.appId),
             store?.headerUrl,
-            isEgsAppId(entry.appId) ? entry.coverUrl : headerUrl(entry.appId),
+            ...headerUrls(entry.appId),
+            isEgsAppId(entry.appId) ? entry.coverUrl : null,
           ]}
           name={entry.name}
         />

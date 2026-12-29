@@ -47,6 +47,12 @@ export const CloudStatus = Schema.Union([
 ]);
 export type CloudStatus = typeof CloudStatus.Type;
 
+export type SteamArtKind = "header" | "hero" | "cover";
+
+/** Адрес у api, который ведёт на настоящую картинку Steam: у новых игр в её пути хеш. */
+export const steamArtUrl = (appId: number, kind: SteamArtKind): string =>
+  `/steam-art/${appId}/${kind}.jpg`;
+
 /**
  * `coverUrl` — вертикальная обложка Steam (`library_600x900_2x.jpg`), запасная —
  * `header.jpg`. `lastPlayedAt` — ISO 8601 последнего запуска: у нас

@@ -1,9 +1,9 @@
-import { isEgsAppId, type TimeSummary } from "@cg/rpc";
+import type { TimeSummary } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { LoaderCircle, Play } from "lucide-react";
 import { cardAction, usePlaySession } from "@/features/session";
 import { formatMinutes } from "@/shared/lib/formatTime";
-import { headerUrl } from "@/shared/lib/gameHero";
+import { headerUrls } from "@/shared/lib/gameHero";
 import { Artwork } from "@/shared/ui/Artwork";
 import { Button } from "@/shared/ui/button";
 import { Shelf } from "@/shared/ui/Shelf";
@@ -65,10 +65,7 @@ export function MonthGames({
               className="group relative block aspect-[460/215] overflow-hidden rounded-[14px] bg-[#1a1d26] ring-1 ring-white/5 outline-none transition hover:ring-white/25 focus-visible:ring-2 focus-visible:ring-brand-accent"
             >
               <Artwork
-                sources={[
-                  isEgsAppId(game.appId) ? null : headerUrl(game.appId),
-                  game.coverUrl,
-                ]}
+                sources={[...headerUrls(game.appId), game.coverUrl]}
                 name={game.name}
                 className="transition duration-500 motion-safe:group-hover:scale-105"
               />

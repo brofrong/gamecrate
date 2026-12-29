@@ -1,33 +1,39 @@
-// Картинки Steam у себя не храним. У своей игры (`isOwnAppId`) картинки — наши, статикой
-// сайта `/own-games/<appId>/`.
-// У игры EGS (`isEgsAppId`) угадать Steam CDN нельзя — appId искусственный;
-// картинку берёт вызывающий код из `GameView.egs.heroUrl`/`LibraryEntry.coverUrl`.
-import { isEgsAppId, isOwnAppId, ownGameAssetUrl } from "@cg/rpc";
+// Адреса картинок игры по порядку: не загрузилась первая — берётся следующая. У своей игры
+// (`isOwnAppId`) картинка наша. Для Steam первым идёт адрес на CDN, собранный по appId; у новых
+// игр в пути хеш и там 404 — тогда настоящий адрес находит api (`steamArtUrl`).
+// У игры EGS (`isEgsAppId`) appId искусственный, список пуст: картинку берёт вызывающий код
+// из `GameView.egs.heroUrl`/`LibraryEntry.coverUrl`.
+import {
+  isEgsAppId,
+  isOwnAppId,
+  ownGameAssetUrl,
+  type SteamArtKind,
+  steamArtUrl,
+} from "@cg/rpc";
 
-/** Широкая картинка шапки `library_hero.jpg` (не у всех игр есть — запас `headerUrl`). */
-export const heroUrl = (appId: number): string | null => {
-  if (isEgsAppId(appId)) return null;
-  return isOwnAppId(appId)
-    ? ownGameAssetUrl(appId, "hero.jpg")
-    : `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/library_hero.jpg`;
+const steamFiles: Readonly<Record<SteamArtKind, string>> = {
+  header: "header.jpg",
+  hero: "library_hero.jpg",
+  cover: "library_600x900.jpg",
 };
 
-/** Вертикальная обложка `library_600x900.jpg` (экран загрузки сессии). */
-export const coverUrl = (appId: number): string | null => {
-  if (isEgsAppId(appId)) return null;
-  return isOwnAppId(appId)
-    ? ownGameAssetUrl(appId, "cover.jpg")
-    : `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/library_600x900.jpg`;
+const artUrls = (appId: number, kind: SteamArtKind): ReadonlyArray<string> => {
+  if (isEgsAppId(appId)) return [];
+  if (isOwnAppId(appId)) return [ownGameAssetUrl(appId, `${kind}.jpg`)];
+  return [
+    `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/${steamFiles[kind]}`,
+    steamArtUrl(appId, kind),
+  ];
 };
 
-/**
- * Горизонтальная шапка `header.jpg` — основная картинка обложки. У EGS её нет: адрес вышел бы
- * несуществующим, вызывающий проверяет `isEgsAppId` сам.
- */
-export const headerUrl = (appId: number) =>
-  isOwnAppId(appId)
-    ? ownGameAssetUrl(appId, "header.jpg")
-    : `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/header.jpg`;
+/** Широкая картинка шапки (не у всех игр есть — запас `headerUrls`). */
+export const heroUrls = (appId: number) => artUrls(appId, "hero");
+
+/** Вертикальная обложка. */
+export const coverUrls = (appId: number) => artUrls(appId, "cover");
+
+/** Горизонтальная шапка — основная картинка обложки. */
+export const headerUrls = (appId: number) => artUrls(appId, "header");
 
 export const storeUrl = (appId: number) =>
   `https://store.steampowered.com/app/${appId}`;

@@ -3,7 +3,7 @@
 import { isEgsAppId, type TimeSummary } from "@cg/rpc";
 import type { BrandPalette } from "@/shared/lib/brandColors";
 import { formatMinutes } from "@/shared/lib/formatTime";
-import { coverUrl, headerUrl, heroUrl } from "@/shared/lib/gameHero";
+import { coverUrls, headerUrls, heroUrls } from "@/shared/lib/gameHero";
 
 type Game = TimeSummary["byGame"][number];
 
@@ -165,16 +165,17 @@ export const renderShareCard = async (
     top === undefined
       ? null
       : firstImage([
-          heroUrl(top.appId),
-          isEgsAppId(top.appId) ? top.coverUrl : headerUrl(top.appId),
+          ...heroUrls(top.appId),
+          ...headerUrls(top.appId),
+          isEgsAppId(top.appId) ? top.coverUrl : null,
         ]),
     ...card.games
       .slice(0, 3)
       .map((game) =>
         firstImage([
           game.coverUrl,
-          coverUrl(game.appId),
-          isEgsAppId(game.appId) ? null : headerUrl(game.appId),
+          ...coverUrls(game.appId),
+          ...headerUrls(game.appId),
         ]),
       ),
     // Шрифт мог ещё не понадобиться странице в этом начертании.

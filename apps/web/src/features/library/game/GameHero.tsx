@@ -2,7 +2,6 @@
 // `library_hero.jpg` не загрузилась → `header.jpg` размытой подложкой.
 import { type GameView, noServerReason } from "@cg/rpc";
 import { Download, LoaderCircle, Play } from "lucide-react";
-import { useState } from "react";
 import { BuyButton, offersPurchase } from "@/features/library/game/BuyGame";
 import { Button } from "@/shared/ui/button";
 import { type CardAction, playLabel } from "@/features/session";
@@ -11,7 +10,8 @@ import {
   formatMinutes,
   formatRelativeDate,
 } from "@/shared/lib/formatTime";
-import { headerUrl, heroUrl } from "@/shared/lib/gameHero";
+import { headerUrls, heroUrls } from "@/shared/lib/gameHero";
+import { useFirstImage } from "@/shared/lib/useFirstImage";
 import { cn } from "@/shared/lib/utils";
 
 type Tone = "muted" | "ok" | "warn";
@@ -123,45 +123,31 @@ export function GameHero({
   notRunnable?: string | null;
   now: Date;
 }) {
-  const [heroFailed, setHeroFailed] = useState(false);
-  const [egsHeroFailed, setEgsHeroFailed] = useState(false);
   const cloud = cloudChip(game.cloud);
   const hours = formatHoursShort(game.playtimeMinutes);
-  // У EGS своя картинка шапки (`egs.heroUrl`, запас — обложка записи `coverUrl`) —
-  // угадать Steam CDN нельзя, appId искусственный, и запасной `header.jpg` тоже нет.
-  const egsHero =
+  // У EGS своя картинка шапки (`egs.heroUrl`, запас — обложка записи `coverUrl`).
+  const heroes =
     game.egs !== undefined
-      ? (game.egs.heroUrl ?? (game.coverUrl === "" ? null : game.coverUrl))
-      : null;
-  const steamHero = game.store?.heroUrl ?? heroUrl(game.appId);
-  const steamHeader = game.store?.headerUrl ?? headerUrl(game.appId);
+      ? [game.egs.heroUrl, game.coverUrl]
+      : [game.store?.heroUrl, ...heroUrls(game.appId)];
+  const art = useFirstImage([
+    ...heroes,
+    game.store?.headerUrl,
+    ...headerUrls(game.appId),
+  ]);
 
   return (
     <header className="relative h-[180px] overflow-hidden rounded-[18px] bg-[#1a1d26] md:h-[280px]">
-      {game.egs !== undefined ? (
-        egsHero !== null &&
-        !egsHeroFailed && (
-          <img
-            src={egsHero}
-            alt=""
-            className="size-full object-cover"
-            onError={() => setEgsHeroFailed(true)}
-          />
-        )
-      ) : heroFailed ? (
+      {art.src !== undefined && (
         <img
-          src={steamHeader}
+          src={art.src}
           alt=""
-          className="size-full scale-110 object-cover blur-sm"
-        />
-      ) : (
-        <img
-          // `steamHero` не бывает `null`, когда `game.egs === undefined` — запасной
-          // `steamHeader` здесь только для типов, на практике недостижим.
-          src={steamHero ?? steamHeader}
-          alt=""
-          className="size-full object-cover"
-          onError={() => setHeroFailed(true)}
+          onError={art.onError}
+          className={cn(
+            "size-full object-cover",
+            // Шапка мелкая для такого размера — только размытой подложкой.
+            !heroes.includes(art.src) && "scale-110 blur-sm",
+          )}
         />
       )}
       <div

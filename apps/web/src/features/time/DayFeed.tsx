@@ -1,10 +1,10 @@
-import { isEgsAppId, type TimeSummary } from "@cg/rpc";
+import type { TimeSummary } from "@cg/rpc";
 import { Link } from "@tanstack/react-router";
 import { History, X } from "lucide-react";
 import { useState } from "react";
 import { dayName, type Visit } from "@/features/time/diary";
 import { formatMinutes, formatRelativeDate } from "@/shared/lib/formatTime";
-import { headerUrl } from "@/shared/lib/gameHero";
+import { headerUrls } from "@/shared/lib/gameHero";
 import { pluralize } from "@/shared/lib/plural";
 import { Panel, PanelHeader } from "@/shared/shell/Panel";
 import { Artwork } from "@/shared/ui/Artwork";
@@ -27,10 +27,7 @@ function VisitRow({ visit, coverUrl }: { visit: Visit; coverUrl: string }) {
     <li data-testid="time-visit" className="flex items-center gap-3 py-2">
       <div className="aspect-[460/215] w-[92px] shrink-0 overflow-hidden rounded-lg bg-[#1a1d26]">
         <Artwork
-          sources={[
-            isEgsAppId(visit.appId) ? null : headerUrl(visit.appId),
-            coverUrl,
-          ]}
+          sources={[...headerUrls(visit.appId), coverUrl]}
           name={visit.name}
         />
       </div>

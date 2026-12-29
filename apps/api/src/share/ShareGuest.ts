@@ -1,10 +1,16 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { Db, games, sessionGuests, sessions } from "@cg/db";
-import { GUEST_NAME_MAX, isShareCode, type ShareGuestView } from "@cg/rpc";
+import {
+  GUEST_NAME_MAX,
+  isOwnAppId,
+  isShareCode,
+  ownGameAssetUrl,
+  type ShareGuestView,
+  steamArtUrl,
+} from "@cg/rpc";
 import { count, eq, sql } from "drizzle-orm";
 import { DateTime, Effect } from "effect";
 import * as PlayerFacts from "../achievements/PlayerFacts";
-import { coverUrl } from "../library/LibraryService";
 import { terminalStates } from "../session/SessionRepo";
 import { bumpAccessVersion } from "./accessVersion";
 import { type GuestCookie, parseGuestCookie } from "./guestCookie";
@@ -120,7 +126,10 @@ export const shareInfo = (
         "own-link",
         yield* DateTime.nowAsDate,
       );
-    const game = { title: row.gameName, cover: coverUrl(row.appId) };
+    const cover = isOwnAppId(row.appId)
+      ? ownGameAssetUrl(row.appId, "cover.jpg")
+      : steamArtUrl(row.appId, "cover");
+    const game = { title: row.gameName, cover };
     if (terminalStates.includes(row.state))
       return {
         state: "ended",

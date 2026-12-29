@@ -513,6 +513,10 @@ describe("loading screen", () => {
 
     fireEvent.error(cover() as Element);
     fireEvent.error(backdrop() as Element);
+    const retry = (kind: string) =>
+      container.querySelector(`img[src="/steam-art/1966900/${kind}.jpg"]`);
+    fireEvent.error(retry("cover") as Element);
+    fireEvent.error(retry("hero") as Element);
     // Битых картинок нет — остаётся тёмный фон бренда, название и этапы на месте.
     expect(cover()).toBeNull();
     expect(backdrop()).toBeNull();

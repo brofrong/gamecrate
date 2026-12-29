@@ -2,7 +2,7 @@ import { isEgsAppId, type TimeSummary } from "@cg/rpc";
 import { Share2, TrendingDown, TrendingUp } from "lucide-react";
 import type { Comparison } from "@/features/time/diary";
 import { formatMinutes } from "@/shared/lib/formatTime";
-import { headerUrl, heroUrl } from "@/shared/lib/gameHero";
+import { headerUrls, heroUrls } from "@/shared/lib/gameHero";
 import { cn } from "@/shared/lib/utils";
 import { Artwork } from "@/shared/ui/Artwork";
 import { Button } from "@/shared/ui/button";
@@ -31,10 +31,9 @@ export function MonthHero({
       >
         <Artwork
           sources={[
-            heroUrl(topGame.appId),
-            isEgsAppId(topGame.appId)
-              ? topGame.coverUrl
-              : headerUrl(topGame.appId),
+            ...heroUrls(topGame.appId),
+            ...headerUrls(topGame.appId),
+            isEgsAppId(topGame.appId) ? topGame.coverUrl : null,
           ]}
           name={topGame.name}
         />

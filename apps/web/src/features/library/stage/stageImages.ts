@@ -1,5 +1,5 @@
 import { type GameView, isEgsAppId } from "@cg/rpc";
-import { headerUrl, heroUrl } from "@/shared/lib/gameHero";
+import { headerUrls, heroUrls } from "@/shared/lib/gameHero";
 
 /**
  * Картинки сцены по порядку: не загрузилась первая — берётся следующая. Адрес по appId стоит
@@ -12,10 +12,10 @@ export function stageImages(
   const urls = isEgsAppId(appId)
     ? [game?.egs?.heroUrl, game?.coverUrl]
     : [
-        heroUrl(appId),
+        ...heroUrls(appId),
         game?.store?.heroUrl,
         game?.store?.headerUrl,
-        headerUrl(appId),
+        ...headerUrls(appId),
       ];
   return [
     ...new Set(urls.filter((url): url is string => !!url && url.length > 0)),

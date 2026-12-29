@@ -323,8 +323,7 @@ describe("share guest http", () => {
     expect(body.joined).toBe(false);
     expect(body.game).toEqual({
       title: "Hades",
-      cover:
-        "https://cdn.cloudflare.steamstatic.com/steam/apps/10/library_600x900_2x.jpg",
+      cover: "/steam-art/10/cover.jpg",
     });
   });
 

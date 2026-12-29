@@ -36,7 +36,7 @@
 - `shared/brand/` — логотип, `BrandSlot`, `PartnerPlanCards`. `src/brands/` (витрины
   партнёров) остаётся на месте.
 - `shared/lib/` — мост десктопа (`desktop.ts`), общие хуки (`usePolling`, `useStalled`,
-  `useCanvasLoop`, `usePrefersReducedMotion`) и функции (`plural`, `formatTime`, `utils`,
+  `useCanvasLoop`, `usePrefersReducedMotion`, `useFirstImage`) и функции (`plural`, `formatTime`, `utils`,
   `brandColors`, `lag`, `retryStream`, `accountDisplay`, `gameHero`).
 - `shared/rpc/` — клиент `Api`, `errorTag`/`resultErrorTag` и ключи реактивности, общие для
   двух фич (`libraryKeys`, `sessionKeys`). Ключ одной фичи живёт в её `rpc.ts`.

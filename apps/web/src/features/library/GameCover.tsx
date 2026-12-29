@@ -1,9 +1,8 @@
 // Шапка Steam (у своей игры — наша `header.jpg`) → вертикальная обложка → заглушка с именем.
 // Заполняет родителя (`size-full`): размер, форму и обрезку задаёт обёртка вызывающего.
-import { isEgsAppId } from "@cg/rpc";
 import { Gamepad2 } from "lucide-react";
-import { useState } from "react";
-import { headerUrl } from "@/shared/lib/gameHero";
+import { headerUrls } from "@/shared/lib/gameHero";
+import { useFirstImage } from "@/shared/lib/useFirstImage";
 import { cn } from "@/shared/lib/utils";
 
 export type CoverGame = {
@@ -11,9 +10,6 @@ export type CoverGame = {
   readonly name: string;
   readonly coverUrl: string;
 };
-
-/** Какая картинка показана: шапка Steam, запасная вертикальная обложка или заглушка. */
-type Art = "header" | "cover" | "none";
 
 export function GameCover({
   game,
@@ -23,16 +19,12 @@ export function GameCover({
   /** Нет облачного профиля у пользователя — приглушить картинку (`GameTile`). */
   dimmed?: boolean;
 }) {
-  // У EGS нет Steam-шапки (`headerUrl` угадал бы несуществующий CDN-адрес по
-  // искусственному appId) — сразу вертикальная обложка из `coverUrl` записи.
-  const [art, setArt] = useState<Art>(() =>
-    isEgsAppId(game.appId) ? "cover" : "header",
-  );
-  // Пустая `coverUrl` (EGS-игра без обложки) — `<img src="">` не кидает `onError`
-  // (React вообще не ставит атрибут) и застревает без заглушки: сразу на "none".
-  const effectiveArt = art === "cover" && game.coverUrl === "" ? "none" : art;
+  const { src, onError } = useFirstImage([
+    ...headerUrls(game.appId),
+    game.coverUrl,
+  ]);
 
-  if (effectiveArt === "none") {
+  if (src === undefined) {
     return (
       <div
         role="img"
@@ -47,10 +39,10 @@ export function GameCover({
 
   return (
     <img
-      src={effectiveArt === "header" ? headerUrl(game.appId) : game.coverUrl}
+      src={src}
       alt={game.name}
       loading="lazy"
-      onError={() => setArt(art === "header" ? "cover" : "none")}
+      onError={onError}
       className={cn(
         "size-full object-cover transition duration-300 group-hover:scale-[1.03]",
         dimmed && "opacity-70 saturate-50",

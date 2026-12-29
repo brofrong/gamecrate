@@ -22,6 +22,7 @@ import { EpicRpcHandlers } from "./epic/rpc";
 import { FeedbackImagesRoute } from "./feedback/imagesRoute";
 import { FeedbackRpcHandlers } from "./feedback/rpc";
 import { LibraryRpcHandlers } from "./library/rpc";
+import { SteamArtRoute } from "./library/steamArtRoute";
 import { OwnGameImagesRoute } from "./ownGames/imagesRoute";
 import { OwnGameUploadRoute } from "./ownGames/uploadRoute";
 import { ProfileRpcHandlers } from "./profile/rpc";
@@ -31,6 +32,7 @@ import { SessionWindows } from "./session/SessionWindows";
 import { StreamProxyRoute } from "./session/streamProxy";
 import { ShareGuestRpcHandlers, ShareRpcHandlers } from "./share/rpc";
 import { ShareRoute } from "./share/routes";
+import { SteamArt } from "./steam/SteamArt";
 import { SteamLoginRpcHandlers } from "./steamLogin/rpc";
 import { StreamSettingsRpcHandlers } from "./streamSettings/rpc";
 import { TimeRpcHandlers } from "./time/rpc";
@@ -126,6 +128,11 @@ const DesktopDownloadRoute = DesktopRoutes.pipe(
   Layer.provide(DesktopUpload.layer),
 );
 
+const SteamArtRedirect = SteamArtRoute.pipe(
+  Layer.provide(SteamArt.layer),
+  Layer.provide(FetchHttpClient.layer),
+);
+
 /** Всё приложение; запускается через `HttpRouter.serve` (main.ts) или `toWebHandler` (тесты). */
 export const HttpApp = Layer.mergeAll(
   BodyLimit,
@@ -138,5 +145,6 @@ export const HttpApp = Layer.mergeAll(
   OwnGameImagesRoute,
   OwnGameUploadRoute,
   FeedbackImagesRoute,
+  SteamArtRedirect,
   BrandedStaticRoute,
 );

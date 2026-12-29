@@ -144,7 +144,7 @@ describe("GameTile", () => {
     expect(await screen.findByText("нужен вход в Steam")).toBeTruthy();
   });
 
-  it("обложка: header.jpg → ошибка → coverUrl → ошибка → заглушка", async () => {
+  it("обложка: header.jpg → адрес с хешем через api → coverUrl → заглушка", async () => {
     renderTile(<GameTile game={game({ name: "Hades" })} />);
     const header = (await screen.findByAltText("Hades")) as HTMLImageElement;
     expect(header.src).toBe(
@@ -152,6 +152,10 @@ describe("GameTile", () => {
     );
 
     fireEvent.error(header);
+    const hashed = screen.getByAltText("Hades") as HTMLImageElement;
+    expect(hashed.getAttribute("src")).toBe("/steam-art/620/header.jpg");
+
+    fireEvent.error(hashed);
     const cover = screen.getByAltText("Hades") as HTMLImageElement;
     expect(cover.src).toBe("https://example.com/cover.jpg");
 

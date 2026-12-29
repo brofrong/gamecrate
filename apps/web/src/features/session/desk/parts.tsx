@@ -8,7 +8,8 @@ import {
   useState,
 } from "react";
 import type { StripOwner } from "@/features/share";
-import { coverUrl } from "@/shared/lib/gameHero";
+import { coverUrls } from "@/shared/lib/gameHero";
+import { useFirstImage } from "@/shared/lib/useFirstImage";
 import { cn } from "@/shared/lib/utils";
 import { onFrameDocument } from "../frameDocument";
 import { focusStream } from "../fullscreen";
@@ -31,14 +32,13 @@ export function Cover({
   appId: number;
   className: string;
 }) {
-  const src = coverUrl(appId);
-  const [failed, setFailed] = useState<string | null>(null);
-  if (src === null || failed === src) return null;
+  const { src, onError } = useFirstImage(coverUrls(appId));
+  if (src === undefined) return null;
   return (
     <img
       src={src}
       alt=""
-      onError={() => setFailed(src)}
+      onError={onError}
       className={cn("shrink-0 object-cover", className)}
     />
   );

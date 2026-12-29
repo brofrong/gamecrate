@@ -1,7 +1,11 @@
 // Значение плитки — одно короткое слово/число и его тон; поле `percent` — только для полосы
 // прогресса установки.
 import { describe, expect, it } from "bun:test";
-import { coverUrl, headerUrl, heroUrl } from "../../../src/shared/lib/gameHero";
+import {
+  coverUrls,
+  headerUrls,
+  heroUrls,
+} from "../../../src/shared/lib/gameHero";
 import { tileValue } from "../../../src/features/library/tileValue";
 
 const ready = { _tag: "Ready" } as const;
@@ -62,15 +66,27 @@ describe("own games", () => {
   });
 
   it("own game covers come from /own-games", () => {
-    expect(headerUrl(1900000001)).toBe("/own-games/1900000001/header.jpg");
-    expect(heroUrl(1900000001)).toBe("/own-games/1900000001/hero.jpg");
-    expect(coverUrl(1900000001)).toBe("/own-games/1900000001/cover.jpg");
-    // Steam-игры — с CDN Steam.
-    expect(headerUrl(620)).toBe(
-      "https://cdn.cloudflare.steamstatic.com/steam/apps/620/header.jpg",
-    );
-    expect(heroUrl(620)).toBe(
-      "https://cdn.cloudflare.steamstatic.com/steam/apps/620/library_hero.jpg",
-    );
+    expect(headerUrls(1900000001)).toEqual([
+      "/own-games/1900000001/header.jpg",
+    ]);
+    expect(heroUrls(1900000001)).toEqual(["/own-games/1900000001/hero.jpg"]);
+    expect(coverUrls(1900000001)).toEqual(["/own-games/1900000001/cover.jpg"]);
+  });
+
+  it("Steam-игра: CDN, запасной — адрес с хешем через api; у EGS адресов нет", () => {
+    const cdn = "https://cdn.cloudflare.steamstatic.com/steam/apps/620";
+    expect(headerUrls(620)).toEqual([
+      `${cdn}/header.jpg`,
+      "/steam-art/620/header.jpg",
+    ]);
+    expect(heroUrls(620)).toEqual([
+      `${cdn}/library_hero.jpg`,
+      "/steam-art/620/hero.jpg",
+    ]);
+    expect(coverUrls(620)).toEqual([
+      `${cdn}/library_600x900.jpg`,
+      "/steam-art/620/cover.jpg",
+    ]);
+    expect(headerUrls(1800000001)).toEqual([]);
   });
 });

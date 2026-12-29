@@ -268,8 +268,10 @@ describe("GameStage: идёт сессия", () => {
     const stage = await running();
     const image = () => stage.querySelector("img");
     expect(image()?.src).toContain("library_hero.jpg");
-    fireEvent.error(image()!);
-    expect(image()?.src).toContain("header.jpg");
+    for (const next of ["/hero.jpg", "/header.jpg", "/steam-art/"]) {
+      fireEvent.error(image()!);
+      expect(image()?.src).toContain(next);
+    }
     fireEvent.error(image()!);
     expect(image()).toBeNull();
     expect(stage.querySelector(".stage-gradient")).not.toBeNull();
