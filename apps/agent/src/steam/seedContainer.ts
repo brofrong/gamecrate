@@ -243,15 +243,75 @@ export const accountIds = (container: string) =>
       .map(String);
   });
 
-/** `change` возвращает `undefined` — файл не трогать. Нечитаемый файл не переписывается. */
-const updateLaunchOptions = (
+type Change = (tree: ReadonlyArray<VdfNode>) => ReadonlyArray<VdfNode>;
+
+/** `change` возвращает `undefined` — параметры запуска не трогать. */
+const changeLaunchOptions =
+  (
+    appId: number,
+    change: (current: string | undefined) => string | undefined,
+  ): Change =>
+  (tree) => {
+    const path = launchOptionsPath(appId);
+    const current = getPath(tree, path);
+    const next = change(typeof current === "string" ? current : undefined);
+    return next === undefined ? tree : setPath(tree, path, next);
+  };
+
+const TIPS_PATH = ["UserLocalConfigStore", "WebStorage"] as const;
+const TIPS_SEEN = "Deck_ConfiguratorInterstitialsVersionSeen_";
+const TIPS_CHECKBOX = "Deck_ConfiguratorInterstitialsCheckbox_";
+const TIPS_APPS = "Deck_ConfiguratorInterstitialApps_";
+/** Steam снова покажет подсказку, если её версия больше записанной. */
+const TIPS_VERSION = "1000";
+const TIPS_ONCE = [
+  "Intro",
+  "NonVerifiedGame",
+  "Gyro",
+  "ExternalControllersAndSIAPI",
+  "IntroToActionSets",
+  "IntroToSteamInputGames",
+];
+const TIPS_PER_GAME = [
+  "AppTextInputDoesNotAutomaticallyInvokesKeyboard",
+  "AppLauncherInteractionIssues",
+  "AppHasSmallText",
+  "GamepadRecommended",
+];
+
+/**
+ * Окна с советами о геймпаде останавливают запуск, пока игрок не нажмёт кнопку на экране, который
+ * ещё не открыл. «Нужен геймпад» и «нужен шлем VR» Steam показывает всегда.
+ */
+const hideTips: Change = (tree) => {
+  const stored = getPath(tree, TIPS_PATH);
+  const nodes = typeof stored === "object" ? stored : [];
+  const wanted = [
+    ...[...TIPS_ONCE, ...TIPS_PER_GAME].map(
+      (tip) => [TIPS_SEEN + tip, TIPS_VERSION] as const,
+    ),
+    ...TIPS_PER_GAME.flatMap((tip) => [
+      [TIPS_CHECKBOX + tip, "1"] as const,
+      // Без списка игр Steam не смотрит и на галочку.
+      [TIPS_APPS + tip, getPath(nodes, [TIPS_APPS + tip]) ?? "[]"] as const,
+    ]),
+  ];
+  const missing = wanted.filter(
+    ([key, value]) => getPath(nodes, [key]) !== value,
+  );
+  return missing.reduce(
+    (next, [key, value]) => setPath(next, [...TIPS_PATH, key], value),
+    tree,
+  );
+};
+
+/** То же дерево — файл не трогать. Нечитаемый файл не переписывается. */
+const updateLocalConfig = (
   container: string,
-  appId: number,
-  change: (current: string | undefined) => string | undefined,
+  change: Change,
 ): Effect.Effect<void, SeedError, DockerClient> =>
   Effect.gen(function* () {
     const docker = yield* DockerClient;
-    const path = launchOptionsPath(appId);
     const changed: Array<{
       readonly accountId: string;
       readonly text: string;
@@ -265,10 +325,8 @@ const updateLaunchOptions = (
         });
         continue;
       }
-      const current = getPath(tree, path);
-      const next = change(typeof current === "string" ? current : undefined);
-      if (next === undefined) continue;
-      changed.push({ accountId, text: formatVdf(setPath(tree, path, next)) });
+      const next = change(tree);
+      if (next !== tree) changed.push({ accountId, text: formatVdf(next) });
     }
     if (changed.length === 0) return;
 
@@ -314,17 +372,18 @@ export const setLaunchOptions = (options: {
       yield* Effect.logWarning("Session image has no cg-game-exit", {
         container: options.container,
       });
-      return yield* updateLaunchOptions(
+      return yield* updateLocalConfig(
         options.container,
-        options.appId,
-        (current) =>
+        changeLaunchOptions(options.appId, (current) =>
           current === undefined ? undefined : unwrapLaunchOptions(current),
+        ),
       );
     }
-    yield* updateLaunchOptions(options.container, options.appId, (current) => {
+    const wrap = changeLaunchOptions(options.appId, (current) => {
       const wrapped = wrapLaunchOptions(current);
       return wrapped === current ? undefined : wrapped;
     });
+    yield* updateLocalConfig(options.container, (tree) => hideTips(wrap(tree)));
   });
 
 /** Вызывается при закрытом Steam: обёртка не должна попасть в профиль игрока. */
@@ -332,14 +391,17 @@ export const clearLaunchOptions = (options: {
   readonly container: string;
   readonly appId: number;
 }): Effect.Effect<void, SeedError, DockerClient> =>
-  updateLaunchOptions(options.container, options.appId, (current) =>
-    current === undefined ? undefined : unwrapLaunchOptions(current),
+  updateLocalConfig(
+    options.container,
+    changeLaunchOptions(options.appId, (current) =>
+      current === undefined ? undefined : unwrapLaunchOptions(current),
+    ),
   );
 
-/** `change` возвращает дерево с правками; то же содержимое не переписывается. */
+/** То же содержимое не переписывается. */
 const updateConfig = (
   container: string,
-  change: (tree: ReadonlyArray<VdfNode>) => ReadonlyArray<VdfNode>,
+  change: Change,
 ): Effect.Effect<void, SeedError, DockerClient> =>
   Effect.gen(function* () {
     const docker = yield* DockerClient;

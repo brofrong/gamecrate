@@ -439,6 +439,57 @@ describe("launch options", () => {
     expect(c.launchOptions("570")).toBe("");
   });
 
+  it("setLaunchOptions marks Steam's tips as seen, they would stop the launch", async () => {
+    const c = homeContainer({
+      [LOGIN_FILES.loginUsers]: LOGIN_USERS_VDF,
+      [LOCALCONFIG]: `"UserLocalConfigStore"
+{
+	"WebStorage"
+	{
+		"Deck_ConfiguratorInterstitialsVersionSeen_GamepadRecommended"		"1"
+		"Deck_ConfiguratorInterstitialsCheckbox_GamepadRecommended"		"0"
+		"Deck_ConfiguratorInterstitialApps_GamepadRecommended"		"[753640]"
+		"Other"		"kept"
+	}
+}
+`,
+    });
+    const stored = (key: string) =>
+      getPath(parseVdf(c.home.get(`${HOME_DIR}/${LOCALCONFIG}`) ?? ""), [
+        "UserLocalConfigStore",
+        "WebStorage",
+        key,
+      ]);
+    await c.runIn(setLaunchOptions({ container: "c1", appId: 570 }));
+
+    expect(c.put).toHaveLength(1);
+    // Раз и навсегда: Steam сравнивает номер версии подсказки.
+    expect(
+      Number(
+        stored(
+          "Deck_ConfiguratorInterstitialsVersionSeen_IntroToSteamInputGames",
+        ),
+      ),
+    ).toBeGreaterThanOrEqual(1);
+    // Раз на игру: галочка «больше не показывать» действует, только если есть и список игр.
+    expect(
+      stored("Deck_ConfiguratorInterstitialsCheckbox_GamepadRecommended"),
+    ).toBe("1");
+    expect(stored("Deck_ConfiguratorInterstitialApps_GamepadRecommended")).toBe(
+      "[753640]",
+    );
+    expect(
+      stored("Deck_ConfiguratorInterstitialsCheckbox_AppHasSmallText"),
+    ).toBe("1");
+    expect(stored("Deck_ConfiguratorInterstitialApps_AppHasSmallText")).toBe(
+      "[]",
+    );
+    expect(stored("Other")).toBe("kept");
+
+    await c.runIn(setLaunchOptions({ container: "c1", appId: 570 }));
+    expect(c.put).toHaveLength(1);
+  });
+
   it("clearLaunchOptions leaves options without the wrapper alone", async () => {
     const c = homeContainer({
       [LOGIN_FILES.loginUsers]: LOGIN_USERS_VDF,
