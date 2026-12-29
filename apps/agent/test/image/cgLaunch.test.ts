@@ -217,6 +217,76 @@ describe("cg-launch", () => {
     });
   });
 
+  describe("Steam that stops working during an install", () => {
+    const logs = () => join(dir, ".local/share/Steam/logs");
+    const LOGON = "[t] [Logged On, 4, 7] [U:1:1] processing complete";
+    const QUEUED = "[t] AppID 220 state changed : Update Required,";
+
+    /**
+     * `runs` — что клиент пишет в журналы в каждом запуске. Доживший до конца закрыт агентом
+     * (метка), `crash` — выходит сразу и без метки.
+     */
+    const installs = (
+      runs: ReadonlyArray<{ connection?: string; content?: string }>,
+      crash = false,
+    ) => {
+      const client = join(dir, ".local/share/Steam/steamrt64/steam");
+      const stopping = join(dir, "stopping");
+      mkdirSync(logs(), { recursive: true });
+      mkdirSync(join(client, ".."), { recursive: true });
+      const writes = runs.map(
+        ({ connection = "", content = "" }, index) =>
+          `if [ "$n" -eq ${index + 1} ]; then echo '${connection}' >> "${logs()}/connection_log.txt"; echo '${content}' >> "${logs()}/content_log.txt"; fi`,
+      );
+      writeFileSync(
+        client,
+        `#!/bin/bash
+echo "$*" >> "${join(dir, "steam.log")}"
+n=$(grep -c . "${join(dir, "steam.log")}")
+${writes.join("\n")}
+${crash ? "exit 1" : `for ((i = 0; i < 50; i++)); do sleep 0.05; done; : > "${stopping}"`}
+`,
+      );
+      writeFileSync(
+        join(dir, "bin/steam"),
+        `#!/bin/bash\n"${client}" "$@"\nexit 0\n`,
+      );
+      for (const path of [client, join(dir, "bin/steam")])
+        chmodSync(path, 0o755);
+      launch({ CG_MODE: "install", CG_STEAM_STOPPING: stopping });
+      return steamRuns();
+    };
+
+    it("is started again when it exits, but not forever", () => {
+      expect(installs([], true)).toEqual(Array(4).fill("-silent"));
+    });
+
+    it("is started again when it stays silent after the logon", () => {
+      expect(
+        installs([
+          { connection: LOGON },
+          { connection: LOGON, content: QUEUED },
+        ]),
+      ).toEqual(["-silent", "-silent"]);
+    });
+
+    it("is left alone once it queued the apps", () => {
+      expect(installs([{ connection: LOGON, content: QUEUED }])).toEqual([
+        "-silent",
+      ]);
+    });
+
+    it("is left alone until it logs on", () => {
+      expect(installs([])).toEqual(["-silent"]);
+    });
+
+    it("does not count lines logged before this start", () => {
+      mkdirSync(logs(), { recursive: true });
+      writeFileSync(join(logs(), "connection_log.txt"), `${LOGON}\n`);
+      expect(installs([])).toEqual(["-silent"]);
+    });
+  });
+
   describe("a launch Steam lost after an update", () => {
     const APP = "2379780";
     const steamDir = () => join(dir, ".local/share/Steam");

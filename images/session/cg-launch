@@ -46,7 +46,68 @@ if [ -n "${gate}" ] && [ ! -e "${gate}" ]; then
   until [ -e "${gate}" ]; do sleep 0.05; done
 fi
 
+steam_dir="${HOME:-/home/ubuntu}/.local/share/Steam"
+
+again="${CG_STEAM_AGAIN:-0}"
+# Steam изредка падает на входе в аккаунт; без него сессия осталась бы на загрузке, а установка —
+# без загрузки навсегда. Метку ставит cg-steam-shutdown: Steam закрывают, поднимать нечего.
+start_again() {
+  [ "${again}" -lt 3 ] || return
+  [ ! -e "${CG_STEAM_STOPPING:-/tmp/cg-steam-stopping}" ] || return
+  echo "[cg-launch] starting Steam again: $1" >&2
+  CG_STEAM_AGAIN=$((again + 1)) CG_LAUNCH_LOCK="${lock}.$((again + 1))" exec bash "${BASH_SOURCE[0]}"
+}
+
 if [ "${mode}" = "install" ]; then
+  log_size() {
+    local size
+    size=$(wc -c 2>/dev/null <"${steam_dir}/logs/$1") || size=0
+    echo $((size))
+  }
+  # Файл короче отметки — Steam начал журнал заново.
+  written_since() {
+    local from=$2
+    [ "$(log_size "$1")" -ge "${from}" ] || from=0
+    tail -c "+$((from + 1))" "${steam_dir}/logs/$1" 2>/dev/null
+  }
+  connection_from=$(log_size connection_log.txt)
+  content_from=$(log_size content_log.txt)
+  # `$$` — будущий Steam.
+  steam_gone() {
+    local step=$1 wait
+    for ((wait = 0; wait < 10; wait++)); do
+      kill -0 $$ 2>/dev/null || return 0
+      sleep "${step}"
+    done
+    return 1
+  }
+  # Работающий Steam разбирает манифесты не позже чем через ~10 с после входа. Не начал — уже не
+  # начнёт: загрузка не встанет в очередь, хотя процесс и соединения могут быть живы.
+  watch_install() {
+    local step="${CG_WATCH_SEC:-1}" queued="" silent=0
+    while kill -0 $$ 2>/dev/null; do
+      sleep "${step}"
+      [ -z "${queued}" ] || continue
+      if written_since content_log.txt "${content_from}" | grep -qE 'AppID [0-9]+ '; then
+        queued=1
+        continue
+      fi
+      written_since connection_log.txt "${connection_from}" | grep -qF '[Logged On,' || continue
+      silent=$((silent + 1))
+      [ "${silent}" -ge 20 ] || continue
+      [ "${again}" -lt 3 ] || return
+      "${steam_dir}/ubuntu12_32/steam" -shutdown >/dev/null 2>&1 &
+      steam_gone "${step}" || {
+        pkill -9 -f "${steam_dir}/(ubuntu12_32|steamrt64)/steam( |\$)"
+        steam_gone "${step}"
+      }
+      start_again "it logged on but did not queue the download"
+      return
+    done
+    start_again "it exited during the install"
+  }
+  watch_install &
+
   echo "[cg-launch] install mode: steam -silent" >&2
   exec steam -silent
 fi
@@ -61,8 +122,6 @@ fi
 # Wayland не умеет. Часть Linux-игр, видя эти переменные, открыла бы окно прямо в Wayland.
 unset WAYLAND_DISPLAY
 export XDG_SESSION_TYPE=x11 GDK_BACKEND=x11
-
-steam_dir="${HOME:-/home/ubuntu}/.local/share/Steam"
 
 # Быстрый старт steamwebhelper. Не в install и не без распакованного stock-рантайма: с этой
 # переменной steam.sh сам его не распаковывает, а играм и запасному пути он нужен.
@@ -95,7 +154,6 @@ done
 #   видно только по отметке `<appid>_eula_<n>` в localconfig.vdf.
 #
 # Steam дописывает журналы, а не начинает заново: строки прошлого запуска не считаются.
-again="${CG_STEAM_AGAIN:-0}"
 log_lines() {
   local lines=0
   [ "${again}" -eq 0 ] || lines=$(wc -l 2>/dev/null <"${steam_dir}/logs/$1") || lines=0
@@ -117,14 +175,6 @@ licences() {
 ask_again() {
   echo "[cg-launch] Steam dropped the launch, asking again: ${1##* : }" >&2
   "${steam_dir}/ubuntu12_32/steam" -applaunch "${app_id}" >/dev/null 2>&1
-}
-# Steam изредка падает на входе в аккаунт; без него сессия осталась бы на загрузке навсегда. Метку
-# ставит cg-steam-shutdown: сессию закрывают, поднимать нечего.
-start_again() {
-  [ "${again}" -lt 3 ] || return
-  [ ! -e "${CG_STEAM_STOPPING:-/tmp/cg-steam-stopping}" ] || return
-  echo "[cg-launch] starting Steam again: $1" >&2
-  CG_STEAM_AGAIN=$((again + 1)) CG_LAUNCH_LOCK="${lock}.$((again + 1))" exec bash "${BASH_SOURCE[0]}"
 }
 watch_launch() {
   local step="${CG_WATCH_SEC:-1}" stuck=0 presses=0 wait agreed="" asked="" try action last
