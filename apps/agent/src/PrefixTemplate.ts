@@ -290,7 +290,7 @@ env -u DISPLAY "$1/proton" waitforexitandrun 'C:\\windows\\system32\\cmd.exe' /c
 code=$?
 if [ -f "$2" ] && { [ $code -eq 0 ] || [ $code -eq ${PROTON_WITHOUT_STEAM_EXIT} ]; }; then
   wine_exit "$1"
-  PROTON_USE_XALIA=0 timeout 240 "$1/proton" runinprefix cmd.exe /c "$3"
+  PROTON_USE_XALIA=0 timeout 420 "$1/proton" runinprefix cmd.exe /c "$3"
   wine_exit "$1"
   rm -rf "$STEAM_COMPAT_DATA_PATH"/pfx/drive_c/users/steamuser/AppData/Local/Temp/*
 fi
