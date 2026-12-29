@@ -26,6 +26,7 @@ import { sessionProtonTool } from "../src/PrefixTemplate";
 import {
   ANONYMOUS_TOOLS,
   LIBRARY_TOOL,
+  COPY_TOOLS,
   newestCopy,
   readTool,
   REDIST_TOOL,
@@ -77,7 +78,7 @@ const manifest = (
   flags = "4",
   depots: ReadonlyArray<string> = [],
 ) =>
-  `"AppState"\n{\n\t"appid"\t\t"${appId}"\n\t"StateFlags"\t\t"${flags}"\n\t"installdir"\t\t"${dirOf(appId)}"\n\t"buildid"\t\t"${build}"\n\t"InstalledDepots"\n\t{\n${depots.map((id) => `"${id}" { "manifest" "1" }\n`).join("")}\t}\n}\n`;
+  `"AppState"\n{\n\t"appid"\t\t"${appId}"\n\t"StateFlags"\t\t"${flags}"\n\t"installdir"\t\t"${dirOf(appId)}"\n\t"buildid"\t\t"${build}"\n\t"InstalledDepots"\n\t{\n${depots.map((id) => `"${id}" { "manifest" "1" "size" "10" }\n`).join("")}\t}\n\t"InstallScripts"\n\t{\n${depots.map((id) => `"${id}" "${id}.vdf"\n`).join("")}\t}\n}\n`;
 
 const putTool = (
   steamapps: string,
@@ -90,6 +91,8 @@ const putTool = (
     manifest(appId, build, "4", depots),
   );
   write(join(steamapps, "common", dirOf(appId), "build"), build);
+  for (const depot of depots ?? [])
+    write(join(steamapps, "common", dirOf(appId), depot), build);
   if (appId === 1493710) {
     write(join(steamapps, "common", dirOf(appId), "version"), `${build}\n`);
     write(join(steamapps, "common", dirOf(appId), "proton"), "#!\n");
@@ -104,6 +107,29 @@ const putTool = (
 
 const container = (name: string): ContainerInfo =>
   ({ name, running: true, labels: {} }) as unknown as ContainerInfo;
+
+/** Та часть сценария помощника, что копирует инструменты: пути контейнера — на диск теста. */
+const copyInHelper = (spec: ContainerSpec) => {
+  const mounts = spec.binds.map((bind) => bind.split(":") as [string, string]);
+  const from = (path: string) => {
+    const mount = mounts.find(([, target]) => `/${path}`.startsWith(target));
+    return `${mount?.[0]}${`/${path}`.slice(mount?.[1].length)}`;
+  };
+  const copy = (spec.env.COPY ?? "")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [id, dir, ...rest] = line.split("/");
+      return `${id}/${dir}${from(rest.join("/"))}`;
+    })
+    .join("\n");
+  const apps = slot(spec.env.SLOT as ToolsSlot).steamapps;
+  mkdirSync(join(apps, "common"), { recursive: true });
+  const done = Bun.spawnSync(["bash", "-euo", "pipefail", "-c", COPY_TOOLS], {
+    env: { PATH: process.env.PATH ?? "", COPY: copy, apps },
+  });
+  expect(done.stderr.toString()).toBe("");
+};
 
 /** Помощник «ставит» сборки `remote` в слот из своего окружения. */
 const makeFake = () => {
@@ -142,16 +168,7 @@ const makeFake = () => {
         if (state.install)
           for (const appId of ANONYMOUS_TOOLS)
             putTool(target.steamapps, appId, state.remote);
-        for (const line of (env.COPY ?? "").split("\n").filter(Boolean)) {
-          const appId = Number(line.split("/")[0]);
-          const source = newestCopy(config(), appId);
-          putTool(
-            target.steamapps,
-            appId,
-            source?.buildId ?? "?",
-            source?.depots,
-          );
-        }
+        copyInHelper(state.created.at(-1) as ContainerSpec);
         mkdirSync(join(target.mask, "common"), { recursive: true });
         return Effect.succeed(state.exit);
       }),
@@ -246,7 +263,7 @@ describe("refreshTools", () => {
     expect(newestCopy(config(), LIBRARY_TOOL)?.steamapps).toBe(library());
   });
 
-  it("keeps redistributables, preferring the copy with more depots", async () => {
+  it("adds the depots of the next install to the redistributables", async () => {
     const fake = makeFake();
     putTool(library(), LIBRARY_TOOL, "50");
     putTool(library(), REDIST_TOOL, "9", ["228985"]);
@@ -265,6 +282,47 @@ describe("refreshTools", () => {
       "228985",
       "228989",
     ]);
+  });
+
+  // Teardown и Satisfactory не запускались: в копии с большим числом депо не было Visual C++ 2022.
+  it("a copy with more depots does not hide a depot only the other copy has", async () => {
+    const fake = makeFake();
+    putTool(library(), REDIST_TOOL, "9", ["228989", "228990"]);
+    putTool(kept(), REDIST_TOOL, "9", ["228985", "228988", "228990"]);
+    expect(await refresh(fake)).toBe("updated");
+    const steamapps = slot("a").steamapps;
+    expect(readTool(steamapps, REDIST_TOOL)?.depots).toEqual([
+      "228985",
+      "228988",
+      "228989",
+      "228990",
+    ]);
+    const files = join(steamapps, "common", dirOf(REDIST_TOOL));
+    for (const depot of ["228985", "228988", "228989", "228990"])
+      expect(readFileSync(join(files, depot), "utf8")).toBe("9");
+    // Steam находит сценарии установки по манифесту.
+    expect(
+      readFileSync(join(steamapps, `appmanifest_${REDIST_TOOL}.acf`), "utf8"),
+    ).toMatch(/"228989"\s+"228989\.vdf"/);
+    // Объединённая копия — уже то, что нужно: второй слот берёт её с активного, целиком.
+    expect(await refresh(fake)).toBe("current");
+    expect(fake.state.created.at(-1)?.env.COPY).toBe(
+      "228980/Steamworks Shared/tools/a/Steam/steamapps",
+    );
+  });
+
+  it("a newer build of the redistributables keeps the depots it did not bring", async () => {
+    putTool(library(), REDIST_TOOL, "9", ["228985", "228989"]);
+    putTool(kept(), REDIST_TOOL, "10", ["228985"]);
+    await refresh(makeFake());
+    const { steamapps } = slot("a");
+    expect(readTool(steamapps, REDIST_TOOL)).toMatchObject({
+      buildId: "10",
+      depots: ["228985", "228989"],
+    });
+    const files = join(steamapps, "common", dirOf(REDIST_TOOL));
+    expect(readFileSync(join(files, "228985"), "utf8")).toBe("10");
+    expect(readFileSync(join(files, "228989"), "utf8")).toBe("9");
   });
 
   it("does not start next to a session, an install or on a mounted slot", async () => {

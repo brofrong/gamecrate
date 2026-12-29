@@ -14,15 +14,17 @@ export const HOME_DIR = "/home/ubuntu";
 export const PACK_OUTPUT = "/tmp/cg-profile.tar";
 const PACK_ENTRY = "cg-profile.tar";
 export const PROFILE_PACK = "/usr/local/bin/cg-profile-pack";
+/** Прежний образ лишний аргумент пропускает и отдаёт обычный tar. */
+const PACK_COMMAND = [PROFILE_PACK, "--gzip"] as const;
 export const STEAM_SHUTDOWN = "/usr/local/bin/cg-steam-shutdown";
 /** Большой дом (`.config`, сохранения Proton) не укладывается в обычные 60 с запроса. */
 export const PACK_TIMEOUT = Duration.minutes(10);
 
 /**
- * `sealProfile`/`openProfile` держат архив в памяти: на 1 ГиБ несжимаемого tar пик
- * ≈3.0 ГиБ при сохранении и ≈4.0–4.7 ГиБ при восстановлении, отсюда `mem_limit: 6g`
- * агента в `deploy/compose.worker.yaml`. Больше предела архив не выгружается:
- * сохранение не удаётся (контейнер остаётся, `profile-unsaved`), импорт старого тома — сбой запуска.
+ * Предел сжатого архива; у образа, который не умеет `--gzip`, — обычного. `sealProfile` держит в
+ * памяти три его копии, отсюда `mem_limit: 6g` агента в `deploy/compose.worker.yaml`. Больше
+ * предела архив не выгружается: сохранение не удаётся (контейнер остаётся, `profile-unsaved`),
+ * импорт старого тома — сбой запуска.
  */
 export const PROFILE_MAX_BYTES = 1024 * 1024 * 1024;
 
@@ -102,7 +104,7 @@ export const importLegacy = (options: {
         name: options.helperName,
         kind: "import",
         user: "1000",
-        entrypoint: [PROFILE_PACK],
+        entrypoint: PACK_COMMAND,
         env: { HOME: HOME_DIR },
         mounts: [
           {
@@ -265,7 +267,7 @@ export const saveProfile = (options: {
       options.steamLibraries === undefined ? [] : yield* options.steamLibraries;
 
     const { exitCode } = yield* docker
-      .exec(options.container, [PROFILE_PACK], { timeout: PACK_TIMEOUT })
+      .exec(options.container, PACK_COMMAND, { timeout: PACK_TIMEOUT })
       .pipe(Effect.mapError(failed("pack")));
     if (exitCode !== 0)
       return yield* new ProfileError({

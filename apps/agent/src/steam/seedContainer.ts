@@ -336,6 +336,87 @@ export const clearLaunchOptions = (options: {
     current === undefined ? undefined : unwrapLaunchOptions(current),
   );
 
+/** `change` возвращает дерево с правками; то же содержимое не переписывается. */
+const updateConfig = (
+  container: string,
+  change: (tree: ReadonlyArray<VdfNode>) => ReadonlyArray<VdfNode>,
+): Effect.Effect<void, SeedError, DockerClient> =>
+  Effect.gen(function* () {
+    const docker = yield* DockerClient;
+    const text = yield* readHomeFile(container, LOGIN_FILES.config);
+    const tree = text === undefined ? [] : parseVdf(text);
+    if (tree === undefined) {
+      yield* Effect.logWarning("Steam config.vdf unreadable", {
+        file: "config",
+      });
+      return;
+    }
+    const changed = change(tree);
+    const next = formatVdf(changed);
+    if (changed === tree || next === text) return;
+
+    const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+    const encoder = new TextEncoder();
+    const tar = filesTar(
+      [
+        ...PARENT_DIRS.map((path) => ({ path, mode: 0o700 })),
+        {
+          path: LOGIN_FILES.config,
+          data: encoder.encode(next),
+          mode: 0o600,
+        },
+      ],
+      { ...OWNER, mtime: now },
+    );
+    yield* docker.putArchive(container, HOME_DIR, tar);
+  }).pipe(Effect.mapError(toSeedError));
+
+const COMPAT_TOOLS_PATH = [
+  "InstallConfigStore",
+  "Software",
+  "Valve",
+  "Steam",
+  "CompatToolMapping",
+] as const;
+const WINDOWS_TOOL = "proton_experimental";
+
+/**
+ * `use` — Steam ставит и запускает версию игры для Windows. Без `use` прежняя запись снимается:
+ * профиль общий для серверов, и там, где стоит версия для Linux, Steam скачал бы игру заново
+ * прямо перед запуском. Инструмент, который выбрал сам игрок, остаётся.
+ */
+export const seedWindowsVersion = (options: {
+  readonly container: string;
+  readonly appId: number;
+  readonly use: boolean;
+}): Effect.Effect<void, SeedError, DockerClient> =>
+  updateConfig(options.container, (tree) => {
+    const key = String(options.appId);
+    const tools = getPath(tree, COMPAT_TOOLS_PATH);
+    const nodes = typeof tools === "object" ? tools : [];
+    const chosen = getPath(nodes, [key, "name"]);
+    if (chosen !== undefined && chosen !== "" && chosen !== WINDOWS_TOOL)
+      return tree;
+    if (!options.use)
+      return chosen === undefined
+        ? tree
+        : setPath(
+            tree,
+            COMPAT_TOOLS_PATH,
+            nodes.filter((node) => node.key !== key),
+          );
+    return setPath(
+      tree,
+      [...COMPAT_TOOLS_PATH, key],
+      [
+        { key: "name", value: WINDOWS_TOOL },
+        { key: "config", value: "" },
+        // Как у выбора в свойствах игры: важнее умолчаний Steam.
+        { key: "priority", value: "250" },
+      ],
+    );
+  });
+
 /** `config.vdf` общий для клиента, а не профиль пользователя. */
 const SHADER_CACHE_PATH = [
   "InstallConfigStore",
@@ -377,36 +458,13 @@ export const disableShaderPreCaching = (options: {
   readonly container: string;
   readonly proton?: { readonly appId: number; readonly buildId: string };
 }): Effect.Effect<void, SeedError, DockerClient> =>
-  Effect.gen(function* () {
-    const docker = yield* DockerClient;
-    const text = yield* readHomeFile(options.container, LOGIN_FILES.config);
-    const tree = text === undefined ? [] : parseVdf(text);
-    if (tree === undefined) {
-      yield* Effect.logWarning("Steam config.vdf unreadable", {
-        file: "config",
-      });
-      return;
-    }
-    const disabled = setPath(
-      setPath(tree, [...SHADER_CACHE_PATH, "DisableShaderCache"], "1"),
-      [...SHADER_CACHE_PATH, "EnableShaderBackgroundProcessing"],
-      "0",
-    );
-    const next = formatVdf(withKnownProton(disabled, options.proton));
-    if (text !== undefined && next === text) return;
-
-    const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-    const encoder = new TextEncoder();
-    const tar = filesTar(
-      [
-        ...PARENT_DIRS.map((path) => ({ path, mode: 0o700 })),
-        {
-          path: LOGIN_FILES.config,
-          data: encoder.encode(next),
-          mode: 0o600,
-        },
-      ],
-      { ...OWNER, mtime: now },
-    );
-    yield* docker.putArchive(options.container, HOME_DIR, tar);
-  }).pipe(Effect.mapError(toSeedError));
+  updateConfig(options.container, (tree) =>
+    withKnownProton(
+      setPath(
+        setPath(tree, [...SHADER_CACHE_PATH, "DisableShaderCache"], "1"),
+        [...SHADER_CACHE_PATH, "EnableShaderBackgroundProcessing"],
+        "0",
+      ),
+      options.proton,
+    ),
+  );

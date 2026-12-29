@@ -104,10 +104,11 @@ LABEL ru.gamecrate.selkies.shared-keyboard="1"
 
 # Композитор сессии и 32-битная графика: клиент Steam и часть игр 32-битные, в базе её нет.
 # libopusfile0 и libquadmath0 — своим играм (Ship of Harkinian): собраны под библиотеки образа.
+# iproute2 (ss) — агент рвёт им зависшие соединения загрузки, pigz — cg-profile-pack.
 RUN dpkg --add-architecture i386 \
     && apt-get update -qq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-         labwc xwayland libopusfile0 libquadmath0 \
+         labwc xwayland libopusfile0 libquadmath0 iproute2 pigz \
          libgl1:i386 libglx-mesa0:i386 libgl1-mesa-dri:i386 \
          libegl1:i386 libgles2:i386 libglu1-mesa:i386 \
          libvulkan1:i386 mesa-vulkan-drivers:i386 \
@@ -238,7 +239,7 @@ COPY --chmod=0755 cg-session-windows /usr/local/bin/
 COPY --chmod=0755 cg-game-fps /usr/local/bin/
 
 # Код выхода игры → /tmp/cg-game-exit; Steam зовёт обёртку через LaunchOptions из localconfig.vdf.
-COPY --chmod=0755 cg-game-close cg-game-exit cg-redist-ready cg-proton-entry /usr/local/bin/
+COPY --chmod=0755 cg-game-close cg-game-exit cg-redist-fit cg-redist-ready cg-proton-entry /usr/local/bin/
 # Подключает её cg-game-exit.
 COPY --from=overlay-guard /out/64/cg-overlay-guard.so /usr/lib/x86_64-linux-gnu/
 COPY --from=overlay-guard /out/32/cg-overlay-guard.so /usr/lib/i386-linux-gnu/

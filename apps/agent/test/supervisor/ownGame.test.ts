@@ -370,7 +370,7 @@ describe("own game", () => {
           callsFrom(h.fake, "exec cg-session-s1 pkill -TERM -f ^/opt/cg-game/"),
         ).toEqual([
           "exec cg-session-s1 pkill -TERM -f ^/opt/cg-game/",
-          "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
+          "exec cg-session-s1 /usr/local/bin/cg-profile-pack --gzip",
           "archiveSize cg-session-s1 /tmp/cg-profile.tar",
           "getArchive cg-session-s1 /tmp/cg-profile.tar",
           "store.put u1",
@@ -395,7 +395,8 @@ describe("own game", () => {
           yield* h.drain;
           yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
           yield* h.tick("0 seconds");
-          const pack = "exec cg-session-s1 /usr/local/bin/cg-profile-pack";
+          const pack =
+            "exec cg-session-s1 /usr/local/bin/cg-profile-pack --gzip";
           expect(h.fake.state.calls).toContain(
             "exec cg-session-s1 pkill -TERM -f ^/opt/cg-game/",
           );
@@ -433,7 +434,8 @@ describe("own game", () => {
           yield* h.drain;
           yield* h.supervisor.handle({ _tag: "StopSession", sessionId: "s1" });
           yield* h.tick("0 seconds");
-          const pack = "exec cg-session-s1 /usr/local/bin/cg-profile-pack";
+          const pack =
+            "exec cg-session-s1 /usr/local/bin/cg-profile-pack --gzip";
           yield* h.tick("14 seconds");
           expect(h.fake.state.calls).not.toContain(pack);
           yield* h.tick("1 seconds");
@@ -487,7 +489,7 @@ describe("own game", () => {
             ),
           ).toEqual([
             "exec cg-session-a pkill -TERM -f ^/opt/cg-game/",
-            "exec cg-session-a /usr/local/bin/cg-profile-pack",
+            "exec cg-session-a /usr/local/bin/cg-profile-pack --gzip",
             "archiveSize cg-session-a /tmp/cg-profile.tar",
             "getArchive cg-session-a /tmp/cg-profile.tar",
             "store.put ua",
@@ -599,7 +601,7 @@ describe("own game", () => {
           Effect.provideService(ProfileCommitter, fake.committer),
         );
         expect(fake.state.calls).toEqual([
-          "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
+          "exec cg-session-s1 /usr/local/bin/cg-profile-pack --gzip",
           "archiveSize cg-session-s1 /tmp/cg-profile.tar",
           "getArchive cg-session-s1 /tmp/cg-profile.tar",
           "store.put u1",

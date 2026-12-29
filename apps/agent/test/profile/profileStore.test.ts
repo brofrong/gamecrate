@@ -23,6 +23,8 @@ const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 const runError = <A, E>(effect: Effect.Effect<A, E>) =>
   run(Effect.flip(effect));
 
+const gunzip = (bytes: Uint8Array) => Bun.gunzipSync(new Uint8Array(bytes));
+
 const bucket = "cg-profiles-test";
 
 /** Фейковый S3: хранит тела PUT по пути, отдаёт их на GET, удаляет на DELETE. Подписи не проверяет. */
@@ -100,7 +102,7 @@ describe("ProfileStore", () => {
     expect(sizeBytes).toBeGreaterThan(tar.length);
 
     const restored = await run(store.get(objectKey));
-    expect(restored).toEqual(tar);
+    expect(gunzip(restored)).toEqual(tar);
   });
 
   it("remove deletes the object so a later get fails", async () => {
@@ -141,7 +143,7 @@ describe("ProfileStore with a local cache", () => {
     const tar = new TextEncoder().encode("local profile");
     const { objectKey } = await run(cachedStore.put("c1", tar));
     fake.objects.delete(objectKey);
-    expect(await run(cachedStore.get(objectKey))).toEqual(tar);
+    expect(gunzip(await run(cachedStore.get(objectKey)))).toEqual(tar);
   });
 
   it("keeps the copy encrypted", async () => {
@@ -155,18 +157,18 @@ describe("ProfileStore with a local cache", () => {
     const tar = new TextEncoder().encode("downloaded");
     const { objectKey } = await run(cachedStore.put("c3", tar));
     rmSync(dir, { recursive: true, force: true });
-    expect(await run(cachedStore.get(objectKey))).toEqual(tar);
+    expect(gunzip(await run(cachedStore.get(objectKey)))).toEqual(tar);
     fake.objects.delete(objectKey);
-    expect(await run(cachedStore.get(objectKey))).toEqual(tar);
+    expect(gunzip(await run(cachedStore.get(objectKey)))).toEqual(tar);
   });
 
   it("falls back to the store when the copy is broken", async () => {
     const tar = new TextEncoder().encode("good profile");
     const { objectKey } = await run(cachedStore.put("c4", tar));
     for (const name of readdirSync(dir)) writeFileSync(join(dir, name), "junk");
-    expect(await run(cachedStore.get(objectKey))).toEqual(tar);
+    expect(gunzip(await run(cachedStore.get(objectKey)))).toEqual(tar);
     fake.objects.delete(objectKey);
-    expect(await run(cachedStore.get(objectKey))).toEqual(tar);
+    expect(gunzip(await run(cachedStore.get(objectKey)))).toEqual(tar);
   });
 
   it("remove deletes the copy too", async () => {

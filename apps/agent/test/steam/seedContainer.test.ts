@@ -16,6 +16,7 @@ import {
   clearLaunchOptions,
   clearSteamLogin,
   disableShaderPreCaching,
+  seedWindowsVersion,
   seedSteamLogin,
   setLaunchOptions,
   unwrapLaunchOptions,
@@ -618,8 +619,55 @@ const configContainer = (text: string | undefined) => {
       Effect.provideService(References.MinimumLogLevel, "All"),
       Effect.runPromise,
     );
-  return { put, logged, run };
+  const windows = (use: boolean) =>
+    seedWindowsVersion({ container: "c1", appId: 203160, use }).pipe(
+      Effect.provideService(DockerClient, docker),
+      Effect.provide(Logger.layer([capture])),
+      Effect.runPromise,
+    );
+  return { put, logged, run, windows };
 };
+
+describe("seedWindowsVersion", () => {
+  const mapping = [
+    "InstallConfigStore",
+    "Software",
+    "Valve",
+    "Steam",
+    "CompatToolMapping",
+  ];
+  const treeOf = (c: ReturnType<typeof configContainer>) =>
+    parseVdf(entry(c.put.at(-1)!, "config.vdf") ?? "");
+
+  it("makes Steam run the game with Proton, other games keep their tools", async () => {
+    const c = configContainer(FOREIGN_CONFIG);
+    await c.windows(true);
+    expect(getPath(treeOf(c), [...mapping, "203160", "name"])).toBe(
+      "proton_experimental",
+    );
+    expect(getPath(treeOf(c), [...mapping, "570", "name"])).toBe("proton_9");
+  });
+
+  it("is undone on a server that still has the Linux version", async () => {
+    const seeded = configContainer(FOREIGN_CONFIG);
+    await seeded.windows(true);
+    const c = configContainer(entry(seeded.put[0]!, "config.vdf"));
+    await c.windows(true);
+    expect(c.put).toHaveLength(0);
+    await c.windows(false);
+    expect(getPath(treeOf(c), [...mapping, "203160"])).toBeUndefined();
+    expect(getPath(treeOf(c), [...mapping, "570", "name"])).toBe("proton_9");
+  });
+
+  it("keeps the tool the player chose", async () => {
+    const own = `"InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" { "203160" { "name" "proton_9" } } } } } }`;
+    for (const use of [true, false]) {
+      const c = configContainer(own);
+      await c.windows(use);
+      expect(c.put).toHaveLength(0);
+    }
+  });
+});
 
 describe("disableShaderPreCaching", () => {
   it("turns off shader pre-caching, other keys and blocks stay in place", async () => {

@@ -26,6 +26,7 @@ import { holdVolumes, prepare, sessionLayers } from "../Overlay";
 import {
   EGS_PROTON_BUILD,
   installDirOf,
+  needsPrefix,
   sessionProtonTool,
 } from "../PrefixTemplate";
 import {
@@ -42,10 +43,12 @@ import {
 } from "../profile/HomeProfile";
 import { initialDialogState } from "../stageOutput";
 import { CONNECTION_LOG } from "../steam/connectionLog";
+import { wantsWindowsVersion } from "../steam/gameQuirks";
 import {
   clearSteamLogin,
   disableShaderPreCaching,
   seedSteamLogin,
+  seedWindowsVersion,
   setLaunchOptions,
 } from "../steam/seedContainer";
 import { ShareCommand, sharedPath } from "../SharedLibrary";
@@ -56,6 +59,7 @@ import type { Checks } from "./checks";
 import type { Cleanup } from "./cleanup";
 import { isEgs, isOwn } from "./commands";
 import { failReasons } from "./constants";
+import { makeRoom } from "./keptSessions";
 import type { SupervisorBase } from "./deps";
 import type { GpuFacts } from "./gpuFacts";
 import { isHomeGated, markHomeReady, openHomeGate } from "./homeGate";
@@ -167,6 +171,26 @@ export const makeLaunch = ({
           }),
         ),
       );
+      if (wantsWindowsVersion(session.appId)) {
+        const steamapps = localSteamapps(config);
+        const installDir = installDirOf(steamapps, session.appId);
+        yield* seedWindowsVersion({
+          container: session.name,
+          appId: session.appId,
+          use:
+            session.shared !== undefined ||
+            (installDir !== undefined &&
+              needsPrefix(join(steamapps, "common", installDir))),
+        }).pipe(
+          withServices,
+          Effect.catchTag("SeedError", (error) =>
+            Effect.logWarning("Choosing the Windows version failed", {
+              sessionId: session.sessionId,
+              error: error.message,
+            }),
+          ),
+        );
+      }
       // Не вышло — игра идёт без обёртки `cg-game-exit`, её конец будет `unknown`.
       yield* setLaunchOptions({
         container: session.name,
@@ -649,8 +673,10 @@ export const makeLaunch = ({
       );
       if (
         !(yield* enoughSpace) &&
-        !(yield* withServices(dropLocalCaches).pipe(
-          Effect.andThen(enoughSpace),
+        !(yield* withServices(
+          dropLocalCaches.pipe(
+            Effect.andThen(makeRoom(freeSpace, config.scratchDir)),
+          ),
         ))
       ) {
         yield* emit({

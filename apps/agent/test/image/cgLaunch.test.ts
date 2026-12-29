@@ -120,6 +120,26 @@ describe("cg-launch", () => {
     expect(readFileSync(`${entry}.stock`, "utf8")).toBe("stock");
   });
 
+  it("fits the redistributables before Steam starts, but not for an install", () => {
+    const fit = join(dir, "cg-redist-fit");
+    writeFileSync(
+      fit,
+      `#!/bin/bash\necho "fit $1" >> "${join(dir, "steam.log")}"\nexit 1\n`,
+    );
+    chmodSync(fit, 0o755);
+    launch({ CG_APP_ID: "1794680", CG_REDIST_FIT: fit });
+    launch({
+      CG_MODE: "install",
+      CG_REDIST_FIT: fit,
+      CG_LAUNCH_LOCK: join(dir, "second"),
+    });
+    expect(steamRuns()).toEqual([
+      `fit ${join(dir, ".local/share/Steam")}`,
+      "-silent -applaunch 1794680",
+      "-silent",
+    ]);
+  });
+
   it("waits for the home gate before starting Steam", async () => {
     const gate = join(dir, "gate");
     const child = Bun.spawn(["bash", script], {
@@ -369,6 +389,53 @@ cat "${timeout}" >> "${join(steamDir(), "logs/cloud_log.txt")}"`;
       const runs = watch({ console: "" }, steam, client, alive);
       expect(runs.filter((run) => run === "start")).toHaveLength(4);
       expect(runs.filter((run) => run === "-shutdown")).toHaveLength(3);
+    });
+
+    // Согласие игрока журнал не отмечает: видна только запись в localconfig.vdf.
+    describe("at the licence question", () => {
+      const ASKED = `${action("ShowEula")}[t] GameAction [AppID ${APP}, ActionID 1] : LaunchApp waiting for user response to ShowEula ""\n`;
+      const mark = (version: number, app = APP) =>
+        `"${app}_eula_0"\t\t"${version}"\n`;
+      const config = () => {
+        const path = join(steamDir(), "userdata/1/config");
+        mkdirSync(path, { recursive: true });
+        return join(path, "localconfig.vdf");
+      };
+      const accept = (line: string) =>
+        `sleep 0.4; printf '%s' '${line}' >> "${config()}"; sleep 1`;
+
+      it("is sent again once the player accepted", () => {
+        writeFileSync(config(), mark(3, "570"));
+        expect(watch({ console: ASKED }, accept(mark(1)))).toEqual([
+          `again -applaunch ${APP}`,
+        ]);
+      });
+
+      it("is sent again when a newer licence replaced an accepted one", () => {
+        writeFileSync(config(), mark(1));
+        expect(
+          watch(
+            { console: ASKED },
+            `sleep 0.4; printf '%s' '${mark(2)}' > "${config()}"; sleep 1`,
+          ),
+        ).toEqual([`again -applaunch ${APP}`]);
+      });
+
+      it("is left alone while the player reads it", () => {
+        writeFileSync(config(), mark(1));
+        expect(watch({ console: ASKED }, accept(mark(5, "570")))).toEqual([]);
+      });
+
+      it("is left alone when Steam goes on by itself", () => {
+        writeFileSync(config(), "");
+        const log = join(steamDir(), "logs/console_log.txt");
+        expect(
+          watch(
+            { console: ASKED },
+            `sleep 0.4; printf '%s' '${mark(1)}' >> "${config()}"; printf '%s' '${action("CreatingProcess")}' >> "${log}"; sleep 1`,
+          ),
+        ).toEqual([]);
+      });
     });
 
     it("is watched until the game process starts", () => {

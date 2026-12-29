@@ -4,8 +4,10 @@
 #
 # Состав (whitelist, несуществующие пути пропускаются):
 #   .local/share/Steam/config (без htmlcache, avatarcache), .local/share/Steam/local.vdf,
-#   .local/share/Steam/userdata, .local/share/Steam/appcache/{appinfo,packageinfo}.vdf (без них Steam
-#     при каждом старте заново качает сведения обо всех играх аккаунта), .steam/registry.vdf, .config, всё в .local/share кроме Steam,
+#   .local/share/Steam/userdata, .local/share/Steam/appcache/{appinfo.vdf,appinfo/,packageinfo.vdf}
+#     (без них Steam при каждом старте заново качает сведения обо всех играх аккаунта, а до их
+#     прихода считает общие redist лишними, удаляет их, и запуск ждёт этого в очереди загрузок),
+#   .steam/registry.vdf, .config, всё в .local/share кроме Steam,
 #   .local/share/Steam/steamapps/compatdata/*/pfx/drive_c/users/steamuser (сохранения Proton; без
 #     мусора: AppData/Local/*/Saved/Logs, AppData/Local/*/Saved/Crashes и каталогов webcache,
 #     Cache, GPUCache, ShaderCache),
@@ -16,6 +18,7 @@
 # распаковке (`PUT /containers/{id}/archive`) Docker создаёт недостающих родителей от root, и Steam
 # молча выходит (`bin_steam.sh: ln: Permission denied`).
 #
+# --gzip — архив сжат. Только по просьбе агента: прежний агент сжал бы готовый архив второй раз.
 # --list — только напечатать записи архива по порядку (по одной на строку), архив не писать.
 # --top — топ-5 каталогов упакованного ${out} (`<MiB вверх><TAB><путь>`) для ошибки лимита профиля.
 set -euo pipefail
@@ -61,7 +64,9 @@ entries() {
   emit "${steam}/config"
   emit "${steam}/local.vdf"
   emit "${steam}/userdata"
+  # Одним файлом кэш пишет прежний клиент, каталогом — новый.
   emit "${steam}/appcache/appinfo.vdf"
+  emit "${steam}/appcache/appinfo"
   emit "${steam}/appcache/packageinfo.vdf"
   emit .steam/registry.vdf
   emit .config
@@ -112,16 +117,29 @@ if [ "${1:-}" = "--top" ]; then
   exit 0
 fi
 
+compress=(cat)
+if [ "${1:-}" = "--gzip" ]; then
+  # pigz сжимает всеми ядрами: игрок ждёт конца сессии.
+  if command -v pigz >/dev/null; then compress=(pigz -c); else compress=(gzip -c); fi
+fi
+
 rm -f "${out}" "${out}.partial"
-status=0
 # --no-recursion: в архиве ровно наш список (каталоги — отдельными записями, содержимое уже в нём).
 # Код 1 у GNU tar — «файл изменился при чтении» (Plasma пишет в .config): архив годен.
-entries | unique | tar --create --file "${out}.partial" --no-recursion \
+set +e
+entries | unique | tar --create --no-recursion \
   --verbatim-files-from --no-unquote --files-from=- \
   --numeric-owner --owner=+1000 --group=+1000 \
-  --ignore-failed-read --warning=no-file-changed --warning=no-file-removed || status=$?
-if [ "${status}" -gt 1 ]; then
-  echo "[cg-profile-pack] tar failed with ${status}" >&2
-  exit "${status}"
+  --ignore-failed-read --warning=no-file-changed --warning=no-file-removed |
+  "${compress[@]}" >"${out}.partial"
+status=("${PIPESTATUS[@]}")
+set -e
+if [ "${status[2]}" -gt 1 ]; then
+  echo "[cg-profile-pack] tar failed with ${status[2]}" >&2
+  exit "${status[2]}"
+fi
+if [ "${status[3]}" -ne 0 ]; then
+  echo "[cg-profile-pack] writing the archive failed with ${status[3]}" >&2
+  exit 3
 fi
 mv "${out}.partial" "${out}"

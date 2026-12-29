@@ -22,7 +22,7 @@ import {
   type DockerError,
   isGone,
 } from "../DockerClient";
-import { type FreeSpaceShape, hasFreeSpace } from "../DiskSpace";
+import type { FreeSpaceShape } from "../DiskSpace";
 import { startTails, STEAM_LOG_FILES, type TailHandle } from "../logs/tails";
 import {
   holdVolumes,
@@ -36,17 +36,20 @@ import {
 } from "../Overlay";
 import { singleFileTar } from "../profile/codec";
 import { restoreProfile, saveProfile } from "../profile/HomeProfile";
+import { makeRoom } from "../supervisor/keptSessions";
 import { sessionPassword } from "../supervisor/specs";
 import {
   awaitSteamLogon,
   CONNECTION_LOG,
   connectionLogTail,
 } from "../steam/connectionLog";
+import { wantsWindowsVersion } from "../steam/gameQuirks";
 import { readSteamLibraries } from "../steam/library";
 import {
   clearSteamLogin,
   readSteamLogin,
   seedSteamLogin,
+  seedWindowsVersion,
 } from "../steam/seedContainer";
 import { slotToolIds } from "../SteamTools";
 import { parseAppManifest } from "../steam/vdf";
@@ -60,6 +63,7 @@ import {
   type InstallJob,
   type InstallState,
   installReasons,
+  SILENT_TIMEOUT,
   STALL_TIMEOUT,
 } from "./common";
 import {
@@ -222,6 +226,7 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
       let componentsStarted = false;
       let lastComponentBytes: string | undefined;
       let changedAt = yield* Clock.currentTimeMillis;
+      let resetAt = changedAt;
       // bytesPerMinute — от предыдущего лога «Install progress» по большему из байтов
       // манифеста и каталога загрузки: манифест может стоять, пока каталог растёт.
       let lastLoggedAt = changedAt;
@@ -367,6 +372,13 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
           });
           return yield* new Abort({ reason: installReasons.stalled });
         }
+        if (
+          now - Math.max(changedAt, resetAt) >=
+          Duration.toMillis(SILENT_TIMEOUT)
+        ) {
+          resetAt = now;
+          yield* slowServers.resetConnections(job.jobId, job.name);
+        }
         yield* Effect.sleep(INSTALL_POLL);
       }
     });
@@ -481,6 +493,12 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
             job.loginResetAt === undefined
           )
             job.loginBefore = yield* steamLoginOf(job);
+          if (wantsWindowsVersion(job.appId))
+            yield* seedWindowsVersion({
+              container: job.name,
+              appId: job.appId,
+              use: true,
+            }).pipe(withServices, Effect.mapError(startFailed));
           const mtime = Math.floor((yield* Clock.currentTimeMillis) / 1000);
           yield* docker
             .putArchive(
@@ -731,7 +749,7 @@ export const makeSteamPipeline = (deps: SteamPipelineDeps) => {
       // Steam установщика пишет в SCRATCH_DIR: запас нужен на обеих ФС.
       const scratchRoot = Option.getOrElse(config.installScratchDir, () => "");
       for (const dir of [scratchRoot, config.scratchDir])
-        if (!(yield* hasFreeSpace(freeSpace, dir, config.minFreeGb)))
+        if (!(yield* makeRoom(freeSpace, dir).pipe(withServices)))
           return yield* failed(command.jobId, installReasons.noSpace);
       // В хранилище уходят рантаймы, скачанные установкой: со слотом качать было бы нечего.
       const tools =

@@ -1,0 +1,64 @@
+#!/usr/bin/python3
+"""Оставляет в манифесте общих redist (228980) только те части, которые Steam сочтёт нужными.
+
+Лишнюю часть Steam удаляет через очередь загрузок, и запуск игры ждёт этого до минуты — в каждой
+сессии заново. Нужны ему части из `SharedDepots` установленных игр; без кэша сведений об играх
+(первая сессия игрока) — никакие. Visual C++ уже стоит в шаблоне префикса, файлы остаются на месте.
+Зовёт `cg-launch` до старта Steam.
+
+argv[1] — каталог Steam. Сбой — exit 1: Steam приведёт redist в порядок сам.
+"""
+import glob
+import os
+import re
+import sys
+
+REDIST = "228980"
+SHARED = re.compile(r'"SharedDepots"\s*\{([^{}]*)\}')
+PAIR = re.compile(r'"(\d+)"\s*"(\d+)"')
+DEPOT = re.compile(r'[ \t]*"(22\d{4})"\s*\{[^{}]*\}[ \t]*\n')
+INSTALL_SCRIPT = re.compile(r'[ \t]*"(22\d{4})"[ \t]*"[^"\n]*"[ \t]*\n')
+
+
+def read(path):
+    with open(path, encoding="utf-8", errors="surrogateescape") as file:
+        return file.read()
+
+
+def wanted(steam):
+    cache = os.path.join(steam, "appcache")
+    if not any(os.path.exists(os.path.join(cache, name)) for name in ("appinfo", "appinfo.vdf")):
+        return set()
+    depots = set()
+    for path in glob.glob(os.path.join(steam, "steamapps", "appmanifest_*.acf")):
+        for section in SHARED.findall(read(path)):
+            depots.update(depot for depot, app in PAIR.findall(section) if app == REDIST)
+    return depots
+
+
+def main():
+    steam = sys.argv[1]
+    path = os.path.join(steam, "steamapps", f"appmanifest_{REDIST}.acf")
+    if not os.path.exists(path):
+        return
+    text = read(path)
+    extra = set(DEPOT.findall(text)) - wanted(steam)
+    if not extra:
+        return
+
+    def drop(match):
+        return "" if match.group(1) in extra else match.group(0)
+
+    fitted = INSTALL_SCRIPT.sub(drop, DEPOT.sub(drop, text))
+    with open(path + ".cg", "w", encoding="utf-8", errors="surrogateescape") as file:
+        file.write(fitted)
+    os.replace(path + ".cg", path)
+    print(f"[cg-redist-fit] left out {','.join(sorted(extra))}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print(f"[cg-redist-fit] {error!r}", file=sys.stderr)
+        sys.exit(1)

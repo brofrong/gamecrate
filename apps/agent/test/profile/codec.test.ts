@@ -40,14 +40,23 @@ describe("importProfileKey", () => {
   });
 });
 
+const gunzip = (bytes: Uint8Array) => Bun.gunzipSync(new Uint8Array(bytes));
+
 describe("seal/open", () => {
+  it("does not compress an archive the session has already compressed", async () => {
+    const key = await run(importProfileKey(Redacted.make(randomKeyBase64())));
+    const gzipped = Bun.gzipSync(new TextEncoder().encode("tar"));
+    const sealed = await run(sealProfile(gzipped, key));
+    expect(await run(openProfile(sealed, key))).toEqual(gzipped);
+  });
+
   it("round-trips and starts with CGP1", async () => {
     const key = await run(importProfileKey(Redacted.make(randomKeyBase64())));
     const tar = crypto.getRandomValues(new Uint8Array(4096));
     const sealed = await run(sealProfile(tar, key));
     expect(new TextDecoder().decode(sealed.subarray(0, 4))).toBe(PROFILE_MAGIC);
     const opened = await run(openProfile(sealed, key));
-    expect(opened).toEqual(tar);
+    expect(gunzip(opened)).toEqual(tar);
   });
 
   it("round-trips a tar that is a subarray view with a non-zero byteOffset", async () => {
@@ -59,7 +68,7 @@ describe("seal/open", () => {
     const tar = padded.subarray(777);
     const sealed = await run(sealProfile(tar, key));
     const opened = await run(openProfile(sealed, key));
-    expect(opened).toEqual(tar);
+    expect(gunzip(opened)).toEqual(tar);
   });
 
   it("open fails with ProfileCorrupt on a flipped ciphertext byte", async () => {

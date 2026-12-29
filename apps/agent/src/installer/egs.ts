@@ -17,13 +17,15 @@ import {
   type Redacted,
   type Scope,
 } from "effect";
-import type { AgentConfigValues } from "../config";
+import { AgentConfig, type AgentConfigValues } from "../config";
 import {
+  DockerClient,
   type DockerClientShape,
   type DockerError,
   isGone,
 } from "../DockerClient";
-import { type FreeSpaceShape, hasFreeSpace } from "../DiskSpace";
+import type { FreeSpaceShape } from "../DiskSpace";
+import { makeRoom } from "../supervisor/keptSessions";
 import {
   EGS_APP_FILE,
   EGS_STALL_AFTER,
@@ -435,7 +437,11 @@ export const makeEgsPipeline = (deps: EgsPipelineDeps) => {
       }
       // EGS не использует SCRATCH_DIR клиента (нет overlay) — только ФС библиотеки.
       const scratchRoot = Option.getOrElse(config.installScratchDir, () => "");
-      if (!(yield* hasFreeSpace(freeSpace, scratchRoot, config.minFreeGb)))
+      const enoughSpace = yield* makeRoom(freeSpace, scratchRoot).pipe(
+        Effect.provideService(AgentConfig, config),
+        Effect.provideService(DockerClient, docker),
+      );
+      if (!enoughSpace)
         return yield* failed(command.jobId, installReasons.noSpace);
       const job: EgsJob = {
         jobId: command.jobId,

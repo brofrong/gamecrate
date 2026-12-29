@@ -21,7 +21,14 @@ import { FreeSpace } from "./DiskSpace";
 import { type ContainerSpec, DockerClient } from "./DockerClient";
 import { helperSpec, runHelper } from "./Helper";
 import { PrefixTemplates } from "./PrefixTemplate";
-import { getPath, isInstallDir, parseAppManifest, parseVdf } from "./steam/vdf";
+import {
+  formatVdf,
+  getPath,
+  isInstallDir,
+  parseAppManifest,
+  parseVdf,
+  setPath,
+} from "./steam/vdf";
 import {
   activeTools,
   localSteamapps,
@@ -77,6 +84,21 @@ export const TOOLS_RETRY_EVERY = Duration.minutes(5);
 const BUSY_POLL = Duration.seconds(5);
 
 /**
+ * Строка `COPY` — `<appid>/<каталог>/<steamapps источника>`; с `+` перед appid — слой поверх уже
+ * скопированного.
+ */
+export const COPY_TOOLS = `while IFS=/ read -r id dir from; do
+  [ -n "$id" ] || continue
+  case "$id" in
+    +*) id="\${id#+}" ;;
+    *) rm -rf "$apps/appmanifest_$id.acf" "$apps/common/$dir" ;;
+  esac
+  mkdir -p "$apps/common/$dir"
+  cp -a "/$from/common/$dir/." "$apps/common/$dir/"
+  cp "/$from/appmanifest_$id.acf" "$apps/"
+done <<< "\${COPY:-}"`;
+
+/**
  * Код выхода steamcmd не проверяется: он ненулевой и после самообновления. Готовность слота агент
  * судит по манифестам. Лишнее из `steamapps` (`libraryfolders.vdf` с путями steamcmd, остатки
  * загрузок) убирается: слот виден сессии как часть её библиотеки.
@@ -95,12 +117,7 @@ updates=()
 for id in $TOOLS; do updates+=(+app_update "$id"); done
 HOME="/tools/$SLOT" ./cmd/steamcmd.sh +login anonymous "\${updates[@]}" +quit \\
   || echo "steamcmd exited with $?"
-while IFS=/ read -r id dir from; do
-  [ -n "$id" ] || continue
-  rm -rf "$apps/appmanifest_$id.acf" "$apps/common/$dir"
-  cp -a "/$from/common/$dir" "$apps/common/$dir"
-  cp "/$from/appmanifest_$id.acf" "$apps/"
-done <<< "\${COPY:-}"
+${COPY_TOOLS}
 find "$apps" -mindepth 1 -maxdepth 1 ! -name common ! -name 'appmanifest_*.acf' -exec rm -rf {} +
 rm -rf "$SLOT/mask"
 mkdir -p "$SLOT/mask/common"
@@ -126,14 +143,42 @@ export const installedDepots = (manifest: string): ReadonlyArray<string> => {
     : [];
 };
 
-/** `next` стоит взять вместо `present`: сборка новее или в той же больше депо. */
+const extraDepots = (
+  next: Pick<InstalledTool, "depots">,
+  present: Pick<InstalledTool, "depots">,
+) => next.depots.filter((depot) => !present.depots.includes(depot));
+
+/** В `next` есть то, чего нет в `present`: сборка новее или в той же есть другие депо. */
 export const isNewerTool = (
   next: Pick<InstalledTool, "buildId" | "depots">,
   present: Pick<InstalledTool, "buildId" | "depots">,
 ) =>
   Number(next.buildId) > Number(present.buildId) ||
-  (next.buildId === present.buildId &&
-    next.depots.length > present.depots.length);
+  (next.buildId === present.buildId && extraDepots(next, present).length > 0);
+
+/**
+ * Манифест `top` с депо, которые есть только в `base`: без записи о них Steam не поставит их
+ * компоненты в префикс игры, даже если файлы на месте.
+ */
+export const mergeToolManifests = (top: string, base: string): string => {
+  const parsed = parseVdf(top);
+  if (parsed === undefined) return top;
+  const baseTree = parseVdf(base);
+  let tree = parsed;
+  for (const block of ["InstalledDepots", "InstallScripts"]) {
+    const own = getPath(parsed, ["AppState", block]);
+    const other = getPath(baseTree, ["AppState", block]);
+    if (typeof other !== "object") continue;
+    const nodes = typeof own === "object" ? own : [];
+    const keys = new Set(nodes.map((node) => node.key));
+    tree = setPath(
+      tree,
+      ["AppState", block],
+      [...nodes, ...other.filter((node) => !keys.has(node.key))],
+    );
+  }
+  return formatVdf(tree);
+};
 
 const sameTool = (a: InstalledTool | undefined, b: InstalledTool | undefined) =>
   a?.buildId === b?.buildId && a?.depots.join() === b?.depots.join();
@@ -175,22 +220,43 @@ export const slotToolIds = (
         ),
   );
 
-/** Самая свежая копия на диске: библиотека или то, что осталось от установки игры. */
+export interface NewestCopy extends InstalledTool {
+  /** Каталог самой свежей копии. */
+  readonly steamapps: string;
+  /** Копия с остальными депо: её файлы кладутся под свежую. */
+  readonly base?: string;
+}
+
+/**
+ * Самое свежее на диске: библиотека или то, что осталось от установки игры. Redist каждая
+ * установка приносит со своим набором депо, поэтому его копии складываются.
+ */
 export const newestCopy = (
   config: AgentConfigValues,
   appId: number,
-): (InstalledTool & { readonly steamapps: string }) | undefined => {
-  let newest: (InstalledTool & { readonly steamapps: string }) | undefined;
-  for (const steamapps of [localSteamapps(config), keptToolsDir(config)]) {
-    if (steamapps === undefined) continue;
-    const tool = readTool(steamapps, appId);
-    if (
-      tool !== undefined &&
-      (newest === undefined || isNewerTool(tool, newest))
-    )
-      newest = { ...tool, steamapps };
-  }
-  return newest;
+): NewestCopy | undefined => {
+  const copies = [localSteamapps(config), keptToolsDir(config)].flatMap(
+    (steamapps) => {
+      const tool =
+        steamapps === undefined ? undefined : readTool(steamapps, appId);
+      return tool === undefined || steamapps === undefined
+        ? []
+        : [{ ...tool, steamapps }];
+    },
+  );
+  const [first, second] = copies;
+  if (first === undefined || second === undefined) return first;
+  const [top, base] = isNewerTool(second, first)
+    ? [second, first]
+    : [first, second];
+  const extra = extraDepots(base, top);
+  if (appId !== REDIST_TOOL || base.dirName !== top.dirName || !extra.length)
+    return top;
+  return {
+    ...top,
+    depots: [...top.depots, ...extra].sort(),
+    base: base.steamapps,
+  };
 };
 
 /** Активный слот отстал от того, что уже лежит на диске. */
@@ -225,6 +291,8 @@ export interface ToolCopy {
   readonly appId: number;
   readonly dirName: string;
   readonly from: ToolsSlot | string;
+  /** Поверх уже скопированного с тем же `appId`. */
+  readonly over?: boolean;
 }
 
 /** Каталог-источник в помощнике: слот уже виден в `/tools`, остальное монтируется. */
@@ -259,8 +327,8 @@ export const refreshSpec = (
       // `/` в `dirName` не бывает (`isInstallDir`), поэтому он и разделитель.
       COPY: copies
         .map(
-          ({ appId, dirName, from }) =>
-            `${appId}/${dirName}${mountOf(config, from)}`,
+          ({ appId, dirName, from, over }) =>
+            `${over ? "+" : ""}${appId}/${dirName}${mountOf(config, from)}`,
         )
         .join("\n"),
     },
@@ -345,11 +413,18 @@ export const refreshTools: Effect.Effect<
     const inActive =
       active !== undefined &&
       sameTool(source, readTool(active.steamapps, appId));
-    copies.push({
-      appId,
-      dirName: source.dirName,
-      from: inActive ? active.slot : source.steamapps,
-    });
+    const { dirName } = source;
+    if (inActive) copies.push({ appId, dirName, from: active.slot });
+    else {
+      if (source.base !== undefined)
+        copies.push({ appId, dirName, from: source.base });
+      copies.push({
+        appId,
+        dirName,
+        from: source.steamapps,
+        ...(source.base !== undefined && { over: true }),
+      });
+    }
   }
   yield* Effect.try({
     try: () => mkdirSync(toolsRoot(config), { recursive: true }),
@@ -364,6 +439,22 @@ export const refreshTools: Effect.Effect<
   );
   if (interrupted) return "busy" as const;
 
+  for (const { appId, from, over } of copies) {
+    const base = sources.get(appId as (typeof COPIED_TOOLS)[number])?.base;
+    if (over !== true || base === undefined) continue;
+    const manifest = `appmanifest_${appId}.acf`;
+    yield* Effect.try({
+      try: () =>
+        writeFileSync(
+          join(target.steamapps, manifest),
+          mergeToolManifests(
+            readFileSync(join(from, manifest), "utf8"),
+            readFileSync(join(base, manifest), "utf8"),
+          ),
+        ),
+      catch: failed,
+    });
+  }
   for (const appId of ANONYMOUS_TOOLS)
     if (readTool(target.steamapps, appId) === undefined)
       return yield* failed(`tool ${appId} is not installed`);

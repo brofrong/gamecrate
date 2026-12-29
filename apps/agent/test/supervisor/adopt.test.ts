@@ -76,7 +76,7 @@ describe("SessionSupervisor", () => {
             "getArchive cg-session-lost /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
             // Коллекции Steam.
             "getArchive cg-session-lost /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
-            "exec cg-session-lost /usr/local/bin/cg-profile-pack",
+            "exec cg-session-lost /usr/local/bin/cg-profile-pack --gzip",
             "archiveSize cg-session-lost /tmp/cg-profile.tar",
             "getArchive cg-session-lost /tmp/cg-profile.tar",
             "store.put ul",

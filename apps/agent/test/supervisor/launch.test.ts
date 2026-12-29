@@ -36,6 +36,8 @@ describe("SessionSupervisor", () => {
           image: "cg-session:550.163.01",
           env: {
             CG_APP_ID: "1794680",
+            DXVK_FRAME_RATE: "120",
+            VKD3D_FRAME_RATE: "120",
             SELKIES_WEBRTC_UDP_MUX_PORT: "59001",
             SELKIES_WEBRTC_PUBLIC_IP: "203.0.113.7",
             PASSWD: "",
@@ -759,7 +761,7 @@ describe("SessionSupervisor", () => {
             securityOpt: ["no-new-privileges:true"],
             tmpfs: {},
             user: "1000",
-            entrypoint: ["/usr/local/bin/cg-profile-pack"],
+            entrypoint: ["/usr/local/bin/cg-profile-pack", "--gzip"],
           });
           // В контейнер сессии — содержимое tar из помощника, затем отдельным
           // архивом config.vdf с выключенной предкомпиляцией шейдеров.

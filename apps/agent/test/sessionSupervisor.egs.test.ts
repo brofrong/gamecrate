@@ -145,6 +145,8 @@ describe("sessionSpec for egs", () => {
       SELKIES_MANUAL_WIDTH: "1920",
       SELKIES_MANUAL_HEIGHT: "1080",
       DISPLAY_SIZEW: "1920",
+      DXVK_FRAME_RATE: "120",
+      VKD3D_FRAME_RATE: "120",
       DISPLAY_SIZEH: "1080",
       SELKIES_VIDEO_BITRATE: "10000,2000-40000",
     });
@@ -845,7 +847,7 @@ describe("EGS session lifecycle", () => {
             callsFrom(h.fake, "exec cg-session-a /usr/local/bin/cg-egs-close"),
           ).toEqual([
             "exec cg-session-a /usr/local/bin/cg-egs-close",
-            "exec cg-session-a /usr/local/bin/cg-profile-pack",
+            "exec cg-session-a /usr/local/bin/cg-profile-pack --gzip",
             "archiveSize cg-session-a /tmp/cg-profile.tar",
             "getArchive cg-session-a /tmp/cg-profile.tar",
             "store.put ua",

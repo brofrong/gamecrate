@@ -207,4 +207,70 @@ describe("Installer slow Steam server", () => {
         },
       },
     ));
+
+  it("resets silent connections while the download stands still", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          const resets = () =>
+            h.fake.state.created.filter(
+              (spec) => spec.labels["cg.helper"] === "reset-connections",
+            );
+          yield* start(h);
+          yield* h.tick("18 seconds");
+          expect(resets()).toEqual([]);
+          yield* h.tick("6 seconds");
+          expect(resets()).toHaveLength(1);
+          const helper = resets()[0];
+          expect(helper?.network).toBe("container:cg-install-j1");
+          expect(helper?.capAdd).toEqual(["NET_ADMIN"]);
+          expect(helper?.user).toBe("0:0");
+          expect(helper?.entrypoint?.slice(0, 2)).toEqual(["ss", "-K"]);
+          // Новым соединениям нужно время: сброс повторяется, но не на каждом опросе.
+          yield* h.tick("20 seconds");
+          expect(resets()).toHaveLength(1);
+          yield* h.tick("12 seconds");
+          expect(resets()).toHaveLength(2);
+        }),
+      { setup },
+    ));
+
+  it("does not touch the connections of a download that goes on", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* start(h);
+          for (let bytes = 2; bytes < 12; bytes++) {
+            h.fake.state.manifest = acf({
+              appid: "736260",
+              StateFlags: "1026",
+              BytesToDownload: "100",
+              BytesDownloaded: String(bytes),
+            });
+            yield* h.tick("10 seconds");
+          }
+          expect(
+            h.fake.state.created.some(
+              (spec) => spec.labels["cg.helper"] === "reset-connections",
+            ),
+          ).toBe(false);
+        }),
+      { setup },
+    ));
+
+  it("a failed reset does not fail the install", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          h.fake.state.resetExit = 1;
+          yield* start(h);
+          yield* h.tick("30 seconds");
+          steamInstalls(h.fake);
+          yield* h.tick("2 seconds");
+          expect((yield* h.drain).map((report) => report._tag)).toContain(
+            "InstallFinished",
+          );
+        }),
+      { setup },
+    ));
 });

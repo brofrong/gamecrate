@@ -15,6 +15,7 @@
 !cg-game-fps
 !cg-game-exit
 !cg-game-close
+!cg-redist-fit
 !cg-redist-ready
 !cg-proton-entry
 !cg-egs-launch

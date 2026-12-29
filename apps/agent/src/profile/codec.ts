@@ -42,14 +42,18 @@ export const importProfileKey = (
     });
   });
 
+const isGzip = (bytes: Uint8Array) => bytes[0] === 0x1f && bytes[1] === 0x8b;
+
+/** Новый образ сессии сжимает архив сам, прежний отдаёт просто tar. */
 export const sealProfile = (
-  tar: Uint8Array,
+  archive: Uint8Array,
   key: CryptoKey,
 ): Effect.Effect<Uint8Array> =>
   Effect.promise(async () => {
-    // Не `new Uint8Array(tar)`: это копия архива до 1 ГиБ. Приведение только для TS —
-    // `tar` на деле всегда `Uint8Array<ArrayBuffer>`, без `SharedArrayBuffer`.
-    const gzipped = Bun.gzipSync(tar as Uint8Array<ArrayBuffer>);
+    // Не `new Uint8Array(archive)`: это копия архива до 1 ГиБ. Приведение только для TS —
+    // `archive` на деле всегда `Uint8Array<ArrayBuffer>`, без `SharedArrayBuffer`.
+    const bytes = archive as Uint8Array<ArrayBuffer>;
+    const gzipped = isGzip(bytes) ? bytes : Bun.gzipSync(bytes);
     const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
     const ciphertext = new Uint8Array(
       await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, gzipped),
@@ -63,6 +67,7 @@ export const sealProfile = (
     return blob;
   });
 
+/** Отдаёт gzip: Docker распаковывает его сам, а в памяти агента лежит только сжатое. */
 export const openProfile = (
   blob: Uint8Array,
   key: CryptoKey,
@@ -93,10 +98,7 @@ export const openProfile = (
       catch: () =>
         new ProfileCorrupt({ reason: "не удалось расшифровать (AES-GCM)" }),
     });
-    return yield* Effect.try({
-      try: () => Bun.gunzipSync(new Uint8Array(gzipped)),
-      catch: () => new ProfileCorrupt({ reason: "повреждён gzip" }),
-    });
+    return new Uint8Array(gzipped);
   });
 
 /** Docker отдаёт файл одной записью ustar; иное — `ProfileCorrupt`. */

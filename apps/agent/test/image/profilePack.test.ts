@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -20,6 +27,7 @@ const files = [
   `${steam}/local.vdf`,
   `${steam}/userdata/42/7/remote/save.dat`,
   `${steam}/appcache/appinfo.vdf`,
+  `${steam}/appcache/appinfo/appinfo_00.vdf`,
   `${steam}/appcache/packageinfo.vdf`,
   `${steam}/appcache/librarycache/42.jpg`,
   `${steam}/core.1234`,
@@ -81,6 +89,7 @@ describe("cg-profile-pack", () => {
       `${steam}/local.vdf`,
       `${steam}/userdata/42/7/remote/save.dat`,
       `${steam}/appcache/appinfo.vdf`,
+      `${steam}/appcache/appinfo/appinfo_00.vdf`,
       `${steam}/appcache/packageinfo.vdf`,
       ".steam/registry.vdf",
     ];
@@ -156,6 +165,40 @@ describe("cg-profile-pack", () => {
     }
   });
 
+  it("--gzip packs a compressed archive, without it the archive stays plain", () => {
+    const packOutput = "/tmp/cg-profile.tar";
+    // Настоящий GNU tar есть только в образе: здесь проверяется сжатие, а не состав.
+    const bin = mkdtempSync(join(tmpdir(), "cg-profile-pack-bin-"));
+    const pack = (exit: string, ...args: ReadonlyArray<string>) => {
+      writeFileSync(
+        join(bin, "tar"),
+        `#!/bin/bash\ncat >/dev/null\nprintf archive\nexit ${exit}\n`,
+        { mode: 0o755 },
+      );
+      return Bun.spawnSync(["bash", script, ...args], {
+        env: {
+          PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+          HOME: home,
+        },
+      }).exitCode;
+    };
+    try {
+      // Код 1 у tar — файл изменился при чтении, архив годен.
+      expect(pack("1", "--gzip")).toBe(0);
+      expect(
+        new TextDecoder().decode(Bun.gunzipSync(readFileSync(packOutput))),
+      ).toBe("archive");
+      expect(pack("0")).toBe(0);
+      expect(readFileSync(packOutput, "utf8")).toBe("archive");
+      expect(pack("2", "--gzip")).toBe(2);
+      expect(existsSync(packOutput)).toBe(false);
+    } finally {
+      rmSync(packOutput, { force: true });
+      rmSync(`${packOutput}.partial`, { force: true });
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   it("--top lists the largest directories by packed size, largest first", () => {
     // `--top` читает уже упакованный ${out} (/tmp/cg-profile.tar) — путь в скрипте фиксирован.
     const packOutput = "/tmp/cg-profile.tar";
@@ -168,7 +211,7 @@ describe("cg-profile-pack", () => {
       writeFileSync(big, Buffer.alloc(3 * 1024 * 1024));
       writeFileSync(small, Buffer.alloc(1 * 1024 * 1024));
       const tarResult = Bun.spawnSync(
-        ["tar", "--numeric-owner", "-cf", packOutput, "a", "x"],
+        ["tar", "--numeric-owner", "-czf", packOutput, "a", "x"],
         { cwd: dir },
       );
       expect(tarResult.exitCode).toBe(0);

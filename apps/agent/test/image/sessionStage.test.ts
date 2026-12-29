@@ -638,6 +638,20 @@ describe("cg-session-stage", () => {
       expect(stage().stdout).toBe("login\ndialog Steam: NewTask");
     });
 
+    it("a tip in a nameless Steam dialog is told apart by the client log", () => {
+      setLoginLog(true);
+      addClient();
+      setClientEnviron(CLIENT_PID);
+      setWindowsByPid(CLIENT_PID, ["7001"]);
+      setGeometry("7001", 800, 600);
+      setWindowName("7001", "Steam Dialog");
+      expect(stage().stdout).toBe("login\ndialog Steam Dialog");
+      setGameActions([
+        [APP_ID, 'waiting for user response to ShowInterstitials ""'],
+      ]);
+      expect(stage().stdout).toBe("login\ndialog Подсказка Steam перед игрой");
+    });
+
     it("an answered question and another game's question are not reported", () => {
       setLoginLog(true);
       addClient();

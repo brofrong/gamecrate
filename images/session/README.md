@@ -121,11 +121,11 @@
   whitelist: `.local/share/Steam/config` (без `htmlcache`, `avatarcache`), `.local/share/Steam/local.vdf`,
   `.local/share/Steam/userdata`, `.steam/registry.vdf`, `.config`, всё в `.local/share` кроме `Steam`,
   `steamapps/compatdata/*/pfx/drive_c/users/steamuser` и `…/pfx/user.reg` (сохранения и реестр
-  Proton), `steamapps/common/Steam Controller Configs`, `appcache/{appinfo,packageinfo}.vdf` (без них
-  клиент после входа заново скачивает описания всех игр аккаунта). Несуществующие пути пропускаются. Перед путями —
+  Proton), `steamapps/common/Steam Controller Configs`, `appcache/{appinfo.vdf,appinfo/,packageinfo.vdf}` (без
+  них клиент после входа заново скачивает описания всех игр аккаунта, а запуск ждёт в очереди загрузок). Несуществующие пути пропускаются. Перед путями —
   записи всех каталогов-родителей (от `.local`/`.steam`): иначе при распаковке Docker создаёт их от
-  root, и Steam молча выходит (`bin_steam.sh: ln: Permission denied`). `--list` — только напечатать
-  записи. Агент зовёт его `docker exec` при остановке и как entrypoint помощника импорта старого тома.
+  root, и Steam молча выходит (`bin_steam.sh: ln: Permission denied`). `--gzip` — архив сжат,
+  `--list` — только напечатать записи. Агент зовёт его `docker exec` при остановке и как entrypoint помощника импорта старого тома.
 - `cg-session-exec <команда>` — выполнить команду в окружении процесса сессии (`docker exec` его не
   знает): переменные `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`,
   `HOME`, `USER`, `LD_PRELOAD`, `XAUTHORITY`, `XDG_SESSION_TYPE` из `/proc/<pid>/environ` первого
@@ -198,6 +198,9 @@
   старт Wine ~8,5 с против 1,5 с. Библиотек не хватает (Proton обновился) или команда — не Proton —
   обычный рантайм. Проверяются обе архитектуры и имена, которые Wine открывает через `dlopen`: без
   32-битных SDL2, PulseAudio, FreeType игра запускалась бы без геймпада, звука и шрифтов. Нативные игры и сборка шаблона префикса — по-прежнему в pressure-vessel.
+- `cg-redist-fit` → `/usr/local/bin/`: перед стартом Steam оставляет в манифесте общих redist только
+  части, нужные установленным играм (без кэша `appinfo` — никакие). Лишние Steam удалял бы через
+  очередь загрузок, и каждый запуск ждал бы этого до минуты.
 - `cg-redist-ready` → `/usr/local/bin/`: Steam перед каждым стартом Windows-игры с общими redist
   поднимает Proton ради `iscriptevaluator.exe`, даже если ставить нечего. Скрипт сверяет сценарий
   Steam с отметками в `system.reg` префикса: всё на месте — Proton не запускается; незнакомый

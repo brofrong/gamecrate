@@ -512,7 +512,7 @@ describe("game end", () => {
             `getArchive cg-session-s1 ${loginUsers}`,
             `getArchive cg-session-s1 ${collections}`,
             `getArchive cg-session-s1 ${localConfig}`,
-            "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
+            "exec cg-session-s1 /usr/local/bin/cg-profile-pack --gzip",
           ]);
           const restored = findTarEntry(
             h.fake.state.put[2]!.tar,

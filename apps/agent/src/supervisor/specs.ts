@@ -15,6 +15,7 @@ import {
 } from "../ownGames/scan";
 import { mountsFor, sessionLayers } from "../Overlay";
 import { ShareCommand } from "../SharedLibrary";
+import { gameEnv } from "../steam/gameQuirks";
 import { EGS_GAME_RUN } from "./commands";
 import {
   AGENT_HOME_GATE_LABEL,
@@ -95,6 +96,12 @@ export const desktopSpec = (
   tmpfs: { "/dev/input": "mode=1777,size=64k,nosuid,nodev,noexec", ...tmpfs },
 });
 
+/**
+ * Поток идёт с 60 кадрами в секунду. Без предела часть игр рисует тысячи и зря греет видеокарту;
+ * запас вдвое — чтобы кадр в потоке был свежим.
+ */
+const FRAME_LIMIT = "120";
+
 export const isDirectory = (path: string) => {
   try {
     return statSync(path).isDirectory();
@@ -156,6 +163,9 @@ export const sessionSpec = (
     name: containerName(command.sessionId),
     env: {
       CG_APP_ID: String(command.appId),
+      DXVK_FRAME_RATE: FRAME_LIMIT,
+      VKD3D_FRAME_RATE: FRAME_LIMIT,
+      ...gameEnv(command.appId),
       SELKIES_WEBRTC_UDP_MUX_PORT: String(command.udpPort),
       SELKIES_WEBRTC_PUBLIC_IP: config.publicIp,
       ...passwordEnv(password),

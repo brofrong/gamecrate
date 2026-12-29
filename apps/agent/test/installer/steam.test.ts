@@ -18,6 +18,7 @@ import { extractSingleFile } from "../../src/profile/codec";
 import { LogSink } from "../../src/logs/LogSink";
 import { CONNECTION_LOG } from "../../src/steam/connectionLog";
 import { testSteamLogin } from "../fakes";
+import { findTarEntry } from "../tar";
 import {
   LOGGED_ON,
   bytes,
@@ -268,7 +269,7 @@ describe("Installer", () => {
           "exec cg-install-j1 /usr/local/bin/cg-steam-shutdown",
           // Коллекции Steam.
           "getArchive cg-install-j1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
-          "exec cg-install-j1 /usr/local/bin/cg-profile-pack",
+          "exec cg-install-j1 /usr/local/bin/cg-profile-pack --gzip",
           "archiveSize cg-install-j1 /tmp/cg-profile.tar",
           "getArchive cg-install-j1 /tmp/cg-profile.tar",
           "store.put u1",
@@ -1054,6 +1055,26 @@ describe("Installer", () => {
           }),
         templates: () => Effect.never,
       },
+    ));
+
+  it("a game with a broken Linux version is installed for Windows", () =>
+    run((h) =>
+      Effect.gen(function* () {
+        const seeded = () =>
+          h.fake.state.put.flatMap(
+            ({ tar }) => findTarEntry(tar, "config.vdf") ?? [],
+          );
+        yield* h.installer.install({ ...install, appId: 203160 });
+        yield* h.tick("0 seconds");
+        expect(new TextDecoder().decode(seeded()[0])).toMatch(
+          /"203160"\s*{\s*"name"\s*"proton_experimental"/,
+        );
+        // Манифест цели ставится после: по нему Steam сразу выбирает версию.
+        const { calls } = h.fake.state;
+        expect(
+          calls.indexOf("putArchive cg-install-j1 /home/ubuntu"),
+        ).toBeLessThan(calls.indexOf(`putArchive cg-install-j1 ${STEAMAPPS}`));
+      }),
     ));
 
   it("nothing to promote: the slow flush to disk is skipped", () =>

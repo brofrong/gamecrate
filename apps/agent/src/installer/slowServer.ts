@@ -40,7 +40,7 @@ export const serverHosts = (log: string): ReadonlyArray<string> => [
   ...new Set(log.match(/\bcache[0-9a-z-]+\.steamcontent\.com\b/g) ?? []),
 ];
 
-/** Адреса установленных соединений :80/:443 из `/proc/net/tcp` (в образе нет `ss`). */
+/** Адреса установленных соединений :80/:443 из `/proc/net/tcp`. */
 export const connectedAddresses = (tcp: string): ReadonlySet<string> => {
   const found = new Set<string>();
   for (const line of tcp.split("\n")) {
@@ -77,6 +77,31 @@ const blockSpec = (
     kind: "block-server",
     user: "0:0",
     entrypoint: ["nft", blockRules(addresses)],
+  }),
+  network: `container:${container}`,
+  capAdd: ["NET_ADMIN"],
+});
+
+/**
+ * У части хостеров соединение с сервером загрузки открывается и замолкает, а Steam ждёт его
+ * минутами. После сброса он сразу открывает новое.
+ */
+const resetSpec = (
+  config: AgentConfigValues,
+  container: string,
+): ContainerSpec => ({
+  ...helperSpec(config, {
+    name: `${container}-reset`,
+    kind: "reset-connections",
+    user: "0:0",
+    entrypoint: [
+      "ss",
+      "-K",
+      "-tn",
+      "state",
+      "established",
+      "( dport = :443 or dport = :80 )",
+    ],
   }),
   network: `container:${container}`,
   capAdd: ["NET_ADMIN"],
@@ -137,7 +162,7 @@ export const makeSlowServers = ({ config, docker }: SlowServersDeps) => {
   ): Effect.Effect<void> =>
     effect.pipe(
       Effect.catchCause((cause) =>
-        Effect.logWarning("Avoiding a slow Steam server failed", {
+        Effect.logWarning("Working around a bad Steam server failed", {
           jobId,
           cause,
         }),
@@ -224,5 +249,23 @@ export const makeSlowServers = ({ config, docker }: SlowServersDeps) => {
       }),
     );
 
-  return { avoidKnown, guard };
+  /** Вызывать, только когда загрузка стоит: рвутся все соединения с веб-серверами. */
+  const resetConnections = (
+    jobId: string,
+    container: string,
+  ): Effect.Effect<void> =>
+    Effect.logWarning("Download stands still, resetting connections", {
+      jobId,
+    }).pipe(
+      Effect.andThen(
+        bestEffort(
+          jobId,
+          runHelper(resetSpec(config, container), Effect.void).pipe(
+            Effect.provideService(DockerClient, docker),
+          ),
+        ),
+      ),
+    );
+
+  return { avoidKnown, guard, resetConnections };
 };

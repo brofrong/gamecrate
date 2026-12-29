@@ -10,6 +10,8 @@ export const INSTALL_LABEL = "cg.install";
 export const INSTALL_POLL = Duration.seconds(2);
 /** Столько без изменений манифеста (байты загрузки и распаковки, `StateFlags`) — загрузка встала. */
 export const STALL_TIMEOUT = Duration.minutes(10);
+/** Столько без изменений — соединения с серверами загрузки, скорее всего, зависли. */
+export const SILENT_TIMEOUT = Duration.seconds(30);
 export const INSTALL_PROGRESS_LOG_EVERY = Duration.minutes(1);
 
 /** Причины `InstallFailed` (их видит пользователь). */

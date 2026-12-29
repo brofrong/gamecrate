@@ -761,7 +761,7 @@ ssh brofrong 'cd ~/cloud-gaming && docker compose -f compose.main.yaml --env-fil
 
 Если при остановке сессии профиль не удалось снять, зашифровать, выгрузить в RustFS или
 зафиксировать в `profiles` (RustFS недоступен или не отвечает — тайм-аут 2 мин на выгрузку, сбой
-`cg-profile-pack`, архив профиля больше 200 МиБ — `stage: "size"` с размером в `error`, выгрузка
+`cg-profile-pack`, сжатый архив профиля больше 1 ГиБ — `stage: "size"` с размером в `error`, выгрузка
 отклонена из-за устаревшей версии — `stage: "commit"`, `rejected: stale base version`), агент **не
 удаляет** контейнер: `cg-session-<id>` остаётся остановленным вместе с томами `cg-s-<id>-*` и
 каталогом `<SCRATCH_DIR>/<id>`, в логе агента — `profile-unsaved` (`sessionId`, `userId`, `stage`,
@@ -769,7 +769,9 @@ ssh brofrong 'cd ~/cloud-gaming && docker compose -f compose.main.yaml --env-fil
 получит предыдущую версию профиля. Если `docker stop` завис, агент повторяет его, и слот держится до
 остановки (см. «Контейнер сессии не остановился»). Оркестратор пишет в свой лог предупреждение
 `Session profile not saved` (`sessionId`, `userId`). Ни остановка, ни перезапуск агента такой
-контейнер не удаляют — решает человек.
+контейнер не удаляют — решает человек. Исключение — нехватка места: когда для новой сессии или
+установки его меньше `MIN_FREE_GB`, агент удаляет такие контейнеры от старых к новым, пока место не
+найдётся (в логе `Removed an unsaved session to free disk space`). Запущенный вручную он не трогает.
 
 Слои сессии монтируются с `volatile` (без fsync, иначе Steam стартует на минуту дольше): после
 размонтирования ядро оставляет в `<SCRATCH_DIR>/<id>/*/work/work/incompat` метку, и пока она
@@ -813,8 +815,8 @@ ssh brofrong 'docker ps -a --filter label=cg.session --filter status=exited --fo
    слое контейнера). Если пользователь уже играл после этой сессии, версия профиля ушла вперёд и
    выгрузка будет отклонена (`profileSaved: false`, контейнер снова остаётся остановленным) —
    более новый профиль остаётся, этот контейнер — выбросить (п. 3). Если причина — размер (больше
-   200 МиБ), повтор не поможет: найти, что разрослось
-   (`docker cp cg-session-<id>:/tmp/cg-profile.tar /tmp/ && tar -tvf /tmp/cg-profile.tar | sort -k3 -n | tail`),
+   1 ГиБ), повтор не поможет: найти, что разрослось
+   (`docker cp cg-session-<id>:/tmp/cg-profile.tar /tmp/ && tar -tzvf /tmp/cg-profile.tar | sort -k3 -n | tail`),
    и выбросить контейнер (п. 3) либо добавить исключение в `images/session/cg-profile-pack`.
 3. **Или выбросить** (профиль этой сессии не нужен): `ssh brofrong 'docker rm cg-session-<id> && docker restart cg-agent'`
    — агент при старте удалит осиротевшие тома `cg-s-<id>-*` и `<SCRATCH_DIR>/<id>` (каталог от

@@ -194,6 +194,8 @@ export const makeFake = () => {
     allManifests: "",
     /** Контейнер установщика исчез: exec отвечает 409. */
     gone: false,
+    /** Код выхода помощника, который рвёт зависшие соединения. */
+    resetExit: 0,
     /** `putArchive` заготовки падает дефектом (ошибка в коде, не в Docker). */
     dieOnStub: false,
     /** `putArchive` посева входа в `/home/ubuntu` отвечает ошибкой Docker (не 404). */
@@ -269,6 +271,8 @@ export const makeFake = () => {
         record(`wait ${name}`);
         // Помощник очистки: `rm -rf <путь>…` от root.
         const entrypoint = specs.get(name)?.entrypoint ?? [];
+        if (specs.get(name)?.labels["cg.helper"] === "reset-connections")
+          return state.resetExit;
         if (specs.get(name)?.labels["cg.helper"] === "delete-game") {
           if (state.deleteHelperDefect)
             throw new Error("unexpected helper bug");

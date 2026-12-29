@@ -270,7 +270,7 @@ describe("SessionSupervisor", () => {
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
           // Коллекции Steam.
           "getArchive cg-session-s1 /home/ubuntu/.local/share/Steam/config/loginusers.vdf",
-          "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
+          "exec cg-session-s1 /usr/local/bin/cg-profile-pack --gzip",
           "archiveSize cg-session-s1 /tmp/cg-profile.tar",
           "getArchive cg-session-s1 /tmp/cg-profile.tar",
           "store.put u1",
@@ -568,10 +568,10 @@ describe("SessionSupervisor", () => {
           expect(
             callsFrom(
               h.fake,
-              "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
+              "exec cg-session-s1 /usr/local/bin/cg-profile-pack --gzip",
             ),
           ).toEqual([
-            "exec cg-session-s1 /usr/local/bin/cg-profile-pack",
+            "exec cg-session-s1 /usr/local/bin/cg-profile-pack --gzip",
             "archiveSize cg-session-s1 /tmp/cg-profile.tar",
             "exec cg-session-s1 /usr/local/bin/cg-profile-pack --top",
             "stop cg-session-s1 15",
@@ -1074,7 +1074,7 @@ describe("stuck container", () => {
           );
           // Профиль второй раз не снимается.
           expect(h.fake.state.calls).not.toContain(
-            "exec cg-session-s9 /usr/local/bin/cg-profile-pack",
+            "exec cg-session-s9 /usr/local/bin/cg-profile-pack --gzip",
           );
           expect(h.fake.state.commits).toEqual([]);
           expect(h.fake.state.calls).not.toContain("create cg-s-s9-unmark");
@@ -1101,7 +1101,7 @@ describe("stuck container", () => {
             removedWithLayers("s9").slice(1),
           );
           expect(h.fake.state.calls).not.toContain(
-            "exec cg-session-s9 /usr/local/bin/cg-profile-pack",
+            "exec cg-session-s9 /usr/local/bin/cg-profile-pack --gzip",
           );
           expect(h.fake.state.calls).not.toContain("stop cg-session-s9 15");
           expect(h.fake.state.commits).toEqual([]);

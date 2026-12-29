@@ -333,6 +333,7 @@ steam_question_title() {
   [ $(((now - asked + 86400) % 86400)) -ge "${question_min_age_sec}" ] || return 0
   case "${task}" in
     ShowEula) printf 'Лицензионное соглашение' ;;
+    ShowInterstitials) printf 'Подсказка Steam перед игрой' ;;
     *) printf 'Steam: %s' "$(sanitize_dialog_title "${task}")" ;;
   esac
 }
@@ -354,7 +355,13 @@ echo "${stage_name}"
 
 if [ "${stage_name}" != "visible" ]; then
   dialog_title=$(steam_dialog_title "${reaper_pid}")
-  [ -n "${dialog_title}" ] || dialog_title=$(steam_question_title)
+  # Окно «Steam Dialog» — общее для многих вопросов: о чём оно, знает только журнал.
+  case "${dialog_title}" in
+    '' | 'Steam Dialog')
+      question=$(steam_question_title)
+      [ -z "${question}" ] || dialog_title="${question}"
+      ;;
+  esac
   [ -n "${dialog_title}" ] && printf 'dialog %s\n' "${dialog_title}"
 fi
 

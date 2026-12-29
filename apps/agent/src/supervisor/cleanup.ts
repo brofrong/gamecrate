@@ -25,6 +25,7 @@ import {
   STOP_TIMEOUT_SEC,
 } from "./constants";
 import type { SupervisorBase } from "./deps";
+import { markKept } from "./keptSessions";
 import type { Metrics } from "./metrics";
 import type { Abort, CleanupMode, Outcome, Session } from "./session";
 import { profileSavedMarker } from "./specs";
@@ -74,7 +75,8 @@ export const makeCleanup = ({
    * при старте агент повторит для всех остановленных сессий.
    */
   const keepStopped = (sessionId: string, overlays: Overlays) =>
-    unmarkVolatile(overlays).pipe(
+    markKept(config, sessionId).pipe(
+      Effect.andThen(unmarkVolatile(overlays)),
       withServices,
       Effect.catchTag("OverlayError", (error) =>
         Effect.logWarning("Unmarking kept session layers failed", {

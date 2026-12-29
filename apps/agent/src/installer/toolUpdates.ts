@@ -2,7 +2,15 @@
 // библиотеку установка не обновляет: без этих копий Steam обновлял бы их в каждой сессии с Proton
 // прямо перед игрой. Берутся только из контейнера установщика: в нём не запускаются игры, и
 // подменить файлы, которые увидят остальные игроки, некому.
-import { mkdirSync, renameSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { Duration, Effect } from "effect";
 import { AgentConfig, type AgentConfigValues } from "../config";
@@ -12,7 +20,10 @@ import {
   COPIED_TOOLS,
   installedDepots,
   isNewerTool,
+  mergeToolManifests,
   newestCopy,
+  readTool,
+  REDIST_TOOL,
 } from "../SteamTools";
 import { isInstallDir, parseAppManifest } from "../steam/vdf";
 import { keptToolsDir } from "../toolsSlots";
@@ -103,6 +114,16 @@ export const copyToolUpdates = (
     Effect.map((updates) => updates.filter((update) => update !== undefined)),
   );
 
+/** Файлы `from`, которых нет в `to`: `rename`, а не копия — диск библиотеки бывает медленным. */
+const moveMissing = (from: string, to: string) => {
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const source = join(from, entry.name);
+    const target = join(to, entry.name);
+    if (!existsSync(target)) renameSync(source, target);
+    else if (entry.isDirectory()) moveMissing(source, target);
+  }
+};
+
 /** После размонтирования и `syncApps`: в слот их скопирует `refreshTools`. */
 export const keepToolUpdates = (
   config: AgentConfigValues,
@@ -116,11 +137,24 @@ export const keepToolUpdates = (
     for (const { appId, dirName } of updates) {
       const manifest = `appmanifest_${appId}.acf`;
       const dir = join("common", dirName);
+      const next = join(upper, COPY_DIR);
+      if (
+        appId === REDIST_TOOL &&
+        readTool(target, appId)?.dirName === dirName
+      ) {
+        const merged = mergeToolManifests(
+          readFileSync(join(next, manifest), "utf8"),
+          readFileSync(join(target, manifest), "utf8"),
+        );
+        rmSync(join(target, manifest));
+        moveMissing(join(target, dir), join(next, dir));
+        writeFileSync(join(next, manifest), merged);
+      }
       // Манифест уходит первым и возвращается последним: без него копии «нет».
       rmSync(join(target, manifest), { force: true });
       rmSync(join(target, dir), { recursive: true, force: true });
-      renameSync(join(upper, COPY_DIR, dir), join(target, dir));
-      renameSync(join(upper, COPY_DIR, manifest), join(target, manifest));
+      renameSync(join(next, dir), join(target, dir));
+      renameSync(join(next, manifest), join(target, manifest));
     }
   }).pipe(
     Effect.andThen(

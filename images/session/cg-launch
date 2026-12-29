@@ -8,8 +8,8 @@
 # CG_HOME_GATE — файл, до появления которого игру и Steam запускать нельзя: стол поднимается, пока
 # агент ещё распаковывает профиль игрока. Таймаута нет: не дождавшийся контейнер удаляет агент.
 # CG_STEAM_AGAIN — внутренняя: который раз Steam перезапущен в этой сессии.
-# CG_GAME_EXIT, CG_LAUNCH_LOCK, CG_STEAMRT, CG_PROTON_ENTRY, CG_WATCH_SEC, CG_STEAM_STOPPING —
-# подмены для тестов.
+# CG_GAME_EXIT, CG_LAUNCH_LOCK, CG_STEAMRT, CG_PROTON_ENTRY, CG_REDIST_FIT, CG_WATCH_SEC,
+# CG_STEAM_STOPPING — подмены для тестов.
 set -u
 
 mode="${CG_MODE:-}"
@@ -80,6 +80,9 @@ for entry in "${steam_dir}"/steamapps/common/SteamLinuxRuntime*/_v2-entry-point;
   fi
 done
 
+# Не вышло — Steam сам удалит лишние redist, только запуск подождёт.
+"${CG_REDIST_FIT:-/usr/local/bin/cg-redist-fit}" "${steam_dir}"
+
 # Когда Steam бросает запуск, а повторная команда идёт дальше:
 # - перед игрой обновлялись её зависимости (Proton, рантайм, redist): всё скачано, а действие
 #   навсегда остаётся в DownloadingDepots;
@@ -88,6 +91,8 @@ done
 # - файлы сохранений не скачались: у части хостеров соединения с облаком Steam открываются через
 #   раз, а клиент сдаётся после второй попытки. Каждый новый заход докачивает остаток, поэтому Steam
 #   перезапускается: в окне легко попасть в «Play anyway», и игра началась бы без сохранений.
+# - игрок принял лицензию: Steam закрывает её окно, а действие навсегда остаётся в ShowEula. Согласие
+#   видно только по отметке `<appid>_eula_<n>` в localconfig.vdf.
 #
 # Steam дописывает журналы, а не начинает заново: строки прошлого запуска не считаются.
 again="${CG_STEAM_AGAIN:-0}"
@@ -106,6 +111,9 @@ last_action() {
 sync_refused() {
   case "$(last_action)" in *'waiting for user response to SynchronizingCloud "syncfailed"'*) ;; *) return 1 ;; esac
 }
+licences() {
+  grep -hoE "\"${app_id}_eula_[0-9]*\"[[:space:]]+\"[^\"]*\"" "${steam_dir}"/userdata/*/config/localconfig.vdf 2>/dev/null
+}
 ask_again() {
   echo "[cg-launch] Steam dropped the launch, asking again: ${1##* : }" >&2
   "${steam_dir}/ubuntu12_32/steam" -applaunch "${app_id}" >/dev/null 2>&1
@@ -119,12 +127,19 @@ start_again() {
   CG_STEAM_AGAIN=$((again + 1)) CG_LAUNCH_LOCK="${lock}.$((again + 1))" exec bash "${BASH_SOURCE[0]}"
 }
 watch_launch() {
-  local step="${CG_WATCH_SEC:-1}" stuck=0 presses=0 try action last
+  local step="${CG_WATCH_SEC:-1}" stuck=0 presses=0 wait agreed="" asked="" try action last
   for ((try = 0; try < 1800; try++)); do
     sleep "${step}"
     action=$(last_action)
     last=""
     case "${action}" in
+      *'waiting for user response to ShowEula'*)
+        if [ "${asked}" != "${action}" ]; then
+          asked="${action}"
+          agreed=$(licences)
+        fi
+        [ "$(licences)" = "${agreed}" ] || last="licence accepted"
+        ;;
       *"changed task to DownloadingDepots"*)
         last=$(tail -n "+${content_from}" "${steam_dir}/logs/content_log.txt" 2>/dev/null |
           grep -F "AppID ${app_id} scheduler " | tail -n 1)
@@ -148,6 +163,14 @@ watch_launch() {
         ask_again "${action}"
         return
         ;;
+      "licence accepted")
+        # Обычно Steam стоит здесь навсегда, но сам пойти дальше ему не мешаем.
+        stuck=$((stuck + 1))
+        [ "${stuck}" -ge 3 ] || continue
+        stuck=0
+        agreed=$(licences)
+        ask_again "${action}"
+        ;;
       *"] Successfully synced"*)
         # Пока окно открыто, Steam пропускает повторную команду. Кнопку выбирает фокус окна: и
         # «Cancel», и «Play anyway» здесь годятся — сохранения уже на месте.
@@ -165,7 +188,7 @@ watch_launch() {
         stuck=$((stuck + 1))
         [ "${stuck}" -ge 4 ] && [ "${again}" -lt 3 ] || continue
         "${steam_dir}/ubuntu12_32/steam" -shutdown >/dev/null 2>&1
-        for ((try = 0; try < 30; try++)); do
+        for ((wait = 0; wait < 30; wait++)); do
           kill -0 $$ 2>/dev/null || break
           sleep "${step}"
         done
