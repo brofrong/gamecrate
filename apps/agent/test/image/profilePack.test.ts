@@ -127,6 +127,7 @@ describe("cg-profile-pack", () => {
       `${user}/AppData/Local/Game/Saved/Config/Windows/Game.ini`,
       `${user}/Documents/My Games/Game/save.sav`,
       `${user}/AppData/Roaming/Studio/Game/profile.dat`,
+      `${user}/AppData/Local/Programs/Other/settings.ini`,
     ];
     const junk = [
       `${user}/AppData/Local/Game/Saved/Logs/Game.log`,
@@ -135,6 +136,7 @@ describe("cg-profile-pack", () => {
       `${user}/AppData/Local/Game/Cache/data_0`,
       `${user}/AppData/Local/Game/GPUCache/data_1`,
       `${user}/AppData/Roaming/Studio/ShaderCache/a.bin`,
+      `${user}/AppData/Local/Programs/CD Projekt Red/REDlauncher/gui/a.mp4`,
     ];
     try {
       for (const file of [...saves, ...junk]) {
@@ -150,6 +152,7 @@ describe("cg-profile-pack", () => {
         expect(entry).not.toContain("/Cache");
         expect(entry).not.toContain("/GPUCache");
         expect(entry).not.toContain("/ShaderCache");
+        expect(entry).not.toContain("/REDlauncher");
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

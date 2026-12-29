@@ -48,13 +48,15 @@ emit() {
     -prune -o -print
 }
 
-# Без логов и дампов Unreal и кешей браузера/шейдеров — бывают в сотни мегабайт.
+# Без логов и дампов Unreal и кешей браузера/шейдеров — бывают в сотни мегабайт. REDlauncher
+# (Cyberpunk 2077) — почти гигабайт картинок и роликов: игра ставит его заново из своей папки.
 emit_proton_user() {
   local path=$1
   [ -e "${path}" ] || [ -L "${path}" ] || return 0
   emit_parents "${path}"
   find "${path}" \( -path "${path}/AppData/Local/*/Saved/Logs" \
     -o -path "${path}/AppData/Local/*/Saved/Crashes" \
+    -o -path "${path}/AppData/Local/Programs/CD Projekt Red/REDlauncher" \
     -o \( -type d \( -name webcache -o -name Cache -o -name GPUCache -o -name ShaderCache \) \) \) \
     -prune -o -print
 }
