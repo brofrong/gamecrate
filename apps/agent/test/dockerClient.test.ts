@@ -596,6 +596,55 @@ describe("DockerClient", () => {
     );
   });
 
+  it("getArchive reports the error text of dockerd", async () => {
+    respond = () =>
+      Response.json({ message: "Could not find the file" }, { status: 404 });
+    const error = await runError(docker.getArchive("c", "/tmp/x"));
+    expect(error).toMatchObject({
+      operation: "getArchive",
+      status: 404,
+      message: "Could not find the file",
+    });
+  });
+
+  // `fetch` в Bun читает сотни мегабайт из unix-сокета почти 10 с.
+  it("getArchive does not go through fetch", async () => {
+    respond = () => new Response(new Uint8Array([1]));
+    const spy = spyOn(globalThis, "fetch");
+    try {
+      await run(docker.getArchive("c", "/tmp/x"));
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("getArchive fails when dockerd drops the connection midway", async () => {
+    const path = join(dir, "drop.sock");
+    const dropping = Bun.listen({
+      unix: path,
+      socket: {
+        data: (socket) => {
+          socket.write(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+          );
+          socket.end();
+        },
+      },
+    });
+    try {
+      const error = await runError(
+        DockerClient.make(path).getArchive("c", "/tmp/x", {
+          timeout: "2 seconds",
+        }),
+      );
+      expect(error.operation).toBe("getArchive");
+      expect(error.message).not.toBe("timeout");
+    } finally {
+      dropping.stop(true);
+    }
+  });
+
   it("archiveSize reads the size from the path stat header (HEAD)", async () => {
     const stat = Buffer.from(
       JSON.stringify({

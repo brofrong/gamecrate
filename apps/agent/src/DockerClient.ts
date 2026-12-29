@@ -1,4 +1,6 @@
-// Клиент Docker Engine API (v1.47) поверх unix-сокета: `fetch(url, { unix })` Bun.
+// Клиент Docker Engine API (v1.47) поверх unix-сокета: `fetch(url, { unix })` Bun,
+// для больших ответов — `node:http`.
+import { get } from "node:http";
 import { Context, Duration, Effect, Layer, Schema, Stream } from "effect";
 import { AgentConfig } from "./config";
 
@@ -500,6 +502,39 @@ const TopResponse = Schema.Struct({
 /** Выход контейнера-помощника. */
 const WAIT_TIMEOUT = Duration.minutes(10);
 
+interface DockerResponse {
+  readonly status: number;
+  readonly headers: Headers;
+  readonly bytes: Uint8Array;
+}
+
+/**
+ * Для больших ответов: `fetch` в Bun отдаёт тело из unix-сокета кусками по 16 КиБ, и профиль в
+ * 450 МБ читался бы почти 10 с вместо 0,4 с.
+ */
+const download = (socketPath: string, path: string, signal: AbortSignal) =>
+  new Promise<DockerResponse>((resolve, reject) => {
+    get(
+      { socketPath, path, headers: { host: "docker" }, signal },
+      (response) => {
+        const chunks: Array<Uint8Array> = [];
+        response.on("data", (chunk: Uint8Array) => chunks.push(chunk));
+        response.on("error", reject);
+        // `end` бывает и у оборванного ответа.
+        response.on("close", () => {
+          if (!response.complete)
+            return reject(new Error("connection closed before the end"));
+          const { buffer, byteOffset, byteLength } = Buffer.concat(chunks);
+          resolve({
+            status: response.statusCode ?? 0,
+            headers: new Headers(),
+            bytes: new Uint8Array(buffer, byteOffset, byteLength),
+          });
+        });
+      },
+    ).on("error", reject);
+  });
+
 export const make = (socketPath: string): DockerClientShape => {
   const request = (
     operation: string,
@@ -510,34 +545,36 @@ export const make = (socketPath: string): DockerClientShape => {
       readonly tar?: Uint8Array;
       readonly ok?: ReadonlyArray<number>;
       readonly timeout?: Duration.Input | undefined;
+      /** Только `GET`; заголовков в ответе нет. */
+      readonly large?: boolean;
     } = {},
   ) =>
     Effect.tryPromise({
-      try: async (signal) => {
-        const response = await fetch(
-          `http://docker/${DOCKER_API_VERSION}${path}`,
-          {
-            unix: socketPath,
-            // Редирект — значит, отвечает не наш dockerd: не следовать.
-            redirect: "error",
-            // Свой предел у fetch в Bun — 5 минут: он обрывал бы долгий `wait`.
-            timeout: false,
-            method,
-            signal,
-            ...(options.tar !== undefined
-              ? {
-                  headers: { "content-type": "application/x-tar" },
-                  // Копия на ArrayBuffer: BodyInit не принимает SharedArrayBuffer.
-                  body: new Uint8Array(options.tar),
-                }
-              : options.body === undefined
-                ? {}
-                : {
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify(options.body),
-                  }),
-          },
-        );
+      try: async (signal): Promise<DockerResponse> => {
+        const target = `/${DOCKER_API_VERSION}${path}`;
+        if (options.large === true)
+          return await download(socketPath, target, signal);
+        const response = await fetch(`http://docker${target}`, {
+          unix: socketPath,
+          // Редирект — значит, отвечает не наш dockerd: не следовать.
+          redirect: "error",
+          // Свой предел у fetch в Bun — 5 минут: он обрывал бы долгий `wait`.
+          timeout: false,
+          method,
+          signal,
+          ...(options.tar !== undefined
+            ? {
+                headers: { "content-type": "application/x-tar" },
+                // Копия на ArrayBuffer: BodyInit не принимает SharedArrayBuffer.
+                body: new Uint8Array(options.tar),
+              }
+            : options.body === undefined
+              ? {}
+              : {
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify(options.body),
+                }),
+        });
         const bytes = new Uint8Array(await response.arrayBuffer());
         return { status: response.status, headers: response.headers, bytes };
       },
@@ -829,6 +866,7 @@ export const make = (socketPath: string): DockerClientShape => {
       request("getArchive", "GET", archivePath(name, path), {
         ok: [200],
         timeout: options.timeout,
+        large: true,
       }).pipe(Effect.map(({ bytes }) => bytes)),
 
     archiveSize: (name, path) =>
