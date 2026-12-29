@@ -933,6 +933,30 @@ describe("redistributables in the template", () => {
     rmSync(fake.state.root, { recursive: true, force: true });
   });
 
+  it("DirectX goes only to the games that ask for it", () => {
+    const fake = makeFake();
+    setup(fake);
+    write(fake.state.steamapps, {
+      "common/Steamworks Shared/_CommonRedist/DirectX/Jun2010/installscript.vdf": `
+"installscript" { "Run Process" { "dxsetup" {
+  "hasrunkey" "HKEY_LOCAL_MACHINE\\\\Software\\\\Valve\\\\DirectX\\\\Jun2010"
+  "process 1" "%INSTALLDIR%\\\\_CommonRedist\\\\DirectX\\\\Jun2010\\\\DXSETUP.exe"
+  "command 1" "/silent"
+} } }`,
+    });
+    const names = (depots: string) =>
+      redistOf(manifest.replace('"228989" "228980"', depots), [
+        fake.state.steamapps,
+      ])?.names;
+    expect(names('"228989" "228980"')).toEqual(["x86 14.5", "x64 14.5"]);
+    expect(names('"228989" "228980" "228990" "228980"')).toEqual([
+      "x86 14.5",
+      "x64 14.5",
+      "dxsetup",
+    ]);
+    rmSync(fake.state.root, { recursive: true, force: true });
+  });
+
   it("a new build of redistributables makes the template stale", () => {
     const logs: Array<string> = [];
     return run(

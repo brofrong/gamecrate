@@ -1,5 +1,6 @@
-// Visual C++ для Windows-игр. Steam ставит их сценарием перед запуском, если в реестре префикса
-// нет отметки `HasRunKey`, а префикс сессии каждый раз новый — это лишние ~30 с на каждый старт.
+// Visual C++ и DirectX для Windows-игр. Steam ставит их сценарием перед запуском, если в реестре
+// префикса нет отметки `HasRunKey`, а префикс сессии каждый раз новый — это лишние 15–30 с на
+// каждый старт.
 // Здесь те же установщики и отметки попадают в шаблон префикса.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,8 +9,11 @@ import { getPath, isInstallDir, parseAppManifest, parseVdf } from "./steam/vdf";
 
 /** Steamworks Common Redistributables. */
 const REDIST_APP = "228980";
-/** Только Visual C++: прочее (DirectX, .NET, PhysX) Proton подменяет своим или ставится редко. */
-const REDIST_KIND = "vcredist";
+/** Прочее (.NET, PhysX) Proton подменяет своим, или оно нужно редко. */
+const VC_KIND = "vcredist";
+const DIRECTX_KIND = "DirectX";
+/** Часть redist с DirectX June 2010: есть в `SharedDepots` только у игр, которым он нужен. */
+const DIRECTX_DEPOT = "228990";
 const INSTALL_DIR_VAR = "%INSTALLDIR%\\";
 
 export interface Redist {
@@ -66,19 +70,19 @@ export const redistOf = (
     return undefined;
   const dir = redistDir(stack);
   if (dir === undefined) return undefined;
-  const root = join(
-    dir.steamapps,
-    "common",
-    dir.name,
-    "_CommonRedist",
-    REDIST_KIND,
-  );
+  const root = join(dir.steamapps, "common", dir.name, "_CommonRedist");
+  const kinds = shared.some((depot) => depot.key === DIRECTX_DEPOT)
+    ? [VC_KIND, DIRECTX_KIND]
+    : [VC_KIND];
   const base = `Z:${`${STEAMAPPS_DIR}/common/${dir.name}/`.replaceAll("/", "\\")}`;
   const names: Array<string> = [];
   const lines: Array<string> = [];
-  for (const version of list(root)) {
+  const versions = kinds.flatMap((kind) =>
+    list(join(root, kind)).map((version) => join(root, kind, version)),
+  );
+  for (const version of versions) {
     const steps = getPath(
-      parseVdf(read(join(root, version, "installscript.vdf")) ?? ""),
+      parseVdf(read(join(version, "installscript.vdf")) ?? ""),
       ["InstallScript", "Run Process"],
     );
     if (typeof steps !== "object") continue;
