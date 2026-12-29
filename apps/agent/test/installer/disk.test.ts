@@ -14,8 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { downloadingBytes } from "../../src/Installer";
-import { updateLibraryOnLaunch } from "../../src/installer/disk";
-import { acf, installed, write } from "./harness";
+import {
+  applyPromotion,
+  planPromotion,
+  updateLibraryOnLaunch,
+} from "../../src/installer/disk";
+import { acf, installed, tree, updatedOnLaunch, write } from "./harness";
 
 /** Разреженный файл: один байт в конце, `size` — `apparent` байт. */
 const writeSparse = (path: string, apparent: number) => {
@@ -141,4 +145,85 @@ describe("updateLibraryOnLaunch", () => {
       expect(updateLibraryOnLaunch(join(dir, "absent"))).toEqual([]);
     });
   });
+});
+
+describe("planPromotion", () => {
+  const withDirs = (body: (upper: string, lower: string) => void) => {
+    const dir = mkdtempSync(join(tmpdir(), "cg-promotion-"));
+    try {
+      write(dir, { "upper/x": "", "lower/x": "" });
+      body(join(dir, "upper"), join(dir, "lower"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  /** Часть чужого приложения: «установлено» и «Shared Only». */
+  const part = (appId: number, installdir: string) =>
+    installed(appId, installdir, { StateFlags: "68" });
+
+  it("parts of other apps move with the game, several from one folder", () =>
+    withDirs((upper, lower) => {
+      write(upper, {
+        "appmanifest_220.acf": installed(220, "220"),
+        "appmanifest_380.acf": part(380, "Half-Life 2"),
+        "appmanifest_420.acf": part(420, "Half-Life 2"),
+        "common/220/hl2_linux": "game",
+        "common/Half-Life 2/episodic/ep1.vpk": "one",
+        "common/Half-Life 2/ep2/ep2.vpk": "two",
+      });
+      const plan = planPromotion(upper, lower);
+      expect(plan.moves.map(({ appId, part }) => [appId, part])).toEqual([
+        [220, false],
+        [380, true],
+        [420, true],
+      ]);
+      applyPromotion(plan, lower);
+      expect(tree(lower)).toEqual([
+        `appmanifest_220.acf=${updatedOnLaunch(installed(220, "220"))}`,
+        `appmanifest_380.acf=${updatedOnLaunch(part(380, "Half-Life 2"))}`,
+        `appmanifest_420.acf=${updatedOnLaunch(part(420, "Half-Life 2"))}`,
+        "common/",
+        "common/220/",
+        "common/220/hl2_linux=game",
+        "common/Half-Life 2/",
+        "common/Half-Life 2/ep2/",
+        "common/Half-Life 2/ep2/ep2.vpk=two",
+        "common/Half-Life 2/episodic/",
+        "common/Half-Life 2/episodic/ep1.vpk=one",
+        "x=",
+      ]);
+    }));
+
+  it("a game installed on its own replaces its part in the library", () =>
+    withDirs((upper, lower) => {
+      write(lower, {
+        "appmanifest_380.acf": part(380, "Half-Life 2"),
+        "common/Half-Life 2/episodic/ep1.vpk": "one",
+      });
+      write(upper, {
+        "appmanifest_380.acf": installed(380, "380"),
+        "common/380/hl2": "game",
+      });
+      const plan = planPromotion(upper, lower);
+      expect(plan.existing).toEqual([]);
+      applyPromotion(plan, lower);
+      expect(tree(lower)).toContain("common/380/hl2=game");
+      expect(readFileSync(join(lower, "appmanifest_380.acf"), "utf8")).toBe(
+        updatedOnLaunch(installed(380, "380")),
+      );
+    }));
+
+  it("an unfinished part and a second game in the same folder stay behind", () =>
+    withDirs((upper, lower) => {
+      write(upper, {
+        "appmanifest_10.acf": installed(10, "Same"),
+        "appmanifest_20.acf": installed(20, "Same"),
+        "appmanifest_30.acf": installed(30, "Half", { StateFlags: "1090" }),
+        "common/Same/a": "a",
+        "common/Half/b": "b",
+      });
+      expect(
+        planPromotion(upper, lower).moves.map((move) => move.appId),
+      ).toEqual([10]);
+    }));
 });

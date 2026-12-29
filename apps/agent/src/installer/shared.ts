@@ -1,7 +1,7 @@
 // Хвост установки общего режима: скачанное уже в локальной библиотеке, дальше —
 // ждать место от оркестратора, копировать в хранилище и убрать локальные копии.
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { AgentReport, SharedPrefix, SharedRuntime } from "@cg/rpc";
 import { Clock, Deferred, Effect, Option, type Scope } from "effect";
 import type { AgentConfigValues } from "../config";
@@ -94,7 +94,8 @@ const steamApp = (steamapps: string, appId: number, jobId: string) => {
 
 /**
  * Перенесённые этой установкой рантаймы (Proton, SLR) публикуются отдельно от
- * игры. Игра, которая уже была в библиотеке, публикуется, но не удаляется.
+ * игры, а её части из чужих приложений — внутри её версии: больше они никому не нужны.
+ * Игра, которая уже была в библиотеке, публикуется, но не удаляется.
  */
 export const steamSharedPlan = (input: {
   readonly config: AgentConfigValues;
@@ -104,6 +105,22 @@ export const steamSharedPlan = (input: {
 }): SharedPlan => {
   const steamapps = join(input.config.libraryDir, "steamapps");
   const game = steamApp(steamapps, input.appId, input.jobId);
+  const parts = input.promotion.moves
+    .filter((move) => move.part)
+    .flatMap((move) => [
+      {
+        from: move.manifest.to,
+        to: `steamapps/${basename(move.manifest.to)}`,
+      },
+      ...(move.dir === undefined
+        ? []
+        : [
+            {
+              from: move.dir.to,
+              to: `steamapps/common/${basename(move.dir.to)}`,
+            },
+          ]),
+    ]);
   const prefix = prefixItems(
     input.config,
     input.appId,
@@ -111,16 +128,17 @@ export const steamSharedPlan = (input: {
   );
   return {
     runtimes: input.promotion.moves
-      .filter((move) => move.appId !== input.appId)
+      .filter((move) => move.appId !== input.appId && !move.part)
       .map((move) => steamApp(steamapps, move.appId, input.jobId)),
     version: {
       ...game,
-      items: [...game.items, ...prefix.items],
+      items: [...game.items, ...parts, ...prefix.items],
       prefixProton: prefix.prefixProton,
     },
-    local: input.promotion.moves.flatMap(
-      (move) => planRemoval(steamapps, move.appId) ?? [],
-    ),
+    // Части уходят планом самой игры.
+    local: input.promotion.moves
+      .filter((move) => !move.part)
+      .flatMap((move) => planRemoval(steamapps, move.appId) ?? []),
   };
 };
 

@@ -15,13 +15,19 @@ import { Data, Effect } from "effect";
 import { AgentConfig } from "./config";
 import type { DockerClient } from "./DockerClient";
 import { helperSpec, runHelper } from "./Helper";
-import { isInstallDir, parseAppManifest } from "./steam/vdf";
+import { getPath, isInstallDir, parseAppManifest, parseVdf } from "./steam/vdf";
 
 export const TRASH_DIR = ".trash";
 
 export const TRASH_HELPER = "cg-delete-game";
 
 export const MANIFEST_FILE = /^appmanifest_([1-9]\d{0,9})\.acf$/;
+
+/**
+ * `StateFlags` части чужого приложения: «установлено» (4) и «Shared Only» (64). Steam ставит
+ * её ради игры, в чьих `SharedDepots` она названа, отдельным манифестом.
+ */
+export const SHARED_PART = "68";
 
 const lstat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 
@@ -60,35 +66,53 @@ export const scanLibrary = (steamapps: string): Array<LibraryApp> => {
 
 export interface RemovalPlan {
   readonly manifest: string;
-  /** `compatdata/<appId>` — шаблон префикса Proton, он не общий между играми. */
+  /**
+   * Манифесты частей игры и каталоги. `compatdata/<appId>` — шаблон префикса Proton, он не
+   * общий между играми.
+   */
   readonly dirs: ReadonlyArray<string>;
 }
 
-/**
- * Демки, саундтреки и выделенные сервера Steam нередко ставит в тот же
- * `common/<installdir>`, что и основную игру, под своим манифестом.
- */
-const othersInstallDirs = (steamapps: string, appId: number): Set<string> => {
-  let entries;
-  try {
-    entries = readdirSync(steamapps, { withFileTypes: true });
-  } catch {
-    return new Set();
-  }
-  const dirs = new Set<string>();
-  for (const entry of entries) {
+interface LibraryManifest {
+  readonly appId: number;
+  readonly installDir: string | undefined;
+  readonly part: boolean;
+  /** Приложения из `SharedDepots`. */
+  readonly uses: ReadonlySet<number>;
+}
+
+const readLibrary = (steamapps: string): Array<LibraryManifest> =>
+  readdirSync(steamapps, { withFileTypes: true }).flatMap((entry) => {
     const match = MANIFEST_FILE.exec(entry.name);
-    if (match === null || !entry.isFile() || Number(match[1]) === appId)
-      continue;
-    const installDir = readManifest(join(steamapps, entry.name))?.installdir;
-    if (isInstallDir(installDir)) dirs.add(installDir);
-  }
-  return dirs;
-};
+    if (match === null || !entry.isFile()) return [];
+    let text: string;
+    try {
+      text = readFileSync(join(steamapps, entry.name), "utf8");
+    } catch {
+      return [];
+    }
+    const fields = parseAppManifest(text);
+    const depots = getPath(parseVdf(text), ["AppState", "SharedDepots"]);
+    return [
+      {
+        appId: Number(match[1]),
+        installDir: isInstallDir(fields?.installdir)
+          ? fields?.installdir
+          : undefined,
+        part: fields?.StateFlags === SHARED_PART,
+        uses: new Set(
+          typeof depots === "object"
+            ? depots.map((depot) => Number(depot.value))
+            : [],
+        ),
+      },
+    ];
+  });
 
 /**
- * Общий с другим манифестом `common/<installdir>` не трогаем. Манифеста нет —
- * `undefined`: игры уже нет.
+ * Вместе с игрой уходят её части, которые больше никому не нужны. Каталог `common/<installdir>`,
+ * на который ссылается остающийся манифест, не трогаем: демки, саундтреки и выделенные сервера
+ * Steam нередко ставит в каталог основной игры. Манифеста нет — `undefined`: игры уже нет.
  */
 export const planRemoval = (
   steamapps: string,
@@ -96,20 +120,36 @@ export const planRemoval = (
 ): RemovalPlan | undefined => {
   const manifest = join(steamapps, `appmanifest_${appId}.acf`);
   if (lstat(manifest) === undefined) return undefined;
-  const installDir = readManifest(manifest)?.installdir;
-  const shared = isInstallDir(installDir)
-    ? othersInstallDirs(steamapps, appId).has(installDir)
-    : false;
+  const library = readLibrary(steamapps);
+  const game = library.find((app) => app.appId === appId);
+  const others = library.filter((app) => app.appId !== appId);
+  const parts = others
+    .filter(
+      (app) =>
+        app.part &&
+        game?.uses.has(app.appId) === true &&
+        !others.some((other) => other.uses.has(app.appId)),
+    )
+    .sort((a, b) => a.appId - b.appId);
+  const kept = new Set(
+    others.filter((app) => !parts.includes(app)).map((app) => app.installDir),
+  );
+  const installDirs = new Set(
+    [game, ...parts].flatMap((app) => app?.installDir ?? []),
+  );
   const candidates = [
-    ...(isInstallDir(installDir) && !shared
-      ? [join(steamapps, "common", installDir)]
-      : []),
+    ...[...installDirs]
+      .filter((dir) => !kept.has(dir))
+      .map((dir) => join(steamapps, "common", dir)),
     join(steamapps, "compatdata", String(appId)),
     join(steamapps, "shadercache", String(appId)),
   ];
   return {
     manifest,
-    dirs: candidates.filter((dir) => lstat(dir) !== undefined),
+    dirs: [
+      ...parts.map((app) => join(steamapps, `appmanifest_${app.appId}.acf`)),
+      ...candidates.filter((dir) => lstat(dir) !== undefined),
+    ],
   };
 };
 

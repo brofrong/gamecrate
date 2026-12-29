@@ -12,7 +12,7 @@ import {
 import { lstat as lstatAsync, readdir as readdirAsync } from "node:fs/promises";
 import { join } from "node:path";
 import { Context, Effect } from "effect";
-import { MANIFEST_FILE } from "../GameRemoval";
+import { MANIFEST_FILE, SHARED_PART } from "../GameRemoval";
 import {
   formatVdf,
   getPath,
@@ -90,7 +90,10 @@ export const isMissing = (error: unknown) => {
 
 export interface Promotion {
   readonly appId: number;
-  readonly dir: { readonly from: string; readonly to: string };
+  /** Нужна игре, но принадлежит другому приложению ({@link SHARED_PART}). */
+  readonly part: boolean;
+  /** `undefined` — каталог общий с одной из предыдущих частей: он уже переносится. */
+  readonly dir: { readonly from: string; readonly to: string } | undefined;
   readonly manifest: { readonly from: string; readonly to: string };
 }
 
@@ -106,6 +109,10 @@ export interface PromotionPlan {
  * `StateFlags 4` и тем же `appid` вместе с обычным каталогом `common/<installdir>`,
  * если в библиотеке нет ни того, ни другого. Всё прочее (`compatdata`, `workshop`,
  * `shadercache`, обновления игр библиотеки, ссылки, whiteout-устройства) остаётся.
+ *
+ * Части чужих приложений (Episode One и Two у Half-Life 2) переносятся тоже: без них
+ * Steam качал бы их заново в каждой сессии. Каталог у нескольких частей бывает общий.
+ * Игра, поставленная сама, заменяет в библиотеке свою же часть.
  */
 export const planPromotion = (
   upper: string,
@@ -115,7 +122,8 @@ export const planPromotion = (
 ): PromotionPlan => {
   const moves: Array<Promotion> = [];
   const existing: Array<number> = [];
-  const dirs = new Set<string>();
+  /** Каталог → переносит ли его часть. */
+  const dirs = new Map<string, boolean>();
   const entries = readdirSync(upper, { withFileTypes: true }).sort((a, b) =>
     a.name.localeCompare(b.name),
   );
@@ -123,34 +131,40 @@ export const planPromotion = (
     const match = MANIFEST_FILE.exec(entry.name);
     if (match === null) continue;
     const appId = Number(match[1]);
-    if (shadowed.has(appId) || lstat(join(lower, entry.name)) !== undefined) {
+    const target = join(lower, entry.name);
+    const fields = entry.isFile()
+      ? parseAppManifest(readFileSync(join(upper, entry.name), "utf8"))
+      : undefined;
+    const replacesPart =
+      fields?.StateFlags === "4" &&
+      lstat(target)?.isFile() === true &&
+      parseAppManifest(readFileSync(target, "utf8"))?.StateFlags ===
+        SHARED_PART;
+    if (shadowed.has(appId) || (lstat(target) !== undefined && !replacesPart)) {
       existing.push(appId);
       continue;
     }
-    if (!entry.isFile()) continue;
-    const fields = parseAppManifest(
-      readFileSync(join(upper, entry.name), "utf8"),
-    );
+    const part = fields?.StateFlags === SHARED_PART;
     if (
       fields === undefined ||
       fields.appid !== match[1] ||
-      fields.StateFlags !== "4"
+      (fields.StateFlags !== "4" && !part)
     )
       continue;
     const installDir = fields.installdir;
-    if (!isInstallDir(installDir) || dirs.has(installDir)) continue;
+    if (!isInstallDir(installDir)) continue;
+    const shared = dirs.get(installDir);
+    if (shared !== undefined && !(shared && part)) continue;
     const from = join(upper, "common", installDir);
     const to = join(lower, "common", installDir);
     if (lstat(from)?.isDirectory() !== true || lstat(to) !== undefined)
       continue;
-    dirs.add(installDir);
+    dirs.set(installDir, part);
     moves.push({
       appId,
-      dir: { from, to },
-      manifest: {
-        from: join(upper, entry.name),
-        to: join(lower, entry.name),
-      },
+      part,
+      dir: shared === undefined ? { from, to } : undefined,
+      manifest: { from: join(upper, entry.name), to: target },
     });
   }
   return { moves, existing };
@@ -220,7 +234,7 @@ export const applyPromotion = (plan: PromotionPlan, lower: string) => {
     mkdirSync(join(lower, "common"), { recursive: true });
   for (const move of plan.moves) {
     updateOnLaunch(move.manifest.from);
-    renameSync(move.dir.from, move.dir.to);
+    if (move.dir !== undefined) renameSync(move.dir.from, move.dir.to);
     renameSync(move.manifest.from, move.manifest.to);
   }
 };

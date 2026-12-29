@@ -176,6 +176,66 @@ describe("planRemoval", () => {
   });
 });
 
+describe("planRemoval: части чужих приложений", () => {
+  const withShared = (
+    appId: number,
+    installdir: string,
+    depots: Record<string, string>,
+  ) =>
+    acf({ appid: String(appId), StateFlags: "4", installdir }).replace(
+      /\}\n$/,
+      `\t"SharedDepots"\n\t{\n${Object.entries(depots)
+        .map(([depot, app]) => `\t\t"${depot}"\t\t"${app}"\n`)
+        .join("")}\t}\n}\n`,
+    );
+  const part = (appId: number) =>
+    acf({ appid: String(appId), StateFlags: "68", installdir: "Half-Life 2" });
+  const path = (name: string) => join(steamapps, name);
+
+  beforeEach(() =>
+    write({
+      "appmanifest_220.acf": withShared(220, "220", {
+        "389": "380",
+        "380": "380",
+        "420": "420",
+        "228988": "228980",
+      }),
+      "appmanifest_380.acf": part(380),
+      "appmanifest_420.acf": part(420),
+      "appmanifest_228980.acf": acf({
+        appid: "228980",
+        StateFlags: "4",
+        installdir: "Steamworks Shared",
+      }),
+      "common/220/hl2_linux": "game",
+      "common/Half-Life 2/ep2.vpk": "two",
+      "common/Steamworks Shared/x": "redist",
+    }),
+  );
+
+  it("уходят с игрой, общие redist остаются", () => {
+    expect(planRemoval(steamapps, 220)).toEqual({
+      manifest: path("appmanifest_220.acf"),
+      dirs: [
+        path("appmanifest_380.acf"),
+        path("appmanifest_420.acf"),
+        path("common/220"),
+        path("common/Half-Life 2"),
+      ],
+    });
+  });
+
+  it("нужные другой игре остаются вместе с папкой", () => {
+    write({
+      "appmanifest_500.acf": withShared(500, "Mod", { "420": "420" }),
+    });
+    expect(planRemoval(steamapps, 220)).toEqual({
+      manifest: path("appmanifest_220.acf"),
+      dirs: [path("appmanifest_380.acf"), path("common/220")],
+    });
+  });
+});
+
 describe("moveToTrash", () => {
   it("переносит манифест и каталоги в корзину", () => {
     write({

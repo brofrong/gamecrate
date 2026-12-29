@@ -1756,6 +1756,51 @@ describe("Installer shared library", () => {
       },
     ));
 
+  it("parts of other apps are published inside the version of the game", () =>
+    run(
+      (h) =>
+        Effect.gen(function* () {
+          yield* h.installer.install(sharedInstall());
+          yield* h.tick("0 seconds");
+          steamInstalls(h.fake);
+          const part = (appId: number) =>
+            installed(appId, "Episodes", { StateFlags: "68" });
+          write(upperOf(h.fake), {
+            "appmanifest_736260.acf": (h.fake.state.manifest ?? "").replace(
+              /\}\n$/,
+              '\t"SharedDepots"\n\t{\n\t\t"380"\t\t"380"\n\t\t"420"\t\t"420"\n\t}\n}\n',
+            ),
+            "appmanifest_380.acf": part(380),
+            "appmanifest_420.acf": part(420),
+            "common/Episodes/ep.vpk": "episodes",
+          });
+          yield* h.tick("2 seconds");
+          yield* h.installer.publish("j1");
+          yield* h.tick("0 seconds");
+          const finished = (yield* h.drainAll).find(
+            (report) => report._tag === "InstallFinished",
+          );
+          expect(
+            finished?.shared?.runtimes.map((runtime) => runtime.appId),
+          ).toEqual([1628350]);
+          const version = join(
+            h.fake.state.shared,
+            "games/736260/12345/steamapps",
+          );
+          expect(readdirSync(version).sort()).toEqual([
+            "appmanifest_380.acf",
+            "appmanifest_420.acf",
+            "appmanifest_736260.acf",
+            "common",
+          ]);
+          expect(tree(join(version, "common/Episodes"))).toEqual([
+            "ep.vpk=episodes",
+          ]);
+          expect(appsIn(h.fake.state.lower)).toEqual([]);
+        }),
+      { shared: true },
+    ));
+
   it("waiting for space does not trip the stall watchdog", () =>
     run(
       (h) =>
