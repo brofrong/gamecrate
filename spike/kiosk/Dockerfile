@@ -15,7 +15,7 @@
 # apt-источник Valve (steam-launcher, а не Debian steam-installer: тот перед первым запуском
 # показывает zenity «Install/Cancel» и ставит клиент в ~/.steam/debian-installation вместо
 # ~/.local/share/Steam), proot + proot-bwrap (замена bwrap для pressure-vessel и steamwebhelper).
-FROM ghcr.io/selkies-project/selkies-egl-desktop@sha256:92c80f75c0a6bdfabd1cbac650690e0260a1726ef0b3164d7be8ff60f55a30fa AS egl
+FROM ghcr.io/selkies-project/selkies-egl-desktop@sha256:1abd374fa28d2026705288b6d5a61e9c5f5b33c7a62d5dd0a69239ed30efd82d AS egl
 
 FROM ghcr.io/selkies-project/selkies/base@sha256:191428b47ee11e6670547a5012a2a939c1b4df257a0a5293c226ab337c8a4723
 ARG NV_VER=550.163.01
